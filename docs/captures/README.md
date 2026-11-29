@@ -114,3 +114,59 @@ référence (commit 3186b04) ; les autres séries : après les effets du chantie
 | avant | apres |
 |---|---|
 | ![avant](avant/ultra/mer.jpg) | ![apres](apres/ultra/mer.jpg) |
+
+## undefined
+
+**Moyen**
+
+| nuages-anciens | nuages-nouveaux |
+|---|---|
+| ![nuages-anciens](nuages-anciens/moyen/nuages-sous.jpg) | ![nuages-nouveaux](nuages-nouveaux/moyen/nuages-sous.jpg) |
+
+**Ultra**
+
+| nuages-anciens | nuages-nouveaux |
+|---|---|
+| ![nuages-anciens](nuages-anciens/ultra/nuages-sous.jpg) | ![nuages-nouveaux](nuages-nouveaux/ultra/nuages-sous.jpg) |
+
+## undefined
+
+**Moyen**
+
+| nuages-anciens | nuages-nouveaux |
+|---|---|
+| ![nuages-anciens](nuages-anciens/moyen/nuages-dans.jpg) | ![nuages-nouveaux](nuages-nouveaux/moyen/nuages-dans.jpg) |
+
+**Ultra**
+
+| nuages-anciens | nuages-nouveaux |
+|---|---|
+| ![nuages-anciens](nuages-anciens/ultra/nuages-dans.jpg) | ![nuages-nouveaux](nuages-nouveaux/ultra/nuages-dans.jpg) |
+
+## undefined
+
+**Moyen**
+
+| nuages-anciens | nuages-nouveaux |
+|---|---|
+| ![nuages-anciens](nuages-anciens/moyen/nuages-dessus.jpg) | ![nuages-nouveaux](nuages-nouveaux/moyen/nuages-dessus.jpg) |
+
+**Ultra**
+
+| nuages-anciens | nuages-nouveaux |
+|---|---|
+| ![nuages-anciens](nuages-anciens/ultra/nuages-dessus.jpg) | ![nuages-nouveaux](nuages-nouveaux/ultra/nuages-dessus.jpg) |
+
+## undefined
+
+**Moyen**
+
+| nuages-anciens | nuages-nouveaux |
+|---|---|
+| ![nuages-anciens](nuages-anciens/moyen/nuages-coucher.jpg) | ![nuages-nouveaux](nuages-nouveaux/moyen/nuages-coucher.jpg) |
+
+**Ultra**
+
+| nuages-anciens | nuages-nouveaux |
+|---|---|
+| ![nuages-anciens](nuages-anciens/ultra/nuages-coucher.jpg) | ![nuages-nouveaux](nuages-nouveaux/ultra/nuages-coucher.jpg) |

@@ -21,6 +21,12 @@ import { worldOf, LANDMARKS } from '../js/Provence.js';
 const args = process.argv.slice(2);
 const option = (name) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
 const NAME = option('nom') ?? 'apres';
+// --set=clé:valeur,… : réglages imposés par-dessus le préréglage (ex. --set=cloudRender:coupe : anciens nuages)
+const SET = {};
+for (const pair of (option('set') ?? '').split(',').filter(Boolean)) {
+    const [key, raw] = pair.split(':');
+    SET[key] = raw === 'true' ? true : raw === 'false' ? false : Number.isNaN(Number(raw)) ? raw : Number(raw);
+}
 const PRESET_LIST = (option('preset') ?? 'moyen,ultra').split(',');
 if (option('gpu') === 'intel') LAUNCH.args.push('--force_low_power_gpu');
 Object.assign(CONTEXT, { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
@@ -41,19 +47,24 @@ export const VIEWS = {
     coucher: { map: 'campagne', cabin: false, place: { runway: 2500, height: 600 * FT }, sun: 4 },
     ville: { map: 'ville', cabin: false, place: { city: 1800, height: 1000 * FT } },
     mer: { map: 'mer', cabin: false },
+    // Nuages (comparaison anciens / nouveaux, ciel plus nuageux : 60 %) : sous les nuages, dans un nuage, au-dessus, coucher
+    'nuages-sous': { map: 'campagne', cabin: false, place: { runway: 2500, height: 150 }, cover: 60, pitch: 0.25 },
+    'nuages-dans': { map: 'campagne', cabin: false, place: { cloud: 'dans' }, cover: 60 },
+    'nuages-dessus': { map: 'campagne', cabin: false, place: { cloud: 'dessus' }, cover: 60 },
+    'nuages-coucher': { map: 'campagne', cabin: false, place: { runway: 2500, height: 200 }, sun: 5, cover: 60, pitch: 0.15 },
 };
 
 
 // overrides : réglages imposés en plus (ex. résolution automatique) ; auto : préréglage laissé au jeu (FpsGovernor)
-export async function startFlight(page, server, map, preset, overrides = {}, auto = false) {
+export async function startFlight(page, server, map, preset, overrides = {}, auto = false, cover = 35) {
     const values = { ...PRESETS[preset], resolution: 1, ...overrides };
     delete values.label;
-    await page.addInitScript(({ values, preset, auto }) => {
+    await page.addInitScript(({ values, preset, auto, cover }) => {
         try {
             localStorage.setItem('esme-fs-reglages', JSON.stringify({ version: 5, preset, auto, values }));
-            localStorage.setItem('nuages-jour', '35');
+            localStorage.setItem('nuages-jour', String(cover));
         } catch { /* */ }
-    }, { values, preset, auto });
+    }, { values, preset, auto, cover });
     await page.goto(`${server.url}?carte=${map}`);
     await page.waitForFunction(() => window.esmeStarted === true && !document.getElementById('menu-principal')?.hidden, null, { timeout: 300_000, polling: 250 });
     await waitLoaded(page);
@@ -78,7 +89,29 @@ export async function shoot(page, name, view, file) {
         d.setWeather('jour');
         if (!place) return;
         let x, z, heading, ground;
-        if (place.runway || place.city) {
+        if (place.cloud) {
+            // Plus gros nuage présent près de la piste : dans son cœur, ou 300 m au-dessus de son sommet à 900 m à l'ouest
+            const rw = d.airport.runways[0], clouds = d.clouds, span = 2 * clouds.radius;
+            const coverage = clouds.material.uniforms.uCoverage.value;
+            let best = null;
+            for (const c of clouds.field.clouds) {
+                if (c.rank > coverage) continue;
+                const cx = c.x + Math.round((rw.threshold.x - c.x) / span) * span, cz = c.z + Math.round((rw.threshold.z - c.z) / span) * span;
+                const score = c.rx * c.rz / (1 + Math.hypot(cx - rw.threshold.x, cz - rw.threshold.z) / 2000);
+                if (!best || score > best.score) best = { x: cx, z: cz, c, score };
+            }
+            heading = 90;
+            ground = 0;
+            if (place.cloud === 'dans') {
+                x = best.x - best.c.rx * 0.3;
+                z = best.z;
+                place.height = best.c.y + best.c.ry * 0.4;
+            } else {
+                x = best.x - 900;
+                z = best.z;
+                place.height = best.c.y + best.c.ry * 1.1 + 300;
+            }
+        } else if (place.runway || place.city) {
             const rw = d.airport.runways[0];
             const mid = { x: rw.threshold.x + rw.direction.x * rw.length / 2, z: rw.threshold.z + rw.direction.z * rw.length / 2 };
             const target = place.city ? d.city.center : mid;
@@ -134,15 +167,18 @@ async function main() {
         if (!PRESETS[preset]) throw new Error(`préréglage inconnu : ${preset}`);
         const dir = resolve(ROOT, 'docs/captures', NAME, preset);
         mkdirSync(dir, { recursive: true });
-        for (const map of [...new Set(list.map((v) => VIEWS[v].map))]) {
+        // (une page par carte et par couverture nuageuse)
+        const groups = [...new Set(list.map((v) => `${VIEWS[v].map}|${VIEWS[v].cover ?? 35}`))];
+        for (const group of groups) {
+            const [map, cover] = group.split('|');
             const server = await serve(COPY);
             const browser = await open();
             try {
                 const page = await gamePage(browser.context);
                 const errors = [];
                 page.on('pageerror', (e) => errors.push(e.message));
-                await startFlight(page, server, map, preset);
-                for (const name of list.filter((v) => VIEWS[v].map === map)) await shoot(page, name, VIEWS[name], resolve(dir, `${name}.jpg`));
+                await startFlight(page, server, map, preset, SET, false, Number(cover));
+                for (const name of list.filter((v) => `${VIEWS[v].map}|${VIEWS[v].cover ?? 35}` === group)) await shoot(page, name, VIEWS[name], resolve(dir, `${name}.jpg`));
                 if (errors.length) console.log(`  erreurs (${map}) : ${errors.join(' | ')}`);
             } finally {
                 await browser.close();
