@@ -108,10 +108,27 @@ export async function shoot(page, name, view, file) {
                 z = best.z;
                 place.height = best.c.y + best.c.ry * 0.4;
             } else if (place.cloud === 'cote') {
-                // De profil, à mi-hauteur du nuage, 1 200 m avant son centre : forme du nuage (flancs, sommet)
+                // De profil, à mi-hauteur du nuage, 900 à 1 500 m avant son centre : forme du nuage (flancs, sommet). Point
+                // choisi hors de tout autre nuage, ligne de visée comprise (empreinte du rendu volumique : agrandie de 1,4,
+                // déformée de ±90 m ; tranche de hauteur du nuage), sinon la caméra se retrouve dans un voisin
+                place.height = best.c.y + best.c.ry * 0.2;
+                const present = clouds.field.clouds.filter((c) => c.rank <= coverage && c !== best.c);
+                const blocked = (px, pz) => present.some((c) => {
+                    if (place.height < c.y - c.ry * 0.3 - 40 || place.height > c.y + c.ry * 1.1 + 40) return false;
+                    const cx = c.x + Math.round((px - c.x) / span) * span, cz = c.z + Math.round((pz - c.z) / span) * span;
+                    return ((px - cx) / (c.rx * 1.4 + 120)) ** 2 + ((pz - cz) / (c.rz * 1.4 + 120)) ** 2 < 1;
+                });
+                const clear = (cx0, cz0) => {
+                    for (let s = 0; s <= 0.8; s += 0.02) if (blocked(cx0 + (best.x - cx0) * s, cz0 + (best.z - cz0) * s)) return false;
+                    return true;
+                };
                 x = best.x - 1200;
                 z = best.z;
-                place.height = best.c.y + best.c.ry * 0.2;
+                search: for (const dz of [0, 150, -150, 300, -300, 450, -450]) {
+                    for (const dist of [1200, 1000, 1400, 900, 1500]) {
+                        if (clear(best.x - dist, best.z + dz)) { x = best.x - dist; z = best.z + dz; break search; }
+                    }
+                }
             } else {
                 x = best.x - 900;
                 z = best.z;
