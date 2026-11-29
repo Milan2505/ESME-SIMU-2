@@ -418,12 +418,22 @@
 	</div>
 
 	<!-- Écran de chargement (entrée en partie) : barre de l'avancement réel, étape en cours ; la partie s'ouvre d'elle-même
-	     quand tout est prêt (shaders compilés, images préchauffées). Voir js/Loading.js -->
-	<div id="chargement" role="dialog" aria-modal="true" aria-labelledby="chargement-titre" hidden>
+	     quand tout est prêt (shaders compilés, images préchauffées). Voir js/Loading.js.
+	     Au lancement (classe « demarrage », affiché dès la première image de la page) : couvre le menu principal jusqu'à
+	     ce que ses premières images soient dessinées, fond 3D compris (voir menuCover dans simulator.js) -->
+	<script>
+		// Joueur qui revient (marqueur « esme-menu-vu », posé par simulator.js quand le menu a été couvert jusqu'à être
+		// prêt) : écran du lancement jamais affiché, même pas une image (lu avant l'écran : une image peut être dessinée
+		// pendant la lecture de la page, avant le script qui le suit ; voir html.menu-vu dans style.css)
+		try {
+			if (localStorage.getItem('esme-menu-vu')) document.documentElement.classList.add('menu-vu');
+		} catch (e) { /* stockage indisponible : écran du lancement (première visite) */ }
+	</script>
+	<div id="chargement" class="demarrage" role="dialog" aria-modal="true" aria-labelledby="chargement-titre">
 		<div class="ch-boite">
 			<img class="ch-logo" src="ESME_LOGO_BASELINE_QUADRI_2021.png" alt="">
-			<h2 id="chargement-titre">Préparation du vol</h2>
-			<p id="chargement-etape" aria-live="polite">Chargement…</p>
+			<h2 id="chargement-titre">Chargement du simulateur</h2>
+			<p id="chargement-etape" aria-live="polite">Préparation du menu…</p>
 			<progress id="chargement-barre" max="1" value="0">0 %</progress>
 			<p id="chargement-detail"></p>
 			<ul id="chargement-etapes"></ul>
@@ -437,13 +447,20 @@
 		</div>
 	</div>
 	<script>
-		// Changement de carte en vol libre : la page rechargée va droit à l'écran de chargement (voir resumeAfterUpdate
-		// dans simulator.js). Affiché tout de suite : avant, le menu principal et la scène passaient à l'écran le temps
-		// que le simulateur démarre
+		// Changement de carte en vol libre : la page rechargée va droit à l'écran de chargement de la partie (voir
+		// resumeAfterUpdate dans simulator.js), présenté comme tel dès la première image.
+		// Joueur qui revient : pas d'écran du lancement, le menu s'affiche tout de suite (sa saccade ne touche que la
+		// première visite)
 		try {
+			const screen = document.getElementById('chargement');
 			const resume = JSON.parse(sessionStorage.getItem('esme-mise-a-jour') || 'null');
-			if (resume && resume.volLibre && Date.now() - resume.le < 5 * 60000) document.getElementById('chargement').hidden = false;
-		} catch (e) { /* stockage indisponible */ }
+			if (resume && resume.volLibre && Date.now() - resume.le < 5 * 60000) {
+				screen.classList.remove('demarrage');
+				document.getElementById('chargement-titre').textContent = 'Préparation du vol';
+			} else if (localStorage.getItem('esme-menu-vu')) {
+				screen.hidden = true;
+			}
+		} catch (e) { /* stockage indisponible : écran du lancement (première visite) */ }
 	</script>
 
 	<!-- Choix de la carte (Vol libre, et Multijoueur avant de créer une partie) : Campagne, Ville ou Mer ; une autre carte

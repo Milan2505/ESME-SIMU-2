@@ -4,8 +4,11 @@
 // <copie> : dossier du site mesuré (. pour la copie de travail). --trace : enregistrement Performance de Chrome (CDP
 // Tracing : devtools.timeline, v8 et son profileur, gpu, blink.user_timing...) analysé ensuite par
 // tools/mesure-menu-analyse.mjs. --profile : profil du navigateur gardé (joueur qui revient) ; sans : profil neuf.
-// Menu affiché : première image où la page du menu est à l'écran (phase « menu », #menu-principal visible) ; le décompte
-// des 30 s part de là (l'image 3D derrière lui peut arriver un peu après : firstImageAfterMenuMs).
+// --port : port du serveur imposé (avec --profile : même origine qu'au lancement précédent, localStorage compris).
+// Menu affiché : première image où la page du menu est à l'écran (phase « menu », #menu-principal visible : après
+// l'écran de chargement du lancement, voir menuCover dans simulator.js) ; le décompte des 30 s part de là (avant ce
+// chantier, l'image 3D derrière lui arrivait après : firstImageAfterMenuMs ; framesAtMenu : images 3D déjà dessinées
+// à l'affichage du menu ; cover : relevé de l'écran du lancement, esmeDebug.menuCover).
 // Chaque image longue porte « main » : plus long arrêt du fil principal de la page pendant elle (battement toutes les
 // ~4 ms) ; un trou d'image sans arrêt du fil principal vient d'ailleurs (présentation de la fenêtre, processus GPU : voir
 // tools/mesure-page-vide.mjs, même mesure sur une page WebGL vide).
@@ -17,7 +20,7 @@ import { resolve } from 'node:path';
 import { serve, open, gamePage, tracer, out } from './mesure-commun.mjs';
 
 const [copyArg, tag, ...rest] = process.argv.slice(2);
-if (!copyArg || !tag) throw new Error('usage : node tools/mesure-menu.mjs <copie> <étiquette> [--trace] [--seconds=30] [--profile=dossier] [--preset=bas]');
+if (!copyArg || !tag) throw new Error('usage : node tools/mesure-menu.mjs <copie> <étiquette> [--trace] [--seconds=30] [--profile=dossier] [--port=n] [--preset=bas]');
 const option = (name) => rest.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
 const TRACE = rest.includes('--trace');
 const SECONDS = Number(option('seconds') ?? 30);
@@ -28,7 +31,7 @@ const CATEGORIES = ['devtools.timeline', 'disabled-by-default-devtools.timeline'
     'disabled-by-default-v8.gc', 'blink.console', 'disabled-by-default-devtools.timeline.stack', 'media',
     ...(process.env.MESURE_GPU ? ['gpu.angle', 'disabled-by-default-gpu.service', 'disabled-by-default-gpu.decoder', 'disabled-by-default-gpu.device'] : [])];
 
-const server = await serve(copy);
+const server = await serve(copy, option('port') && Number(option('port')));
 const browser = await open(option('profile') && resolve(option('profile')));
 let result;
 try {
@@ -76,7 +79,9 @@ try {
         let gpu = '';
         try { const gl = window.esmeDebug.renderer.getContext(), d = gl.getExtension('WEBGL_debug_renderer_info'); gpu = d ? gl.getParameter(d.UNMASKED_RENDERER_WEBGL) : ''; } catch { /* */ }
         const freezes = window.esmeFreezes?.();
-        return { firstImage: m.firstImage, beat: m.beat, vis: m.vis, raf: m.raf, menuAt: m.menuAt, loadedAt: m.loadedAt, longTasks: m.longTasks, gpu,
+        const cover = window.esmeDebug.menuCover?.();
+        return { firstImage: m.firstImage, r0: m.r0, cover: cover && { reason: cover.reason, firstDraw: cover.firstDraw && Math.round(cover.firstDraw), end: cover.end && Math.round(cover.end), resets: cover.resets },
+            beat: m.beat, vis: m.vis, raf: m.raf, menuAt: m.menuAt, loadedAt: m.loadedAt, longTasks: m.longTasks, gpu,
             settings: JSON.parse(localStorage.getItem('esme-fs-reglages') ?? 'null')?.preset ?? 'défaut',
             programs: window.esmeDebug.renderer.info.programs.length, dpr: devicePixelRatio, errorList: freezes?.erreurs ?? [],
             heapMB: Math.round((performance.memory?.usedJSHeapSize ?? 0) / 1e6),
@@ -107,7 +112,7 @@ try {
     const intervals = raf.slice(1).map((x, i) => x[0] - raf[i][0]).sort((x, y) => x - y);
     result = {
         tag, copy, preset: PRESET ?? 'défaut', settings: raw.settings, gpu: raw.gpu, dpr: raw.dpr,
-        menuShownMs: Math.round(menuAt), firstImageMs: Math.round(raw.firstImage), firstImageAfterMenuMs: Math.round(raw.firstImage - menuAt),
+        menuShownMs: Math.round(menuAt), framesAtMenu: raw.r0, cover: raw.cover, firstImageMs: Math.round(raw.firstImage), firstImageAfterMenuMs: Math.round(raw.firstImage - menuAt),
         loadedMs: raw.loadedAt ? Math.round(raw.loadedAt) : null, loadAfterMenuMs: raw.loadedAt ? Math.round(raw.loadedAt - menuAt) : null,
         vis: raw.vis, rafFrames: raf.length, medianFrameMs: +(intervals[intervals.length >> 1] ?? 0).toFixed(1),
         over50: long.length, worst: Math.max(0, ...long.map((l) => l.ms)), long,

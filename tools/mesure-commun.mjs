@@ -49,13 +49,14 @@ export async function ezTree() {
     return readFileSync(file);
 }
 
-async function freePort() {
+export async function freePort() {
     return new Promise((done) => { const s = createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => done(p)); }); });
 }
 
-// Serveur de la copie mesurée -> { url, close }
-export async function serve(copy) {
-    const port = await freePort();
+// Serveur de la copie mesurée -> { url, close }. port : imposé (joueur qui revient : même origine d'un lancement à
+// l'autre, sinon son localStorage, propre à chaque port, repart vide) ; sans : port libre
+export async function serve(copy, port) {
+    port ??= await freePort();
     const server = spawn(process.execPath, [resolve(copy, 'tests/e2e/server.js')], { env: { ...process.env, PORT: String(port) }, stdio: 'ignore' });
     for (let i = 0; i < 100; i++) {
         const ok = await fetch(`http://localhost:${port}/package.json`).then((r) => r.ok, () => false);

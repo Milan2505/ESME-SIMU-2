@@ -2131,6 +2131,17 @@ html.tablette #chargement {
 #chargement[hidden] {
   display: none;
 }
+/* Lancement (avant le menu principal, voir menuCover dans simulator.js) : titre et étape seulement */
+/* (joueur qui revient : écran du lancement jamais affiché, voir index.html) */
+html.menu-vu #chargement.demarrage {
+  display: none;
+}
+#chargement.demarrage #chargement-barre,
+#chargement.demarrage #chargement-detail,
+#chargement.demarrage #chargement-etapes,
+#chargement.demarrage #chargement-erreur {
+  display: none;
+}
 #chargement p {
   text-indent: 0;   /* (retrait des paragraphes de la page) */
 }

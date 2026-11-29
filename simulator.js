@@ -260,8 +260,10 @@ view.addEventListener('webglcontextlost', (event) => {
     memoryContextLost();
     closeContextInfo();   // (message d'un rechargement précédent encore affiché : remplacé par le bandeau de perte)
     document.getElementById('contexte-perdu').hidden = false;
-    // Pas revenue d'elle-même en 4 s : rechargement automatique, retour dans la partie (voir recoverFromFreeze)
-    setTimeout(() => { if (renderer.getContext().isContextLost()) recoverFromFreeze('carte graphique perdue'); }, 4000);
+    // Pas revenue d'elle-même en 4 s : rechargement automatique, retour dans la partie (voir recoverFromFreeze). Mode
+    // test : 30 s, comme FREEZE_STALL sous la charge des tests en parallèle (WebGL logiciel) ; le test qui perd le
+    // contexte puis le rend mettait parfois plus de 4 s en temps réel entre les deux (rechargement noté à tort)
+    setTimeout(() => { if (renderer.getContext().isContextLost()) recoverFromFreeze('carte graphique perdue'); }, TEST_MODE ? 30000 : 4000);
 });
 view.addEventListener('webglcontextrestored', () => {
     document.getElementById('contexte-perdu').hidden = true;
@@ -1752,6 +1754,33 @@ let choosingSpawn = false;
 let inHangar = false;
 // Menu principal affiché (voir openMainMenu)
 let inMenu = false;
+// Lancement : l'écran de chargement (index.html, #chargement, classe « demarrage ») couvre le menu principal jusqu'à ce
+// que ses premières images soient là : première image 3D dessinée (elle attend la compilation de ce qui est déjà dans la
+// scène, voir holdUncompiled), plus rien en préparation (warmUp), puis MENU_COVER_STEADY ms d'images d'affilée sans trou
+// de plus de MENU_COVER_GAP ms. Avant, le menu s'affichait tout de suite sur une page sans fond 3D (il arrivait ~1,3 s
+// plus tard), et à la première visite une image de 170 à 350 ms le figeait juste après (Chromium compile ses programmes
+// de dessin des canvas ; relevé du 29/11/2026, voir tools/mesure-menu.mjs) : les deux se passent maintenant derrière
+// l'écran. Filet : le menu s'affiche au plus tard MENU_COVER_MAX ms après le lancement, prêt ou non (jamais bloqué).
+// Mode test (rendu logiciel : toutes les images dépassent 50 ms) : première image et préparation finie seulement.
+// Relevé : esmeDebug.menuCover (pour les mesures de tools/mesure-menu.mjs).
+// Première visite seulement : le joueur qui revient (caches des shaders chauds) n'avait aucune saccade, et l'écran le
+// faisait attendre 4,5 s au lieu de 0,55 s. Marqueur localStorage MENU_SEEN_KEY posé à la fin « prêt » ; présent,
+// index.html cache l'écran avant même sa première image (html.menu-vu) et le menu s'affiche tout de suite (fond 3D
+// ensuite, comme avant). Mode test : chaque contexte de navigateur part d'un profil neuf (couvert) ; page rechargée
+// après une première visite : non couverte.
+// Mesure du 29/11/2026 (tools/mesure-menu-serie.mjs, RTX 5070 Ti, 3 lancements par mode, 30 s après le menu) : première
+// visite, avant 1 image de 104 à 355 ms par lancement, après aucune image de plus de 50 ms, menu à 4,9-5,0 s avec son
+// fond 3D (au lieu de 0,6-0,8 s sans lui) ; joueur qui revient : menu à 0,53-0,54 s comme avant (0,53-0,58 s)
+const MENU_SEEN_KEY = 'esme-menu-vu';
+const MENU_COVER_MAX = 8000;      // ms après le lancement du simulateur
+const MENU_COVER_STEADY = TEST_MODE ? 0 : 400;        // ms d'images régulières avant d'afficher le menu
+const MENU_COVER_GAP = TEST_MODE ? Infinity : 50;     // ms : plus long écart toléré entre deux images pendant ce temps
+const MENU_COVER_FRAMES = 3;      // images au moins dans ce temps
+// (écran du lancement affiché par index.html : première visite ; caché, ou devenu celui de la partie : rien à couvrir)
+const menuCoverScreen = document.getElementById('chargement');
+const menuCover = { active: !menuCoverScreen.hidden && menuCoverScreen.classList.contains('demarrage'), since: performance.now(),
+    firstDraw: null, steadySince: null, frames: 0, last: null, resets: 0, end: null, reason: null };
+if (menuCover.active) setTimeout(() => endMenuCover('délai maximal'), MENU_COVER_MAX);
 // Caméra du choix du départ : point visé, cap (0 : caméra au sud, regard vers le nord), hauteur angulaire, distance.
 // goal : vers où elle glisse (vues préréglées, souris)
 const SPAWN_VIEWS = {
@@ -2915,8 +2944,8 @@ try {
 if (resumeState && !(Date.now() - resumeState.le < 5 * 60000)) resumeState = null;   // (vieux de plus de 5 min : ignoré)
 function resumeAfterUpdate() {
     const saved = resumeState;
-    // (écran de chargement déjà affiché par index.html au changement de carte ; ouvert pour de bon par enterGame)
-    document.getElementById('chargement').hidden = !saved?.volLibre;
+    // (écran de chargement affiché par index.html dès le lancement : il couvre le menu jusqu'à ses premières images, voir
+    // menuCover ; au changement de carte en vol libre, ouvert pour de bon par enterGame)
     // Carte changée au choix du départ (vol libre en solo) : retour au choix du départ, sur la nouvelle carte
     // (une fois tout le script exécuté : appelé pendant le chargement, enterGame utilisait des variables déclarées plus
     // loin (worldWarm) et plantait, la page restait au menu sur la nouvelle carte)
@@ -3973,6 +4002,8 @@ document.getElementById('quitter-partie').addEventListener('click', (event) => {
     openMainMenu();
 });
 openMainMenu();
+// (lancement : menu couvert par l'écran de chargement, ni clic ni touche jusqu'à son affichage, voir menuCover)
+if (menuCover.active) mainMenu.inert = true;
 multiplayer.addEventListener('players', () => {
     const names = multiplayer.code ? [`${multiplayer.name} (vous)`, ...[...multiplayer.players.values()].map((p) => p.name)] : [];
     multiJoueurs.replaceChildren(...names.map((name) => {
@@ -5777,7 +5808,7 @@ if (previousFreeze?.partie && previousFreeze.score) {
 }
 // Accès de diagnostic depuis la console (F12) : scène, moteur de rendu, caméra
 // (armes, dégâts et cibles : créés plus bas dans le fichier, lus seulement à l'usage)
-window.esmeDebug = { scene, renderer, camera, controls, multiplayer, airport, terrain, menuWarm: () => warmLog.slice(),
+window.esmeDebug = { scene, renderer, camera, controls, multiplayer, airport, terrain, menuWarm: () => warmLog.slice(), menuCover: () => ({ ...menuCover }),
     get weapons() { return weapons; }, get damage() { return damage; }, cibles: () => lastCombatTargets.map((t) => t.name) };
 // Journal des sessions (voir Journal.js) : session précédente (sa fin : propre, rechargement, arrêt brutal), session
 // en cours, mémoire de l'instant par poste (Mo, voir MemoryInventory.js) et postes au-dessus du budget iPhone
@@ -5796,7 +5827,7 @@ window.esmeJournal = () => {
 
 // Où en est le jeu : 'chargement', 'menu', 'carte', 'aerodrome', 'hangar', 'depart', 'vol', 'rejeu' ou 'crash'
 function gamePhase() {
-    if (loadingScreen.active) return 'chargement';
+    if (loadingScreen.active || menuCover.active) return 'chargement';
     if (inMenu && !mainMenu.hidden) return 'menu';
     if (!mapChoicePanel.hidden) return 'carte';
     if (!airportPanel.hidden) return 'aerodrome';
@@ -6281,6 +6312,45 @@ function holdUncompiled() {
     }
     return Boolean(firstMenuMeshes?.size);
 }
+// Écran de chargement du lancement (voir menuCover) : vérifié à chaque image (time : instant de l'image, comme
+// requestAnimationFrame)
+function watchMenuCover(time) {
+    const c = menuCover;
+    if (loadingScreen.active || !inMenu) {
+        endMenuCover(loadingScreen.active ? 'partie lancée' : 'menu quitté');
+        return;
+    }
+    const gap = c.last === null ? 0 : time - c.last;
+    c.last = time;
+    if (c.firstDraw === null) return;
+    // (préparation en cours, ou image trop longue : on recommence à compter)
+    if (gap > MENU_COVER_GAP || toCompile.length || warmBatches.length || firstMenuMeshes?.size) {
+        if (c.steadySince !== null) c.resets++;
+        c.steadySince = null;
+        c.frames = 0;
+        return;
+    }
+    c.steadySince ??= time;
+    c.frames++;
+    if (c.frames >= MENU_COVER_FRAMES && time - c.steadySince >= MENU_COVER_STEADY) endMenuCover('prêt');
+}
+function endMenuCover(reason) {
+    if (!menuCover.active) return;
+    menuCover.active = false;
+    menuCover.end = performance.now();
+    menuCover.reason = reason;
+    // (menu prêt une fois : les lancements suivants l'affichent tout de suite, voir MENU_SEEN_KEY)
+    if (reason === 'prêt') {
+        try { localStorage.setItem(MENU_SEEN_KEY, '1'); } catch { /* stockage indisponible : écran à chaque lancement */ }
+    }
+    const screen = document.getElementById('chargement');
+    screen.classList.remove('demarrage');
+    mainMenu.inert = false;
+    // (partie lancée entre-temps : l'écran sert maintenant à son chargement, voir LoadingScreen.open)
+    if (!loadingScreen.active) screen.hidden = true;
+    if (inMenu && !mainMenu.hidden && !document.activeElement?.closest?.('dialog[open]')) document.getElementById('mp-vol-libre').focus();
+}
+
 // Préparation de ce qui est retenu, par tranches entre les images (voir FrameBudget) : programmes lancés, puis, une fois
 // compilés tous ceux des lots déjà là (les lots arrivés entre-temps attendent le tour suivant ; au plus 8 s : un shader
 // en erreur ne garde rien caché pour toujours), leur premier usage ; textures envoyées (décodées d'abord hors du fil
@@ -7645,6 +7715,7 @@ function sendNetworkState() {
 
 function drawFrame(time) {
     lastLoopAt = performance.now();   // (filet de sécurité : la boucle tourne, voir watchFreeze)
+    if (menuCover.active) watchMenuCover(time);
     // Écran de chargement : rien n'est dessiné derrière lui (sauf les images du préchauffage, voir warmUpWorld) ; toute
     // la puissance va au chargement
     if (loadingScreen.active) return;
@@ -7867,7 +7938,10 @@ function drawFrame(time) {
     // non dessinée (dessin suspendu par une compilation de shaders, fréquente juste après un départ), l'écran restait
     // noir plusieurs secondes, le temps de la compilation (F-15 sur porte-avions surtout : le plus lourd)
     graphics.adaptResolution(drawing);
-    if (drawing && !holdUncompiled()) graphics.render();
+    if (drawing && !holdUncompiled()) {
+        graphics.render();
+        if (menuCover.active && inMenu) menuCover.firstDraw ??= performance.now();
+    }
     lap('rendu');
     freezeFrameEnd();
     updatePerf(performance.now() - frameStart);

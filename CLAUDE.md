@@ -124,7 +124,10 @@ Travail par image évité sans changer l'image : au choix de la carte, sous la v
 sons, décor reprennent quand elle s'efface) ; avion caché sans feu allumé, seule sa propre matrice est recalculée ; DOM
 écrit seulement quand la valeur change (`setHidden`, `setText`). Plafonniers des hangars rangés hors du groupe de leur
 aérodrome (`AirportNetwork.build`) : nombre de lumières constant, pas de seconde variante des shaders.
-Menu principal sans image de plus de 50 ms (29/11/2026, profil du navigateur déjà servi ; mesure : `tools/mesure-menu.mjs`) :
+Menu principal sans image de plus de 50 ms (29/11/2026, première visite comprise ; mesure : `tools/mesure-menu.mjs`,
+`tools/mesure-menu-serie.mjs`) : à la première visite seulement (marqueur localStorage `esme-menu-vu`), l'écran de chargement
+couvre le menu jusqu'à ses premières images 3D et la fin de leur préparation (`menuCover` dans simulator.js, 8 s au plus ;
+test « lancement » de `tests/e2e/vol.spec.js`) ;
 tout ce qui se charge derrière lui passe par tranches entre les images (`FrameBudget.js` ; décodages d'images et de sons
 lancés un par image : `oneByFrame`) ; un objet qui arrive dans la scène est retenu (calque caché) tant que ses
 programmes (passe d'ombre comprise : `compileShadows`) ne sont pas compilés et utilisés une fois hors du dessin, et ses

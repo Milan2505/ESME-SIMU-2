@@ -90,3 +90,59 @@ for (const { carte, avion, modele } of SCENARIOS) {
         await testInfo.attach(`vol-${carte}-${avion}`, { path: capture, contentType: 'image/png' });
     });
 }
+
+// Lancement, première visite (profil neuf) : l'écran de chargement couvre le menu principal dès la première image de la
+// page, jusqu'à ce que le fond 3D du menu soit dessiné et sa préparation finie (menuCover dans simulator.js) ; ensuite il
+// disparaît, le menu répond, et le marqueur « esme-menu-vu » est posé. Joueur qui revient (même profil, page rechargée) :
+// pas d'écran, menu tout de suite, comme avant ce chantier
+test('lancement : écran de chargement jusqu\'aux premières images du menu, première visite seulement', async ({ page }) => {
+    await page.route('**/*', (route) => (new URL(route.request().url()).hostname === 'localhost' ? route.continue() : route.abort()));
+    // Relevé à chaque image : écran du lancement à la première image, puis images 3D déjà dessinées quand il disparaît
+    await page.addInitScript(() => {
+        const r = window.__cover = { first: null, shownAt: null };
+        const loop = () => {
+            const screen = document.getElementById('chargement');
+            if (screen) {
+                // (affiché à l'écran : ni caché ni masqué par la feuille de style, voir html.menu-vu)
+                r.first ??= getComputedStyle(screen).display !== 'none' && screen.classList.contains('demarrage');
+                if (r.shownAt === null && screen.hidden && window.esmeDebug) r.shownAt = window.esmeDebug.renderer.info.render.frame;
+            }
+            if (r.shownAt === null) requestAnimationFrame(loop);
+        };
+        requestAnimationFrame(loop);
+    });
+    const started = async () => {
+        await waitStarted(page);
+        // (relevé de l'image où l'écran a disparu : celle d'après le retrait, pas encore passée au premier coup d'œil)
+        await page.waitForFunction(() => window.__cover.shownAt !== null, null, { timeout: LOADING, polling: 100 });
+        return page.evaluate(() => ({ ...window.esmeDebug.menuCover(), ...window.__cover, seen: localStorage.getItem('esme-menu-vu'),
+            inert: document.getElementById('menu-principal').inert, hidden: document.getElementById('chargement').hidden }));
+    };
+
+    // Première visite
+    await page.goto('/?test=1');
+    const cover = await started();
+    expect(cover.first, 'écran de chargement affiché dès la première image').toBe(true);
+    expect(cover.active).toBe(false);
+    expect(cover.hidden, 'écran du lancement retiré au menu').toBe(true);
+    expect(cover.inert, 'menu principal utilisable').toBe(false);
+    expect(['prêt', 'délai maximal']).toContain(cover.reason);
+    // (délai maximal : filet seulement, jamais atteint d'ordinaire ; le menu s'affiche alors, prêt ou non)
+    if (cover.reason === 'prêt') {
+        expect(cover.firstDraw, 'fond 3D du menu dessiné avant son affichage').not.toBeNull();
+        expect(cover.shownAt, 'images 3D dessinées sous l\'écran').toBeGreaterThanOrEqual(1);
+        expect(cover.seen, 'marqueur de la première visite posé').toBe('1');
+    }
+    await expect(page.locator('#mp-vol-libre')).toBeFocused();
+
+    // Joueur qui revient : marqueur présent (posé d'office si la première visite a fini au délai maximal)
+    await page.evaluate(() => localStorage.setItem('esme-menu-vu', '1'));
+    await page.reload();
+    const back = await started();
+    expect(back.first, 'pas d\'écran du lancement').toBe(false);
+    expect(back.active).toBe(false);
+    expect(back.reason, 'menu jamais couvert').toBeNull();
+    expect(back.hidden).toBe(true);
+    expect(back.inert, 'menu principal utilisable').toBe(false);
+    await expect(page.locator('#menu-principal')).toBeVisible();
+});

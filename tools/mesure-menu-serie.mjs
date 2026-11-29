@@ -10,7 +10,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { ROOT, out, OUT } from './mesure-commun.mjs';
+import { ROOT, out, OUT, freePort } from './mesure-commun.mjs';
 
 const args = process.argv.slice(2);
 const option = (name) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
@@ -23,7 +23,7 @@ function table(prefix = 'S-') {
         const main = r.long.filter((l) => l.main >= 40), other = r.long.filter((l) => l.main < 40);
         rows.push({
             lancement: f.slice(prefix.length, -5), '>50 ms': r.long.length, 'fil bloqué': main.length, 'fil libre': other.length,
-            'pire (ms)': r.worst, 'pire fil bloqué': Math.max(0, ...main.map((l) => l.ms)), 'menu (ms)': r.menuShownMs,
+            'pire (ms)': r.worst, 'pire fil bloqué': Math.max(0, ...main.map((l) => l.ms)), 'menu (ms)': r.menuShownMs, 'images 3D au menu': r.framesAtMenu ?? '-',
             '1re image 3D (+ms)': r.firstImageAfterMenuMs, 'chargé (ms)': r.loadedMs, erreurs: r.errorList.length + r.pageErrors.length,
             détail: r.long.map((l) => `${l.at}:${l.ms}/${l.main}`).join(' '),
         });
@@ -45,7 +45,9 @@ const copies = args.filter((a) => !a.startsWith('--')).map((a) => {
     mkdirSync(dir, { recursive: true });
     const archive = out('copies', `${name}.tar`);
     execFileSync('git', ['-C', ROOT, 'archive', '--format=tar', '-o', archive, ref]);
-    execFileSync('tar', ['-xf', archive.replace(/\\/g, '/'), '-C', dir.replace(/\\/g, '/')], { shell: false });
+    // (Windows : tar du système ; celui de Git Bash, premier dans le PATH sous bash, prend « C: » pour un hôte distant)
+    const tar = process.platform === 'win32' ? resolve(process.env.SystemRoot ?? 'C:/Windows', 'System32/tar.exe') : 'tar';
+    execFileSync(tar, ['-xf', archive.replace(/\\/g, '/'), '-C', dir.replace(/\\/g, '/')], { shell: false });
     rmSync(archive);
     symlinkSync(resolve(ROOT, 'node_modules'), resolve(dir, 'node_modules'), 'junction');
     return { name, dir };
@@ -60,19 +62,21 @@ const node = (script, ...rest) => {
     }
 };
 for (const mode of modes) {
-    const profiles = {};
+    const profiles = {}, ports = {};
     if (mode === 'chaud') {
         for (const c of copies) {
+            // (même port à chaque lancement : même origine, donc même localStorage, comme un joueur qui revient)
+            ports[c.name] = await freePort();
             profiles[c.name] = out('profils', c.name);
             rmSync(profiles[c.name], { recursive: true, force: true });
-            console.log('profil servi une fois :', c.name, node('mesure-menu.mjs', c.dir, `amorce-${c.name}`, '--seconds=20', `--profile=${profiles[c.name]}`).slice(0, 120));
+            console.log('profil servi une fois :', c.name, node('mesure-menu.mjs', c.dir, `amorce-${c.name}`, '--seconds=20', `--profile=${profiles[c.name]}`, `--port=${ports[c.name]}`).slice(0, 120));
         }
     }
     for (let i = 1; i <= runs; i++) {
         for (const c of copies) {
             const tag = `S-${c.name}-${mode}-${i}`;
             const line = node('mesure-menu.mjs', c.dir, tag, ...(args.includes('--trace') ? ['--trace'] : []),
-                ...(profiles[c.name] ? [`--profile=${profiles[c.name]}`] : []));
+                ...(profiles[c.name] ? [`--profile=${profiles[c.name]}`, `--port=${ports[c.name]}`] : []));
             console.log(tag, line.slice(0, 400));
         }
     }

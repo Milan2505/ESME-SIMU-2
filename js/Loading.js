@@ -208,6 +208,9 @@ class LoadingScreen {
         this.active = true;
         this._skipFailures = false;
         this._shown = 0;
+        // (écran du lancement encore affiché, voir menuCover dans simulator.js : il devient celui de la partie)
+        this.element.classList.remove('demarrage');
+        this.element.querySelector('#chargement-titre').textContent = 'Préparation du vol';
         this.element.hidden = false;
         this._render();
         try {
