@@ -29,6 +29,54 @@ const AID_CROSSWIND = [ 2, 3 ];     // aide « correction de dérive » : direct
 const AID_RUDDER = 1;              // aide « palonnier automatique » : direction par unité d'ailerons (Cnδa / Cnδr ~ 0,8, plus le lacet dû au roulis)
 const MAX_RATE = 8;                // rad/s : borne de sécurité des vitesses de rotation (vrille comprise)
 
+// Décrochage (26/11/2026). Sources : POH 172P (édition 1980 lue par l'OCR de ManualsLib ; scan D1251-13 non relu)
+// p. 4-17 « The stall characteristics are conventional and aural warning
+// is provided by a stall warning horn which sounds between 5 and 10 knots above the stall in all configurations » ; fig.
+// 5-3 note 1 « Altitude loss during a stall recovery may be as much as 230 feet » ; FAA Airplane Flying Handbook
+// FAA-H-8083-3C ch. 5 (AFH) : p. 5-12 « an uncommanded nose down pitch », p. 5-14 l'emplanture décroche d'abord (vrillage),
+// p. 5-15 indices plus faibles moteur réduit, p. 5-18 décrochage secondaire, p. 5-19 aile qui tombe en vol décoordonné ;
+// 14 CFR 23.201(d) (texte ancien) : roulis et lacet tenus à 15° au plus aux commandes ; JSBSim c172p (forme du sommet de
+// CLwbh, hystérésis). Aucune source chiffrée trouvée pour le buffet, l'abattée en degrés ou l'hystérésis de l'avion
+// complet : ces valeurs sont des choix du jeu, marqués « non relu ».
+const STALL = {
+	// Sommet de la courbe de portance arrondi (forme de CLwbh du c172p : 1,44 à 0,26 rad, 1,47 à 0,28, 1,43 à 0,30) : la
+	// pente passe de clAlpha à 0 sur 1,5°, CLmax 0,2° au-dessus de l'incidence de décrochage du modèle simplifié, 3 % plus
+	// bas que sa pointe (vitesses de décrochage du POH toujours dans leur tolérance, tests/perf-c172.test.js)
+	round: MathUtils.degToRad( 1.5 ),
+	peakShift: MathUtils.degToRad( 0.2 ),
+	attachedSlope: - 2,            // au-delà du sommet, aile encore attachée : CL qui baisse (c172p : 1,47 -> 1,43 en 0,02 rad)
+	// Aile décollée : portance ramenée à stallLift (80 %) du CLmax, puis -1 par radian (avant : -2,5, chute plus brutale ;
+	// le c172p garde ~0,9 entre 0,26 et 0,30 rad) ; non relu
+	separatedSlope: - 1,
+	// Écoulement de chaque demi-aile (incidence locale) : décollement de 0 à 100 % de 1° sous le CLmax à 0,5° au-dessus ;
+	// recollement complet seulement 3,5° sous le CLmax (commence 2° sous). Hystérésis ~3° à mi-course, entre la soufflerie
+	// (NACA 0021 à Re 5,9×10⁶ : 1,75°, Brunner et al., Exp. Fluids 62:178, 2021, §5.5) et le c172p (17° -> 8,6° :
+	// 8,4°) ; valeur non relue pour le 172
+	separate: [ MathUtils.degToRad( - 1 ), MathUtils.degToRad( 0.5 ) ],
+	reattach: [ MathUtils.degToRad( - 3.5 ), MathUtils.degToRad( - 2 ) ],
+	separateTime: 0.15,            // s : établissement du décollement (non relu)
+	reattachTime: 0.3,             // s : recollement, plus lent (non relu)
+	// Alarme : CL au-delà de CLmax / 1,315, soit 1,15 fois la vitesse de décrochage de la configuration. Mesuré à 1 kt/s
+	// (tests/decrochage-realiste.test.js) : 7,3 à 8,6 kt avant le décrochage moteur réduit, 5,8 à 9,4 kt avec puissance,
+	// volets 0 à 30°, dans la plage du POH p. 4-17 ; la palette du vrai avion suit l'incidence locale, le seuil dépend
+	// donc des volets. (Avant : 4° sous le décrochage, 4,2 kt seulement volets 30°)
+	warnLift: 1.315,
+	// Buffet (vibrations avant le décrochage, AFH p. 5-12) : de 0, 3° sous le CLmax, à 1 au CLmax et aile décollée ;
+	// moins fort moteur réduit (AFH p. 5-15 : sens seul ; valeurs non sourcées)
+	buffetStart: MathUtils.degToRad( 3 ),
+	buffetIdle: 0.6,
+	// Abattée : moment piqueur de l'aile décollée (moins de déflexion sur l'empennage, centre de poussée qui recule),
+	// × part décollée. Sans lui, la profondeur à fond (28°, sans limite d'effort à cette vitesse) emmenait l'incidence
+	// à 36°, nez à +27°, puis le nez tombait de 47° à la sortie. Ordre de grandeur estimé (non relu) ; s'efface quand
+	// l'avion lace vite (r de 0,3 à 1 rad/s : vrille, gouvernée par les tables du c172p)
+	breakMoment: 0.25,
+	breakFade: [ 0.3, 1 ],
+	// (Pas de roulis propre aux demi-ailes inégalement décollées : essayé le 26/11/2026, il amplifiait la moindre vitesse de
+	// roulis au décrochage moteur réduit, ailerons au neutre : 10°/s à la rupture -> 84° d'inclinaison en 3,5 s, contre
+	// 8° avant. Le roulis de l'aile décrochée vient des tables c172p, ClbStall et ClrStall, comme dans JSBSim ;
+	// tests/decrochage-realiste.test.js, « petite vitesse de roulis à la rupture »)
+};
+
 const _right = new Vector3();
 const _up = new Vector3();
 const _forward = new Vector3();
@@ -83,7 +131,85 @@ class RigidBodyModel extends FlightModel {
 		this._impact = 0;                 // vitesse d'arrivée au sol pendant le contact en cours (m/s)
 		this.pitchAttitude = 0;           // assiette (rad), inclinaison (rad, + = à gauche)
 		this.bankAngle = 0;
+		// Décrochage : part décollée de chaque demi-aile [gauche, droite] (0 attachée -> 1 décrochée), vibrations (buffet,
+		// 0 -> 1 : son et tremblement en cabine), avertisseur
+		this.separation = [ 0, 0 ];
+		this.buffet = 0;
+		this.stallWarning = false;
 		this._calibrateTrim();
+	}
+
+	// Incidence du CLmax (rad) : sommet arrondi, 0,2° au-dessus de celle du modèle simplifié (voir STALL)
+	stallAlpha() {
+		return super.stallAlpha() + STALL.peakShift;
+	}
+
+	// Avertisseur (POH p. 4-17) : incidence où CL = CLmax / warnLift (partie droite de la courbe), plus faible volets sortis
+	warningAlpha() {
+		const A = this.aircraft;
+		const base = A.cl0 + A.flapLift * this.flaps;
+		return ( this._attachedLift( this.stallAlpha() ) / STALL.warnLift - base ) / A.clAlpha;
+	}
+
+	nearStall() {
+		return ! this.onGround && ! this.crashed && this.stallWarning;
+	}
+
+	// Avertisseur et buffet : incidence de l'avion (avertisseur), plus forte incidence locale des demi-ailes (buffet), part
+	// décollée la plus forte (0 -> 1), puissance (0 -> 1). À chaque pas de la physique, et au rejeu du carnet de vols
+	// (simulator.js, applySample : incidence et décrochage enregistrés, le modèle ne calcule pas)
+	stallCues( alpha, alphaLocal = alpha, separated = this.stalled ? 1 : 0, power = 0 ) {
+		const stallAlpha = this.stallAlpha();
+		// Avertisseur : de l'incidence de warningAlpha jusqu'au recollement (23.207(c) : « must continue until the stall
+		// occurs » ; DOT/FAA/TC-21/12 : jusqu'au retour sous l'incidence de début de l'alarme)
+		this.stallWarning = ! this.onGround && ( alpha > this.warningAlpha() || separated > 0.05 );
+		// Buffet : monte de buffetStart sous le CLmax jusqu'au CLmax, reste aile décollée ; plus fort avec la puissance
+		const level = Math.max( MathUtils.smoothstep( alphaLocal, stallAlpha - STALL.buffetStart, stallAlpha ), separated );
+		this.buffet = this.onGround ? 0 : level * ( STALL.buffetIdle + ( 1 - STALL.buffetIdle ) * power );
+	}
+
+	// Portance de l'aile attachée : droite, sommet arrondi sur STALL.round (pente de clAlpha à 0), puis légère baisse
+	_attachedLift( alpha ) {
+		const A = this.aircraft;
+		const base = A.cl0 + A.flapLift * this.flaps;
+		const peakAlpha = this.stallAlpha(), start = peakAlpha - STALL.round;
+		if ( alpha <= start ) return Math.max( - 1, base + A.clAlpha * alpha );
+		const x = Math.min( alpha, peakAlpha ) - start;
+		const top = base + A.clAlpha * ( start + x - x * x / ( 2 * STALL.round ) );
+		return alpha <= peakAlpha ? top : top + STALL.attachedSlope * ( alpha - peakAlpha );
+	}
+
+	// Coefficient de portance selon l'incidence et la part décollée (0 -> 1 ; true : décrochée) : mélange de la branche
+	// attachée et de la branche décrochée (portance ramenée à stallLift du maximum, puis qui baisse : celle du modèle
+	// simplifié). La branche décrochée est sous la branche attachée à toute incidence : c'est l'hystérésis
+	_liftCoefficient( alpha, stalled = false ) {
+		const A = this.aircraft;
+		const attached = this._attachedLift( alpha );
+		const share = stalled === true ? 1 : ( stalled || 0 );
+		if ( share <= 0 ) return attached;
+		const peakAlpha = this.stallAlpha(), peak = this._attachedLift( peakAlpha );
+		const separated = Math.min( attached, Math.max( peak * 0.45, peak * A.stallLift + STALL.separatedSlope * Math.max( 0, alpha - peakAlpha ) ) );
+		return attached + ( separated - attached ) * share;
+	}
+
+	// Part décollée d'une demi-aile au pas suivant : opérateur à hystérésis (bornée entre ce qu'impose le décollement à
+	// cette incidence et ce que permet le recollement ; entre les deux, elle ne change pas), puis établissement en
+	// separateTime / reattachTime. Au pas fixe de la physique : même résultat à toute cadence d'images
+	_separationStep( share, alpha, peakAlpha, dt ) {
+		const low = MathUtils.smoothstep( alpha, peakAlpha + STALL.separate[ 0 ], peakAlpha + STALL.separate[ 1 ] );
+		const high = MathUtils.smoothstep( alpha, peakAlpha + STALL.reattach[ 0 ], peakAlpha + STALL.reattach[ 1 ] );
+		const target = MathUtils.clamp( share, low, high );
+		const time = target > share ? STALL.separateTime : STALL.reattachTime;
+		const next = share + ( target - share ) * Math.min( 1, dt / time );
+		return next < 1e-4 ? 0 : next;   // (recollée : exactement 0, buffet nul en vol normal)
+	}
+
+	_resetStall() {
+		this.stalled = false;
+		this._stallBreak = 0;
+		this.separation[ 0 ] = this.separation[ 1 ] = 0;
+		this.buffet = 0;
+		this.stallWarning = false;
 	}
 
 	// Trim : braquage de profondeur équivalent au tab, réglé pour que, manche lâché, l'avion tienne les mêmes vitesses que
@@ -140,10 +266,12 @@ class RigidBodyModel extends FlightModel {
 		this._sinceLiftoff = onGround ? Infinity : 0;   // départ en vol : comme après un envol (aides)
 		this._impact = 0;
 		for ( const w of this.wheels ) Object.assign( w, { load: 0, contact: false, compression: 0 } );
+		this._resetStall();
 	}
 
 	placeOnGround() {
 		super.placeOnGround();
+		this._resetStall();
 		this._angularVelocity.set( 0, 0, 0 );
 		this._airborneTime = 0;
 		this._sinceLiftoff = Infinity;
@@ -269,18 +397,28 @@ class RigidBodyModel extends FlightModel {
 		const { yaw } = this._commands( alpha, q, beta, r, 0.5 * rho * V * V );
 		const { elevator: de, aileron: da, rudder: dr } = this.surfaces;
 
-		// Décrochage : incidence de décrochage de l'aile (volets compris), aile qui tombe ; tables du fichier JSBSim
-		// indexées sur une incidence alignée sur ce décrochage (αJ)
+		// Décrochage, demi-aile par demi-aile (voir STALL) : incidence locale (l'aile qui descend en roulis voit plus
+		// d'incidence ; bras de levier yWing tel que la différence de portance des deux demi-ailes attachées redonne
+		// l'amortissement en roulis Clp), part décollée à hystérésis. Plus d'aile qui tombe au hasard (avant le 26/11/2026 :
+		// côté tiré à chaque décrochage, jusqu'à 20° d'inclinaison en vol coordonné) : une aile ne tombe que si l'avion
+		// roule, dérape ou lace (tables c172p ClbStall, ClrStall ci-dessous ; AFH p. 5-19). Tables du fichier JSBSim
+		// indexées sur une incidence alignée sur le CLmax (αJ)
 		const stallAlpha = this.stallAlpha();
-		if ( ! this.stalled && alpha > stallAlpha && ! this.onGround ) {
-			this.stalled = true;
-			this._stallBreak = A.stallBreakTime + A.stallBreakDelay;
-			const left = MathUtils.clamp( 0.5 + 0.35 * power + 4 * beta, 0.1, 0.9 );
-			this._wingDrop = ( this.random() < left ? 1 : - 1 ) * ( 0.5 + 0.5 * this.random() );
-		} else if ( this.stalled && ( alpha < stallAlpha - A.stallRecovery || this.onGround ) ) {
-			this.stalled = false;
+		const yWing = b * Math.sqrt( - D.Clp / ( 2 * A.clAlpha ) );
+		const rollAlpha = V > 1 ? Math.atan( p * yWing / V ) : 0;
+		const alphaL = alpha - rollAlpha, alphaR = alpha + rollAlpha;
+		const sep = this.separation;
+		if ( this.onGround ) {
+			sep[ 0 ] = sep[ 1 ] = 0;
+		} else {
+			sep[ 0 ] = this._separationStep( sep[ 0 ], alphaL, stallAlpha, dt );
+			sep[ 1 ] = this._separationStep( sep[ 1 ], alphaR, stallAlpha, dt );
 		}
-		this._stallBreak = Math.max( 0, this._stallBreak - dt );
+		const sepMax = Math.max( sep[ 0 ], sep[ 1 ] ), sepMean = ( sep[ 0 ] + sep[ 1 ] ) / 2;
+		// Aile décrochée : une demi-aile décollée à 30 % ; elle ne l'est plus qu'une fois les deux recollées à 80 %
+		if ( ! this.stalled && sepMax > 0.3 && ! this.onGround ) this.stalled = true;
+		else if ( this.stalled && ( sepMax < 0.2 || this.onGround ) ) this.stalled = false;
+		this.stallCues( alpha, Math.max( alphaL, alphaR ), sepMax, power );
 		const alphaJ = alpha + D.stallJ - stallAlpha;
 		const alphaDeg = MathUtils.radToDeg( alpha + D.stallJ - this.aircraft.alphaStall );
 
@@ -291,8 +429,19 @@ class RigidBodyModel extends FlightModel {
 		this.groundEffect = 1 - groundEffect;
 
 		// Portance et traînée de l'aile : polaire de FlightModel, puis tables de l'aile décrochée aux grandes incidences
-		let clWing = this._liftCoefficient( alpha, this.stalled );
-		let cdWing = this._dragCoefficient( clWing, groundEffect );
+		// (chaque demi-aile à son incidence et à sa part décollée ; traînée de l'aile décrochée selon la part décollée)
+		const clL = this._liftCoefficient( alphaL, sep[ 0 ] ), clR = this._liftCoefficient( alphaR, sep[ 1 ] );
+		let clWing = ( clL + clR ) / 2;
+		// Traînée : forme, volets, etc. (polaire de FlightModel sans induite ni décrochage), plus, demi-aile par demi-aile,
+		// l'induite, l'aile décollée et, aux grandes incidences locales, la traînée de l'aile décrochée (CDpost) : en
+		// vrille, l'aile intérieure, très cabrée, freine (sans elle, la vrille accélérait jusqu'à 120 KIAS en 4 tours)
+		const cdBase = this._dragCoefficient( 0, groundEffect ) - ( this.stalled ? A.stallDrag : 0 );
+		const halfDrag = ( cl, share, a ) => {
+			const cd = A.inducedDrag * cl * cl * groundEffect + share * A.stallDrag;
+			const local = Math.min( Math.abs( a ), Math.PI - Math.abs( a ) );
+			return local > 0.3 ? Math.max( cd, lerpTable( D.CDpost, local ) ) : cd;
+		};
+		let cdWing = cdBase + ( halfDrag( clL, sep[ 0 ], alphaL ) + halfDrag( clR, sep[ 1 ], alphaR ) ) / 2;
 		const absAlpha = Math.abs( alpha );
 		if ( absAlpha > 0.3 ) {
 			const blend = MathUtils.smoothstep( absAlpha, 0.3, 0.42 );
@@ -308,11 +457,12 @@ class RigidBodyModel extends FlightModel {
 		const CL = clWing * liftScale + D.CLq * qHat + D.CLadot * this._alphaDot * c * half + D.CLde * ( de - deTrim );
 		const CD = cdWing + D.CDb * Math.abs( beta );
 		const CY = D.CYb * beta + D.CYp * pHat + D.CYr * rHat + D.CYdr * dr;
-		this.wingLift[ 0 ] = clWing * wingLift[ 0 ] * qbar * S / 2;
-		this.wingLift[ 1 ] = clWing * wingLift[ 1 ] * qbar * S / 2;
+		const postShift = clWing - ( clL + clR ) / 2;   // (mélange des grandes incidences, le même pour les deux demi-ailes)
+		this.wingLift[ 0 ] = ( clL + postShift ) * wingLift[ 0 ] * qbar * S / 2;
+		this.wingLift[ 1 ] = ( clR + postShift ) * wingLift[ 1 ] * qbar * S / 2;
 
 		// Roulis
-		const stalledN = this.stalled ? 1 : 0;
+		const stalledN = sepMean;
 		const clbK = lerpTable( D.ClbStall, alphaJ );
 		const clrK = this.stalled || alphaJ > D.stallJ ? lerpTable2( D.ClrStall.r, D.ClrStall.rows, alphaJ, r ) : 1;
 		const clr = alphaJ > D.stallJ ? lerpTable( D.ClrBase, 0.09 ) : D.Clr;
@@ -321,8 +471,6 @@ class RigidBodyModel extends FlightModel {
 		Cl += ( wingLift[ 1 ] - wingLift[ 0 ] ) * clWing / 8;   // aile endommagée : elle porte moins
 		// (Couple de l'hélice, souffle hélicoïdal, facteur P et effet gyroscopique supprimés le 22/11/2026 : au clavier,
 		// sans palonnier, l'avion « ne faisait que virer à gauche ». Le souffle de l'hélice agit encore sur la profondeur)
-		// Aile qui tombe au décrochage (côté tiré au hasard, voir FlightModel), plus forte avec la puissance
-		if ( this.stalled && this._stallBreak > 0 ) Cl -= this._wingDrop * 0.025 * ( 0.3 + 0.7 * power );
 		// Rafales en roulis : moment qui donnerait seul la vitesse de roulis de la rafale (turbulence)
 		Cl += D.Clp * this._gustRoll * b * half;
 
@@ -332,6 +480,8 @@ class RigidBodyModel extends FlightModel {
 		const elevatorK = lerpTable2( D.CmdeStall.alpha, D.CmdeStall.rows, de, alphaDeg );
 		let Cm = this.cm0 + D.Cma * alpha * tail + D.Cmq * qHat + D.Cmadot * this._alphaDot * c * half
 			+ lerpTable( D.Cmdf, flapsDeg ) + CL * this.cgOffset / c
+			// Abattée de l'aile décollée (STALL.breakMoment)
+			- STALL.breakMoment * sepMean * ( 1 - MathUtils.smoothstep( Math.abs( r ), STALL.breakFade[ 0 ], STALL.breakFade[ 1 ] ) )
 			// Effet de sol sur l'empennage : moins de déflexion, le nez pique un peu (FlightModel : groundEffectPitch)
 			+ D.Cma * A.groundEffectPitch * this.groundEffect;
 		const elevatorMoment = D.Cmde * de * elevatorK * qbarTail * S * c;
@@ -497,8 +647,7 @@ class RigidBodyModel extends FlightModel {
 			this._airborneTime = 0;
 			if ( ! this.onGround ) {
 				this.onGround = true;
-				this.stalled = false;
-				this._stallBreak = 0;
+				this._resetStall();
 				this._wind.set( 0, 0, 0 );
 				this.dispatchEvent( { type: 'touchdown', impact: this._impact } );
 			}
@@ -518,6 +667,7 @@ class RigidBodyModel extends FlightModel {
 
 	_crash( reason ) {
 		this._angularVelocity.set( 0, 0, 0 );
+		this._resetStall();
 		super._crash( reason );
 	}
 }

@@ -14,7 +14,7 @@ Le site reste statique : `package.json` ne sert qu'aux vérifications, rien de `
 | Commande | Contenu | Durée |
 |---|---|---|
 | `npm run lint` | ESLint, règles recommandées (`eslint.config.js`) sur tout le code (cache dans `node_modules/.cache`) | ~1 s |
-| `npm test` | tests Node (`tests/*.test.js`) : modèles de vol, atmosphère, moteur et hélice, comportements réglés en jeu (non-régression), ILS, VOR, vent, masse et centrage, import map, performances C172P | ~3 s |
+| `npm test` | tests Node (`tests/*.test.js`) : modèles de vol, atmosphère, moteur et hélice, comportements réglés en jeu (non-régression), ILS, VOR, vent, masse et centrage, import map, performances C172P, décrochage du modèle réaliste | ~3 s |
 | `npm run check` | lint + tests Node : **à lancer après chaque modification** | ~5 s |
 | `npm run test:e2e` | Playwright (`tests/e2e/`, sauf l'initiation complète) : le vrai simulateur dans Chromium sans fenêtre, WebGL logiciel, sans réseau ; en parallèle (un simulateur par cœur physique), en temps accéléré ; les leçons du lot 6 jouées en entier ; projet `webkit-iphone` : parcours iPhone dans WebKit (profil iPhone 13), mémoire sous le budget iPhone à chaque étape | ~5 min |
 | `npm run check:full` | check + test:e2e | ~5 min |
@@ -132,7 +132,9 @@ Appareils et physique (`js/`) :
   conversions TAS / CAS / IAS. `Propulsion.js` : moteur à pistons (puissance selon régime, densité, mixture) et hélice à
   pas fixe (Ct, Cp selon le paramètre d'avancement J), régime par équilibre des couples, moulinet moteur coupé.
   `RigidBodyModel.js` : modèle « réaliste » du Cessna (hérite de FlightModel, même interface) : corps rigide à 6 axes par
-  forces et moments, train ressort-amortisseur, décrochage et vrille ; données sous GPL-2.0 dans `data/C172pAero.js` (UIUC,
+  forces et moments, train ressort-amortisseur, décrochage et vrille (décrochage : constantes `STALL`, part décollée de
+  chaque demi-aile à hystérésis `separation`, avertisseur `stallWarning` / `warningAlpha`, vibrations `buffet` de 0 à 1,
+  sans aile qui tombe au hasard) ; données sous GPL-2.0 dans `data/C172pAero.js` (UIUC,
   JSBSim c172p). Choisi par le réglage « Modèle de vol (Cessna) » (`flightModel`, réaliste par défaut depuis le 21/11/2026, simplifié au choix), au départ
   (`syncPlaneModel` dans simulator.js), jamais sur la carte Mer. `InputRamp.js` : montée progressive des commandes
   clavier et tactiles du modèle réaliste (réglage `controlRamp`, « Vive » par défaut ; palonnier automatique : aide `autoRudder`). `HeliModel.js` : hélicoptère R44
@@ -150,7 +152,7 @@ Appareils et physique (`js/`) :
   `F15Cockpit.js`, `F15Displays.js` (F-15) ; `R44Model.js`, `FGAnimator.js` (R44, animations FlightGear).
   `Utils3d.js`, `MergeStatic.js`, `CanvasMemory.js` : chargement et optimisations.
 - Sons : `AudioUnlock.js` (contexte audio unique), `EngineSound.js`, `JetSound.js`, `R44Sound.js`, `SoundEffects.js`,
-  `StallWarning.js`, `BankAngleWarning.js`, `TerrainWarning.js`.
+  `StallWarning.js` (avertisseur continu du 172 et bruit du buffet, synthétisés), `BankAngleWarning.js`, `TerrainWarning.js`.
 - Monde : `Terrain.js` (relief procédural, dalles, lacs), `Airport.js` (aérodromes ESME et AIX : pistes, parking,
   hangars, départs, VOR, ILS), `Carrier.js` (porte-avions, carte Mer), `City.js` (carte Ville), `Scenery.js` (forêts
   EZ-Tree depuis le CDN, villages), `Nature.js` (rochers, fleurs), `Clouds.js`, `CloudLayer.js`, `Storm.js`,
@@ -206,7 +208,9 @@ Tests (`tests/`) : `helpers/flight.js` (banc d'essai du modèle de vol : avion s
 tenues en indiqué), `flight-regression.test.js` (comportements réglés en jeu), `atmosphere.test.js`, `propulsion.test.js`,
 `perf-c172.test.js` (performances contre le POH 172P), `*-realiste.test.js` (mêmes tests sur le modèle réaliste),
 `flying-qualities.test.js` (modes propres comparés au modèle linéaire UIUC, spirale, lacet inverse, vrille),
-`keyboard-pilot.test.js` (joueur au clavier sur le modèle réaliste), `keyboard-feel.test.js` (réglages du jeu au clavier comparés au simplifié : touches tenues, virage d'un joueur qui réagit en 0,25 s), `straight-flight.test.js` (avion droit manche lâché : effets de l'hélice supprimés), `gamepads.test.js` (périphériques), `auto-rudder.test.js` (palonnier automatique coupé quand un axe de direction est affecté), `autopilot.test.js` (KAP 140 sur le modèle réaliste, banc `helpers/autopilot.js`),
+`keyboard-pilot.test.js` (joueur au clavier sur le modèle réaliste), `decrochage-realiste.test.js` (décrochage du modèle
+réaliste : alarme 5 à 10 kt avant, buffet, rupture et aile qui tombe seulement décoordonné, hystérésis, décrochage
+secondaire, ressource trop tôt, perte d'altitude de la sortie contre le POH, joueur au clavier), `keyboard-feel.test.js` (réglages du jeu au clavier comparés au simplifié : touches tenues, virage d'un joueur qui réagit en 0,25 s), `straight-flight.test.js` (avion droit manche lâché : effets de l'hélice supprimés), `gamepads.test.js` (périphériques), `auto-rudder.test.js` (palonnier automatique coupé quand un axe de direction est affecté), `autopilot.test.js` (KAP 140 sur le modèle réaliste, banc `helpers/autopilot.js`),
 `adf.test.js`, `markers.test.js`, `nav-audio.test.js`, `flight-recorder.test.js`, `replay.test.js`, `flight-review.test.js`, `c172-speeds.test.js` (repères du badin du 172P), `charts.test.js`, `altimeter.test.js`, `meteo.test.js` (QNH, METAR réel, temps chaud,
 Dryden branché), `metar.test.js`, `turbulence.test.js`, `carb-icing.test.js`, `frame-rate.test.js` (même vol à 60, 30 et 15 images/s),
 `lesson-grade.test.js`, `instructor-pilot.test.js`, `lessons-*.test.js` (chaque leçon du lot 6 jouée au banc réaliste),

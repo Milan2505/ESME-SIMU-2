@@ -45,6 +45,9 @@ const EYE = new Vector3(-0.2, 0.03, -0.05); // face à l'horizon artificiel, un 
 // Manches : sortent du tableau par leur passage (course poussé / tiré), le volant tourne
 const YOKE_TRAVEL = 0.1;          // m de chaque côté du neutre
 const YOKE_TURN = Math.PI / 2;    // 90° de chaque côté
+// Buffet avant le décrochage (state.buffet, 0 -> 1, RigidBodyModel) : le manche tremble, au plus ±3 mm et ±0,6° de volant,
+// vers 12 Hz (sinusoïdes de fréquences non multiples ; amplitude choisie à l'œil, non sourcée)
+const YOKE_BUFFET = { travel: 0.003, turn: 0.01 };
 const YOKE_OUT = 0.16;            // longueur de colonne hors du tableau au neutre
 // Pupitre central (molette de trim, robinet carburant) et sélecteur de réservoir au plancher : 1 280 px par mètre
 const PX_PER_M = 1280;
@@ -950,9 +953,12 @@ class Cockpit {
             pedal.position.z = pedal.userData.z + pedal.userData.side * s.yaw * 0.05 - PEDAL_BRAKE_TRAVEL * s.brake;
             pedal.userData.plate.rotation.x = -0.9 - PEDAL_BRAKE_TILT * s.brake;
         }
+        const buffet = Math.max(0, Math.min(1, state.buffet ?? 0)), t = this._time;
+        const shakeTravel = buffet * YOKE_BUFFET.travel * (Math.sin(t * 75.4) + 0.5 * Math.sin(t * 53.1 + 1.3)) / 1.5;
+        const shakeTurn = buffet * YOKE_BUFFET.turn * Math.sin(t * 81.7 + 0.4);
         for (const yoke of this._yokes) {
-            yoke.column.position.z = yoke.z + s.pitch * YOKE_TRAVEL;   // tiré vers le pilote pour cabrer
-            yoke.wheel.rotation.z = s.roll * YOKE_TURN;                // volant tourné jusqu'à 90°
+            yoke.column.position.z = yoke.z + s.pitch * YOKE_TRAVEL + shakeTravel;   // tiré vers le pilote pour cabrer
+            yoke.wheel.rotation.z = s.roll * YOKE_TURN + shakeTurn;                  // volant tourné jusqu'à 90°
         }
         this._throttle.position.z = PANEL_FACE_Z + 0.004 + (1 - state.throttle) * 0.08;
         this._mixture.position.z = PANEL_FACE_Z + 0.004 + (1 - sys.mixture) * 0.08;

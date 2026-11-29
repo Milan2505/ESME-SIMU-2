@@ -77,13 +77,16 @@ test('décrochage : manche au ventre, l\'aile décroche ; rendre la main raccroc
         const f = airborne(makeAircraft({ seed }), { altitude: 800, speed: 40, throttle: 0.4 }), { model } = f;
         const t = run(f, 40, { pilot: () => { model.controls.pitch = 1; }, until: () => model.stalled });
         assert.ok(model.stalled && t < 40, 'décroché en moins de 40 s');
-        const drop = model._wingDrop;
-        assert.ok(Math.abs(drop) >= 0.5 && Math.abs(drop) <= 1, `aile qui tombe : ${drop}`);
+        // Modèle simplifié : aile qui tombe tirée au hasard (graine). Modèle réaliste : plus de tirage, une aile ne tombe
+        // que décoordonné (tests/decrochage-realiste.test.js)
+        const drop = model.realistic ? f.object.quaternion.z : model._wingDrop;
+        if (!model.realistic) assert.ok(Math.abs(drop) >= 0.5 && Math.abs(drop) <= 1, `aile qui tombe : ${drop}`);
         const recovered = run(f, 15, { pilot: () => { model.controls.pitch = -0.4; }, until: () => !model.stalled });
         assert.ok(!model.stalled && recovered < 15, 'raccroché en rendant la main');
         return drop;
     };
     assert.equal(stall(3), stall(3), 'même graine : même aile, même force');
+    if (process.env.TEST_MODEL === 'realiste') assert.equal(stall(3), stall(4), 'modèle réaliste : le décrochage ne dépend plus du tirage');
 });
 
 test('toucher doux : atterrissage (événement touchdown) ; arrivée brutale : crash et sa raison', () => {

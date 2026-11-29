@@ -179,6 +179,15 @@ montée progressive des commandes (`js/InputRamp.js`, `tests/keyboard-pilot.test
   non sourcés en chiffres : la vitesse monte dès le 2e tour (67 -> 96 KIAS en 4 tours), ~1,5 s par tour ; « surtout à
   droite » non reproduit (spirale au 5e tour à gauche, au 6e à droite) ; au centrage arrière (40,5 in), la vrille reste
   décrochée 6 tours. À reprendre si une source chiffrée (essais en vol, NASA) donne vitesse et taux de rotation.
+- Décrochage du modèle réaliste (29/11/2026, `tests/decrochage-realiste.test.js`) : avertisseur 5,8 à 9,4 kt avant le
+  décrochage (POH p. 4-17 : 5 à 10 kt), buffet, rupture sans aile qui tombe en vol coordonné, hystérésis (décroché à
+  12,8°, recollé à 8,6°), décrochage secondaire si ressource trop tôt, 92 à 98 ft perdus en sortie standard (POH fig.
+  5-3 : 230 ft au plus). Écarts restants, sans source chiffrée pour trancher : manche tenu 2 s en butée avant la sortie
+  (méthode du 23.201(c)), la perte monte à 238 ft lisse moteur réduit (182 ft avec puissance), juste au-dessus des
+  230 ft du POH, qui ne décrit pas sa technique ; ailerons braqués aile décrochée, l'inclinaison part loin (65 à 180°,
+  sens confirmé par l'AFH p. 5-14, amplitude non sourcée) ; vrille prolongée moins décrochée aux 6e et 7e tours (9 % et
+  0 %, la sortie PARE de fin moins éprouvée) ; son de l'avertisseur, buffet, tremblements de la caméra et du manche
+  sans test automatique propre (les e2e montrent seulement qu'ils ne cassent rien).
 
 **Suite possible** : même travail pour le F-15 (`F15.js` : CL et CD en fonction du Mach, commandes électriques comme vraie loi de pilotage) et vérification du R44 contre son manuel (le header de `HeliModel.js` est déjà de bonne facture : théorie de l'élément de pale).
 

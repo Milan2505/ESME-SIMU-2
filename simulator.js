@@ -1737,6 +1737,7 @@ const _euler = new THREE.Euler(0, 0, 0, 'YXZ');
 const _xAxis = new THREE.Vector3(1, 0, 0);
 const _yAxis = new THREE.Vector3(0, 1, 0);
 let shake = 0;
+const BUFFET_SHAKE = 0.02;   // secousses au buffet maxi (voir drawFrame)
 
 const crashCamera = { position: new THREE.Vector3(), target: new THREE.Vector3() };
 
@@ -2350,7 +2351,8 @@ document.getElementById('reset').addEventListener('click', (event) => {
     event.currentTarget.blur(); // garde le clavier pour le pilotage
 });
 
-// Alarme de décrochage : bandeau à l'écran + alarme sonore Airbus ("STALL" + cricket) ; alarme d'inclinaison
+// Alarme de décrochage : bandeau à l'écran + avertisseur sonore du 172 (son continu) et bruit du buffet, voir
+// StallWarning.js ; alarme d'inclinaison
 // (« BANK ANGLE », puis le pilote : « Bank angle, check! »), voir BankAngleWarning.js
 const alarme = document.getElementById('alarme');
 const bankAlarm = document.getElementById('alarme-inclinaison');
@@ -2392,7 +2394,8 @@ function updateNavAudio(delta) {
 function updateStallWarning(delta) {
     const cessna = aircraftType === 'c172';
     alarme.classList.toggle('actif', cessna && controls.isStalled());
-    stallWarning.update(cessna && controls.isNearStall());
+    // (buffet : modèle réaliste seulement, 0 au simplifié)
+    stallWarning.update(cessna && controls.isNearStall(), cessna && !controls.isCrashed() ? controls.model.buffet ?? 0 : 0);
     const p = aircraft.position;
     const height = (p.y - WHEEL_HEIGHT - terrain.heightAt(p.x, p.z)) / 0.3048;
     // Roulis seulement (jamais le tangage) : voir alarmBank
@@ -5005,6 +5008,7 @@ function cockpitState() {
         onGround: controls.isOnGround(),
         crashed: controls.isCrashed(),
         stallWarning: controls.isNearStall(),
+        buffet: aircraftType === 'c172' && !controls.isCrashed() ? controls.model.buffet ?? 0 : 0,   // manche qui tremble (Cockpit.js)
         systems,
         avionics,
         ...navInstruments(),
@@ -7409,6 +7413,9 @@ function drawFrame(time) {
     // Secousses : s'amortissent, entretenues au roulage (plus fort dans l'herbe). Elles croissent avec la vitesse
     // jusqu'à ~40 km/h, puis diminuent : à l'approche du décollage, l'aile porte l'avion et déleste les roues
     shake *= Math.exp(-4 * delta);
+    // Buffet avant le décrochage (modèle réaliste du 172, RigidBodyModel : model.buffet de 0 à 1) : la cabine tremble, au
+    // plus ~3 mm à l'œil (BUFFET_SHAKE × 0,3 × 0,5), rien en vol normal
+    if (aircraftType === 'c172' && !controls.isCrashed()) shake = Math.max(shake, BUFFET_SHAKE * (controls.model.buffet ?? 0));
     if (controls.isOnGround() && !controls.isCrashed()) {
         const speed = controls.getSpeed();
         const wheelLoad = Math.max(0.15, 1 - (speed / (controls.rotateSpeed * 1.5)) ** 2);
@@ -7753,6 +7760,9 @@ function applySample(s) {
     const levels = m.aircraft.flapLevels ?? [0], flapMax = levels[levels.length - 1] || 1;
     m.flaps = (s.flaps ?? 0) / flapMax;
     m.flapLevel = levels.reduce((best, deg, i) => (Math.abs(deg - (s.flaps ?? 0)) < Math.abs(levels[best] - (s.flaps ?? 0)) ? i : best), 0);
+    // (modèle réaliste : avertisseur et buffet d'après l'incidence, le décrochage et les volets enregistrés, voir
+    // RigidBodyModel ; après les volets, dont dépend le seuil de l'avertisseur)
+    m.stallCues?.(m.alpha);
     if ('speedbrake' in m && s.speedbrake !== null) m.speedbrake = s.speedbrake;
     const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(aircraft.quaternion).setY(0);
     if (forward.lengthSq() > 1e-6) forward.normalize();
