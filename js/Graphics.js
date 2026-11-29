@@ -177,13 +177,16 @@ class FinalPass extends OutputPass {
                 gl_FragColor.rgb = mix(vec3(luma), gl_FragColor.rgb, uSaturation);
                 float edge = smoothstep(0.35, 0.85, length(vUv - 0.5) * 1.4);
                 gl_FragColor.rgb *= 1.0 - uVignette * edge;
-                gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.8, 0.05, 0.05) * max(luma, 0.4), uAlarm * edge);`);
+                gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.8, 0.05, 0.05) * max(luma, 0.4), uAlarm * edge);
+                // Image toujours opaque : le canvas est créé avec un canal alpha ; une image où l'alpha de la scène valait 0
+                // laissait voir le fond de la page (écran blanc d'une image : clignotement)
+                gl_FragColor.a = 1.0;`);
     }
 }
 
 // Exposition automatique (éclairage léger et complet) : luminance moyenne visée (scène de jour au soleil : ~0,15 en
 // moyenne logarithmique, facteur 1), facteur borné de 0,6 (soleil couchant de face, éblouissement) à 2,2 (cabine, nuit)
-const EXPOSURE_KEY = '0.15', EXPOSURE_MIN = '0.6', EXPOSURE_MAX = '2.2';
+const EXPOSURE_KEY = '0.15', EXPOSURE_MIN = '0.6', EXPOSURE_MAX = '1.8';
 // Lumière d'ambiance uniforme (HemisphereLight) aux niveaux léger et complet : le ciel de l'IBL éclaire les matériaux
 // PBR ; l'ambiance garde ce qu'il faut aux matériaux sans IBL (arbres, maisons : Lambert, Phong)
 const HEMI_SCALE = 0.55;
@@ -364,6 +367,9 @@ class Graphics {
         // Aucune passe n'échange les textures (la passe finale dessine à l'écran) : la scène est toujours
         // dessinée dans la 1re, la 2e ne sert pas -> pas de multi-échantillonnage pour elle.
         this.composer.renderTarget2.samples = 0;
+        // (EffectComposer lit au départ dans renderTarget2 : on l'échange une fois pour que la scène soit dessinée dans la
+        // cible multi-échantillonnée, celle qui porte aussi la profondeur ; plus aucun échange ensuite, voir final.needsSwap)
+        this.composer.swapBuffers();
         if (!this.halfFloat) this.composer.renderTarget2.texture.type = UnsignedByteType;
         this.composer.addPass(new RenderPass(scene, camera));
         // Occlusion ambiante (éclairage complet) : lit la profondeur de la scène (DepthTexture de la cible, attachée
@@ -385,6 +391,11 @@ class Graphics {
         this.exposure = new AutoExposurePass();
         this.composer.addPass(this.exposure);
         this.final = new FinalPass(this.bloom.texture);
+        // Dernière passe, à l'écran : jamais d'échange des deux cibles du composeur (OutputPass hérite needsSwap = true :
+        // les cibles s'échangeaient à chaque image, la scène était dessinée une image sur deux dans la seconde, sans
+        // multi-échantillonnage ni profondeur : anticrénelage et occlusion ambiante une image sur deux, l'écran
+        // clignotait ; image vide quand la cible lue n'avait pas été dessinée)
+        this.final.needsSwap = false;
         this.final.uniforms.tAO.value = this.ao.texture;
         this.composer.addPass(this.final);
 
@@ -438,9 +449,11 @@ class Graphics {
         }
         this.ao.depthTexture = ao ? this._depthTexture : null;
         const auto = level !== 'coupe' && this.halfFloat;
+        // (repart de la luminance de l'image seulement quand elle s'active ; avant, à chaque application des réglages,
+        // préréglage automatique compris, elle sautait d'un coup à la nouvelle valeur)
+        if (auto && !this.exposure.enabled) this.exposure.reset();
         this.exposure.enabled = auto;
         this.final.uniforms.uAutoExposure.value = auto ? 1 : 0;
-        if (auto) this.exposure.reset();
         // Tone mapping : « Neutral » de Khronos (PBR Neutral) aux niveaux léger et complet, avec l'exposition automatique :
         // couleurs des matériaux gardées jusqu'aux hautes lumières (essai d'AgX : image laiteuse et désaturée) ; ACES
         // d'origine au niveau coupé
@@ -458,13 +471,21 @@ class Graphics {
 
     // Ciel de l'IBL : atmosphère physique, sinon dégradé du ciel et du brouillard de la météo ; sol éclairé par le soleil et
     // l'ambiance (albédo 0,2 un peu vert). Unités de la scène : une radiance L éclaire comme une ambiance d'intensité pi L
+    // Couleurs de la météo pour l'IBL (simulator.js, setWeather) : ciel, brume, intensités de l'ambiance et du soleil
+    setSkyColors(sky, fog, hemi, sun) {
+        this._weatherSky = new Color(sky);
+        this._weatherFog = new Color(fog);
+        this._weatherHemi = hemi;
+        this._weatherSun = sun;
+    }
+
     _updateEnvironment() {
-        const hemi = this.hemiLight, sun = this.sunLight;
-        const ambient = hemi ? hemi.intensity / this.hemiScale : 1;
-        const sky = this.scene.background?.isColor ? this.scene.background : _white;
+        const sun = this.sunLight;
+        const ambient = this._weatherHemi ?? 1;
+        const sky = this._weatherSky ?? _white;
         this._envTop.copy(sky).multiplyScalar(ambient / Math.PI);
-        this._envHorizon.copy(this.scene.fog?.color ?? sky).multiplyScalar(ambient / Math.PI);
-        const direct = sun.visible ? sun.intensity * Math.max(0, this.sunDirection.y) : 0;
+        this._envHorizon.copy(this._weatherFog ?? sky).multiplyScalar(ambient / Math.PI);
+        const direct = (this._weatherSun ?? sun.intensity) * Math.max(0, this.sunDirection.y);
         this._envGround.setRGB(0.2, 0.22, 0.16).multiplyScalar((direct + ambient * 0.5) / Math.PI);
         if (sun.visible) this._envGround.multiply(sun.color).lerp(_tmpColor.setRGB(0.2, 0.22, 0.16).multiplyScalar((direct + ambient * 0.5) / Math.PI), 0.5);
         this.environment.set({ physical: this.physicalSky, top: this._envTop, horizon: this._envHorizon, ground: this._envGround });

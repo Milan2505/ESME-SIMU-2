@@ -123,3 +123,31 @@ Banc après l'effet 2 (10 avions distants) :
 | Provence, vue extérieure | 95,4 (67,3) | 10,23 / 3,96 | 76,8 (29,8) | 12,72 / 5,78 |
 | Campagne, cabine | 94,0 (66,3) | 10,41 / 4,16 | 74,1 (25,0) | 13,26 / 6,15 |
 | Provence, cabine | 104,1 (71,0) | 9,39 / 3,63 | 70,3 (10,8) | 13,97 / 6,76 |
+
+## Clignotement (corrigé le 29/11/2026)
+
+**Cause** : le composeur de post-traitement (EffectComposer de three.js) lit au départ dans sa seconde cible, et la passe
+finale (OutputPass) hérite `needsSwap = true` : les deux cibles s'échangeaient à chaque image. Le jeu supposait le
+contraire (« aucune passe n'échange »). La scène était donc dessinée une image sur deux dans la cible sans
+multi-échantillonnage, sans profondeur et, sans demi-flottants, en 8 bits : anticrénelage une image sur deux (déjà là
+avant le chantier), et depuis l'effet 2 occlusion ambiante et profondeur une image sur deux, avec des images vides
+(canvas présenté transparent : fond de la page). Mis en évidence par les captures du coucher : 3 sur 7 vides (fond magenta
+de la page visible à travers le canvas), alors que chaque image dessinait bien à l'écran (sonde WebGL
+`tools/sonde-ecran.mjs`) ; relevé direct : cible lue `1, 2, 1, 2…`. **Correction** : un échange au départ (scène dans la
+cible multi-échantillonnée), `final.needsSwap = false` ensuite, alpha de l'image forcé à 1. Après : 6 captures sur 6
+justes.
+
+Autres sauts d'image corrigés à la source (cherchés avec `tools/stabilite.mjs`, effets coupés un par un, sur la RTX et la
+puce Intel : aucun n'apparaissait seul dans la sonde, mais tous pouvaient faire sauter l'image) :
+- préréglage automatique : 10 s d'i/s bas confirmées, au plus un changement par minute, jamais vers le haut, annoncé ;
+- exposition automatique : plus de remise à zéro quand les réglages sont réappliqués, adaptation lissée (1,2 s) et bornée
+  (~1 % par image), jamais de valeur invalide gardée (NaN) ;
+- occlusion ambiante : normale nulle sans NaN ; table du ciel redessinée tous les 2 m d'altitude (plus par paliers de
+  40 m) ; IBL recalculé sur les couleurs de la météo (plus sur le brouillard de l'instant) ; carte de l'ombre du relief
+  calée sur sa grille (plus de décalage à l'échange) ; étiquettes des autres joueurs avec hystérésis au seuil de
+  visibilité ; soleil : disque lissé et moins intense (plus de carré dans le halo) ; voile orange du coucher réduit
+  (perspective aérienne lue à 36° au moins du soleil, exposition bornée à 1,8).
+
+**Test bloquant** : `tests/e2e/stabilite.spec.js` (dans `check:full`) : par préréglage (Campagne) et par carte (Provence,
+Ville, Mer en Bas, Moyen, Ultra), cible lue toujours la même, caméra fixe 10 s puis vol en ligne droite 10 s ; écart moyen
+entre images sous un seuil, aucune image isolée (A-B-A), aucun saut isolé.

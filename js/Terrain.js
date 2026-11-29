@@ -67,7 +67,7 @@ function softMin(a, b, k) {
 // carte de hauteurs autour de la caméra, marche vers le soleil par pas croissants (40 m à ~5 km). Ombre douce (pénombre
 // d'environ 2°), appliquée à la lumière du soleil du sol par getShadow (redéfinie pour le seul matériau du sol : sans
 // carte d'ombres active, pas d'ombre du relief non plus)
-const RELIEF_N = 128, RELIEF_SIZE = 16000, RELIEF_MOVE = 3000, RELIEF_ROWS = 4;
+const RELIEF_N = 129, RELIEF_SIZE = 16000, RELIEF_MOVE = 3000, RELIEF_ROWS = 4;   // (pas de 125 m, origine calée dessus)
 const RELIEF_FUNCS_GLSL = /* glsl */`
     float reliefHeight(vec2 xz) {
         vec2 uv = (xz - uReliefBox.xy) / uReliefBox.z;
@@ -263,7 +263,8 @@ class Terrain {
             return;
         }
         if (!r.job && (r.box.value.w === 0 || Math.hypot(viewer.x - r.center.x, viewer.z - r.center.z) > RELIEF_MOVE)) {
-            const x0 = Math.round(viewer.x / 100) * 100 - RELIEF_SIZE / 2, z0 = Math.round(viewer.z / 100) * 100 - RELIEF_SIZE / 2;
+            const step = RELIEF_SIZE / (RELIEF_N - 1);
+            const x0 = Math.round(viewer.x / step) * step - RELIEF_SIZE / 2, z0 = Math.round(viewer.z / step) * step - RELIEF_SIZE / 2;
             r.job = { x0, z0, row: 0, data: new Uint16Array(RELIEF_N * RELIEF_N) };
         }
         const job = r.job;

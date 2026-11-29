@@ -38,8 +38,10 @@ const SIZES = {
     leger: { transmittance: [64, 16], sky: [64, 40], steps: 12 },
     complet: { transmittance: [256, 64], sky: [192, 108], steps: 28 },
 };
-const HAZE_HEIGHT = 500;            // hauteur d'échelle de la brume de la météo (m), la même que la visibilité de jeu
-const SKY_ALTITUDE_STEP = 40;       // table du ciel redessinée quand la caméra monte ou descend de plus de 40 m
+const HAZE_HEIGHT = 500;
+const SUN_RADIUS = 0.0065;          // rayon apparent du disque du soleil (rad)            // hauteur d'échelle de la brume de la météo (m), la même que la visibilité de jeu
+const SKY_ALTITUDE_STEP = 2;        // table du ciel redessinée quand la caméra monte ou descend de plus de 2 m (une passe de
+                                    // 192 × 108 pixels ; par paliers de 40 m, ciel et brume sautaient en montée)
 
 // Uniformes communs à tous les matériaux qui ont du brouillard (mêmes objets partagés : mis à jour une fois par image).
 // Deux seulement (la table du ciel et une matrice qui regroupe le reste) : three.js vérifie chaque uniforme à chaque appel
@@ -132,7 +134,9 @@ const AERIAL_GLSL = /* glsl */`
     vec3 atmoHorizon(vec3 dir) {
         vec3 flat_ = normalize(vec3(dir.x, 0.0, dir.z) + vec3(0.0, 1e-4, 0.0));
         flat_.y = max(dir.y * 0.5, 0.0105);
-        return texture2D(uAtmoSky, atmoSkyUV(normalize(flat_), uAtmoSun)).rgb * uAtmoHaze.w;
+        vec2 uv = atmoSkyUV(normalize(flat_), uAtmoSun);
+        uv.x = max(uv.x, 0.2);   // (au moins 36° du soleil : pas tout le lobe de Mie vers l'avant sur le relief)
+        return texture2D(uAtmoSky, uv).rgb * uAtmoHaze.w;
     }
     // Transmittance et lumière diffusée de l'œil au point world ; far : limite de vue de la caméra (bord du décor fondu)
     void atmoAerial(vec3 world, float far, vec3 fogCol, out vec3 T, out vec3 L) {
@@ -284,9 +288,13 @@ export const SKY_DOME_SHADER = {
             vec3 lookup = dir.y < 0.0105 ? normalize(vec3(dir.x, 0.0105 * length(dir.xz), dir.z)) : dir;
             vec3 color = texture2D(uAtmoSky, atmoSkyUV(lookup, uAtmoSun)).rgb * uAtmoHaze.w;
             float c = dot(dir, uAtmoSun);
-            float radius = 0.004675;   // rayon apparent du soleil, élargi (0,27° : 0,0047 rad)
-            float x = clamp((1.0 - c) / (radius * radius * 0.5), 0.0, 1.0);
-            if (x < 1.0) color += uSunDisk * (0.6 + 0.4 * sqrt(1.0 - x));
+            // Disque du soleil : rayon apparent 0,37° (le vrai : 0,27°, trop petit à l'écran), bord lissé sur 1,5 pixel,
+            // assombri vers le bord. Radiance bornée : quelques pixels très intenses faisaient un carré dans le halo
+            float radius = ${SUN_RADIUS};
+            float angle = sqrt(max(2.0 * (1.0 - c), 0.0));
+            float aa = max(fwidth(angle) * 1.5, 1e-5);
+            float disk = smoothstep(radius + aa, radius - aa, angle);
+            if (disk > 0.0) color += uSunDisk * disk * (0.55 + 0.45 * sqrt(max(0.0, 1.0 - angle * angle / (radius * radius))));
             gl_FragColor = vec4(color, 1.0);
         }`,
 };
@@ -401,8 +409,11 @@ export class AtmosphereRenderer {
         renderer.autoClear = autoClear;
         // Disque du soleil : radiance du soleil (éclairement / angle solide du disque élargi), à travers l'air
         const t = this.sunColor(_sun);
-        const solidAngle = Math.PI * 0.004675 ** 2;
-        this.sunDisk.set(t.x, t.y, t.z).multiplyScalar(this.irradiance / solidAngle * 0.02);
+        const solidAngle = Math.PI * SUN_RADIUS ** 2;
+        this.sunDisk.set(t.x, t.y, t.z).multiplyScalar(this.irradiance / solidAngle * 0.004);
+        // (au plus ~30 : assez pour le halo, sans saturer le halo à demi-résolution en carré)
+        const peak = Math.max(this.sunDisk.x, this.sunDisk.y, this.sunDisk.z);
+        if (peak > 30) this.sunDisk.multiplyScalar(30 / peak);
     }
 
     // Après une perte du contexte WebGL : la table du ciel est à redessiner

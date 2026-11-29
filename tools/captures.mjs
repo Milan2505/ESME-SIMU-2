@@ -44,15 +44,16 @@ export const VIEWS = {
 };
 
 
-export async function startFlight(page, server, map, preset) {
-    const values = { ...PRESETS[preset], resolution: 1 };
+// overrides : réglages imposés en plus (ex. résolution automatique) ; auto : préréglage laissé au jeu (FpsGovernor)
+export async function startFlight(page, server, map, preset, overrides = {}, auto = false) {
+    const values = { ...PRESETS[preset], resolution: 1, ...overrides };
     delete values.label;
-    await page.addInitScript(({ values, preset }) => {
+    await page.addInitScript(({ values, preset, auto }) => {
         try {
-            localStorage.setItem('esme-fs-reglages', JSON.stringify({ version: 5, preset, auto: false, values }));
+            localStorage.setItem('esme-fs-reglages', JSON.stringify({ version: 5, preset, auto, values }));
             localStorage.setItem('nuages-jour', '35');
         } catch { /* */ }
-    }, { values, preset });
+    }, { values, preset, auto });
     await page.goto(`${server.url}?carte=${map}`);
     await page.waitForFunction(() => window.esmeStarted === true && !document.getElementById('menu-principal')?.hidden, null, { timeout: 300_000, polling: 250 });
     await waitLoaded(page);
@@ -116,7 +117,7 @@ export async function shoot(page, name, view, file) {
     await page.waitForTimeout(6000);   // caméra posée, relief et décor du lieu construits
     await waitLoaded(page);
     await page.waitForTimeout(1500);
-    await page.addStyleTag({ content: 'body *{visibility:hidden !important} #ecran{visibility:visible !important}' }).catch(() => {});
+    await page.addStyleTag({ content: 'html,body{background:#f0f !important} body *{visibility:hidden !important} #ecran{visibility:visible !important}' }).catch(() => {});
     await page.locator('#ecran').screenshot({ path: file, type: 'jpeg', quality: 82 });
     await page.evaluate(() => { for (const s of document.querySelectorAll('style')) if (s.textContent.startsWith('body *{visibility:hidden')) s.remove(); });
     console.log(`  ${name} -> ${file}`);

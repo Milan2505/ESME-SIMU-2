@@ -46,7 +46,9 @@ test('cran inférieur', () => {
     assert.equal(stepDown('tresbas'), null);
 });
 
-test('baisse en vol : 15 s sous 75 % des i/s visées, résolution au plancher, préréglage choisi par le jeu', () => {
+test('baisse en vol : 10 s sous 75 % des i/s visées, résolution au plancher, préréglage choisi par le jeu ; au plus une fois par minute', () => {
+    assert.equal(FpsGovernor.WINDOW, 10);
+    assert.ok(FpsGovernor.HOLD >= 60);
     const g = new FpsGovernor();
     const low = { fps: 30, target: 60, preset: 'ultra', auto: true, flying: true, atFloor: true };
     for (let s = 0; s < FpsGovernor.WINDOW - 1; s++) assert.equal(g.sample(low), null);

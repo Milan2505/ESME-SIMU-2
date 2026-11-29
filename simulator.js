@@ -2188,6 +2188,7 @@ function setWeather(name) {
     weatherName = name;
     scene.background = new THREE.Color(w.sky); // caché par le ciel atmosphérique s'il est actif
     graphics.setAtmosphere(w.atmosphere ?? null, w.moon, w.sun);
+    graphics.setSkyColors(w.sky, w.atmosphere?.fog ?? w.sky, w.hemi, w.sun);
     hemiLight.color.set(w.sky).lerp(new THREE.Color(COLOR_LIGHT), 0.5);
     hemiLight.intensity = w.hemi * graphics.hemiScale;   // (éclairage léger et complet : le ciel de l'IBL fait le reste)
     sunLight.intensity = w.sun;
