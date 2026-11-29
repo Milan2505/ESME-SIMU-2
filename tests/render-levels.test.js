@@ -10,6 +10,7 @@ import { PRESET_ORDER } from '../js/QualityAuto.js';
 const EFFECTS = {
     sky: ['coupe', 'leger', 'complet'],
     lighting: ['coupe', 'leger', 'complet'],
+    cloudRender: ['coupe', 'leger', 'complet'],
 };
 
 test('chaque préréglage règle chaque effet, avec un niveau proposé dans Paramètres', () => {

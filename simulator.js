@@ -32,6 +32,7 @@ import { ControlSurfaces, Gear } from './js/ControlSurfaces.js';
 import { Settings, PRESETS } from './js/Settings.js';
 import { pickPreset, FpsGovernor } from './js/QualityAuto.js';
 import { transmittance, densityAt as cloudFieldDensity } from './js/CloudField.js';
+import { rasterizeClouds } from './js/CloudMap.js';
 import { AircraftLights, beaconOn } from './js/AircraftLights.js';
 import { ILS } from './js/ILS.js';
 import { Radio } from './js/Radio.js';
@@ -2202,6 +2203,8 @@ function setWeather(name) {
     // Température et point de rosée au carburateur du Cessna (givrage, Systems.js)
     cessnaSystems.setWeather(metar?.temp ?? 15, metar?.dew ?? 5);
     clouds.setWeather(w.clouds);
+    graphics.cloudOpacity = w.clouds.opacity ?? 1;
+    updateCloudMap();
     atc.setWeather(name, w, metar);
     cloudLayer.setWeather(w.overcast ?? null, w.clouds);
     nightSky.setVisibility(w.stars ?? 0, w.sky);
@@ -2286,6 +2289,7 @@ function setDayCoverage(percent) {
     document.getElementById('couverture-valeur').textContent = `${percent} %`;
     if (weather === WEATHERS.jour) {
         clouds.setWeather(weather.clouds);
+        updateCloudMap();
         atc.setCloudCover(weather.clouds.coverage);
     }
 }
@@ -2620,10 +2624,31 @@ function updateFog() {
     sunLight.color.copy(_sunColor.lerp(_white, above));
     // Perspective aérienne : brume de la visibilité du brouillard (nuage traversé compris), couleur du ciel par temps clair
     graphics.setHaze(scene.fog.far, Math.max(density, above, flash));
+    // Nuages éclairés (rendu léger) : soleil et ciel de l'instant (voir Graphics.cloudLight)
+    const cloudLighting = graphics.cloudLight();
+    clouds.setLighting(graphics.sunDirection, cloudLighting.sun, cloudLighting.top, cloudLighting.bottom);
     // Bouffées qui dépassent de la nappe : en plein soleil au-dessus (sinon gris d'orage)
     clouds.setColors(cloudLight.set(weather.clouds.light).lerp(_white, above), cloudDark.set(weather.clouds.dark).lerp(ABOVE_CLOUDS_SHADE, above));
 }
 const cloudLight = new THREE.Color(), cloudDark = new THREE.Color(), ABOVE_CLOUDS_SHADE = new THREE.Color(0x9aa6b6);
+
+// Carte des nuages (CloudMap.js) : nuages de la partie pour la couverture de la météo, lue par les nuages volumiques et par
+// l'ombre des nuages sur le relief ; refaite seulement quand la graine ou la couverture changent
+function updateCloudMap() {
+    if (!weather) return;
+    const coverage = weather.clouds?.coverage ?? 0;
+    const key = `${clouds.field.seed}|${coverage}`;
+    if (key === updateCloudMap.key) return;   // (clé gardée sur la fonction : appelée par setWeather avant cette ligne)
+    updateCloudMap.key = key;
+    const map = rasterizeClouds(clouds.field, coverage);
+    let bottom = Infinity, top = -Infinity;
+    for (const c of clouds.field.clouds) {
+        bottom = Math.min(bottom, c.y + c.ry * 0.4 - c.ry * 0.7);
+        top = Math.max(top, c.y + c.ry * 0.4 + c.ry * 0.7);
+    }
+    graphics.clouds3d.setMap(map, bottom - 20, top + 20);
+    terrain.setCloudShadow(graphics.clouds3d.map, map.radius, (bottom + top) / 2);
+}
 
 // Visibilité de jeu (chantier « rendu réaliste », 29/11/2026) : la même pour tous les joueurs d'une partie, quel que soit
 // leur réglage de qualité. Brume de la météo : sa visibilité à la distance de vue « Lointaine » (6 km, celle des réglages
@@ -3100,6 +3125,7 @@ function newWind(seed) {
     for (const model of [planeModel, realisticModel, heliModel]) model.gusts.setSeed(seed);
     // Nuages de la même graine (CloudField.js) : mêmes positions, formes et opacités pour tous les joueurs
     clouds.setSeed(seed);
+    updateCloudMap();
     atc.resetRunwayInUse();
 }
 const codeSeed = (code) => [...code].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261);
@@ -5712,6 +5738,8 @@ function applySettings(values) {
     graphics.setBloom(values.bloom);
     graphics.setAtmosphereLevel(values.sky ?? 'complet');
     graphics.setLightingLevel(values.lighting ?? 'complet');
+    clouds.setStyle(values.cloudRender ?? 'complet', graphics.setCloudLevel(values.cloudRender ?? 'complet'));
+    terrain.cloudShadowEnabled = (values.cloudRender ?? 'complet') !== 'coupe';
     dimInteriors();
     if (weather) updateFog();
     clouds.setDetail(values.clouds);
@@ -5977,7 +6005,7 @@ if (previousFreeze?.partie && previousFreeze.score) {
 // Accès de diagnostic depuis la console (F12) : scène, moteur de rendu, caméra
 // (armes, dégâts et cibles : créés plus bas dans le fichier, lus seulement à l'usage)
 // (chaseView, toggleView : vue extérieure ou cabine, pour tools/mesure-vol.mjs)
-window.esmeDebug = { scene, renderer, camera, controls, multiplayer, remotePlayers, airport, terrain, graphics, city, setWeather: (name) => setWeather(name), menuWarm: () => warmLog.slice(), menuCover: () => ({ ...menuCover }),
+window.esmeDebug = { scene, renderer, camera, controls, multiplayer, remotePlayers, airport, terrain, graphics, city, clouds, setWeather: (name) => setWeather(name), menuWarm: () => warmLog.slice(), menuCover: () => ({ ...menuCover }),
     chaseView: () => chaseView, toggleView: () => toggleView(),
     get weapons() { return weapons; }, get damage() { return damage; }, cibles: () => lastCombatTargets.map((t) => t.name) };
 // Journal des sessions (voir Journal.js) : session précédente (sa fin : propre, rechargement, arrêt brutal), session
@@ -8066,7 +8094,7 @@ function drawFrame(time) {
     // (menu : aucune dalle construite dans l'image, elles le sont en arrière-plan ; voir Terrain.update)
     terrain.update( camera.position, drawRange, false, inMenu ? 0 : undefined );
     // Ombre du relief lointain (éclairage complet, ombres actives, soleil levé ; voir Terrain.updateReliefShadow)
-    terrain.updateReliefShadow(camera.position, graphics.sunDirection, graphics.lightingLevel === 'complet' && renderer.shadowMap.enabled && graphics.sunDirection.y > 0.02);
+    terrain.updateReliefShadow(camera.position, graphics.sunDirection, graphics.lightingLevel === 'complet' && graphics.sunDirection.y > 0.02);
     roads?.update(camera.position, drawRange);
     airport.update( delta, Math.min(1, wind.speed / 20), camera, wind.direction, pilotEyeWorld, drawRange + 1500 );
     airport.updateHangars( delta, aircraft.position );

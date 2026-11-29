@@ -155,9 +155,12 @@ const LUMINANCE_SHADER = {
         uniform sampler2D tDiffuse;
         uniform vec2 uTexel;
         varying vec2 vUv;
+        bool badFloat(float v) { return (floatBitsToUint(v) & 0x7f800000u) == 0x7f800000u; }
         float lum(vec2 uv) {
-            vec3 c = clamp(texture2D(tDiffuse, uv).rgb, 0.0, 64.0);
-            return log(max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-4));
+            vec3 c = texture2D(tDiffuse, uv).rgb;
+            float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+            if (badFloat(l)) l = 0.2;
+            return log(clamp(l, 1e-4, 64.0));
         }
         void main() {
             // (bords de l'écran moins comptés : l'oeil regarde le centre)
@@ -174,6 +177,7 @@ const ADAPT_SHADER = {
         uniform sampler2D tLum;
         uniform sampler2D tPrevious;
         uniform float uAlpha;
+        bool badFloat(float v) { return (floatBitsToUint(v) & 0x7f800000u) == 0x7f800000u; }
         void main() {
             float sum = 0.0, weight = 0.0;
             for (int y = 0; y < 16; y++) {
@@ -185,7 +189,10 @@ const ADAPT_SHADER = {
             }
             float current = sum / max(weight, 1e-3);
             float previous = texture2D(tPrevious, vec2(0.5)).r;
-            gl_FragColor = vec4(mix(previous, current, uAlpha), 0.0, 0.0, 1.0);
+            if (badFloat(previous)) previous = current;
+            float adapted = mix(previous, current, uAlpha);
+            if (badFloat(adapted)) adapted = log(0.15);
+            gl_FragColor = vec4(adapted, 0.0, 0.0, 1.0);
         }`,
 };
 

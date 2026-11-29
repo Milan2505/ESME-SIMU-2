@@ -29,6 +29,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { AtmosphereRenderer, SKY_DOME_SHADER, shareAtmosphere } from './AtmosphereRenderer.js';
 import { sunTransmittance } from './SkyAtmosphere.js';
 import { SkyEnvironment, AutoExposurePass, AOPass } from './Lighting.js';
+import { VolumetricCloudsPass } from './VolumetricClouds.js';
 
 // Pixel aberrant de la scène (rendu HDR en demi-flottants) : un reflet extrême peut dépasser leur limite (infini), un
 // calcul dégénéré donner NaN. Le flou du halo l'étalait sur une grande zone, que la passe finale rendait noire : éclairs
@@ -370,6 +371,12 @@ class Graphics {
         // seulement à ce niveau, voir setLightingLevel)
         this.ao = new AOPass(camera);
         this.composer.addPass(this.ao);
+        // Nuages volumiques (rendu des nuages complet, voir VolumetricClouds.js) : composés sur l'image de la scène
+        this.clouds3d = new VolumetricCloudsPass(camera);
+        this.composer.addPass(this.clouds3d);
+        this._cloudSun = new Vector3();
+        this._cloudTop = new Vector3();
+        this._cloudBottom = new Vector3();
         this._depthTexture = new DepthTexture(1, 1);
         // Seuil 2 : seuls les feux, éclairs et explosions dépassent (de jour, ciel et nuages montent à ~1,8 avant tone
         // mapping ; à 0,92, tout le ciel « bavait » et voilait l'image d'un blanc laiteux, surtout en altitude)
@@ -431,12 +438,7 @@ class Graphics {
         const ao = level === 'complet';
         this.ao.enabled = ao;
         this.final.uniforms.uAO.value = ao ? 0.75 : 0;
-        const target = this.composer.renderTarget1;
-        if (Boolean(target.depthTexture) !== ao) {
-            target.depthTexture = ao ? this._depthTexture : null;
-            target.dispose();   // (recréée à la prochaine image)
-        }
-        this.ao.depthTexture = ao ? this._depthTexture : null;
+        this._updateDepth();
         const auto = level !== 'coupe' && this.halfFloat;
         this.exposure.enabled = auto;
         this.final.uniforms.uAutoExposure.value = auto ? 1 : 0;
@@ -449,6 +451,43 @@ class Graphics {
         this.final.uniforms.uSaturation.value = level === 'coupe' ? 1.1 : 1.05;
         this.hemiScale = level === 'coupe' ? 1 : HEMI_SCALE;
         if (level === 'coupe') this.scene.environment = null;
+    }
+
+    // Profondeur de la scène (texture de la cible du rendu) : seulement si l'occlusion ambiante ou les nuages volumiques
+    // la lisent (sinon, ni sa mémoire ni sa copie après le multi-échantillonnage)
+    _updateDepth() {
+        const need = this.ao.enabled || this.clouds3d.enabled;
+        const target = this.composer.renderTarget1;
+        if (Boolean(target.depthTexture) !== need) {
+            target.depthTexture = need ? this._depthTexture : null;
+            target.dispose();   // (recréée à la prochaine image)
+        }
+        this.ao.depthTexture = this.ao.enabled ? this._depthTexture : null;
+        this.clouds3d.depthTexture = need ? this._depthTexture : null;
+    }
+
+    // Rendu des nuages (réglage) : vrai si les nuages volumiques sont dessinés (niveau complet, demi-flottants disponibles)
+    setCloudLevel(level) {
+        this.clouds3d.enabled = level === 'complet' && this.halfFloat;
+        this.clouds3d.reset();
+        this._updateDepth();
+        return this.clouds3d.enabled;
+    }
+
+    // Lumières des nuages (volumiques et bouffées éclairées) : soleil reçu, ciel au-dessus, sol en dessous (unités de la scène)
+    cloudLight() {
+        const sun = this.sunLight, hemi = this.hemiLight;
+        const ambient = hemi ? hemi.intensity / this.hemiScale : 1;
+        this._cloudSun.set(sun.color.r, sun.color.g, sun.color.b).multiplyScalar(sun.visible && this.sunDirection.y > -0.05 ? sun.intensity : 0);
+        const sky = this.scene.background?.isColor ? this.scene.background : _white;
+        const skyColor = this.physicalSky ? _tmpColor.setRGB(0.55, 0.7, 1.0) : _tmpColor.copy(sky).lerp(_white, 0.3);
+        // (ciel physique : lumière du ciel qui baisse avec le soleil ; au coucher, sinon, les nuages restaient éclairés
+        // comme à midi par le ciel et paraissaient blancs)
+        const day = this.physicalSky ? MathUtils.clamp(this.sunDirection.y * 2.5 + 0.12, 0.08, 1) : 1;
+        const greyish = this.physicalSky ? skyColor : skyColor.lerp(_white, 0.4);
+        this._cloudTop.set(greyish.r, greyish.g, greyish.b).multiplyScalar(ambient * 0.22 * day);
+        this._cloudBottom.set(0.6, 0.62, 0.55).multiplyScalar(ambient * 0.1 * day + this._cloudSun.y * Math.max(0, this.sunDirection.y) * 0.08);
+        return { sun: this._cloudSun, top: this._cloudTop, bottom: this._cloudBottom };
     }
 
     // Changement brusque de lumière (vue cabine / extérieure, départ) : exposition reprise d'un coup
@@ -679,6 +718,11 @@ class Graphics {
     }
 
     render() {
+        if (this.clouds3d.enabled) {
+            const light = this.cloudLight();
+            this.clouds3d.setLight(light.sun, light.top, light.bottom, this.cloudOpacity ?? 1);
+            if (this.scene.fog) this.clouds3d.setFogColor(this.scene.fog.color);
+        }
         if (this.lightingLevel !== 'coupe') {
             this._updateEnvironment();
             this.scene.environment = this.environment.update();
@@ -712,6 +756,7 @@ class Graphics {
         }
         jobs.push([this.final.material, this.final.renderToScreen ? null : this.composer.writeBuffer]);
         if (this.ao.enabled) jobs.push([this.ao.quad.material, this.ao.target]);
+        if (this.clouds3d.enabled) jobs.push([this.clouds3d.march.material, this.clouds3d.targets[0]], [this.clouds3d.composite.material, this.composer.renderTarget1]);
         if (this.exposure.enabled) jobs.push([this.exposure.lumQuad.material, this.exposure.lum], [this.exposure.adaptQuad.material, this.exposure.adapted[0]]);
         try {
             for (const [material, target] of jobs) {

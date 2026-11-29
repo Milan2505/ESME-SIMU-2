@@ -86,9 +86,22 @@ const RELIEF_FUNCS_GLSL = /* glsl */`
         return shade;
     }
 `;
+// Ombre des nuages (effet 3) : point projeté vers le soleil jusqu'à l'altitude moyenne des nuages, lu dans la carte des
+// nuages (q × opacité), jusqu'à 75 % de la lumière du soleil en moins sous un nuage épais
+const CLOUD_SHADOW_GLSL = /* glsl */`
+    float cloudShadow(vec3 p) {
+        if (uCloudShadow.w < 0.5 || uReliefSun.y <= 0.02 || p.y > uCloudShadow.y) return 1.0;
+        vec3 q = p + uReliefSun * (uCloudShadow.y - p.y) / uReliefSun.y;
+        vec4 m = texture2D(tCloudShadow, (q.xz + uCloudShadow.x) / (2.0 * uCloudShadow.x));
+        return 1.0 - uCloudShadow.z * smoothstep(0.02, 0.4, m.r * m.a);
+    }
+`;
+// Lumière directe du sol multipliée par l'ombre du relief et des nuages (RE_Direct de three.js redéfini pour ce seul
+// matériau ; la nuit, soleil couché : facteur 1, les lumières de l'aérodrome ne sont pas touchées)
 const RELIEF_APPLY_GLSL = /* glsl */`
-    float reliefSunFactor = reliefSun(vTerrainPos);
-    #define getShadow(m, s, i, b, r, c) (reliefSunFactor * getShadow(m, s, i, b, r, c))
+    float terrainSunFactor = reliefSun(vTerrainPos) * cloudShadow(vTerrainPos);
+    #undef RE_Direct
+    #define RE_Direct(l, gp, gn, gv, gc, m, rl) { IncidentLight terrainLight = l; terrainLight.color *= terrainSunFactor; RE_Direct_Physical(terrainLight, gp, gn, gv, gc, m, rl); }
 `;
 
 class Terrain {
@@ -157,6 +170,9 @@ class Terrain {
         reliefTexture.wrapS = reliefTexture.wrapT = ClampToEdgeWrapping;
         this._reliefShadow = { texture: { value: reliefTexture }, box: { value: new Vector4(0, 0, 1, 0) }, sun: { value: new Vector3(0, 1, 0) },
             center: new Vector3(), job: null };
+        // Ombre des nuages (voir setCloudShadow) : carte des nuages, (rayon du pavage, altitude, force, active)
+        this._cloudShadow = { texture: { value: null }, box: { value: new Vector4(2800, 450, 0.75, 0) } };
+        this.cloudShadowEnabled = true;
         this.mesh = new Group();
         this.mesh.name = 'terrain';
         // (mer : aucune dalle de sol, tout est sous l'eau)
@@ -254,7 +270,16 @@ class Terrain {
     // RELIEF_SIZE m autour de la caméra, remplie par tranches de RELIEF_ROWS rangées par image (heightAt), refaite quand la
     // caméra s'éloigne de plus de RELIEF_MOVE m du centre ; le shader du sol y cherche, vers le soleil, une crête plus
     // haute que lui (montagnes : ombre sur les vallées au soleil bas, jusqu'à ~8 km)
+    // Ombre des nuages sur le sol (rendu des nuages léger et complet) : carte des nuages (CloudMap.js, texture), rayon du
+    // pavage, altitude moyenne des nuages
+    setCloudShadow(texture, radius, altitude) {
+        const c = this._cloudShadow;
+        c.texture.value = texture;
+        c.box.value.set(radius, altitude, 0.75, 1);
+    }
+
     updateReliefShadow(viewer, sunDirection, enabled) {
+        this._cloudShadow.box.value.w = this.cloudShadowEnabled && this._cloudShadow.texture.value ? 1 : 0;
         const r = this._reliefShadow;
         r.sun.value.copy(sunDirection);
         if (!enabled) {
@@ -841,6 +866,8 @@ class Terrain {
                 tReliefShadow: this._reliefShadow.texture,
                 uReliefBox: this._reliefShadow.box,
                 uReliefSun: this._reliefShadow.sun,
+                tCloudShadow: this._cloudShadow.texture,
+                uCloudShadow: this._cloudShadow.box,
                 tGrass: { value: textures.grass },
                 tRock: { value: textures.rock },
                 tSnow: { value: textures.snow },
@@ -878,13 +905,16 @@ class Terrain {
 
             shader.fragmentShader = shader.fragmentShader
                 .replace('#include <lights_pars_begin>', `#include <lights_pars_begin>
-                    ${RELIEF_FUNCS_GLSL}`)
+                    ${RELIEF_FUNCS_GLSL}
+                    ${CLOUD_SHADOW_GLSL}`)
                 .replace('#include <lights_fragment_begin>', `${RELIEF_APPLY_GLSL}
                     #include <lights_fragment_begin>`)
                 .replace('#include <common>', `#include <common>
                     uniform sampler2D tReliefShadow;
                     uniform vec4 uReliefBox;
                     uniform vec3 uReliefSun;
+                    uniform sampler2D tCloudShadow;
+                    uniform vec4 uCloudShadow;
                     uniform sampler2D tGrass;
                     uniform sampler2D tRock;
                     uniform sampler2D tSnow;

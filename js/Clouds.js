@@ -24,6 +24,8 @@ const vertexShader = /* glsl */`
     attribute float aRotation;
     attribute float aRank;
     attribute float aLod;
+    attribute float aLight;
+    attribute float aOpacity;
     uniform float uCoverage;
     uniform float uDetail;
     uniform float uWrap;
@@ -31,6 +33,7 @@ const vertexShader = /* glsl */`
     varying vec2 vUv;
     varying float vShade;
     varying float vAlpha;
+    varying float vLight;
     #include <fog_pars_vertex>
 
     void main() {
@@ -53,9 +56,10 @@ const vertexShader = /* glsl */`
         vUv = (uv + tile) * 0.5;
         // Bas de chaque bouffée un peu plus sombre (volume)
         vShade = aShade * (0.75 + 0.25 * uv.y);
+        vLight = aLight;
         // Les bouffées s'effacent quand on passe au travers, et selon la couverture nuageuse
         float dist = -mvPosition.z;
-        vAlpha = smoothstep(size * 0.15, size * 0.8, dist);
+        vAlpha = smoothstep(size * 0.15, size * 0.8, dist) * aOpacity;
         // Nuages qui suivent la caméra (voir _sort) : effacés vers le bord de leur zone, avant d'y être replacés
         vAlpha *= 1.0 - smoothstep(uWrap * 0.85, uWrap, distance(aOffset.xz, cameraPosition.xz));
         // Vue d'ensemble du choix de départ (caméra en altitude) : nuages sous la caméra effacés, le terrain reste visible
@@ -72,9 +76,14 @@ const fragmentShader = /* glsl */`
     uniform vec3 uDark;
     uniform float uOpacity;
     uniform float uBrightness;
+    uniform float uStyle;
+    uniform vec3 uSunColor;
+    uniform vec3 uSkyColor;
+    uniform vec3 uGroundColor;
     varying vec2 vUv;
     varying float vShade;
     varying float vAlpha;
+    varying float vLight;
     #include <fog_pars_fragment>
 
     void main() {
@@ -82,7 +91,15 @@ const fragmentShader = /* glsl */`
         float a = texture2D(uMap, vUv).a;
         float alpha = (1.0 - (1.0 - a) * (1.0 - a)) * vAlpha * uOpacity;
         if (alpha < 0.01) discard;
-        gl_FragColor = vec4(mix(uDark, uLight, vShade) * uBrightness, alpha);
+        if (uStyle > 0.5) {
+            // Niveau léger : soleil (côté éclairé du nuage, couleur et intensité de la lumière du soleil) et ciel (au-dessus
+            // et en dessous), mêmes données que les nuages volumiques
+            vec3 sky = mix(uGroundColor, uSkyColor, vShade);
+            vec3 sun = uSunColor * (0.18 + 0.82 * vLight) * mix(0.3, 1.0, vShade);
+            gl_FragColor = vec4(sky + sun, alpha);
+        } else {
+            gl_FragColor = vec4(mix(uDark, uLight, vShade) * uBrightness, alpha);
+        }
         #include <colorspace_fragment>
         #include <fog_fragment>
     }
@@ -111,6 +128,10 @@ class Clouds {
                 uDetail: { value: 1 },       // part des bouffées dessinées (réglage de qualité)
                 uWrap: { value: this.radius },
                 uSeeThrough: { value: 0 },   // 1 : nuages sous la caméra effacés (vue d'ensemble du choix de départ)
+                uStyle: { value: 0 },        // 0 : couleurs de la météo (niveau coupé) ; 1 : éclairés (niveau léger)
+                uSunColor: { value: new Color(1, 1, 1) },
+                uSkyColor: { value: new Color(0.4, 0.5, 0.6) },
+                uGroundColor: { value: new Color(0.2, 0.2, 0.2) },
             }]),
             vertexShader,
             fragmentShader,
@@ -129,6 +150,8 @@ class Clouds {
         this._coverage = 0.5;
         this._detail = 1;
         this._camera = { x: 0, y: 0, z: 0 };
+        this._sun = { x: 0, y: 1, z: 0 };
+        this.style = 'coupe';
         this.setSeed(seed);
     }
 
@@ -142,7 +165,7 @@ class Clouds {
         // Tableaux des instances agrandis si cette graine donne plus de bouffées
         if (!geometry.attributes.aOffset || geometry.attributes.aOffset.count < count) {
             const capacity = Math.ceil(count * 1.15);
-            const attributes = { aOffset: 3, aSize: 1, aShade: 1, aTile: 1, aRotation: 1, aRank: 1, aLod: 1 };
+            const attributes = { aOffset: 3, aSize: 1, aShade: 1, aTile: 1, aRotation: 1, aRank: 1, aLod: 1, aLight: 1, aOpacity: 1 };
             for (const [name, size] of Object.entries(attributes)) {
                 const attribute = new InstancedBufferAttribute(new Float32Array(capacity * size), size);
                 attribute.setUsage(DynamicDrawUsage);
@@ -170,9 +193,31 @@ class Clouds {
         this.material.uniforms.uDark.value.copy(dark);
     }
 
+    // Rendu des nuages (réglage) : 'coupe' (couleurs de la météo), 'leger' (bouffées éclairées), 'complet' (bouffées
+    // cachées : nuages volumiques de Graphics, volumetric = vrai quand ils sont dessinés)
+    setStyle(style, volumetric = false) {
+        this.style = style;
+        this.volumetric = style === 'complet' && volumetric;
+        this.material.uniforms.uStyle.value = style === 'coupe' ? 0 : 1;
+        this.mesh.visible = this._detail > 0 && !this.volumetric;
+    }
+
+    // Soleil (direction) et lumières du niveau léger : soleil reçu, ciel au-dessus et en dessous des nuages
+    setLighting(sunDirection, sun, sky, ground) {
+        const u = this.material.uniforms;
+        u.uSunColor.value.setRGB(sun.x, sun.y, sun.z);
+        u.uSkyColor.value.setRGB(sky.x, sky.y, sky.z);
+        u.uGroundColor.value.setRGB(ground.x, ground.y, ground.z);
+        const s = this._sun;
+        if (Math.abs(s.x - sunDirection.x) + Math.abs(s.y - sunDirection.y) + Math.abs(s.z - sunDirection.z) > 0.01) {
+            this._sun = { x: sunDirection.x, y: sunDirection.y, z: sunDirection.z };
+            this._resort();
+        }
+    }
+
     // Qualité des nuages : 0 = pas de nuages, 0 -> 1 = part des bouffées dessinées
     setDetail(detail) {
-        this.mesh.visible = detail > 0;
+        this.mesh.visible = detail > 0 && !this.volumetric;
         this.material.uniforms.uDetail.value = detail;
         this._detail = detail;
         this._resort();
@@ -235,6 +280,11 @@ class Clouds {
             attr.aRotation.array[i] = p.rotation;
             attr.aRank.array[i] = p.cloud.rank;
             attr.aLod.array[i] = p.lod;
+            // Côté du nuage tourné vers le soleil (centre vertical du nuage : base + 0,4 ry, comme la densité du jeu)
+            const nx = p.dx / c.rx, ny = (p.dy - c.ry * 0.4) / c.ry, nz = p.dz / c.rz, nl = Math.hypot(nx, ny, nz) || 1;
+            const s = this._sun;
+            attr.aLight.array[i] = Math.pow(Math.max(0, 0.5 + 0.5 * (nx * s.x + ny * s.y + nz * s.z) / nl), 1.5);
+            attr.aOpacity.array[i] = c.opacity;
         }
         for (const name in attr) {
             if (name.startsWith('a')) attr[name].needsUpdate = true;
