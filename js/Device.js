@@ -25,4 +25,18 @@ function isIOS() {
     return (navigator.maxTouchPoints ?? 0) > 1 && /Macintosh|iPad|iPhone/.test(navigator.userAgent);
 }
 
-export { isTablet, isPhone, isStandalone, isIOS };
+// Mémoire comptée : iPhone et iPad seulement (WebKit tue sans erreur l'onglet qui dépasse sa limite de mémoire, voir
+// MemoryInventory.js). Ces appareils seulement : voix neuronales non préchargées, sons de la météo décodés à la demande,
+// ciel étoilé chargé la nuit seulement, render targets plafonnés (voir simulator.js). Ordinateurs, tablettes et
+// téléphones Android : inchangés
+function memoryLimited() {
+    return isIOS();
+}
+
+// iPhone (iOS et petit écran) : en plus, planches du tableau, sol des parkings et textures des modèles réduites (Panel172,
+// Airport, F-15 dans simulator.js)
+function memoryLimitedPhone() {
+    return isIOS() && isPhone();
+}
+
+export { isTablet, isPhone, isStandalone, isIOS, memoryLimited, memoryLimitedPhone };

@@ -3,6 +3,7 @@
 import { execFileSync } from 'node:child_process';
 import { availableParallelism } from 'node:os';
 import { defineConfig } from '@playwright/test';
+import { iphoneUse } from './tests/e2e/webkit-iphone.js';
 
 // Port du serveur de test : un port libre propre à chaque lancement (choisi par le système : port 0), pour que deux
 // lancements Playwright simultanés ne partagent plus un serveur (avant, port fixe 8765 et reuseExistingServer : la fin
@@ -42,6 +43,12 @@ export default defineConfig({
                 '--autoplay-policy=no-user-gesture-required', '--mute-audio'],
         },
     },
-    projects: [{ name: 'chromium', use: { browserName: 'chromium' } }],
+    // Chromium (ordinateur) : tous les scénarios sauf le parcours iPhone ; webkit-iphone : WebKit, profil iPhone 13
+    // (tests/e2e/webkit-iphone.js), le parcours iPhone seulement (mémoire sous le budget, voir iphone.spec.js). Mêmes
+    // workers pour les deux projets : toujours un simulateur par cœur physique
+    projects: [
+        { name: 'chromium', use: { browserName: 'chromium' }, testIgnore: ['**/initiation.spec.js', '**/iphone.spec.js'] },
+        { name: 'webkit-iphone', use: { ...iphoneUse, launchOptions: {} }, testMatch: '**/iphone.spec.js' },
+    ],
     webServer: { command: 'node tests/e2e/server.js', env: { PORT: String(PORT) }, port: PORT, reuseExistingServer: false, timeout: 30_000 },
 });

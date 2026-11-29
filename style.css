@@ -535,6 +535,24 @@ img{margin: 0px;
     border-radius: 5px;
     pointer-events: none;
   }
+  /* Session précédente du journal : en orange après un arrêt brutal (onglet tué) ; bouton cliquable dans le panneau */
+  #perf {
+    max-width: min(92vw, 720px);
+    white-space: pre-wrap;
+  }
+  #perf-journal.alerte {
+    color: #fc6;
+  }
+  #perf-copier {
+    pointer-events: auto;
+    margin-top: 4px;
+    font: inherit;
+    color: inherit;
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(160, 255, 160, 0.4);
+    border-radius: 4px;
+    padding: 2px 8px;
+  }
   /* Wardog : en tête du tableau des scores, points des équipes et terrains */
   #wardog {
     margin: 0 0 6px;

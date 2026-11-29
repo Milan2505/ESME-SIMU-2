@@ -45,6 +45,16 @@ const CAST = {
         student:  { model: 'en_GB-semaine-medium', speaker: 2, lengthScale: 0.9 },   // Obadiah
     },
 };
+// Mémoire comptée (iPhone, iPad : setLowMemory) : un seul modèle par langue, à plusieurs voix (speaker), pour tous les
+// rôles. Chaque modèle chargé dans ONNX Runtime (WebAssembly, même processus que la page) coûte ~400 Mo qui ne sont
+// jamais rendus : les trois modèles français préparés dès l'ouverture (+1,2 Go mesurés dans WebKit) faisaient tuer
+// l'onglet par iOS. Rien n'est non plus préparé au lancement : le modèle est chargé au premier message
+const LOW_MEMORY_CAST = {
+    fr: Object.fromEntries(Object.entries({ pilot: 1, tower: 0, info: 0, ground: 0, approach: 1, atis: 0, instructor: 1, student: 0 })
+        .map(([role, speaker]) => [role, { ...CAST.fr[role], model: 'fr_FR-upmc-medium', speaker }])),
+    en: Object.fromEntries(Object.entries({ pilot: 1, tower: 0, info: 3, ground: 2, approach: 3, atis: 0, instructor: 1, student: 2 })
+        .map(([role, speaker]) => [role, { ...CAST.en[role], model: 'en_GB-semaine-medium', speaker }])),
+};
 const ROLE_ORDER = ['pilot', 'ground', 'tower', 'approach', 'atis'];
 // Voix des pilotes : un même modèle, plus ou moins grave selon le joueur (voir _pilotRate)
 const PILOT_RATES = [1, 0.93, 1.07, 0.89, 1.11];
@@ -69,6 +79,21 @@ class RadioVoices extends EventTarget {
         this._bytes = new Map();       // modèle -> { loaded, total } (progression du téléchargement)
         this._systemVoices = new Map();   // rôle -> voix de l'ordinateur choisie une fois pour toutes
         this._playing = new Set();        // lectures en cours (terminées d'un coup par stop())
+        this._cast = CAST;
+        this.lowMemory = false;
+    }
+
+    // Mémoire comptée (voir LOW_MEMORY_CAST) : un seul modèle par langue
+    setLowMemory(on) {
+        this.lowMemory = Boolean(on);
+        this._cast = this.lowMemory ? LOW_MEMORY_CAST : CAST;
+    }
+
+    // Taille des modèles chargés (octets des fichiers : la mémoire de calcul en prend plusieurs fois plus)
+    loadedBytes() {
+        let bytes = 0;
+        for (const model of this._loaded) bytes += this._bytes.get(model)?.total || 70e6;
+        return bytes;
     }
 
     setMode(mode) {
@@ -80,13 +105,14 @@ class RadioVoices extends EventTarget {
     setLanguage(lang) {
         this.lang = lang === 'en' ? 'en' : 'fr';
         this._systemVoices.clear();
-        if (this.status.state !== 'idle') this.preload();
+        // (mémoire comptée : rien de préparé d'avance, le modèle de l'autre langue n'est chargé qu'à son premier message)
+        if (this.status.state !== 'idle' && !this.lowMemory) this.preload();
     }
 
     // Télécharge et prépare toutes les voix de la langue (pilote d'abord)
     preload() {
         if (this.mode !== 'neural') return;
-        const models = [...new Set(ROLE_ORDER.map((role) => CAST[this.lang][role].model))];
+        const models = [...new Set(ROLE_ORDER.map((role) => this._cast[this.lang][role].model))];
         if (models.every((m) => this._loaded.has(m))) {
             this.status = { state: 'ready', progress: 1 };
             this._emit();
@@ -127,12 +153,12 @@ class RadioVoices extends EventTarget {
     // sont abandonnées pour toute la session, ou choisies dans les réglages
     // ids : liste où noter les numéros des calculs demandés (cancelRequests les annule, même pas encore commencés)
     async prepare(text, role, { lang = this.lang, seed = '', ids = null } = {}) {
-        const language = CAST[lang] ? lang : this.lang;
+        const language = this._cast[lang] ? lang : this.lang;
         if (this.mode === 'silent') return this._silent(text);
         const spoken = language === 'fr' ? text.replace(/\b(Alpha|Charlie|Echo|Foxtrot|Hotel|India|Juliett|Mike|November|Quebec|Romeo|Sierra|Uniform|Whiskey|X-ray|Yankee|Zulu)\b/g, (w) => PHONETIC_FR[w]) : text;
         if (this.mode === 'neural' && this.status.state !== 'error') {
             const pilot = role === 'pilot' || role === 'otherPilot';
-            const cast = pilot ? CAST[language][role === 'pilot' && this.student ? 'student' : 'pilot'] : CAST[language][role] ?? CAST[language].tower;
+            const cast = pilot ? this._cast[language][role === 'pilot' && this.student ? 'student' : 'pilot'] : this._cast[language][role] ?? this._cast[language].tower;
             // Voix pas encore téléchargée (premier lancement) : message muet, le temps de le lire (sous-titre et journal) ;
             // la radio n'attend pas la fin du téléchargement. Même voix pour ce rôle dès qu'elle est là
             if (!this._loaded.has(cast.model)) {
@@ -211,6 +237,8 @@ class RadioVoices extends EventTarget {
     // priorité basse (la radio passe avant) ; null si les voix réalistes sont indisponibles
     async synthesize(text, { model = 'en_GB-jenny_dioco-medium', lengthScale = 0.85 } = {}) {
         if (this.mode !== 'neural') return null;
+        // (mémoire comptée : pas de modèle de plus pour les alarmes ; voix de l'ordinateur à la place)
+        if (this.lowMemory && !this._loaded.has(model)) return null;
         try {
             return await this._synthesizeRetry({ model, lengthScale }, text, null, 0);
         } catch {
@@ -262,7 +290,7 @@ class RadioVoices extends EventTarget {
                 if (data.type === 'progress') {
                     this._bytes.set(data.model, { loaded: data.loaded, total: data.total });
                     if (this.status.state === 'loading') {
-                        this.status.progress = this._progress([...new Set(ROLE_ORDER.map((role) => CAST[this.lang][role].model))]);
+                        this.status.progress = this._progress([...new Set(ROLE_ORDER.map((role) => this._cast[this.lang][role].model))]);
                         this._emit();
                     }
                     return;
@@ -374,7 +402,7 @@ class RadioVoices extends EventTarget {
     preloadInstructor(lang = this.lang, student = false) {
         this.student = student;
         if (this.mode !== 'neural' || this.status.state === 'error') return;
-        const cast = CAST[CAST[lang] ? lang : this.lang];
+        const cast = this._cast[this._cast[lang] ? lang : this.lang];
         this._load(cast.instructor.model).catch(() => {});
         if (student) this._load(cast.student.model).catch(() => {});
     }
@@ -396,12 +424,12 @@ class RadioVoices extends EventTarget {
         }
         if (this.mode === 'neural' && this.status.state !== 'error') {
             // Voix du moniteur pas encore téléchargée : il se tait, sa consigne reste affichée (la leçon continue)
-            if (!this._loaded.has(CAST[this.lang].instructor.model)) {
-                this._load(CAST[this.lang].instructor.model).catch(() => {});
+            if (!this._loaded.has(this._cast[this.lang].instructor.model)) {
+                this._load(this._cast[this.lang].instructor.model).catch(() => {});
                 return;
             }
             try {
-                const cast = CAST[this.lang].instructor;
+                const cast = this._cast[this.lang].instructor;
                 token.ids = [];
                 const audios = this._chunks(spoken).map((part) => this._synthesizeRetry(cast, part, token.ids, 2));
                 audios.forEach((a) => a.catch(() => {}));

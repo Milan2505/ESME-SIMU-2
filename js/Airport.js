@@ -33,7 +33,8 @@ import {
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { flareTexture } from './LightFlare.js';
 import { mergeStatic } from './MergeStatic.js';
-import { releaseAfterUpload } from './CanvasMemory.js';
+import { releaseAfterUpload, capTextureSize, shrinkCanvas } from './CanvasMemory.js';
+import { memoryLimited, memoryLimitedPhone } from './Device.js';
 import { loadTexture, track } from './Loading.js';
 import { MARKERS } from './ILS.js';
 
@@ -68,6 +69,7 @@ const DOOR_TRIGGER = 70;     // les portes d'un hangar s'ouvrent quand l'avion a
 const DOOR_TIME = 6;         // durée d'ouverture / fermeture (s)
 // (1024 px : l'original de 1772 px occupait 12 Mo de mémoire graphique pour un panneau de quelques mètres)
 const LOGO = 'asset/textures/esme_logo_1024.png';
+let logoTexture = null;   // (iPhone / iPad : une seule pour tous les aérodromes, au lieu d'une par aérodrome : 5 Mo de moins)
 const LIGHT_HEIGHT = 0.36;   // hauteur du verre des feux de bord (feux surélevés)
 const HANGARS = [{ x: 395, z: 15, name: 'ESME AÉRO-CLUB' }, { x: 395, z: 62, name: 'HANGAR 2' }]
     .map((h) => ({ ...h, minX: h.x - 15, maxX: h.x + 15, minZ: h.z - 14, maxZ: h.z + 14 }));
@@ -100,11 +102,13 @@ const RUNWAY_RECT = {
     minZ: RUNWAY.z - RUNWAY.length / 2, maxZ: RUNWAY.z + RUNWAY.length / 2,
 };
 
-function canvasTexture(width, height, draw, { repeat = null, anisotropy = 8 } = {}) {
-    const canvas = document.createElement('canvas');
+// phoneScale : iPhone seulement, texture réduite d'autant dès qu'elle est dessinée (voir apronTexture)
+function canvasTexture(width, height, draw, { repeat = null, anisotropy = 8, phoneScale = 1 } = {}) {
+    let canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
     draw(canvas.getContext('2d'), width, height);
+    if (phoneScale !== 1 && memoryLimitedPhone()) canvas = shrinkCanvas(canvas, phoneScale);
     // Dessinée une fois : canvas libéré dès l'envoi à la carte graphique (mémoire des canvas limitée sur iPad)
     const texture = releaseAfterUpload(new CanvasTexture(canvas));
     texture.colorSpace = SRGBColorSpace;
@@ -302,7 +306,9 @@ function apronTexture(maxAnisotropy) {
         // Route de service (véhicules), entre les places et les hangars : deux lignes blanches discontinues
         ctx.fillStyle = '#eeeeee';
         for (const x of [358.5, 362.5]) for (let z = APRON.minZ + 2; z < APRON.maxZ - 2; z += 4) ctx.fillRect(x, z, 0.15, 2);
-    }, { anisotropy: maxAnisotropy });
+    // (iPhone : à mi-résolution, 2 x 2,3 Mo au lieu de 2 x 9 en mémoire graphique ; 6 px par mètre au lieu de 12,
+    // encore plus fin que l'écran vu de la cabine)
+    }, { anisotropy: maxAnisotropy, phoneScale: 0.5 });
 }
 
 // Raquette de retournement : bande de TURN_PAD.width m le long de la piste, biseautée du côté du milieu de piste
@@ -434,7 +440,11 @@ const loadBuilding = (name) => {
     const url = `asset/airport/${name}.glb`;
     if (!buildingModels.has(url)) {
         // Échec (réseau) : oublié, pour qu'un nouvel essai (écran de chargement) le retélécharge
-        buildingModels.set(url, new GLTFLoader().loadAsync(url).then((gltf) => gltf.scene, (error) => {
+        // (iPhone : textures des bâtiments en 512 au plus, vus de loin sur un petit écran : ~15 Mo de moins)
+        buildingModels.set(url, new GLTFLoader().loadAsync(url).then(async (gltf) => {
+            if (memoryLimitedPhone()) await capTextureSize(gltf.scene, 512);
+            return gltf.scene;
+        }, (error) => {
             buildingModels.delete(url);
             throw error;
         }));
@@ -1171,13 +1181,14 @@ class Airport {
     }
 
     _logoTexture() {
-        if (!this._logo) {
-            this._logo = loadTexture('aerodromes', LOGO, (texture) => {
-                texture.colorSpace = SRGBColorSpace;
-                texture.anisotropy = 4;
-            });
-        }
-        return this._logo;
+        const load = () => loadTexture('aerodromes', LOGO, (texture) => {
+            texture.colorSpace = SRGBColorSpace;
+            texture.anisotropy = 4;
+        });
+        // (ailleurs : une par aérodrome, comme avant ; partagée, l'ordre de dessin changeait 1 pixel au loin)
+        if (!memoryLimited()) return (this._logo ??= load());
+        logoTexture ??= load();
+        return logoTexture;
     }
 
     // Portes des hangars : s'ouvrent quand l'avion approche, se referment quand il s'éloigne ; les plafonniers

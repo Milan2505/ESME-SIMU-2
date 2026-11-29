@@ -17,6 +17,7 @@ import {
     SRGBColorSpace,
     Vector3
 } from 'three';
+import { releaseAfterUpload } from './CanvasMemory.js';
 
 // Carte « Ville » : une grande ville en plaine, entre ESME et AIX (les deux aérodromes restent ceux de la campagne).
 // Plan en damier aligné sur les axes : îlots de CELL m, rues de ROAD m entre eux. Au centre, les tours (jusqu'à ~230 m),
@@ -48,8 +49,9 @@ function random(seed) {
     };
 }
 
+// Dessinées une fois : canvas rendu dès l'envoi à la carte graphique (~35 Mo de canvas de façades, voir CanvasMemory)
 function makeTexture(canvas, srgb) {
-    const texture = new CanvasTexture(canvas);
+    const texture = releaseAfterUpload(new CanvasTexture(canvas));
     if (srgb) texture.colorSpace = SRGBColorSpace;
     texture.anisotropy = 8;
     texture.wrapS = texture.wrapT = RepeatWrapping;

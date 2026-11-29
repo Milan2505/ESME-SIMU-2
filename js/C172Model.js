@@ -405,7 +405,10 @@ function aircraftParts(model) {
 }
 
 // --- Peinture : immatriculation et couleur de livrée -------------------------------------------------------------
-const painted = new Map();                       // textures peintes, par réglage (partagées entre avions identiques)
+// Textures peintes, par réglage (partagées entre avions identiques) : { texture, users (matériaux qui la portent) }.
+// Une texture que plus aucun matériau ne porte (livrée ou immatriculation changée) est libérée de la carte graphique
+// (avant : gardée pour toute la session, ~50 Mo de plus à chaque livrée essayée au hangar)
+const painted = new Map();
 const ownMaterials = new WeakMap();              // avion -> ses matériaux à lui (copies)
 
 function setRegistration(model, registration) {
@@ -440,16 +443,39 @@ function* repaintJob(model) {
         const kind = child.material.userData.kind;
         if (!own.has(child.material)) {
             child.material = child.material.clone();
+            // (la copie porte la même texture que l'original jusqu'à sa propre peinture : comptée parmi ses utilisateurs)
+            painted.get(child.material.userData.paintKey)?.users.add(child.material);
             ambient(child.material);
             own.add(child.material);
         }
         const text = REGISTRATION_AREAS[kind] ? registration : null;
-        const key = `${kind}|${text}|${liveryColor}|${textureSize}`;
+        // Jamais plus fine que l'image d'origine (appareils tactiles : 1024, voir MODEL_URL) : agrandie en 2048, elle
+        // pesait 4 fois plus (21 Mo au lieu de 5 par texture) sans un détail de plus. Ordinateur : 2048 comme avant
+        const size = Math.min(textureSize, BASE_IMAGES[kind].width || textureSize);
+        const key = `${kind}|${text}|${liveryColor}|${size}`;
         if (!painted.has(key)) {
-            painted.set(key, paintTexture(kind, text, liveryColor, textureSize));
+            painted.set(key, { texture: paintTexture(kind, text, liveryColor, size), users: new Set() });
             yield;
         }
-        child.material.map = child.material.emissiveMap = painted.get(key);
+        usePainted(child.material, key);
+    }
+}
+
+// Le matériau porte désormais la texture de key ; l'ancienne, si plus personne ne la porte, est libérée
+function usePainted(material, key) {
+    const entry = painted.get(key);
+    if (!entry) return;
+    const previous = material.userData.paintKey;
+    material.map = material.emissiveMap = entry.texture;
+    material.userData.paintKey = key;
+    entry.users.add(material);
+    if (previous === undefined || previous === key) return;
+    const old = painted.get(previous);
+    if (!old) return;
+    old.users.delete(material);
+    if (old.users.size === 0) {
+        painted.delete(previous);
+        old.texture.dispose();
     }
 }
 

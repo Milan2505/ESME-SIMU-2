@@ -445,6 +445,21 @@ quand la valeur change. Écartés faute de gain mesuré ou d'image garantie : `m
 textures du F-15 et du R44 par tranches (à mesurer texture par texture), afficheurs du tableau redessinés par zone.
 Aucun test ne verrouille ces gains (appels de dessin, identité au pixel).
 
+**Fait hors lot (29/11/2026, plantage sur iPhone)** : l'onglet était tué par WebKit (limite de mémoire, sans erreur
+JavaScript). Cause : les trois voix neuronales françaises préparées dès l'ouverture (ONNX Runtime en WebAssembly, même
+processus que la page : +1,2 Go mesurés dans WebKit, jamais rendus), ajoutées à ~450 Mo de textures, canvas et sons.
+Corrigé sur iPhone / iPad seulement (`memoryLimited`, Device.js ; ordinateurs et Android inchangés) : voix de l'ordinateur par défaut (un seul modèle neuronal, à la
+demande, si le joueur le choisit), sons à 24 kHz et météo à la demande, planches du tableau à mi-résolution et canvas
+rendus dès l'envoi, cockpit du F-15 en 1024, ciel étoilé la nuit seulement, MSAA 2x, ombres 1024, cube du ciel 256.
+Pour tous, sans effet visible : livrée du Cessna à la taille de son image d'origine, textures peintes libérées. Journal
+persistant (`Journal.js`, panneau P, `esmeFreezes()`) et inventaire mémoire calculé (`MemoryInventory.js`), vérifiés par
+`tests/e2e/iphone.spec.js` (WebKit, profil iPhone 13) contre le budget iPhone (400 Mo, « non relu » : aucune limite
+publiée par Apple). Restent à faire : textures KTX2 / Basis des `*-mobile.glb` (point 2 ci-dessus : aucun outil de
+conversion ici, et ~60 % des textures sont des canvas dessinés, non compressibles ainsi), F-15 et R44 libérés au
+changement d'appareil (aujourd'hui gardés : ~45 Mo pour le F-15 sur iPhone), `r44-cockpit-mobile.glb`, cache des
+livrées du R44, ciel étoilé en 2048 sur iPhone, et la vraie livrée des avions garés (fusionnés avant d'être peints, ils
+ont toujours montré la livrée d'origine du modèle ; leur peinture, jamais visible, n'est plus faite).
+
 ---
 
 ### Lot 9. Architecture de simulator.js
