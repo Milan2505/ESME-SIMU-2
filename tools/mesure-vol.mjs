@@ -16,14 +16,20 @@
 // les rappels requestAnimationFrame du jeu), GPU ms/image (EXT_disjoint_timer_query_webgl2 autour de ces rappels ; null
 // si l'extension manque), appels de dessin par image (renderer.info, tous les rendus de l'image additionnés).
 //
-//   node tools/mesure-vol.mjs [scénario...] [--seconds=30] [--repeat=1] [--profil=N] [--objets]
+//   node tools/mesure-vol.mjs [scénario...] [--seconds=30] [--repeat=1] [--profil=N] [--objets] [--preset=nom] [--gpu=intel]
+//                             [--distants=N]
+// --preset=nom : préréglage de qualité de js/Settings.js (tresbas, bas, moyen, haut, ultra ; par défaut haut), toujours avec
+// images non plafonnées et résolution fixe à 100 % ; --gpu=intel : carte graphique intégrée (--force_low_power_gpu), sinon
+// la carte dédiée ; --distants=N : N Cessna d'autres joueurs en patrouille devant l'avion mesuré, 150 à 900 m, tous à
+// l'écran (états injectés dans Multiplayer.players comme s'ils venaient du réseau).
 // --profil=N : profil du processeur pendant la mesure (N fonctions au plus fort temps propre, puis temps total des
 // fonctions du jeu) ; --objets : objets visibles de la scène par enfant direct (objets, maillages, matrices recalculées).
 // Sans scénario : les six. Sortie : test-results/mesure-vol/<date>.json et tableau sur la console. À lancer seul sur la
 // machine (pas d'autre Playwright en même temps : verrou e2e des chantiers, voir CLAUDE.md).
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { serve, open, gamePage, waitLoaded, ROOT } from './mesure-commun.mjs';
+import { serve, open, gamePage, waitLoaded, ROOT, LAUNCH } from './mesure-commun.mjs';
+import { PRESETS } from '../js/Settings.js';
 
 const args = process.argv.slice(2);
 const option = (name) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
@@ -47,19 +53,26 @@ const chosen = args.filter((a) => !a.startsWith('--'));
 const list = chosen.length ? chosen : Object.keys(SCENARIOS);
 for (const name of list) if (!SCENARIOS[name]) throw new Error(`scénario inconnu : ${name} (${Object.keys(SCENARIOS).join(', ')})`);
 
-// Réglages : « Haut », images non plafonnées, résolution 100 % (voir l'en-tête)
-const HAUT = { fps: 0, resolution: 1, antialias: 4, shadows: 2048, clouds: 1, cloudLayer: true, terrain: 384, visibility: 6000, decor: 1, decorStyle: 'realiste', bloom: true };
+// Réglages : préréglage choisi (« Haut » par défaut), images non plafonnées, résolution 100 % (voir l'en-tête)
+const PRESET = option('preset') ?? 'haut';
+if (!PRESETS[PRESET]) throw new Error(`préréglage inconnu : ${PRESET} (${Object.keys(PRESETS).join(', ')})`);
+const VALUES = { ...PRESETS[PRESET], fps: 0, resolution: 1 };
+delete VALUES.label;
+if (option('gpu') === 'intel') LAUNCH.args.push('--force_low_power_gpu');
+const DISTANTS = Number(option('distants') ?? 0);
+// --copie=dossier : site mesuré pris ailleurs (ex. worktree d'un commit de référence), outils et EZ-Tree de ce dossier-ci
+const COPY = resolve(option('copie') ?? ROOT);
 
 async function measure(name) {
     const sc = SCENARIOS[name];
-    const server = await serve(ROOT);
+    const server = await serve(COPY);
     const browser = await open();
     try {
         const page = await gamePage(browser.context);
         const errors = [];
         page.on('pageerror', (e) => errors.push(e.message));
-        await page.addInitScript(({ values }) => {
-            try { localStorage.setItem('esme-fs-reglages', JSON.stringify({ version: 5, preset: 'haut', values })); } catch { /* */ }
+        await page.addInitScript(({ values, preset }) => {
+            try { localStorage.setItem('esme-fs-reglages', JSON.stringify({ version: 5, preset, auto: false, values })); } catch { /* */ }
             // Rappels requestAnimationFrame du jeu chronométrés (JS) et entourés d'une requête de temps GPU
             const m = window.__bench = { on: false, frames: [], js: 0, gpu: [], calls: 0, pending: [], query: null };
             const raf = window.requestAnimationFrame.bind(window);
@@ -106,7 +119,7 @@ async function measure(name) {
                     }
                 }
             });
-        }, { values: HAUT });
+        }, { values: VALUES, preset: PRESET });
         await page.goto(`${server.url}?carte=${sc.map}`);
         await page.waitForFunction(() => window.esmeStarted === true && !document.getElementById('menu-principal')?.hidden, null, { timeout: 300_000, polling: 250 });
         await waitLoaded(page);
@@ -155,6 +168,8 @@ async function measure(name) {
                 m.throttle = 0.7;
             };
         }, sc);
+        // Avions distants : états injectés comme s'ils venaient du réseau, rafraîchis toutes les 100 ms (sinon retirés)
+        if (DISTANTS) await injectRemotes(page, DISTANTS, sc.speed);
         // Vue : cabine ou extérieure (touche V)
         const inCabin = () => page.evaluate(() => !window.esmeDebug.chaseView());
         await page.waitForTimeout(1500);
@@ -198,7 +213,13 @@ async function measure(name) {
         const duration = frames.at(-1)[0] - frames[0][0];
         const worst = intervals.slice(0, Math.max(1, Math.round(intervals.length / 100)));
         const mean = (a) => a.reduce((s, v) => s + v, 0) / Math.max(1, a.length);
+        const extra = await page.evaluate(() => {
+            const gl = window.esmeDebug.renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info');
+            const planes = [...(window.esmeDebug.remotePlayers?.planes?.values() ?? [])];
+            return { gpu: ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : '?', remotesVisible: planes.filter((p) => p.group.visible).length };
+        });
         return {
+            preset: PRESET, distants: DISTANTS, ...extra,
             scenario: name, map: sc.map, aircraft: sc.aircraft, view: cabin ? 'cabine' : 'extérieure', canvas: raw.size,
             fps: (frames.length - 1) / (duration / 1000), low1: 1000 / mean(worst),
             jsMs: mean(frames.map((f) => f[1])), gpuMs: raw.ext && raw.gpu.length ? mean(raw.gpu) : null,
@@ -208,6 +229,35 @@ async function measure(name) {
         await browser.close();
         server.close();
     }
+}
+
+// N avions distants (Cessna) devant l'avion mesuré : patrouille à sa vitesse, 150 à 900 m devant, dans le champ
+async function injectRemotes(page, count, speed) {
+    await page.evaluate(({ count, speed }) => {
+        const d = window.esmeDebug, mp = d.multiplayer, rw = d.airport.runways[0];
+        const liveries = ['origine', 'bleu', 'vert', 'jaune', 'orange', 'violet', 'noir'];
+        const ids = Array.from({ length: count }, (_, i) => `bench${String(i).padStart(4, '0')}`);
+        const tick = () => {
+            const own = d.controls.model.object, p = own.position, q = own.quaternion.toArray();
+            let added = false;
+            ids.forEach((id, i) => {
+                const ahead = 150 + i * 75, side = (i % 2 ? 1 : -1) * (20 + 12 * i), up = ((i % 3) - 1) * 15;
+                const previous = mp.players.get(id);
+                added ||= !previous;
+                mp.players.set(id, { ...(previous ?? { name: `Distant ${i + 1}`, t: 0.7, rpm: 2300, weather: 'jour', aircraft: 'c172', jet: null,
+                    livery: liveries[i % liveries.length], registration: '', crashes: 0, crashed: false, spawns: 1, away: false, owner: false,
+                    lights: { land: false, nav: true, beacon: true, strobe: true }, firing: false, damage: 0, burning: false, lockOn: null,
+                    lockOnLocked: false, shield: 0, score: { kills: 0, deaths: 0 }, mode: 'libre', troll: false, map: mp.map,
+                    carrierRules: 'arcade', team: null, capture: null }),
+                p: [p.x + rw.direction.x * ahead - rw.direction.z * side, p.y + up, p.z + rw.direction.z * ahead + rw.direction.x * side],
+                q, v: [rw.direction.x * speed, 0, rw.direction.z * speed], age: 0, receivedAt: performance.now() });
+            });
+            if (added) mp.dispatchEvent(new CustomEvent('players', { detail: [...mp.players.keys()] }));
+        };
+        tick();
+        setInterval(tick, 100);
+    }, { count, speed });
+    await page.waitForTimeout(4000);   // modèles des avions distants chargés et compilés
 }
 
 // Profil CDP -> fonctions les plus coûteuses (ms sur la mesure), « nom fichier:ligne » : temps propre de toutes les
@@ -245,7 +295,8 @@ for (let r = 0; r < REPEAT; r++) {
         results.push(res);
         if (res.objects) console.log(res.objects.map((o) => `  ${String(o.all).padStart(6)} objets ${String(o.meshes).padStart(6)} maillages ${String(o.auto).padStart(6)} auto  ${o.name}`).join('\n'));
         if (res.profile) console.log(res.profile.map((p) => `  ${p.ms.toFixed(0).padStart(6)} ms  ${p.name}`).join('\n'));
-        console.log(`${res.scenario.padEnd(26)} ${res.fps.toFixed(1).padStart(6)} i/s  1 % low ${res.low1.toFixed(1).padStart(6)}  JS ${res.jsMs.toFixed(2)} ms  GPU ${res.gpuMs?.toFixed(2) ?? '—'} ms  ${res.drawCalls.toFixed(0)} appels  (${res.view}${res.crashed ? `, CRASH ${JSON.stringify(res.crash)}` : ''}${res.errors.length ? `, ${res.errors.length} erreurs` : ''})`);
+        const card = res.gpu.includes('Intel') ? 'Intel' : res.gpu.includes('NVIDIA') ? 'NVIDIA' : res.gpu;
+        console.log(`[${res.preset}, ${card}${res.distants ? `, ${res.remotesVisible}/${res.distants} distants` : ''}] ${res.scenario.padEnd(26)} ${res.fps.toFixed(1).padStart(6)} i/s  1 % low ${res.low1.toFixed(1).padStart(6)}  JS ${res.jsMs.toFixed(2)} ms  GPU ${res.gpuMs?.toFixed(2) ?? '—'} ms  ${res.drawCalls.toFixed(0)} appels  (${res.view}${res.crashed ? `, CRASH ${JSON.stringify(res.crash)}` : ''}${res.errors.length ? `, ${res.errors.length} erreurs` : ''})`);
     }
 }
 const dir = resolve(ROOT, 'test-results/mesure-vol');

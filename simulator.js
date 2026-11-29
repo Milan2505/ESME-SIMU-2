@@ -29,7 +29,9 @@ import { TabletPanels } from './js/TabletPanels.js';
 import { makeDraggable } from './js/Draggable.js';
 import { CrashEffect } from './js/CrashEffect.js';
 import { ControlSurfaces, Gear } from './js/ControlSurfaces.js';
-import { Settings } from './js/Settings.js';
+import { Settings, PRESETS } from './js/Settings.js';
+import { pickPreset, FpsGovernor } from './js/QualityAuto.js';
+import { transmittance, densityAt as cloudFieldDensity } from './js/CloudField.js';
 import { AircraftLights, beaconOn } from './js/AircraftLights.js';
 import { ILS } from './js/ILS.js';
 import { Radio } from './js/Radio.js';
@@ -461,6 +463,7 @@ if (PROVENCE) {
 }
 const clouds = new Clouds();
 const cloudLayer = new CloudLayer();
+if (TEST_MODE) cloudLayer.clock = () => simClock;   // (mode test : dérive de la nappe sur le temps simulé)
 const nightSky = new NightSky();
 const stallWarning = new StallWarning();
 const bankAngleWarning = new BankAngleWarning();
@@ -2593,7 +2596,8 @@ function updateFog() {
     // Au-dessus de la couche nuageuse : ciel bleu, vue dégagée et plein soleil, dès la sortie du dessus réel de la nappe
     // (bosses et creux compris : avant, l'altitude moyenne du sommet laissait l'avion sous un ciel d'orage, hors du
     // nuage, entre les surfaces)
-    const cameraAbove = cloudLayer.mesh.visible ? cloudLayer.heightAboveTop(camera.position) : null;
+    // (nappe de la météo, dessinée ou non : même ciel au-dessus pour tous les joueurs, quel que soit le réglage)
+    const cameraAbove = cloudLayer.heightAboveTop(camera.position);
     const above = cameraAbove === null ? 0 : THREE.MathUtils.smoothstep(cameraAbove, -ABOVE_CLOUDS_BLEND, ABOVE_CLOUDS_BLEND);
     // Éclairs : sous les nuages, tout le ciel s'éclaire ; au-dessus, seule la nappe s'illumine par l'intérieur
     const flash = storm.flash * (1 - above);
@@ -2612,6 +2616,20 @@ function updateFog() {
     clouds.setColors(cloudLight.set(weather.clouds.light).lerp(_white, above), cloudDark.set(weather.clouds.dark).lerp(ABOVE_CLOUDS_SHADE, above));
 }
 const cloudLight = new THREE.Color(), cloudDark = new THREE.Color(), ABOVE_CLOUDS_SHADE = new THREE.Color(0x9aa6b6);
+
+// Visibilité de jeu (chantier « rendu réaliste », 29/11/2026) : la même pour tous les joueurs d'une partie, quel que soit
+// leur réglage de qualité. Brume de la météo : sa visibilité à la distance de vue « Lointaine » (6 km, celle des réglages
+// Moyen à Ultra) ; nuages de la partie (graine partagée) et nappe de la météo, dessinés ou non
+function gameVisibility() {
+    return weather.fogFar >= 1000 ? weather.fogFar * 2 : weather.fogFar;
+}
+const _layerPoint = new THREE.Vector3();
+const layerDensity = (x, y, z) => cloudLayer.densityAt(_layerPoint.set(x, y, z));
+// Transmittance de la ligne de visée de from à to (1 : rien entre les deux ; sous CloudField.VISIBLE : caché)
+function sightTransmittance(from, to) {
+    return transmittance(clouds.field, weather.clouds?.coverage ?? 0, from, to, { visibility: gameVisibility(), extra: cloudLayer.config ? layerDensity : null });
+}
+remotePlayers.sightFrom = (target) => sightTransmittance(aircraft.position, target);   // (depuis l'avion, pas la caméra : même résultat en vue cabine ou extérieure)
 
 // Multijoueur : fenêtre ouverte depuis la case "Multijoueur" du bandeau
 const multiDialog = document.getElementById('multi-dialog');
@@ -3072,6 +3090,8 @@ function newWind(seed) {
     // Turbulence et thermiques de la même graine : les mêmes pour tous les joueurs d'une partie
     airSeed = seed;
     for (const model of [planeModel, realisticModel, heliModel]) model.gusts.setSeed(seed);
+    // Nuages de la même graine (CloudField.js) : mêmes positions, formes et opacités pour tous les joueurs
+    clouds.setSeed(seed);
     atc.resetRunwayInUse();
 }
 const codeSeed = (code) => [...code].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261);
@@ -5605,11 +5625,21 @@ window.addEventListener('keydown', (event) => {
 // Tablette : qualité « Moyen » par défaut (« Haut » faisait chuter les images par seconde en vol sur iPad)
 // Qualité par défaut (tant que le joueur n'a rien choisi) : téléphone « Bas » (sa mémoire est bien plus petite : en « Moyen »,
 // anticrénelage, ombres, halo et décor faisaient dépasser la limite de Safari, qui fermait la page au chargement de la
-// partie), tablette « Moyen », ordinateur « Haut »
-const settings = new Settings({ defaultPreset: isPhone() ? 'bas' : isTablet() ? 'moyen' : 'haut' });
+// partie), tablette « Moyen » ; ordinateur selon sa carte graphique depuis le 29/11/2026 (QualityAuto.pickPreset : intégrée
+// « Moyen », dédiée « Haut », haut de gamme « Ultra », rendu logiciel « Très bas »), puis un cran plus bas en vol si les i/s
+// restent trop bas (FpsGovernor, plus bas), tant que le joueur n'a pas choisi lui-même
+const gpuName = (() => {
+    try {
+        const gl = renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info');
+        return String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? '');
+    } catch { return ''; }
+})();
+const settings = new Settings({ defaultPreset: pickPreset({ renderer: gpuName, phone: isPhone(), tablet: isTablet(), memoryGB: navigator.deviceMemory }) });
 if (TEST_MODE) {   // (mode test : qualité « Bas », rapide sans carte graphique ; les réglages du joueur ne sont pas touchés)
     settings.persist = false;
-    settings.applyPreset('bas');
+    // ?qualite=nom : autre préréglage (test de visibilité : mêmes résultats en Bas et en Ultra, tests/e2e/visibilite.spec.js)
+    const quality = new URLSearchParams(location.search).get('qualite');
+    settings.applyPreset(PRESETS[quality] ? quality : 'bas');
 }
 
 // Page morte pendant un chargement lourd (partie, F-15) : sur téléphone et tablette, Safari ferme la page sans prévenir
@@ -5695,6 +5725,16 @@ function applySettings(values) {
     heliModel.assists.heliStability = values.heliStability ?? true;   // (R44 : son propre modèle de vol)
 }
 
+// Préréglage choisi par le jeu : un cran plus bas après 15 s de vol sous 75 % des i/s visées, résolution déjà au plancher
+const fpsGovernor = new FpsGovernor();
+graphics.onSecond = (fps, atFloor) => {
+    if (TEST_MODE) return;
+    const next = fpsGovernor.sample({ fps, target: graphics.targetFps, preset: settings.preset, auto: settings.auto,
+        flying: !inMenu && !inHangar && !choosingSpawn && !replay, atFloor });
+    if (!next) return;
+    settings.applyPreset(next, { auto: true });
+    showViewLabel(`Qualité ajustée à « ${PRESETS[next].label} » : images trop lentes (Paramètres pour la choisir)`);
+};
 settings.buildForm(document.getElementById('reglages-liste'));
 settings.addEventListener('change', ({ detail }) => applySettings(detail));
 applySettings(settings.values);
@@ -5915,7 +5955,7 @@ if (previousFreeze?.partie && previousFreeze.score) {
 // Accès de diagnostic depuis la console (F12) : scène, moteur de rendu, caméra
 // (armes, dégâts et cibles : créés plus bas dans le fichier, lus seulement à l'usage)
 // (chaseView, toggleView : vue extérieure ou cabine, pour tools/mesure-vol.mjs)
-window.esmeDebug = { scene, renderer, camera, controls, multiplayer, airport, terrain, menuWarm: () => warmLog.slice(), menuCover: () => ({ ...menuCover }),
+window.esmeDebug = { scene, renderer, camera, controls, multiplayer, remotePlayers, airport, terrain, graphics, city, setWeather: (name) => setWeather(name), menuWarm: () => warmLog.slice(), menuCover: () => ({ ...menuCover }),
     chaseView: () => chaseView, toggleView: () => toggleView(),
     get weapons() { return weapons; }, get damage() { return damage; }, cibles: () => lastCombatTargets.map((t) => t.name) };
 // Journal des sessions (voir Journal.js) : session précédente (sa fin : propre, rechargement, arrêt brutal), session
@@ -5977,6 +6017,15 @@ setInterval(() => {
 // console (voir TEST_MODE et CLAUDE.md)
 window.__sim = {
     test: TEST_MODE, version: VERSION, map: MAP,
+    // Préréglage de qualité en cours (mode test : « Bas », ou celui de ?qualite=) ; visibilité de jeu entre deux points
+    // (sightTransmittance) ; nuages de la partie (CloudField.js : graine, nuages) ; densité des nuages au point
+    get preset() { return settings.preset; },
+    visibility: (from, to) => sightTransmittance(from, to),
+    cloudField: () => ({ seed: clouds.field.seed, coverage: weather.clouds?.coverage ?? 0,
+        clouds: clouds.field.clouds.map(({ x, y, z, rx, ry, rz, rank, opacity }) => ({ x, y, z, rx, ry, rz, rank, opacity })) }),
+    // Horloge commune de la nappe (s) fixée : comme deux joueurs à la même heure (tests/e2e/visibilite.spec.js)
+    setCloudClock: (seconds) => { cloudLayer.clock = () => seconds; },
+    cloudDensity: (p) => Math.max(cloudFieldDensity(clouds.field, weather.clouds?.coverage ?? 0, p.x, p.y, p.z), cloudLayer.densityAt(p)),
     get aircraftType() { return aircraftType; },
     // Où en est le jeu : 'chargement', 'menu', 'carte', 'aerodrome', 'hangar', 'depart', 'vol' ou 'crash'
     get phase() { return gamePhase(); },

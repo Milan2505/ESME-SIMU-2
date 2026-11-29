@@ -40,7 +40,7 @@ try {
     page.on('pageerror', (e) => pageErrors.push(e.message));
     await page.addInitScript((preset) => {
         if (preset) {
-            try { localStorage.setItem('esme-fs-reglages', JSON.stringify({ version: 5, preset, values: {} })); } catch { /* */ }
+            try { localStorage.setItem('esme-fs-reglages', JSON.stringify({ version: 5, preset, auto: false, values: {} })); } catch { /* */ }
         }
         const m = window.__m = { raf: [], menuAt: null, longTasks: [], beat: [], vis: [] };
         try { new PerformanceObserver((list) => { for (const e of list.getEntries()) m.longTasks.push([e.startTime, e.duration]); }).observe({ type: 'longtask', buffered: true }); } catch { /* */ }

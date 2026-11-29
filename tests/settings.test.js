@@ -50,3 +50,34 @@ test('simplifié choisi depuis la version 3 : gardé', () => {
     storage({ version: 3, preset: 'haut', values: { flightModel: 'simplifie' } });
     assert.equal(new Settings().values.flightModel, 'simplifie');
 });
+
+test('préréglage choisi par le jeu (29/11/2026) : celui de l\'appareil tant que le joueur n\'a pas choisi ; choix du joueur gardé', () => {
+    storage(null);
+    let settings = new Settings({ defaultPreset: 'ultra' });
+    assert.equal(settings.preset, 'ultra');
+    assert.equal(settings.auto, true);
+    // Ancienne sauvegarde au préréglage par défaut d'alors (« Haut », enregistré sans être choisi) : appareil
+    storage({ version: 5, preset: 'haut', values: { hud: false } });
+    settings = new Settings({ defaultPreset: 'moyen' });
+    assert.equal(settings.preset, 'moyen');
+    assert.equal(settings.auto, true);
+    assert.equal(settings.values.hud, false);
+    // Choisi par le joueur : gardé, même si l'appareil en suggère un autre
+    storage({ version: 5, preset: 'haut', auto: false, values: {} });
+    settings = new Settings({ defaultPreset: 'ultra' });
+    assert.equal(settings.preset, 'haut');
+    assert.equal(settings.auto, false);
+    // Le joueur change un réglage de qualité : plus de choix du jeu ; un réglage de pilotage n'y change rien
+    storage(null);
+    settings = new Settings({ defaultPreset: 'ultra' });
+    settings.set('hud', false);
+    assert.equal(settings.auto, true);
+    settings.set('shadows', 1024);
+    assert.equal(settings.auto, false);
+    // Baisse par le jeu : reste « choisi par le jeu »
+    storage(null);
+    settings = new Settings({ defaultPreset: 'ultra' });
+    settings.applyPreset('haut', { auto: true });
+    assert.equal(settings.auto, true);
+    assert.equal(JSON.parse(globalThis.localStorage.getItem(KEY)).auto, true);
+});

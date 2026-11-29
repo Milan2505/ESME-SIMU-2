@@ -15,6 +15,7 @@ import { cloneF15, lowDetailF15, paintF15, animateF15, inletSchedule, moveInlets
 import { SmokeTrail } from './Damage.js';
 import { Shield } from './Shield.js';
 import { paintR44, setRotorProps, R44_LIVERIES, R44_LIGHT_LAYOUT } from './R44Model.js';
+import { VISIBLE } from './CloudField.js';
 
 const SMOOTHING = 8;            // lissage de l'orientation
 const POSITION_CORRECTION = 3;  // rapidité du recalage sur la position prédite
@@ -374,7 +375,11 @@ class RemotePlayers extends EventTarget {
             // Étiquette
             const label = plane.label;
             const distance = ownPosition ? group.position.distanceTo(ownPosition) : Infinity;
-            label.sprite.visible = this.showLabels && !state.crashed && plane.ready && distance > LABEL_MIN_DISTANCE;
+            // Avion caché par un nuage ou la brume (sightFrom : transmittance de la ligne de visée, données de la partie
+            // seulement, voir CloudField.transmittance ; la même pour tous les joueurs quel que soit leur réglage) : pas
+            // d'étiquette, revu avec la distance (toutes les LABEL_REFRESH s)
+            if ((refreshLabels || plane.inSight === undefined) && ownPosition) plane.inSight = (this.sightFrom?.(group.position) ?? 1) >= VISIBLE;
+            label.sprite.visible = this.showLabels && !state.crashed && plane.ready && distance > LABEL_MIN_DISTANCE && plane.inSight !== false;
             label.sprite.position.copy(group.position).y += LABEL_OFFSET;
             if (refreshLabels || plane.label._text === '') {
                 const altitude = Math.max(0, (group.position.y - this._altitudeOffset(state)) / FT);

@@ -23,6 +23,7 @@ const SNAP = SIZE / SEGMENTS;   // le maillage suit la caméra d'une maille enti
                                 // points du relief, qui ne glisse pas (avec des mailles inégales, il glissait : taches
                                 // sombres qui bougeaient sur la nappe)
 const OCTAVES = 5;
+const DRIFT_PERIOD = 3600;  // la dérive repart de zéro toutes les heures (s) : coordonnées du bruit bornées
 
 const noiseGLSL = /* glsl */`
     uniform float uCoverage;
@@ -241,6 +242,7 @@ class CloudLayer {
         this.enabled = true;    // réglage de qualité
         this.config = null;     // couche de la météo en cours (null : pas de couche)
         this._drift = new Vector2();
+        this.clock = () => Date.now() / 1000;
         const geometry = new PlaneGeometry(SIZE, SIZE, SEGMENTS, SEGMENTS).rotateX(-Math.PI / 2);
         this.top = new Mesh(geometry, createMaterial(1));
         this.bottom = new Mesh(geometry, createMaterial(-1));
@@ -304,9 +306,10 @@ class CloudLayer {
 
     // Densité du nuage à la position donnée (0 = dehors, 1 = au cœur) : brouillard épais dans le nuage, jusqu'à ~8 m de
     // ses surfaces, dissipé en ~10 m quand on en sort (nuage épais : bord net)
+    // (données de la partie, que la nappe soit dessinée ou non : même brouillard dans la nappe pour tous les joueurs)
     densityAt(position) {
-        if (!this.mesh.visible) return 0;
         const s = this.surfacesAt(position.x, position.z);
+        if (!s) return 0;
         if (s.c < 0.02) return 0;
         return smoothstep(-3, 8, Math.min(position.y - s.lower, s.upper - position.y));
     }
@@ -327,8 +330,10 @@ class CloudLayer {
 
     // wind : 0 -> 1 (le vent vient du nord : la couche dérive vers le sud)
     update(delta, camera, wind) {
+        // Dérive avec le vent sur l'horloge commune (clock : heure du jour en s, la même chez tous les joueurs d'une
+        // partie ; temps simulé en mode test), plus sur le temps passé dans la page : nappe au même endroit pour tous
+        this._drift.y = -wind * 6 * (this.clock() % DRIFT_PERIOD);
         if (!this.mesh.visible) return;
-        this._drift.y -= wind * 6 * delta;
         // Le maillage suit la caméra d'une maille entière (voir SNAP)
         this.mesh.position.x = Math.round(camera.position.x / SNAP) * SNAP;
         this.mesh.position.z = Math.round(camera.position.z / SNAP) * SNAP;

@@ -11,10 +11,10 @@ import {
     UniformsUtils
 } from 'three';
 import { loadTexture } from './Loading.js';
+import { createCloudField, densityAt, FIELD } from './CloudField.js';
 
 // 4 "bouffées" du pack Smoke Particle Assets de Kenney (CC0), regroupées en 2x2
 const PUFF_ATLAS = 'asset/textures/cloud_puffs.png';
-const PUFF_SPREAD = 0.75;   // étendue des bouffées dans un nuage (1 = largeur entière : morceaux plus espacés)
 
 const vertexShader = /* glsl */`
     attribute vec3 aOffset;
@@ -88,76 +88,16 @@ const fragmentShader = /* glsl */`
     }
 `;
 
-function random(min, max) {
-    return min + Math.random() * (max - min);
-}
-
-// Nuages "volumétriques" : chaque nuage est un amas de bouffées en forme de cumulus
+// Nuages "volumétriques" : chaque nuage est un amas de bouffées en forme de cumulus. Nuages et bouffées viennent du
+// champ de la partie (CloudField.js : graine partagée, jamais du réglage de qualité) ; le réglage ne choisit que la part
+// des bouffées dessinées
 class Clouds {
-    constructor({
-        count = 70,           // nombre de nuages pour une couverture de 1
-        maxCoverage = 4,      // couverture maximale (météo Jour à 100 % : 4 fois plus de nuages)
-        radius = 2800,        // demi-côté de la zone de nuages, centrée sur la caméra (au-delà du brouillard)
-        minBase = 300,        // altitude de la base des nuages
-        maxBase = 550,
-        minWidth = 180,
-        maxWidth = 450,
-    } = {}) {
+    constructor({ seed = 1 } = {}) {
         // Les nuages couvrent toute la carte sans être plus nombreux : un carré de 2 × radius, répété comme un pavage ;
         // chaque nuage est dessiné dans la copie la plus proche de la caméra
-        this.radius = radius;
-        this.clouds = [];
-        const puffs = [];
-
-        for (let i = 0; i < count * maxCoverage; i++) {
-            const width = random(minWidth, maxWidth);
-            // Bouffées resserrées : réparties dans 75 % du volume, mais gardent la taille prévue pour le nuage
-            // entier -> elles se chevauchent davantage, le nuage paraît compact au lieu d'un amas de morceaux
-            const height = width * random(0.35, 0.6) * PUFF_SPREAD;
-            const cloud = {
-                x: random(-radius, radius),
-                y: random(minBase, maxBase),
-                z: random(-radius, radius),
-                rx: width / 2 * PUFF_SPREAD, ry: height, rz: width / 2 * PUFF_SPREAD * random(0.6, 1),
-                rank: Math.random() * maxCoverage,  // les nuages de rang < couverture sont visibles
-            };
-            this.clouds.push(cloud);
-
-            // Moins de bouffées, un peu plus grosses : moins de superpositions à dessiner. Leur taille suit la largeur
-            // du nuage, donc 1 bouffée pour 7 m garde le même remplissage et le même coût qu'avant malgré des nuages plus gros
-            const n = Math.round(width / 7);
-            for (let p = 0; p < n; p++) {
-                // Point dans un demi-ellipsoïde : base plate, sommet bombé
-                const angle = Math.random() * Math.PI * 2;
-                const r = Math.sqrt(Math.random());
-                const dx = Math.cos(angle) * r * cloud.rx;
-                const dz = Math.sin(angle) * r * cloud.rz;
-                const dome = 1 - r * r;
-                const dy = height * dome * Math.pow(Math.random(), 0.6);
-                puffs.push({
-                    x: cloud.x + dx, y: cloud.y + dy, z: cloud.z + dz,
-                    size: random(0.19, 0.34) * width * (0.6 + 0.4 * dome),
-                    shade: 0.3 + 0.7 * Math.pow(dy / height, 0.7),
-                    tile: Math.floor(Math.random() * 4),
-                    rotation: Math.random() * Math.PI * 2,
-                    rank: cloud.rank,
-                    lod: Math.random(),   // gardée si lod < détail (réglage de qualité)
-                    cloud,
-                });
-            }
-        }
-        this.puffs = puffs;
-
+        this.radius = FIELD.radius;
         const geometry = new InstancedBufferGeometry();
         geometry.copy(new PlaneGeometry(1, 1));
-        geometry.instanceCount = puffs.length;
-        const attributes = { aOffset: 3, aSize: 1, aShade: 1, aTile: 1, aRotation: 1, aRank: 1, aLod: 1 };
-        for (const [name, size] of Object.entries(attributes)) {
-            const attribute = new InstancedBufferAttribute(new Float32Array(puffs.length * size), size);
-            attribute.setUsage(DynamicDrawUsage);
-            geometry.setAttribute(name, attribute);
-        }
-
         const map = loadTexture('ciel', PUFF_ATLAS, (texture) => { texture.colorSpace = SRGBColorSpace; });
 
         this.material = new ShaderMaterial({
@@ -169,7 +109,7 @@ class Clouds {
                 uBrightness: { value: 1 },   // > 1 avec le tone mapping (rendu HDR)
                 uCoverage: { value: 0.5 },
                 uDetail: { value: 1 },       // part des bouffées dessinées (réglage de qualité)
-                uWrap: { value: radius },
+                uWrap: { value: this.radius },
                 uSeeThrough: { value: 0 },   // 1 : nuages sous la caméra effacés (vue d'ensemble du choix de départ)
             }]),
             vertexShader,
@@ -185,12 +125,32 @@ class Clouds {
         this.mesh.renderOrder = 1;
 
         this._order = [];
-        this._distances = new Float32Array(puffs.length);
         this._frame = 0;
         this._coverage = 0.5;
         this._detail = 1;
         this._camera = { x: 0, y: 0, z: 0 };
-        this._sort(0, 0, 0);
+        this.setSeed(seed);
+    }
+
+    // Graine de la partie (la même pour tous ses joueurs) : nuages tirés à nouveau
+    setSeed(seed) {
+        if (this.field?.seed === seed) return;
+        this.field = createCloudField(seed);
+        this.clouds = this.field.clouds;
+        this.puffs = this.field.puffs;
+        const geometry = this.mesh.geometry, count = this.puffs.length;
+        // Tableaux des instances agrandis si cette graine donne plus de bouffées
+        if (!geometry.attributes.aOffset || geometry.attributes.aOffset.count < count) {
+            const capacity = Math.ceil(count * 1.15);
+            const attributes = { aOffset: 3, aSize: 1, aShade: 1, aTile: 1, aRotation: 1, aRank: 1, aLod: 1 };
+            for (const [name, size] of Object.entries(attributes)) {
+                const attribute = new InstancedBufferAttribute(new Float32Array(capacity * size), size);
+                attribute.setUsage(DynamicDrawUsage);
+                geometry.setAttribute(name, attribute);
+            }
+            this._distances = new Float32Array(capacity);
+        }
+        this._resort();
     }
 
     // couverture : 0 = ciel dégagé, 1 = ciel bien nuageux, 4 = maximum (météo Jour à 100 %) ; couleurs éclairée / ombre
@@ -223,21 +183,11 @@ class Clouds {
         this.material.uniforms.uSeeThrough.value = enabled ? 1 : 0;
     }
 
-    // Densité du nuage à la position donnée (0 = dehors, 1 = au cœur), pour le "jour blanc"
+    // Densité du nuage à la position donnée (0 = dehors, 1 = au cœur), pour le "jour blanc" : données de la partie, quel
+    // que soit le réglage (nuages non dessinés compris : même brouillard dans le nuage pour tous les joueurs)
     densityAt(position) {
-        if (!this.mesh.visible) return 0; // nuages désactivés : pas de "jour blanc"
-        if (this.material.uniforms.uSeeThrough.value) return 0; // vue d'ensemble : pas de "jour blanc" non plus
-        const coverage = this.material.uniforms.uCoverage.value;
-        let density = 0;
-        const span = 2 * this.radius;
-        for (const c of this.clouds) {
-            if (c.rank > coverage) continue;
-            const dx = (position.x - c.x - Math.round((position.x - c.x) / span) * span) / c.rx;
-            const dy = (position.y - c.y - c.ry * 0.4) / (c.ry * 0.7);
-            const dz = (position.z - c.z - Math.round((position.z - c.z) / span) * span) / c.rz;
-            density = Math.max(density, Math.min(1, (1 - (dx * dx + dy * dy + dz * dz)) * 2));
-        }
-        return density;
+        if (this.material.uniforms.uSeeThrough.value) return 0; // vue d'ensemble du choix de départ : pas de "jour blanc"
+        return densityAt(this.field, this.material.uniforms.uCoverage.value, position.x, position.y, position.z);
     }
 
     update(camera) {
@@ -266,8 +216,9 @@ class Clouds {
         order.length = 0;
         for (let i = 0; i < puffs.length; i++) {
             const p = puffs[i];
-            if (p.rank > this._coverage || p.lod > this._detail) continue;
-            distances[i] = (p.x + p.cloud.sx - cx) ** 2 + (p.y - cy) ** 2 + (p.z + p.cloud.sz - cz) ** 2;
+            if (p.cloud.rank > this._coverage || p.lod > this._detail) continue;
+            const c = p.cloud;
+            distances[i] = (c.x + p.dx + c.sx - cx) ** 2 + (c.y + p.dy - cy) ** 2 + (c.z + p.dz + c.sz - cz) ** 2;
             order.push(i);
         }
         this.mesh.geometry.instanceCount = order.length;
@@ -276,12 +227,13 @@ class Clouds {
         const attr = this.mesh.geometry.attributes;
         for (let i = 0; i < order.length; i++) {
             const p = puffs[order[i]];
-            attr.aOffset.array.set([p.x + p.cloud.sx, p.y, p.z + p.cloud.sz], i * 3);
+            const c = p.cloud;
+            attr.aOffset.array.set([c.x + p.dx + c.sx, c.y + p.dy, c.z + p.dz + c.sz], i * 3);
             attr.aSize.array[i] = p.size;
             attr.aShade.array[i] = p.shade;
             attr.aTile.array[i] = p.tile;
             attr.aRotation.array[i] = p.rotation;
-            attr.aRank.array[i] = p.rank;
+            attr.aRank.array[i] = p.cloud.rank;
             attr.aLod.array[i] = p.lod;
         }
         for (const name in attr) {

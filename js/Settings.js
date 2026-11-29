@@ -86,12 +86,17 @@ function presetValues(preset) {
 
 class Settings extends EventTarget {
     // defaultPreset : préréglage tant que le joueur n'a rien choisi (tablette : « moyen »)
+    // (simulator.js : préréglage choisi d'après l'appareil, voir QualityAuto.pickPreset)
     constructor({ defaultPreset = DEFAULT_PRESET } = {}) {
         super();
         const preset = PRESETS[defaultPreset] ? defaultPreset : DEFAULT_PRESET;
         this.preset = preset;
+        this.defaultPreset = preset;
         this.values = { ...PRESETS[preset], perf: false, ...FLIGHT_DEFAULTS };
         delete this.values.label;
+        // auto : préréglage choisi par le jeu (premier lancement, puis baisse en vol si les i/s restent bas : FpsGovernor).
+        // Faux dès que le joueur choisit un préréglage ou change un réglage de qualité : le jeu n'y touche plus
+        this.auto = true;
         this._load();
         this._selects = {};
         this.persist = true;   // false : réglages jamais écrits dans localStorage (mode test, voir simulator.js)
@@ -101,7 +106,7 @@ class Settings extends EventTarget {
     buildForm(container) {
         const presetChoices = [...Object.entries(PRESETS).map(([key, p]) => [key, p.label]), [CUSTOM, 'Personnalisé']];
         this._presetSelect = this._row(container, 'preset', { label: 'Qualité', hint: 'Préréglage : ajuste tous les réglages ci-dessous', choices: presetChoices },
-            this.preset, (value) => this.applyPreset(value));
+            this.preset, (value) => this.applyPreset(value, { auto: false }));
         this._presetSelect.parentElement.classList.add('reglage-principal');
 
         let group = null;
@@ -117,9 +122,11 @@ class Settings extends EventTarget {
         }
     }
 
-    applyPreset(name) {
+    // auto : vrai quand c'est le jeu qui choisit (appareil, i/s trop bas), faux quand c'est le joueur ; absent : inchangé
+    applyPreset(name, { auto = this.auto } = {}) {
         if (!PRESETS[name]) return;
         this.preset = name;
+        this.auto = auto;
         Object.assign(this.values, presetValues(PRESETS[name]));
         this._changed();
     }
@@ -127,6 +134,8 @@ class Settings extends EventTarget {
     set(key, value) {
         if (this.values[key] === value) return;
         this.values[key] = value;
+        // Réglage de qualité changé par le joueur : le jeu ne touche plus au préréglage
+        if (Object.hasOwn(PRESETS.haut, key)) this.auto = false;
         // Modifier un réglage de qualité passe en "Personnalisé" (les autres réglages n'y changent rien)
         this.preset = this._matchingPreset();
         this._changed();
@@ -144,7 +153,7 @@ class Settings extends EventTarget {
         if (this._presetSelect) this._presetSelect.value = JSON.stringify(this.preset);
         if (this.persist) {
             try {
-                localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: VERSION, preset: this.preset, values: this.values }));
+                localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: VERSION, preset: this.preset, auto: this.auto, values: this.values }));
             } catch { /* stockage indisponible : réglages valables pour cette visite seulement */ }
         }
         this.dispatchEvent(new CustomEvent('change', { detail: this.values }));
@@ -156,6 +165,10 @@ class Settings extends EventTarget {
             saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
         } catch { /* stockage indisponible ou illisible */ }
         if (!saved?.values) return;
+        // Préréglage choisi par le jeu (sauvegarde d'avant le choix d'après l'appareil, 29/11/2026 : préréglage par défaut
+        // d'alors, enregistré sans être forcément choisi -> choisi par le jeu) : remplacé par celui de l'appareil
+        this.auto = saved.auto ?? ['haut', 'moyen', 'bas'].includes(saved.preset);
+        if (this.auto) saved = { ...saved, preset: this.defaultPreset, values: { ...saved.values, ...presetValues(PRESETS[this.defaultPreset]) } };
         // Réglage absent de la sauvegarde (ajouté depuis) : celui du préréglage enregistré
         if (PRESETS[saved.preset]) {
             Object.assign(this.values, presetValues(PRESETS[saved.preset]));
@@ -206,4 +219,4 @@ class Settings extends EventTarget {
     }
 }
 
-export { Settings };
+export { Settings, PRESETS, OPTIONS };

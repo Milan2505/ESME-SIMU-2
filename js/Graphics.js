@@ -405,6 +405,8 @@ class Graphics {
         const fps = (q.frames * 1000) / (now - q.start);
         q.frames = 0;
         q.start = now;
+        // (une seconde mesurée : préréglage baissé si les i/s restent bas à la résolution plancher, voir FpsGovernor)
+        if (canResize && !document.hidden && now >= q.holdUntil) this.onSecond?.(fps, !this.autoResolution || this.renderer.getPixelRatio() <= this._autoMinRatio() + 0.01);
         if (!canResize || !this.autoResolution || document.hidden || now < q.holdUntil) return;
 
         const ratio = this.renderer.getPixelRatio();

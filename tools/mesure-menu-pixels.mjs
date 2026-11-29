@@ -21,7 +21,7 @@ if (command === 'capture') {
     try {
         const page = await gamePage(browser.context);
         await page.addInitScript((preset) => {
-            try { localStorage.setItem('esme-fs-reglages', JSON.stringify({ version: 5, preset, values: { resolution: 1.5 } })); } catch { /* */ }
+            try { localStorage.setItem('esme-fs-reglages', JSON.stringify({ version: 5, preset, auto: false, values: { resolution: 1.5 } })); } catch { /* */ }
         }, process.env.PRESET ?? 'haut');
         await page.goto(server.url);
         await page.waitForFunction(() => window.__sim?.phase === 'menu', null, { timeout: 300_000, polling: 200 });

@@ -64,7 +64,7 @@ non enregistré, graines fixes (vent, rafales, aile qui tombe : `Random.js`), ve
 chaque essai), qualité « Bas » sans toucher aux réglages
 enregistrés (`Settings.persist = false`). `window.__sim` : `phase` (chargement, menu, carte, aerodrome, hangar, depart,
 vol, crash), `state` (vitesse, altitude, cap, moteur…), `controls`, `model`, `setThrottle`, `setInput`, `setFlapLevel`,
-`errors`, `setMetar(texte)` (météo réelle sans réseau), `setWeather(nom)`, `setThermals(on)` (thermiques, coupées en mode test),
+`errors`, `preset` (`?qualite=nom` : autre préréglage que Bas), `visibility(a, b)` (visibilité de jeu), `cloudField()`, `cloudDensity(p)`, `setCloudClock(s)`, `setMetar(texte)` (météo réelle sans réseau), `setWeather(nom)`, `setThermals(on)` (thermiques, coupées en mode test),
 `recorder`, `flightStore`, `endFlight`, `lastFlight`, `startReplay` / `stopReplay` / `replay` (carnet de vols),
 `simTime` (temps simulé en s depuis le chargement : base des attentes e2e), `setTimeScale(n)` (temps accéléré, 1 à 32, mode test seulement : pas supplémentaires de 0,1 s au plus avant
 chaque image, `simulateStep` ; attentes de la radio divisées d'autant, `js/TimeScale.js`), `memory()` (mémoire de l'instant, octets
@@ -113,7 +113,7 @@ coupé, contexte audio créé pendant le téléchargement des modules sauf sur i
 jsdelivr), `style.css`, `simulator.js` (cœur : ~6 500 lignes, voir plus bas), les
 modules de `js/`, `sw.js` (service worker : dernière version servie malgré le cache de GitHub Pages, assets et CDN en
 cache), `manuel.html` + `manuel.js` + `manuel.css` (manuel du joueur), `asset/` (modèles 3D, sons, textures, vidéos du
-menu ; `asset/blender/` : scripts et sources Blender), `data/` (CSV du décor), `tools/` (version.sh, musique du mode troll,
+menu ; `asset/blender/` : scripts et sources Blender), `data/` (CSV du décor), `tools/` (version.sh, musique du mode troll, banc du rendu `mesure-vol.mjs` (`--preset`, `--gpu=intel`, `--distants=N`, `--copie=`) et captures fixes `captures.mjs` (`docs/captures/`), `sonde-gpu.mjs`,
 mesures de l'arrivée au menu principal sur la vraie carte graphique : `mesure-*.mjs`, documentées en tête, résultats dans
 `test-results/mesure-menu/`).
 
@@ -168,7 +168,7 @@ Appareils et physique (`js/`) :
   et optimisations.
 - Sons : `AudioUnlock.js` (contexte audio unique), `EngineSound.js`, `JetSound.js`, `R44Sound.js`, `SoundEffects.js`,
   `StallWarning.js` (avertisseur continu du 172 et bruit du buffet, synthétisés), `BankAngleWarning.js`, `TerrainWarning.js`.
-- Monde : `Terrain.js` (relief procédural, dalles, lacs), `Airport.js` (aérodromes ESME et AIX : pistes, parking,
+- Monde : `CloudField.js` (pur : nuages de la partie tirés de la graine du vent, la même pour tous les joueurs ; densité, visibilité de jeu `transmittance` : nuages, nappe, brume ; jamais du réglage de qualité ; chantier « rendu réaliste », `docs/rendu-realiste.md`), `Terrain.js` (relief procédural, dalles, lacs), `Airport.js` (aérodromes ESME et AIX : pistes, parking,
   hangars, départs, VOR, ILS), `Carrier.js` (porte-avions, carte Mer), `City.js` (carte Ville), `Scenery.js` (forêts
   EZ-Tree depuis le CDN, villages), `Nature.js` (rochers, fleurs), `Clouds.js`, `CloudLayer.js`, `Storm.js`,
   `NightSky.js`, `Graphics.js` (rendu, résolution, post-traitement), `Billboards.js`, `CrashEffect.js`, `Wind.js`
@@ -215,7 +215,7 @@ Appareils et physique (`js/`) :
   `esme-progression`), `InstructorPilot.js` (pur : le moniteur vole l'étape, bouton Montrer). Départ de la leçon :
   `startLessonSetup` / `endLessonSetup` dans simulator.js (modèle réaliste imposé, vent, masse, NAV 1, panne moteur) ;
   note rangée dans le vol (`meta.lesson`, `grade`, `criteria`). `window.__sim.lessons`, `progress`, `engineFailed`.
-- Interface : `Settings.js` (qualité, aides au pilotage ; `persist`), `TouchControls.js`, `TabletRegistry.js`,
+- Interface : `Settings.js` (qualité, aides au pilotage ; `persist` ; `auto` : préréglage choisi par le jeu), `QualityAuto.js` (pur : préréglage du premier lancement d'après la carte graphique, baisse d'un cran en vol si les i/s restent bas, `FpsGovernor`), `TouchControls.js`, `TabletRegistry.js`,
   `TabletPanels.js`, `Draggable.js`, `Device.js` (`memoryLimited` : iPhone et iPad seulement ; `memoryLimitedPhone` : iPhone), `Loading.js` (écran de
   chargement, suivi des chargements, textures décodées hors du fil principal), `FrameBudget.js` (travail de fond par
   tranches entre les images),
