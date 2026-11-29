@@ -43,3 +43,41 @@ Constat : les deux cartes sont limitées par le processeur (JS 8 à 12 ms par im
 iPhone 13 : le banc WebKit de Playwright (`tests/e2e/iphone.spec.js`) tourne sous Windows sans la carte graphique de
 l'iPhone : il vérifie la mémoire (budget 400 Mo) et l'absence de perte de contexte, pas les i/s, qui ne se mesurent que
 sur un vrai iPhone.
+
+## Effet 1 : atmosphère physique
+
+`js/SkyAtmosphere.js` (pur, `tests/sky-atmosphere.test.js`) et `js/AtmosphereRenderer.js`. Diffusion de Rayleigh et de Mie,
+absorption de l'ozone, planète sphérique (constantes de Bruneton 2017 et Hillaire 2020). Table de transmittance calculée
+sur le processeur ; table du ciel vu de la caméra (« sky-view LUT ») dessinée par la carte graphique quand le soleil, la
+météo ou l'altitude de la caméra (40 m) changent ; diffusion multiple approchée (facteur 2, teinte de Rayleigh : zénith
+à ~1,8 % de l'éclairement solaire par stéradian, horizon bleu pâle). La perspective aérienne remplace le brouillard dans
+tous les matériaux (morceaux de shader `fog_*` de three.js) : transmittance de Rayleigh et de la brume de la météo
+(visibilité de jeu, Koschmieder, hauteur d'échelle 500 m), lumière diffusée de la couleur du ciel à l'horizon dans la
+direction regardée. Lumière du soleil colorée par la transmittance (blanc chaud de jour, orangé au coucher).
+
+| Niveau | Tables | Perspective aérienne | Préréglages |
+|---|---|---|---|
+| Coupé | ciel de three.js (cubemap) | brouillard d'origine | Très bas |
+| Léger | 64 × 16, 64 × 40, 12 pas | par sommet | Bas (préréglage mobile) |
+| Complet | 256 × 64, 192 × 108, 28 pas | par pixel | Moyen, Haut, Ultra |
+
+Coût mesuré (Provence, vue extérieure, sans avions distants, 15 s) :
+
+| | Coupé | Léger | Complet |
+|---|---|---|---|
+| Ultra · RTX : GPU ms / i/s | 1,74 / 219,9 | 1,84 / 204,3 | 1,84 / 201,2 |
+| Moyen · Intel : GPU ms / i/s | 4,00 / 119,1 | 4,01 / 117,7 | 4,02 / 116,6 |
+
+Banc après l'effet 1 (10 avions distants, mêmes conditions que la référence) :
+
+| Scénario | Ultra · RTX : i/s (1 % low) | JS / GPU ms | Moyen · Intel : i/s (1 % low) | JS / GPU ms |
+|---|---|---|---|---|
+| Campagne, vue extérieure | 92,6 (62,8) | 10,36 / 4,24 | 80,8 (60,7) | 11,88 / 4,84 |
+| Provence, vue extérieure | 102,5 (65,8) | 9,50 / 3,67 | 85,9 (47,7) | 11,37 / 5,02 |
+| Campagne, cabine | 110,3 (74,6) | 8,85 / 3,61 | 84,8 (63,7) | 11,55 / 5,11 |
+| Provence, cabine | 104,3 (71,1) | 9,37 / 3,58 | 78,6 (15,1) | 12,47 / 5,95 |
+
+Les uniformes de l'atmosphère sont regroupés en deux (une matrice et la table du ciel) : three.js les vérifie à chaque
+appel de dessin. Reste un surcoût processeur d'environ 0,5 ms par image avec 2 000 appels (bruit de mesure : ±5 %) ; le
+levier est le nombre d'appels (avions distants fusionnés, effet 5). Saccades de « Provence, cabine » sur Intel (images de
+~65 ms dont ~60 ms de JS du jeu) : déjà là avant le chantier, traitées à part.

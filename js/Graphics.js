@@ -23,6 +23,8 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { AtmosphereRenderer, SKY_DOME_SHADER, shareAtmosphere } from './AtmosphereRenderer.js';
+import { sunTransmittance } from './SkyAtmosphere.js';
 
 // Pixel aberrant de la scène (rendu HDR en demi-flottants) : un reflet extrême peut dépasser leur limite (infini), un
 // calcul dégénéré donner NaN. Le flou du halo l'étalait sur une grande zone, que la passe finale rendait noire : éclairs
@@ -168,6 +170,7 @@ const _worldUp = new Vector3(0, 1, 0);
 const _shadowRight = new Vector3();
 const _shadowUp = new Vector3();
 const _shadowCenter = new Vector3();
+const _sunT = new Vector3();
 
 // Ombres du soleil sur deux cartes : une large pour le décor, une fine qui suit l'avion (avec une seule carte de 240 m,
 // un texel faisait ~12 cm : ombre de l'avion et ombres de la cabine en escalier). Demi-côtés des zones (m) :
@@ -206,37 +209,8 @@ function patchDetailShadow() {
     return true;
 }
 
-// Brume en altitude : l'air se dégage en montant (densité divisée par e tous les FOG_SCALE_HEIGHT m). Le brouillard de la
-// météo (fogNear / fogFar) vaut au niveau du sol ; on le calcule sur la distance « équivalente au sol » : distance x
-// densité moyenne de l'air traversé entre l'œil et le point vu. Au ras du sol, rien ne change ; vu d'avion, le sol
-// n'est plus noyé dans le blanc (avant : 2 km de distance = 2 km de brume, même en regardant vers le bas).
-// Seulement par temps clair (fogFar long) : dans un nuage, par brouillard ou en tempête, le brouillard reste entier à
-// toute altitude (sinon, en altitude, l'intérieur d'un nuage paraissait presque dégagé).
-// Près de la limite de vue de la caméra (camera.far, réglage « Distance de vue »), fondu complet entre 77 et 97 % de
-// cette limite : le bord du décor reste caché. La limite est relue dans la matrice de projection (far = P32 / (P22 + 1)),
-// sans recompiler les shaders quand le réglage change.
-const FOG_SCALE_HEIGHT = 350;
-function patchHeightFog() {
-    if (ShaderChunk.fog_vertex.includes('vFogWorldY')) return;
-    ShaderChunk.fog_pars_vertex = ShaderChunk.fog_pars_vertex.replace('varying float vFogDepth;',
-        `varying float vFogDepth;
-	varying float vFogWorldY;
-	varying float vFogCameraFar;`);
-    // Hauteur du point dans le monde, depuis mvPosition (valable aussi pour les instances et les shaders des nuages)
-    ShaderChunk.fog_vertex = ShaderChunk.fog_vertex.replace('vFogDepth = - mvPosition.z;',
-        `vFogDepth = - mvPosition.z;
-	vFogWorldY = ( transpose( mat3( viewMatrix ) ) * ( mvPosition.xyz - viewMatrix[ 3 ].xyz ) ).y;
-	vFogCameraFar = projectionMatrix[ 3 ][ 3 ] == 0.0 ? projectionMatrix[ 3 ][ 2 ] / ( projectionMatrix[ 2 ][ 2 ] + 1.0 ) : 1e9;`);
-    ShaderChunk.fog_pars_fragment = ShaderChunk.fog_pars_fragment.replace('varying float vFogDepth;',
-        `varying float vFogDepth;
-	varying float vFogWorldY;
-	varying float vFogCameraFar;`);
-    ShaderChunk.fog_fragment = ShaderChunk.fog_fragment.replace('float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );', `
-		float fogH0 = max( cameraPosition.y, 0.0 ) / ${FOG_SCALE_HEIGHT}.0, fogH1 = max( vFogWorldY, 0.0 ) / ${FOG_SCALE_HEIGHT}.0;
-		float fogAir = abs( fogH1 - fogH0 ) < 0.01 ? exp( - fogH0 ) : ( exp( - fogH0 ) - exp( - fogH1 ) ) / ( fogH1 - fogH0 );
-		fogAir = mix( 1.0, fogAir, smoothstep( 400.0, 900.0, fogFar ) );
-		float fogFactor = max( smoothstep( fogNear, fogFar, vFogDepth * fogAir ), smoothstep( vFogCameraFar * 0.77, vFogCameraFar * 0.97, vFogDepth ) );`);
-}
+// Brume en altitude (niveau « coupé » de l'atmosphère) et perspective aérienne (léger, complet) : morceaux de shader du
+// brouillard remplacés par AtmosphereRenderer.js (brouillard d'origine inchangé au niveau coupé)
 
 // Résolution adaptative : si l'image ralentit, on calcule moins de pixels (puis on remonte quand ça va mieux)
 // Jamais sous un pixel calculé par pixel CSS : en dessous, l'image agrandie paraît pixelisée malgré l'anticrénelage
@@ -280,7 +254,6 @@ class Graphics {
         renderer.shadowMap.type = PCFSoftShadowMap;
 
         // Ombres : les zones couvertes suivent l'avion ; carte fine : lumière sans éclairage, seulement pour son ombre
-        patchHeightFog();
         this.detailLight = patchDetailShadow() ? new DirectionalLight(0xffffff, 0) : null;
         for (const light of [sunLight, this.detailLight]) {
             if (!light) continue;
@@ -319,6 +292,23 @@ class Graphics {
         this.skyDome.frustumCulled = false;
         this.skyDome.renderOrder = 1; // après le décor opaque : seuls les pixels de ciel visibles sont calculés
         scene.add(this.skyDome);
+
+        // Atmosphère physique (niveaux léger et complet, voir AtmosphereRenderer.js) : tables de diffusion, dôme du ciel
+        // qui lit la table du ciel vu de la caméra, perspective aérienne dans les matériaux
+        this.atmosphere = new AtmosphereRenderer(renderer, { halfFloat: this.halfFloat });
+        this.atmoDome = new Mesh(new SphereGeometry(2000, 32, 16), new ShaderMaterial({
+            ...SKY_DOME_SHADER,
+            uniforms: shareAtmosphere({ uSunDisk: { value: this.atmosphere.sunDisk } }),
+            side: BackSide,
+            depthWrite: false,
+        }));
+        this.atmoDome.frustumCulled = false;
+        this.atmoDome.renderOrder = 1;
+        this.atmoDome.visible = false;
+        scene.add(this.atmoDome);
+        this._hasSky = false;
+        this._sunRef = 1;
+        this.sunStrength = 2;
 
         // Post-traitement
         // Anticrénelage : rendu multi-échantillonné (MSAA 4x). L'option "antialias" du renderer
@@ -449,13 +439,56 @@ class Graphics {
         Object.assign(q, { frames: 0, start: now, holdUntil: now + ms, goodSeconds: 0, badSeconds: 0 });
     }
 
-    // atmosphere : { elevation, azimuth, turbidity, rayleigh } (degrés), ou null pour un ciel uni
-    setAtmosphere(atmosphere, { elevation = 50, azimuth = 150 } = {}) {
+    // Niveau de l'atmosphère (réglage « Ciel et atmosphère ») : 'coupe', 'leger' ou 'complet' (AtmosphereRenderer.js)
+    setAtmosphereLevel(level) {
+        this.atmosphere.setLevel(level);
+        this._showSky();
+    }
+
+    // Ciel affiché : atmosphère physique (léger, complet) ou cubemap de Sky.js (coupé), seulement par temps clair
+    _showSky() {
+        const physical = this.atmosphere.level !== 'coupe';
+        this.atmoDome.visible = this._hasSky && physical;
+        const wasVisible = this.skyDome.visible;
+        this.skyDome.visible = this._hasSky && !physical;
+        if (this.skyDome.visible && !wasVisible) this.redrawSky();
+    }
+
+    // Atmosphère physique active (ciel clair, niveau léger ou complet)
+    get physicalSky() {
+        return this.atmoDome.visible;
+    }
+
+    // Couleur de la lumière du soleil vue de la caméra (transmittance de l'air, rapportée au soleil à 40° au niveau de la
+    // mer : blanc chaud de jour, orangé et plus faible au coucher) ; null hors atmosphère physique
+    sunLightColor(out) {
+        if (!this.physicalSky) return null;
+        this.atmosphere.sunColor(_sunT);
+        const ref = this._sunRef;
+        return out.setRGB(_sunT.x / ref, _sunT.y / ref, _sunT.z / ref);
+    }
+
+    // Brume de la météo pour la perspective aérienne : visibilité (m), part de la couleur du brouillard (0 : ciel)
+    setHaze(visibility, fogMix) {
+        this.atmosphere.setHaze(visibility, this.physicalSky ? fogMix : 1);
+    }
+
+    // atmosphere : { elevation, azimuth, turbidity, rayleigh } (degrés), ou null pour un ciel uni ; sunStrength : intensité
+    // de la lumière du soleil de la météo (soleil à 40°, niveau de la mer), d'où l'éclairement hors atmosphère
+    setAtmosphere(atmosphere, { elevation = 50, azimuth = 150 } = {}, sunStrength = this.sunStrength) {
         const sun = atmosphere ?? { elevation, azimuth };
         this.sunDirection.setFromSphericalCoords(
             1, MathUtils.degToRad(90 - sun.elevation), MathUtils.degToRad(sun.azimuth)
         );
-        this.skyDome.visible = Boolean(atmosphere);
+        this._hasSky = Boolean(atmosphere);
+        this.sunStrength = sunStrength;
+        // Aérosols : turbidité de la météo (1,8 : jour ; 3 : journée chaude) ; éclairement hors atmosphère tel que le
+        // soleil à 40° donne au sol l'intensité de la météo
+        const turbidity = atmosphere?.turbidity ?? 1;
+        const ref = sunTransmittance(0, 40, turbidity);
+        this._sunRef = 0.2126 * ref[0] + 0.7152 * ref[1] + 0.0722 * ref[2];
+        this.atmosphere.setSun(this.sunDirection, turbidity, sunStrength / this._sunRef);
+        this._showSky();
         if (atmosphere) {
             const uniforms = this.sky.material.uniforms;
             uniforms.turbidity.value = atmosphere.turbidity;
@@ -469,6 +502,7 @@ class Graphics {
     // mise en veille, appel, mémoire) : three.js recrée les textures, mais vides ; le ciel, calculé une seule fois,
     // restait noir jusqu'au prochain changement de météo
     redrawSky() {
+        this.atmosphere.invalidate();
         if (this.skyDome.visible) this.skyCamera.update(this.renderer, this.skyScene);
     }
 
@@ -521,6 +555,8 @@ class Graphics {
     // l'avion reste dans la carte fine, centrée sur lui
     update(shadowCenter, cockpit = false, decorCenter = shadowCenter) {
         this.skyDome.position.copy(this.camera.position);
+        this.atmoDome.position.copy(this.camera.position);
+        this.atmosphere.update(this.camera.position.y);
         _shadowRight.crossVectors(_worldUp, this.sunDirection).normalize(); // mêmes axes que la caméra d'ombre (lookAt)
         _shadowUp.crossVectors(this.sunDirection, _shadowRight);
         this._placeShadow(this.sunLight, this.detailLight ? decorCenter : shadowCenter);

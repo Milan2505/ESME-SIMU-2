@@ -2186,7 +2186,7 @@ function setWeather(name) {
     const w = weather = WEATHERS[name];
     weatherName = name;
     scene.background = new THREE.Color(w.sky); // caché par le ciel atmosphérique s'il est actif
-    graphics.setAtmosphere(w.atmosphere ?? null, w.moon);
+    graphics.setAtmosphere(w.atmosphere ?? null, w.moon, w.sun);
     hemiLight.color.set(w.sky).lerp(new THREE.Color(COLOR_LIGHT), 0.5);
     hemiLight.intensity = w.hemi;
     sunLight.intensity = w.sun;
@@ -2584,8 +2584,11 @@ const _sunColor = new THREE.Color(), _white = new THREE.Color(COLOR_LIGHT);
 // Distance de vue (réglage) : 3 km = brume d'origine de chaque météo. Plus loin, la brume des météos dégagées (jour,
 // nuageux, nuit : fogFar ≥ 1 km) recule d'autant ; brouillard et tempête restent bouchés
 let viewDistance = 3000;
+const FOG_REACH = 2;   // brume des météos dégagées : visibilité d'origine × 2 (celle de la distance de vue « Lointaine »)
 function updateFog() {
-    const reach = viewDistance / 3000;
+    // Brume de la météo : la même quel que soit le réglage « Distance de vue » (jeu identique pour tous les joueurs, voir
+    // gameVisibility) ; celle d'avant à la distance « Lointaine ». Le réglage ne règle plus que la limite de la caméra
+    const reach = FOG_REACH;
     const fogScale = weather.fogFar >= 1000 ? reach : 1;
     // Turbulence : au-dessus de la couche nuageuse (tempête, ciel couvert), l'air est calme ; fondu sur les 16 m autour
     // du dessus de la nappe (même réglé sans nappe affichée : les nuages restent là pour la physique)
@@ -2611,7 +2614,11 @@ function updateFog() {
     scene.fog.far = THREE.MathUtils.lerp(THREE.MathUtils.lerp(weather.fogFar * fogScale, 2800 * reach, above), 30, density);
     hemiLight.intensity = THREE.MathUtils.lerp(weather.hemi, ABOVE_CLOUDS_HEMI, above) + flash * 2.5;
     sunLight.intensity = THREE.MathUtils.lerp(weather.sun, ABOVE_CLOUDS_SUN, above);
-    sunLight.color.copy(_sunColor.set(weather.sunColor ?? COLOR_LIGHT).lerp(_white, above));
+    // Atmosphère physique : couleur du soleil par la transmittance de l'air (orangé au coucher)
+    if (!graphics.sunLightColor(_sunColor)) _sunColor.set(weather.sunColor ?? COLOR_LIGHT);
+    sunLight.color.copy(_sunColor.lerp(_white, above));
+    // Perspective aérienne : brume de la visibilité du brouillard (nuage traversé compris), couleur du ciel par temps clair
+    graphics.setHaze(scene.fog.far, Math.max(density, above, flash));
     // Bouffées qui dépassent de la nappe : en plein soleil au-dessus (sinon gris d'orage)
     clouds.setColors(cloudLight.set(weather.clouds.light).lerp(_white, above), cloudDark.set(weather.clouds.dark).lerp(ABOVE_CLOUDS_SHADE, above));
 }
@@ -5692,6 +5699,8 @@ function applySettings(values) {
     graphics.setAntialias(values.antialias);
     graphics.setShadows(values.shadows);
     graphics.setBloom(values.bloom);
+    graphics.setAtmosphereLevel(values.sky ?? 'complet');
+    if (weather) updateFog();
     clouds.setDetail(values.clouds);
     cloudLayer.setEnabled(values.cloudLayer);
     terrain.setDetail(values.terrain);

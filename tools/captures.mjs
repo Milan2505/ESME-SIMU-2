@@ -13,6 +13,7 @@
 // Playwright en même temps : les i/s et l'ordre de chargement en dépendent).
 import { mkdirSync, readdirSync, existsSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { serve, open, gamePage, waitLoaded, ROOT, LAUNCH, CONTEXT } from './mesure-commun.mjs';
 import { PRESETS } from '../js/Settings.js';
 import { worldOf, LANDMARKS } from '../js/Provence.js';
@@ -31,7 +32,7 @@ const aix = worldOf(LANDMARKS.aix.lat, LANDMARKS.aix.lon);
 const croix = worldOf(LANDMARKS.croixDeProvence.lat, LANDMARKS.croixDeProvence.lon);
 // Point de vue : { map, place?: { x, z, height (m au-dessus du sol ou du terrain, field: au-dessus de la piste), heading (°) },
 // cabin, sun?: élévation du soleil (°), devant l'avion }
-const VIEWS = {
+export const VIEWS = {
     'lfma-sol': { map: 'provence', cabin: false },
     'survol-aix': { map: 'provence', cabin: false, place: { x: aix.x - 3500, z: aix.z + 2500, height: 2000 * FT, absolute: true, toward: aix } },
     'sainte-victoire': { map: 'provence', cabin: false, place: { x: croix.x - 7000, z: croix.z + 1200, height: 3500 * FT, absolute: true, toward: croix } },
@@ -41,11 +42,9 @@ const VIEWS = {
     ville: { map: 'ville', cabin: false, place: { city: 1800, height: 1000 * FT } },
     mer: { map: 'mer', cabin: false },
 };
-const chosen = args.filter((a) => !a.startsWith('--'));
-const list = chosen.length ? chosen : Object.keys(VIEWS);
-for (const v of list) if (!VIEWS[v]) throw new Error(`vue inconnue : ${v} (${Object.keys(VIEWS).join(', ')})`);
 
-async function startFlight(page, server, map, preset) {
+
+export async function startFlight(page, server, map, preset) {
     const values = { ...PRESETS[preset], resolution: 1 };
     delete values.label;
     await page.addInitScript(({ values, preset }) => {
@@ -72,7 +71,7 @@ async function startFlight(page, server, map, preset) {
     await waitLoaded(page);
 }
 
-async function shoot(page, name, view, file) {
+export async function shoot(page, name, view, file) {
     await page.evaluate(({ place, sun }) => {
         const d = window.esmeDebug, controls = d.controls;
         d.setWeather('jour');
@@ -123,47 +122,55 @@ async function shoot(page, name, view, file) {
     console.log(`  ${name} -> ${file}`);
 }
 
-for (const preset of PRESET_LIST) {
-    if (!PRESETS[preset]) throw new Error(`préréglage inconnu : ${preset}`);
-    const dir = resolve(ROOT, 'docs/captures', NAME, preset);
-    mkdirSync(dir, { recursive: true });
-    for (const map of [...new Set(list.map((v) => VIEWS[v].map))]) {
-        const server = await serve(COPY);
-        const browser = await open();
-        try {
-            const page = await gamePage(browser.context);
-            const errors = [];
-            page.on('pageerror', (e) => errors.push(e.message));
-            await startFlight(page, server, map, preset);
-            for (const name of list.filter((v) => VIEWS[v].map === map)) await shoot(page, name, VIEWS[name], resolve(dir, `${name}.jpg`));
-            if (errors.length) console.log(`  erreurs (${map}) : ${errors.join(' | ')}`);
-        } finally {
-            await browser.close();
-            server.close();
+// (programme principal seulement quand ce fichier est lancé, pas quand tools/sonde-rendu.mjs l'importe)
+if (import.meta.url === pathToFileURL(process.argv[1]).href) await main();
+
+async function main() {
+    const chosen = args.filter((a) => !a.startsWith('--'));
+    const list = chosen.length ? chosen : Object.keys(VIEWS);
+    for (const v of list) if (!VIEWS[v]) throw new Error(`vue inconnue : ${v} (${Object.keys(VIEWS).join(', ')})`);
+    for (const preset of PRESET_LIST) {
+        if (!PRESETS[preset]) throw new Error(`préréglage inconnu : ${preset}`);
+        const dir = resolve(ROOT, 'docs/captures', NAME, preset);
+        mkdirSync(dir, { recursive: true });
+        for (const map of [...new Set(list.map((v) => VIEWS[v].map))]) {
+            const server = await serve(COPY);
+            const browser = await open();
+            try {
+                const page = await gamePage(browser.context);
+                const errors = [];
+                page.on('pageerror', (e) => errors.push(e.message));
+                await startFlight(page, server, map, preset);
+                for (const name of list.filter((v) => VIEWS[v].map === map)) await shoot(page, name, VIEWS[name], resolve(dir, `${name}.jpg`));
+                if (errors.length) console.log(`  erreurs (${map}) : ${errors.join(' | ')}`);
+            } finally {
+                await browser.close();
+                server.close();
+            }
         }
     }
-}
 
-// Page de comparaison docs/captures/README.md : pour chaque point de vue et chaque préréglage, toutes les séries
-// présentes (« avant » d'abord), côte à côte
-const LEGENDS = {
-    'lfma-sol': 'LFMA au sol (Provence)', 'survol-aix': 'Survol d’Aix-en-Provence', 'sainte-victoire': 'Sainte-Victoire',
-    campagne: 'Campagne (ESME en finale)', cabine: 'Cabine de jour', coucher: 'Coucher de soleil', ville: 'Ville', mer: 'Mer (porte-avions)',
-};
-const root = resolve(ROOT, 'docs/captures');
-const series = readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name)
-    .sort((a, b) => (a === 'avant' ? -1 : b === 'avant' ? 1 : a.localeCompare(b)));
-const lines = ['# Captures du chantier « rendu réaliste »', '',
-    'Points de vue fixes (`node tools/captures.mjs`), mêmes positions, météo Jour, même graine de nuages. « avant » : version de',
-    'référence (commit 3186b04) ; les autres séries : après les effets du chantier. Préréglages Moyen et Ultra, RTX 5070 Ti, 1280 × 720.', ''];
-for (const view of Object.keys(VIEWS)) {
-    lines.push(`## ${LEGENDS[view]}`, '');
-    for (const preset of ['moyen', 'ultra']) {
-        const cells = series.filter((s) => existsSync(resolve(root, s, preset, `${view}.jpg`)));
-        if (!cells.length) continue;
-        lines.push(`**${PRESETS[preset].label}**`, '', `| ${cells.join(' | ')} |`, `|${cells.map(() => '---').join('|')}|`,
-            `| ${cells.map((s) => `![${s}](${s}/${preset}/${view}.jpg)`).join(' | ')} |`, '');
+    // Page de comparaison docs/captures/README.md : pour chaque point de vue et chaque préréglage, toutes les séries
+    // présentes (« avant » d'abord), côte à côte
+    const LEGENDS = {
+        'lfma-sol': 'LFMA au sol (Provence)', 'survol-aix': 'Survol d’Aix-en-Provence', 'sainte-victoire': 'Sainte-Victoire',
+        campagne: 'Campagne (ESME en finale)', cabine: 'Cabine de jour', coucher: 'Coucher de soleil', ville: 'Ville', mer: 'Mer (porte-avions)',
+    };
+    const root = resolve(ROOT, 'docs/captures');
+    const series = readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name)
+        .sort((a, b) => (a === 'avant' ? -1 : b === 'avant' ? 1 : a.localeCompare(b)));
+    const lines = ['# Captures du chantier « rendu réaliste »', '',
+        'Points de vue fixes (`node tools/captures.mjs`), mêmes positions, météo Jour, même graine de nuages. « avant » : version de',
+        'référence (commit 3186b04) ; les autres séries : après les effets du chantier. Préréglages Moyen et Ultra, RTX 5070 Ti, 1280 × 720.', ''];
+    for (const view of Object.keys(VIEWS)) {
+        lines.push(`## ${LEGENDS[view]}`, '');
+        for (const preset of ['moyen', 'ultra']) {
+            const cells = series.filter((s) => existsSync(resolve(root, s, preset, `${view}.jpg`)));
+            if (!cells.length) continue;
+            lines.push(`**${PRESETS[preset].label}**`, '', `| ${cells.join(' | ')} |`, `|${cells.map(() => '---').join('|')}|`,
+                `| ${cells.map((s) => `![${s}](${s}/${preset}/${view}.jpg)`).join(' | ')} |`, '');
+        }
     }
+    writeFileSync(resolve(root, 'README.md'), lines.join('\n'));
+    console.log(`Comparaison : ${resolve(root, 'README.md')}`);
 }
-writeFileSync(resolve(root, 'README.md'), lines.join('\n'));
-console.log(`Comparaison : ${resolve(root, 'README.md')}`);

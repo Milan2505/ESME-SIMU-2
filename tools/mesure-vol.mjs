@@ -57,6 +57,12 @@ for (const name of list) if (!SCENARIOS[name]) throw new Error(`scénario inconn
 const PRESET = option('preset') ?? 'haut';
 if (!PRESETS[PRESET]) throw new Error(`préréglage inconnu : ${PRESET} (${Object.keys(PRESETS).join(', ')})`);
 const VALUES = { ...PRESETS[PRESET], fps: 0, resolution: 1 };
+// --set=clé:valeur,clé:valeur : réglages forcés par-dessus le préréglage (coût d'un effet à chaque niveau, ex. --set=sky:leger)
+for (const pair of (option('set') ?? '').split(',').filter(Boolean)) {
+    const [key, raw] = pair.split(':');
+    VALUES[key] = raw === 'true' ? true : raw === 'false' ? false : Number.isNaN(Number(raw)) ? raw : Number(raw);
+}
+const SET = option('set') ?? '';
 delete VALUES.label;
 if (option('gpu') === 'intel') LAUNCH.args.push('--force_low_power_gpu');
 const DISTANTS = Number(option('distants') ?? 0);
@@ -202,6 +208,8 @@ async function measure(name) {
             }
             return rows.sort((a, b) => b.all - a.all);
         }) : null;
+        // --saccades : à-coups relevés par le jeu pendant la mesure (esmeFreezes : image longue, ce qui l'a occupée)
+        if (args.includes('--saccades')) console.log(JSON.stringify(await page.evaluate(() => window.esmeFreezes().aCoups.slice(-12)), null, 1));
         const raw = await page.evaluate(() => {
             const m = window.__bench;
             m.on = false;
@@ -210,6 +218,8 @@ async function measure(name) {
         });
         const frames = raw.frames;
         const intervals = frames.slice(1).map((f, i) => f[0] - frames[i][0]).sort((a, b) => b - a);
+        // Images longues (> 33 ms) : combien, et part du JS du jeu dans chacune (le reste : carte graphique, ramasse-miettes, tâches hors image)
+        const longFrames = frames.slice(1).map((f, i) => [f[0] - frames[i][0], frames[i][1]]).filter(([dt]) => dt > 33);
         const duration = frames.at(-1)[0] - frames[0][0];
         const worst = intervals.slice(0, Math.max(1, Math.round(intervals.length / 100)));
         const mean = (a) => a.reduce((s, v) => s + v, 0) / Math.max(1, a.length);
@@ -219,9 +229,10 @@ async function measure(name) {
             return { gpu: ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : '?', remotesVisible: planes.filter((p) => p.group.visible).length };
         });
         return {
-            preset: PRESET, distants: DISTANTS, ...extra,
+            preset: PRESET, set: SET, distants: DISTANTS, ...extra,
             scenario: name, map: sc.map, aircraft: sc.aircraft, view: cabin ? 'cabine' : 'extérieure', canvas: raw.size,
             fps: (frames.length - 1) / (duration / 1000), low1: 1000 / mean(worst),
+            long: { count: longFrames.length, ms: mean(longFrames.map((f) => f[0])), jsMs: mean(longFrames.map((f) => f[1])) },
             jsMs: mean(frames.map((f) => f[1])), gpuMs: raw.ext && raw.gpu.length ? mean(raw.gpu) : null,
             drawCalls: mean(frames.map((f) => f[2])), frames: frames.length, profile, objects, crashed: raw.crashed, crash: raw.crash, errors,
         };
@@ -296,7 +307,7 @@ for (let r = 0; r < REPEAT; r++) {
         if (res.objects) console.log(res.objects.map((o) => `  ${String(o.all).padStart(6)} objets ${String(o.meshes).padStart(6)} maillages ${String(o.auto).padStart(6)} auto  ${o.name}`).join('\n'));
         if (res.profile) console.log(res.profile.map((p) => `  ${p.ms.toFixed(0).padStart(6)} ms  ${p.name}`).join('\n'));
         const card = res.gpu.includes('Intel') ? 'Intel' : res.gpu.includes('NVIDIA') ? 'NVIDIA' : res.gpu;
-        console.log(`[${res.preset}, ${card}${res.distants ? `, ${res.remotesVisible}/${res.distants} distants` : ''}] ${res.scenario.padEnd(26)} ${res.fps.toFixed(1).padStart(6)} i/s  1 % low ${res.low1.toFixed(1).padStart(6)}  JS ${res.jsMs.toFixed(2)} ms  GPU ${res.gpuMs?.toFixed(2) ?? '—'} ms  ${res.drawCalls.toFixed(0)} appels  (${res.view}${res.crashed ? `, CRASH ${JSON.stringify(res.crash)}` : ''}${res.errors.length ? `, ${res.errors.length} erreurs` : ''})`);
+        console.log(`[${res.preset}${res.set ? ` ${res.set}` : ''}, ${card}${res.distants ? `, ${res.remotesVisible}/${res.distants} distants` : ''}] ${res.scenario.padEnd(26)} ${res.fps.toFixed(1).padStart(6)} i/s  1 % low ${res.low1.toFixed(1).padStart(6)}  JS ${res.jsMs.toFixed(2)} ms  GPU ${res.gpuMs?.toFixed(2) ?? '—'} ms  ${res.drawCalls.toFixed(0)} appels  ${res.long.count} img > 33 ms (${res.long.ms.toFixed(0)} ms dont JS ${res.long.jsMs.toFixed(0)})  (${res.view}${res.crashed ? `, CRASH ${JSON.stringify(res.crash)}` : ''}${res.errors.length ? `, ${res.errors.length} erreurs` : ''})`);
     }
 }
 const dir = resolve(ROOT, 'test-results/mesure-vol');
