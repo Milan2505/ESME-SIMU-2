@@ -378,7 +378,10 @@ class RemotePlayers extends EventTarget {
             // Avion caché par un nuage ou la brume (sightFrom : transmittance de la ligne de visée, données de la partie
             // seulement, voir CloudField.transmittance ; la même pour tous les joueurs quel que soit leur réglage) : pas
             // d'étiquette, revu avec la distance (toutes les LABEL_REFRESH s)
-            if ((refreshLabels || plane.inSight === undefined) && ownPosition) plane.inSight = (this.sightFrom?.(group.position) ?? 1) >= VISIBLE;
+            if ((refreshLabels || plane.inSight === undefined) && ownPosition) {
+                const sight = this.sightFrom?.(group.position) ?? 1;
+                plane.inSight = plane.inSight === false ? sight >= 2 * VISIBLE : sight >= VISIBLE;   // (hystérésis : pas de clignotement au seuil)
+            }
             label.sprite.visible = this.showLabels && !state.crashed && plane.ready && distance > LABEL_MIN_DISTANCE && plane.inSight !== false;
             label.sprite.position.copy(group.position).y += LABEL_OFFSET;
             if (refreshLabels || plane.label._text === '') {

@@ -60,12 +60,14 @@ export function stepDown(preset) {
 
 // Baisse du préréglage pendant le vol : i/s moyens de chaque seconde (sample), jugés seulement en vol et résolution
 // automatique au plancher (sinon c'est elle qui s'adapte d'abord, voir Graphics.adaptResolution). WINDOW secondes de suite
-// sous LOW × i/s visés : un cran plus bas, puis plus rien pendant HOLD secondes (le temps de juger le nouveau préréglage).
-// Jamais sous « Bas » (« Très bas » retire le décor : réservé à la page qui se ferme au chargement, voir simulator.js)
+// sous LOW × i/s visés (10 s confirmées) : un cran plus bas, puis plus rien pendant HOLD secondes (au plus un changement
+// par minute : chaque changement recompile des shaders et refait des textures). Jamais vers le haut en vol ; jamais sous
+// « Bas » (« Très bas » retire le décor : réservé à la page qui se ferme au chargement, voir simulator.js). Annoncé à
+// l'écran (simulator.js, graphics.onSecond)
 export class FpsGovernor {
-    static WINDOW = 15;
+    static WINDOW = 10;
     static LOW = 0.75;
-    static HOLD = 30;
+    static HOLD = 60;
     static FLOOR = 'bas';
 
     constructor() {
@@ -86,6 +88,7 @@ export class FpsGovernor {
         this.lowSeconds = 0;
         if (PRESET_ORDER.indexOf(preset) <= PRESET_ORDER.indexOf(FpsGovernor.FLOOR)) return null;
         this.holdUntil = this.time + FpsGovernor.HOLD;
-        return stepDown(preset);
+        const next = stepDown(preset);
+        return PRESET_ORDER.indexOf(next) < PRESET_ORDER.indexOf(preset) ? next : null;   // (jamais vers le haut)
     }
 }

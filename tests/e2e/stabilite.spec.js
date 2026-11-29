@@ -3,7 +3,8 @@
 // Chaque image dessinée est relevée en petit (tests/e2e/stabilite-sonde.js) : écart moyen entre images successives sous un
 // seuil, aucune image isolée (A-B-A : une image différente de ses deux voisines, qui se ressemblent), aucun saut isolé
 // (écart d'une image à la suivante plus de 4 fois celui des images autour). Causes déjà vues : exposition remise à zéro,
-// table du ciel redessinée par paliers, IBL recalculé sur des valeurs de l'instant, préréglage changé en vol.
+// table du ciel redessinée par paliers, IBL recalculé sur des valeurs de l'instant, préréglage changé en vol, et surtout
+// les deux cibles du composeur échangées à chaque image (vérifié directement).
 // Même cadre que vol.spec.js (?test=1, sans réseau ; ?qualite= : préréglage).
 import { test, expect } from '@playwright/test';
 import { waitStarted, waitPhase, waitSimSeconds } from './sim-time.js';
@@ -37,6 +38,14 @@ for (const { carte, qualite } of CASES) {
         await page.click('#depart-liste button');
         await waitPhase(page, 'vol');
         expect(await page.evaluate(() => window.__sim.preset)).toBe(qualite);
+        // Cause du clignotement du 29/11/2026 : le composeur échangeait ses deux cibles à chaque image (scène dessinée une
+        // image sur deux sans multi-échantillonnage ni profondeur). La scène doit être lue dans la même cible à chaque image
+        const targets = await page.evaluate(() => new Promise((done) => {
+            const c = window.esmeDebug.graphics.composer, seen = [];
+            const step = () => { seen.push(c.readBuffer === c.renderTarget1); if (seen.length < 8) requestAnimationFrame(step); else done(seen); };
+            requestAnimationFrame(step);
+        }));
+        expect(targets, 'scène toujours dans la cible 1 du composeur').toEqual(Array(8).fill(true));
         // Avion tenu en l'air (repère de la piste principale), immobile puis à 100 kt en ligne droite
         await page.evaluate(() => {
             const s = window.__sim, controls = s.controls, d = window.esmeDebug;

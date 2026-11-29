@@ -157,9 +157,8 @@ const LUMINANCE_SHADER = {
         varying vec2 vUv;
         bool badFloat(float v) { return (floatBitsToUint(v) & 0x7f800000u) == 0x7f800000u; }
         float lum(vec2 uv) {
-            vec3 c = texture2D(tDiffuse, uv).rgb;
-            float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-            if (badFloat(l)) l = 0.2;
+            float l = dot(texture2D(tDiffuse, uv).rgb, vec3(0.2126, 0.7152, 0.0722));
+            if (badFloat(l)) l = 0.15;
             return log(clamp(l, 1e-4, 64.0));
         }
         void main() {
@@ -171,12 +170,13 @@ const LUMINANCE_SHADER = {
         }`,
 };
 const ADAPT_SHADER = {
-    uniforms: { tLum: { value: null }, tPrevious: { value: null }, uAlpha: { value: 1 } },
+    uniforms: { tLum: { value: null }, tPrevious: { value: null }, uAlpha: { value: 1 }, uMaxStep: { value: 100 } },
     vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
     fragmentShader: /* glsl */`
         uniform sampler2D tLum;
         uniform sampler2D tPrevious;
         uniform float uAlpha;
+        uniform float uMaxStep;
         bool badFloat(float v) { return (floatBitsToUint(v) & 0x7f800000u) == 0x7f800000u; }
         void main() {
             float sum = 0.0, weight = 0.0;
@@ -189,9 +189,10 @@ const ADAPT_SHADER = {
             }
             float current = sum / max(weight, 1e-3);
             float previous = texture2D(tPrevious, vec2(0.5)).r;
+            if (badFloat(current)) current = log(0.15);
             if (badFloat(previous)) previous = current;
-            float adapted = mix(previous, current, uAlpha);
-            if (badFloat(adapted)) adapted = log(0.15);
+            // Lissée (exponentielle) et bornée en vitesse : jamais plus de uMaxStep (log) d'une image à l'autre
+            float adapted = previous + clamp((current - previous) * uAlpha, -uMaxStep, uMaxStep);
             gl_FragColor = vec4(adapted, 0.0, 0.0, 1.0);
         }`,
 };
@@ -205,7 +206,7 @@ export class AutoExposurePass extends Pass {
         this.lum = new WebGLRenderTarget(LUM_SIZE, LUM_SIZE, options);
         this.adapted = [0, 1].map(() => new WebGLRenderTarget(1, 1, { ...options, minFilter: NearestFilter, magFilter: NearestFilter }));
         this.lumQuad = new FullScreenQuad(new ShaderMaterial({ ...LUMINANCE_SHADER, uniforms: { tDiffuse: { value: null }, uTexel: { value: new Vector2(1 / LUM_SIZE, 1 / LUM_SIZE) } }, depthTest: false, depthWrite: false }));
-        this.adaptQuad = new FullScreenQuad(new ShaderMaterial({ ...ADAPT_SHADER, uniforms: { tLum: { value: this.lum.texture }, tPrevious: { value: null }, uAlpha: { value: 1 } }, depthTest: false, depthWrite: false }));
+        this.adaptQuad = new FullScreenQuad(new ShaderMaterial({ ...ADAPT_SHADER, uniforms: { tLum: { value: this.lum.texture }, tPrevious: { value: null }, uAlpha: { value: 1 }, uMaxStep: { value: 100 } }, depthTest: false, depthWrite: false }));
         this._index = 0;
         this._last = 0;
         this._fresh = true;
@@ -232,8 +233,9 @@ export class AutoExposurePass extends Pass {
         this._index = 1 - this._index;
         const u = this.adaptQuad.material.uniforms;
         u.tPrevious.value = previous.texture;
-        // Adaptation : constante de temps ~0,8 s (plus rapide vers le sombre : sortie de nuage, entrée en cabine)
-        u.uAlpha.value = this._fresh ? 1 : 1 - Math.exp(-dt / 0.8);
+        // Adaptation : constante de temps 1,2 s, au plus 0,6 (log) par seconde : ~1 % d'une image à l'autre à 60 i/s
+        u.uAlpha.value = this._fresh ? 1 : 1 - Math.exp(-dt / 1.2);
+        u.uMaxStep.value = this._fresh ? 100 : 0.6 * Math.max(dt, 1 / 240);
         this._fresh = false;
         renderer.setRenderTarget(this.adapted[this._index]);
         this.adaptQuad.render(renderer);
@@ -268,7 +270,10 @@ const AO_SHADER = {
             float depth = texture2D(tDepth, vUv).r;
             if (depth >= 0.99999) { gl_FragColor = vec4(1.0); return; }
             vec3 p = viewPos(vUv);
-            vec3 n = normalize(cross(dFdx(p), dFdy(p)));
+            vec3 n = cross(dFdx(p), dFdy(p));
+            float ln = length(n);
+            if (!(ln > 1e-12)) { gl_FragColor = vec4(1.0, depth, 0.0, 1.0); return; }
+            n /= ln;
             float dist = -p.z;
             float radius = 1.5;
             // rayon à l'écran (en uv), borné
