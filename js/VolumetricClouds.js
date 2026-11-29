@@ -119,25 +119,38 @@ const MARCH_SHADER = {
         float remap(float v, float lo, float hi, float a, float b) { return a + (v - lo) / max(hi - lo, 1e-4) * (b - a); }
         // Densité (0 à 1) : couverture de la carte, profil vertical, forme du bruit de base, érosion des bords
         float cloudDensity(vec3 p, bool detail) {
-            vec4 m = texture2D(tMap, (p.xz + uMap.x) / (2.0 * uMap.x));
+            // Vide (la plupart des pas) : une seule lecture de la carte, avant tout bruit (la déformation ne fait que
+            // rentrer le contour : l'empreinte de la carte est déjà agrandie de COVER_SCALE)
+            if (texture2D(tMap, (p.xz + uMap.x) / (2.0 * uMap.x)).r <= 0.004) return 0.0;
+            // Empreinte déformée par un bruit horizontal (±90 m) : contours irréguliers, pas des ellipses ; le même bruit
+            // donne la hauteur des tourelles (deux lectures en tout, à plat : peu coûteuses le long des rayons)
+            vec3 flat2 = vec3(p.x, 0.0, p.z);
+            float turret = texture(tNoise, ROT2 * flat2 / 380.0 + 0.4).r;
+            vec2 warp = vec2(turret, texture(tNoise, ROT1 * flat2 / 700.0 + 0.53).r) - 0.5;
+            vec4 m = texture2D(tMap, (p.xz + warp * 180.0 + uMap.x) / (2.0 * uMap.x));
             if (m.r <= 0.004) return 0.0;
             float base = ${ALT_MIN.toFixed(1)} + m.g * ${ALT_RANGE.toFixed(1)};
             float thick = max(m.b * ${THICK_RANGE.toFixed(1)}, 20.0);
             float h = (p.y - base) / thick;
             if (h <= 0.0 || h >= 1.0) return 0.0;
             // Profil : base plate (montée sur 6 % de l'épaisseur), sommet arrondi
-            // Dôme : le sommet descend vers le bord de l'empreinte (sinon parois verticales et sommet plat : des cubes)
-            float cover = pow(m.r, 0.6);
-            float top = mix(0.25, 1.0, cover);
+            // Dôme : le sommet descend vers le bord de l'empreinte (sinon parois verticales et sommet plat : des cubes) ;
+            // tourelles : hauteur du sommet variée par un bruit horizontal de ~100 m
+            // (racine : dôme plus plein qu'un cône, toujours sans plateau)
+            float cover = sqrt(m.r);
+            float top = min(mix(0.15, 1.0, cover) * mix(0.7, 1.25, turret), 1.0);
             float profile = smoothstep(0.0, 0.06, h) * smoothstep(top, top * 0.45, h);
-            float coverage = cover * profile;
+            float coverage = min(cover * 1.2, 1.0) * profile;
             // Bruit lu dans des repères tournés (le réseau de la texture 32³ ne s'aligne plus sur les axes du monde)
-            float shape = texture(tNoise, ROT1 * p / 900.0).r * 0.65 + texture(tNoise, ROT2 * p / 380.0 + 0.31).r * 0.35;
+            // (à l'échelle des nuages du jeu, 180 à 450 m de large : cellules de ~105 m et ~40 m ; plus grand, le bruit
+            // reste uniforme dans un nuage et la forme n'est plus que l'empreinte extrudée)
+            // (sans détail : marche vers le soleil et nuages lointains, seconde octave remplacée par sa moyenne)
+            float shape = texture(tNoise, ROT1 * p / 420.0).r * 0.65 + (detail ? texture(tNoise, ROT2 * p / 160.0 + 0.31).r : 0.5) * 0.35;
             float d = clamp(remap(shape, 1.0 - coverage, 1.0, 0.0, 1.0), 0.0, 1.0);
             if (d <= 0.0) return 0.0;
             if (detail) {
                 // Bords : effilochés en bas (bruit fin), bourgeonnants en haut (bruit fin inversé)
-                float fine = texture(tNoise, ROT2 * p / 95.0 + 0.71).r * 0.7 + texture(tNoise, ROT1 * p / 38.0 + 0.13).r * 0.3;
+                float fine = texture(tNoise, ROT2 * p / 60.0 + 0.71).r * 0.7 + texture(tNoise, ROT1 * p / 24.0 + 0.13).r * 0.3;
                 float erode = mix(fine, 1.0 - fine, smoothstep(0.1, 0.6, h / top));
                 // (plus d'érosion au bord de l'empreinte : contours déchiquetés, pas de paroi nette)
                 d = clamp(remap(d, erode * mix(0.6, 0.3, cover), 1.0, 0.0, 1.0), 0.0, 1.0);
@@ -182,17 +195,17 @@ const MARCH_SHADER = {
                     vec3 p = uCamera + dir * t;
                     float d = cloudDensity(p, t < 4000.0);
                     if (!inside && d > 0.0) { inside = true; empty = 0; t = max(t - bigStep * 0.9, t0); continue; }
-                    float dt = inside ? clamp(t * 0.008, 8.0, 40.0) : bigStep;
+                    float dt = inside ? clamp(t * 0.011, 10.0, 50.0) : bigStep;
                     if (inside && d <= 0.0 && ++empty > 8) inside = false;
                     if (d > 0.0) {
                         empty = 0;
                         if (hit < 0.0) hit = t;
-                        // Soleil à travers le nuage : 6 pas de 15 m à ~350 m (forme de base seulement)
-                        float od = 0.0, ls = 15.0, lt = 0.0;
-                        for (int k = 0; k < 6; k++) {
+                        // Soleil à travers le nuage : 4 pas de 18 m à ~270 m (forme de base seulement)
+                        float od = 0.0, ls = 18.0, lt = 0.0;
+                        for (int k = 0; k < 4; k++) {
                             lt += ls;
                             od += cloudDensity(p + uAtmoSun * (lt - ls * 0.5), false) * ls;
-                            ls *= 1.5;
+                            ls *= 1.8;
                         }
                         float sigma = 0.045 * d;
                         float beer = exp(-0.045 * od), multi = exp(-0.045 * od * 0.25) * 0.45;

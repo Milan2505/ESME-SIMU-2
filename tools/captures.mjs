@@ -51,6 +51,7 @@ export const VIEWS = {
     'nuages-sous': { map: 'campagne', cabin: false, place: { runway: 2500, height: 150 }, cover: 60, pitch: 0.25 },
     'nuages-dans': { map: 'campagne', cabin: false, place: { cloud: 'dans' }, cover: 60 },
     'nuages-dessus': { map: 'campagne', cabin: false, place: { cloud: 'dessus' }, cover: 60 },
+    'nuages-cote': { map: 'campagne', cabin: false, place: { cloud: 'cote' }, cover: 60 },
     'nuages-coucher': { map: 'campagne', cabin: false, place: { runway: 2500, height: 200 }, sun: 5, cover: 60, pitch: 0.15 },
 };
 
@@ -106,6 +107,11 @@ export async function shoot(page, name, view, file) {
                 x = best.x - best.c.rx * 0.3;
                 z = best.z;
                 place.height = best.c.y + best.c.ry * 0.4;
+            } else if (place.cloud === 'cote') {
+                // De profil, à mi-hauteur du nuage, 1 200 m avant son centre : forme du nuage (flancs, sommet)
+                x = best.x - 1200;
+                z = best.z;
+                place.height = best.c.y + best.c.ry * 0.2;
             } else {
                 x = best.x - 900;
                 z = best.z;

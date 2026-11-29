@@ -16,7 +16,7 @@ test('cœur de chaque nuage du jeu couvert, base et épaisseur du nuage', () => 
     for (const c of field.clouds.filter((cl) => cl.rank < coverage)) {
         const t = mapAt(map, c.x, c.z);
         assert.ok(t.cover > 0.5, `nuage ${c.index} : couverture ${t.cover}`);
-        // (nuages qui se chevauchent : le plus large l'emporte ; la base de ce nuage-ci reste dans la tranche du texel)
+        // (nuages qui se chevauchent : base et épaisseur moyennées ; le cœur de ce nuage-ci reste dans la tranche du texel)
         const core = c.y + c.ry * 0.4;
         assert.ok(core > t.base - 60 && core < t.base + t.thickness + 60, `nuage ${c.index} : cœur ${core} hors de ${t.base} + ${t.thickness}`);
         assert.ok(densityAt(field, coverage, c.x, core, c.z) > 0.5);

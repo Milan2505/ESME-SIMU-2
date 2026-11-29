@@ -163,6 +163,20 @@ référence (commit 3186b04) ; les autres séries : après les effets du chantie
 
 | nuages-anciens | nuages-nouveaux |
 |---|---|
+| ![nuages-anciens](nuages-anciens/moyen/nuages-cote.jpg) | ![nuages-nouveaux](nuages-nouveaux/moyen/nuages-cote.jpg) |
+
+**Ultra**
+
+| nuages-anciens | nuages-nouveaux |
+|---|---|
+| ![nuages-anciens](nuages-anciens/ultra/nuages-cote.jpg) | ![nuages-nouveaux](nuages-nouveaux/ultra/nuages-cote.jpg) |
+
+## undefined
+
+**Moyen**
+
+| nuages-anciens | nuages-nouveaux |
+|---|---|
 | ![nuages-anciens](nuages-anciens/moyen/nuages-coucher.jpg) | ![nuages-nouveaux](nuages-nouveaux/moyen/nuages-coucher.jpg) |
 
 **Ultra**
