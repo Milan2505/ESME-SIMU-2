@@ -36,6 +36,7 @@ import { mergeStatic } from './MergeStatic.js';
 import { releaseAfterUpload, capTextureSize, shrinkCanvas } from './CanvasMemory.js';
 import { memoryLimited, memoryLimitedPhone } from './Device.js';
 import { loadTexture, track } from './Loading.js';
+import { frameBudget } from './FrameBudget.js';
 import { MARKERS } from './ILS.js';
 
 // Petit aérodrome : une piste nord-sud, un taxiway, un parking, une tour, un terminal et deux hangars.
@@ -1558,7 +1559,13 @@ class AirportNetwork extends EventTarget {
         return this.group;
     }
 
-    addParkedPlanes(model, wheelHeight, paint) { for (const a of this.list) a.addParkedPlanes(model, wheelHeight, paint); }
+    // (un aérodrome à la fois, chacun au début d'une image du menu : ~20 ms qui ne se découpent pas, voir FrameBudget)
+    async addParkedPlanes(model, wheelHeight, paint) {
+        for (const a of this.list) {
+            await frameBudget.afterFrame();
+            a.addParkedPlanes(model, wheelHeight, paint);
+        }
+    }
     addFloodlights() { for (const a of this.list) a.addFloodlights(); }
     setNight(night) { for (const a of this.list) a.setNight(night); }
 

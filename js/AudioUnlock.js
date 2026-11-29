@@ -14,6 +14,7 @@
 // Plus ancien : pas de moyen fiable, le mode silencieux coupe le son. Le volume de l'appareil reste, lui, toujours respecté
 import { track } from './Loading.js';
 import { memoryLimited } from './Device.js';
+import { frameBudget } from './FrameBudget.js';
 
 // iPhone / iPad (mémoire comptée, voir Device.js) : contexte à 24 kHz. Web Audio garde chaque son décodé en flottants
 // de 32 bits à la fréquence du contexte : 48 kHz (celle de l'appareil) doublait la mémoire des sons (~55 Mo avec le
@@ -23,7 +24,9 @@ const SAMPLE_RATE = memoryLimited() ? 24000 : undefined;
 
 let context = null;
 
+// (créé d'avance par index.html pendant le téléchargement des modules : sa création bloque la page ~300 ms)
 function sharedAudioContext() {
+    if (!context && window.esmeAudioContext && window.esmeAudioContext.state !== 'closed') context = window.esmeAudioContext;
     if (!context) {
         try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* non pris en charge */ }
         // (iPadOS < 14.5 : seulement le nom préfixé webkitAudioContext, sans options)
@@ -81,7 +84,9 @@ const flacSupported = (() => {
 async function decode(audio, url) {
     const response = await fetch(url);
     if (!response.ok) throw new Error(`${url} : ${response.status}`);
-    return audio.decodeAudioData(await response.arrayBuffer());
+    const data = await response.arrayBuffer();
+    await frameBudget.oneByFrame();   // (un son lancé par image : la fin de chaque décodage coûte ~3 ms au fil principal)
+    return audio.decodeAudioData(data);
 }
 
 function loadSound(audio, url) {

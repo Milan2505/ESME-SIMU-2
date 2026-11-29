@@ -209,16 +209,21 @@ class Nature {
     // group : groupe du décor réaliste ; terrain : { heightAt } ; rnd : tirage à graine fixe ; free(x, z, marge) : place
     // libre (zone décorée, hors aérodrome, axe des pistes, lacs, villages) ; grass(x, z, pente) : pré assez plat
     constructor(group, { terrain, renderer, rnd, free, grass, regions }) {
-        Object.assign(this, { group, terrain, rnd, free, grass, regions });
+        Object.assign(this, { group, terrain, renderer, rnd, free, grass, regions });
         this.density = 1;
         this.time = { value: 0 };
+    }
+
+    // Rochers puis fleurs, par tranches courtes entre les images du menu (budget : voir FrameBudget ; avant, ~95 ms d'un
+    // coup). Même tirage, dans le même ordre ; rend une promesse
+    async build(budget) {
         const texture = loadTexture('decor', ROCK_TEXTURE, (map) => {
             map.colorSpace = SRGBColorSpace;
             map.wrapS = map.wrapT = RepeatWrapping;
-            map.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+            map.anisotropy = Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
         });
-        this._buildRocks(rockMaterial(texture));
-        this._buildFlowers(flowerMaterial(this.time));
+        await this._buildRocks(rockMaterial(texture), budget);
+        await this._buildFlowers(flowerMaterial(this.time), budget);
     }
 
     // Pente du sol (1 - normale.y)
@@ -227,7 +232,8 @@ class Nature {
         return 1 - 2 * e / Math.hypot(h(e, 0) - h(-e, 0), 2 * e, h(0, e) - h(0, -e));
     }
 
-    _buildRocks(material) {
+    async _buildRocks(material, budget) {
+        const pause = () => (budget.overBudget() ? budget.nextSlice() : null);
         const rnd = this.rnd, rocks = [];
         const rock = (x, z, size) => {
             if (!this.free(x, z, size)) return;
@@ -238,6 +244,7 @@ class Nature {
         for (const region of this.regions) {
             // Éboulis : sur les pentes et au pied des montagnes, rochers groupés
             for (let k = 0, tries = 0; k < 110 && tries < 6000; tries++) {
+                await pause();
                 const x = region.x + (rnd() * 2 - 1) * 2700, z = region.z + (rnd() * 2 - 1) * 2700;
                 const slope = this._slope(x, z);
                 if (slope < 0.1 && this.terrain.heightAt(x, z) < 45) continue;
@@ -250,6 +257,7 @@ class Nature {
             }
             // Plaine : blocs isolés au bord des prés, avec quelques cailloux autour
             for (let k = 0, tries = 0; k < 160 && tries < 4000; tries++) {
+                await pause();
                 const a = rnd() * Math.PI * 2, d = 200 + rnd() * 2300;
                 const x = region.x + Math.cos(a) * d, z = region.z + Math.sin(a) * d;
                 if (!this.free(x, z, 3)) continue;
@@ -266,6 +274,7 @@ class Nature {
         const q = new Quaternion(), tilt = new Quaternion(), up = new Vector3(0, 1, 0), axis = new Vector3();
         const tint = new Color();
         for (const r of rocks) {
+            await pause();
             const ground = this.terrain.heightAt(r.x, r.z);
             q.setFromAxisAngle(up, r.yaw);
             tilt.setFromAxisAngle(axis.set(1, 0, 0), r.tiltX);
@@ -285,6 +294,7 @@ class Nature {
         // Par forme : maillage détaillé (près) et simplifié (loin)
         this.rockMeshes = [];
         for (let shape = 0; shape < ROCK_SHAPES; shape++) {
+            await budget.nextSlice();
             const count = rocks.filter((r) => r.shape === shape).length || 1;
             const lods = [6, 2].map((detail, lod) => {
                 const mesh = new InstancedMesh(rockGeometry(detail, shape), material, count);
@@ -300,7 +310,8 @@ class Nature {
         }
     }
 
-    _buildFlowers(material) {
+    async _buildFlowers(material, budget) {
+        const pause = () => (budget.overBudget() ? budget.nextSlice() : null);
         const rnd = this.rnd;
         // Formes de touffe : deux par espèce
         const shapes = [];
@@ -309,6 +320,7 @@ class Nature {
         for (const region of this.regions) {
             // Taches fleuries dans les prés autour de l'aérodrome : une ou deux espèces par tache, plus dense au centre
             for (let k = 0, tries = 0; k < 75 && tries < 5000; tries++) {
+                await pause();
                 const a = rnd() * Math.PI * 2, d = 90 + rnd() * 1900;
                 const x = region.x + Math.cos(a) * d, z = region.z + Math.sin(a) * d;
                 if (!this.free(x, z, 5) || !this.grass(x, z, 0.08)) continue;
@@ -316,6 +328,7 @@ class Nature {
                 const main = Math.floor(rnd() * FLOWER_SPECIES.length), other = Math.floor(rnd() * FLOWER_SPECIES.length);
                 const n = Math.round(radius * radius * (0.3 + rnd() * 0.25));
                 for (let i = 0; i < n; i++) {
+                    await pause();
                     const b = rnd() * Math.PI * 2, e = radius * Math.pow(rnd(), 0.7);
                     const cx = x + Math.cos(b) * e, cz = z + Math.sin(b) * e;
                     if (!this.free(cx, cz, 0)) continue;
@@ -329,6 +342,7 @@ class Nature {
         clumps.sort((a, b) => a.order - b.order);
         const q = new Quaternion(), up = new Vector3(0, 1, 0);
         for (const c of clumps) {
+            await pause();
             c.position = new Vector3(c.x, this.terrain.heightAt(c.x, c.z) - 0.02, c.z);
             c.matrix = new Matrix4().compose(c.position, q.setFromAxisAngle(up, c.yaw), new Vector3(c.scale, c.scale, c.scale));
         }

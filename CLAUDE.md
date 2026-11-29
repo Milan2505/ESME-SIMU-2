@@ -109,10 +109,13 @@ Ne jamais modifier `js/Version.js` à la main.
 ## Carte de l'architecture
 
 Site statique : `index.html` (page, menus, fenêtres, scripts en ligne : relance après un démarrage raté, menu contextuel
-coupé, import map three / mqtt depuis jsdelivr), `style.css`, `simulator.js` (cœur : ~6 500 lignes, voir plus bas), les
+coupé, contexte audio créé pendant le téléchargement des modules sauf sur iPhone / iPad, import map three / mqtt depuis
+jsdelivr), `style.css`, `simulator.js` (cœur : ~6 500 lignes, voir plus bas), les
 modules de `js/`, `sw.js` (service worker : dernière version servie malgré le cache de GitHub Pages, assets et CDN en
 cache), `manuel.html` + `manuel.js` + `manuel.css` (manuel du joueur), `asset/` (modèles 3D, sons, textures, vidéos du
-menu ; `asset/blender/` : scripts et sources Blender), `data/` (CSV du décor), `tools/` (version.sh, musique du mode troll).
+menu ; `asset/blender/` : scripts et sources Blender), `data/` (CSV du décor), `tools/` (version.sh, musique du mode troll,
+mesures de l'arrivée au menu principal sur la vraie carte graphique : `mesure-*.mjs`, documentées en tête, résultats dans
+`test-results/mesure-menu/`).
 
 `simulator.js` tient la scène three.js, la boucle d'images (`drawFrame`), les menus (principal, carte, aérodrome, hangar,
 départ), les caméras, les fenêtres (paramètres, météo, carte, tour, en ligne, profil, masse et centrage), le mode test
@@ -121,6 +124,14 @@ Travail par image évité sans changer l'image : au choix de la carte, sous la v
 sons, décor reprennent quand elle s'efface) ; avion caché sans feu allumé, seule sa propre matrice est recalculée ; DOM
 écrit seulement quand la valeur change (`setHidden`, `setText`). Plafonniers des hangars rangés hors du groupe de leur
 aérodrome (`AirportNetwork.build`) : nombre de lumières constant, pas de seconde variante des shaders.
+Menu principal sans image de plus de 50 ms (29/11/2026, profil du navigateur déjà servi ; mesure : `tools/mesure-menu.mjs`) :
+tout ce qui se charge derrière lui passe par tranches entre les images (`FrameBudget.js` ; décodages d'images et de sons
+lancés un par image : `oneByFrame`) ; un objet qui arrive dans la scène est retenu (calque caché) tant que ses
+programmes (passe d'ombre comprise : `compileShadows`) ne sont pas compilés et utilisés une fois hors du dessin, et ses
+textures envoyées (`holdUncompiled` / `warmUp`, post-traitement compris : `Graphics.precompilePasses` ; relevé :
+`esmeDebug.menuWarm`) ; relief du survol construit hors de l'image (`Terrain._buildInBackground`) ; textures décodées
+hors du fil principal (`Loading.loadTexture`, ImageBitmap ; pas sur iPhone / iPad) ; OBJ du décor lus dans un worker (`ObjWorker.js`,
+`ObjData.js` ; pas sur iPhone / iPad).
 
 Appareils et physique (`js/`) :
 - `FlightModel.js` : modèle de vol des avions (portance par demi-aile, traînée, poussée, effet de sol, décrochage,
@@ -150,7 +161,8 @@ Appareils et physique (`js/`) :
 - Modèles 3D et cabines : `C172Model.js`, `Cockpit.js`, `Panel172.js`, `InstrumentArt.js`, `PanelControls.js`,
   `Controls3D.js`, `ControlSurfaces.js`, `AircraftLights.js`, `LightFlare.js`, `Liveries.js` (Cessna) ; `F15Model.js`,
   `F15Cockpit.js`, `F15Displays.js` (F-15) ; `R44Model.js`, `FGAnimator.js` (R44, animations FlightGear).
-  `Utils3d.js`, `MergeStatic.js`, `CanvasMemory.js` : chargement et optimisations.
+  `Utils3d.js` (OBJ lus dans un worker : `ObjWorker.js`, `ObjData.js`), `MergeStatic.js`, `CanvasMemory.js` : chargement
+  et optimisations.
 - Sons : `AudioUnlock.js` (contexte audio unique), `EngineSound.js`, `JetSound.js`, `R44Sound.js`, `SoundEffects.js`,
   `StallWarning.js` (avertisseur continu du 172 et bruit du buffet, synthétisés), `BankAngleWarning.js`, `TerrainWarning.js`.
 - Monde : `Terrain.js` (relief procédural, dalles, lacs), `Airport.js` (aérodromes ESME et AIX : pistes, parking,
@@ -185,7 +197,8 @@ Appareils et physique (`js/`) :
   note rangée dans le vol (`meta.lesson`, `grade`, `criteria`). `window.__sim.lessons`, `progress`, `engineFailed`.
 - Interface : `Settings.js` (qualité, aides au pilotage ; `persist`), `TouchControls.js`, `TabletRegistry.js`,
   `TabletPanels.js`, `Draggable.js`, `Device.js` (`memoryLimited` : iPhone et iPad seulement ; `memoryLimitedPhone` : iPhone), `Loading.js` (écran de
-  chargement, suivi des chargements),
+  chargement, suivi des chargements, textures décodées hors du fil principal), `FrameBudget.js` (travail de fond par
+  tranches entre les images),
   `Initiation.js` (moteur des leçons guidées : tour de piste niveaux 1 et 2, pilote automatique, et leçons du registre),
   `WeightBalance.js` (masse et centrage, `computeLoad` pur), `DataLoader.js`,
   `Version.js` (généré).
@@ -214,7 +227,8 @@ secondaire, ressource trop tôt, perte d'altitude de la sortie contre le POH, jo
 `adf.test.js`, `markers.test.js`, `nav-audio.test.js`, `flight-recorder.test.js`, `replay.test.js`, `flight-review.test.js`, `c172-speeds.test.js` (repères du badin du 172P), `charts.test.js`, `altimeter.test.js`, `meteo.test.js` (QNH, METAR réel, temps chaud,
 Dryden branché), `metar.test.js`, `turbulence.test.js`, `carb-icing.test.js`, `frame-rate.test.js` (même vol à 60, 30 et 15 images/s),
 `lesson-grade.test.js`, `instructor-pilot.test.js`, `lessons-*.test.js` (chaque leçon du lot 6 jouée au banc réaliste),
-`helpers/modes.js` (modèle linéaire, identification),
+`helpers/modes.js` (modèle linéaire, identification), `frame-budget.test.js` (tranches entre les images),
+`obj-worker.test.js` (OBJ lus par le worker identiques à l'OBJLoader),
 
 `helpers/c172-perf.js` (procédures de mesure), `*.test.js` (node --test), `e2e/server.js` (serveur local, CDN remplacé
 par node_modules), `e2e/vol.spec.js` (scénarios Playwright), `e2e/realiste.spec.js` (modèle réaliste : initiation, vol libre), `e2e/peripheriques.spec.js` (yoke et palonnier

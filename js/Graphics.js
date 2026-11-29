@@ -6,6 +6,7 @@ import {
     HalfFloatType,
     MathUtils,
     Mesh,
+    OrthographicCamera,
     PCFSoftShadowMap,
     Scene,
     ShaderChunk,
@@ -530,6 +531,41 @@ class Graphics {
 
     render() {
         this.composer.render();
+    }
+
+    // Programmes du post-traitement (halo, passe finale) lancés d'avance, sans rien dessiner : chacun pour la cible où il
+    // dessine (variantes : espace de couleur, tone mapping), la passe finale avec les réglages qu'elle prend à son rendu.
+    // Rend leurs matières (voir holdUncompiled dans simulator.js : la première image du menu les attend ; avant, leur
+    // premier usage, à cette image, attendait leur compilation : jusqu'à 150 ms, profil du navigateur neuf)
+    precompilePasses() {
+        const renderer = this.renderer, previous = renderer.getRenderTarget(), materials = new Set();
+        const quad = this.final.fsQuad._mesh, own = quad.material, camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
+        const bloom = this.bloom, jobs = [];
+        if (bloom.enabled) {
+            jobs.push([bloom.materialHighPassFilter, bloom.renderTargetBright], [bloom.compositeMaterial, bloom.renderTargetsHorizontal[0]],
+                ...bloom.separableBlurMaterials.map((material, i) => [material, bloom.renderTargetsHorizontal[i]]));
+        }
+        // (réglages de la passe finale : ceux que son rendu lui donne, rien n'est dessiné)
+        const draw = this.final.fsQuad.render;
+        this.final.renderToScreen = this.composer.renderToScreen;   // (dernière passe : comme le fait le composer)
+        this.final.fsQuad.render = () => {};
+        try {
+            this.final.render(renderer, this.composer.writeBuffer, this.composer.readBuffer);
+        } finally {
+            this.final.fsQuad.render = draw;
+        }
+        jobs.push([this.final.material, this.final.renderToScreen ? null : this.composer.writeBuffer]);
+        try {
+            for (const [material, target] of jobs) {
+                quad.material = material;
+                renderer.setRenderTarget(target);
+                for (const m of renderer.compile(quad, camera)) materials.add(m);
+            }
+        } finally {
+            quad.material = own;
+            renderer.setRenderTarget(previous);
+        }
+        return materials;
     }
 }
 

@@ -1,4 +1,6 @@
-import { TextureLoader } from 'three';
+import { ImageLoader, NoColorSpace, Texture } from 'three';
+import { frameBudget } from './FrameBudget.js';
+import { memoryLimited } from './Device.js';
 
 // Écran de chargement à l'entrée d'une partie (Vol libre, Multijoueur, Initiation).
 // Les fichiers (avion, aérodromes, terrain, décor, sons...) commencent à se charger dès l'ouverture de la page, pendant
@@ -80,24 +82,64 @@ function task(step, name, options) {
 }
 
 // Texture chargée comme TextureLoader.load (rendue tout de suite, image remplie à l'arrivée), suivie par l'écran de
-// chargement ; un nouvel essai recharge l'image dans la même texture (les matériaux qui l'utilisent n'en savent rien)
+// chargement ; un nouvel essai recharge l'image dans la même texture (les matériaux qui l'utilisent n'en savent rien).
+// L'image est décodée hors du fil principal avant d'être donnée à la texture (voir fetchBitmap) ; sans createImageBitmap,
+// ou s'il échoue : chargée comme avant (<img>)
 function loadTexture(step, url, configure) {
-    const loader = new TextureLoader();
-    let texture = null;
-    const attempt = () => new Promise((resolve, reject) => {
-        const loaded = loader.load(url, (result) => {
-            if (result !== texture) {
-                texture.image = result.image;
-                texture.needsUpdate = true;
-            }
-            resolve(texture);
-        }, undefined, () => reject(new Error(`${url} introuvable`)));
-        texture ??= loaded;
+    const loader = new ImageLoader();
+    const texture = new Texture();
+    const asImage = () => new Promise((resolve, reject) => {
+        loader.load(url, resolve, undefined, () => reject(new Error(`${url} introuvable`)));
+    });
+    const attempt = () => (canBitmap() ? fetchBitmap(url, texture).catch(asImage) : asImage()).then((image) => {
+        texture.image = image;
+        texture.needsUpdate = true;
+        return texture;
     });
     const first = attempt();
     configure?.(texture);
     track(step, url.split('/').pop(), first, { retry: attempt }).catch(() => {});
     return texture;
+}
+
+// Images décodées hors du fil principal (fichier lu en Blob puis createImageBitmap) : une <img> était décodée d'un coup
+// à son envoi à la carte graphique, au premier rendu qui la montre (~6 ms par image de 1 024 px, pendant le menu
+// principal : relevé du 26/11/2026 ; image.decode() n'y change rien, createImageBitmap d'une <img> non plus : décodée
+// dans le fil principal). WebGL ignore pour une ImageBitmap le retournement, la prémultiplication et la conversion de
+// couleurs demandés à l'envoi : ils sont faits au décodage, comme three.js les demande pour une <img> (même image)
+// (Safari avant 17 et Firefox avant 98 ignorent ces options : image retournée ou couleurs fausses ; même règle que le
+// GLTFLoader de three.js, qui y revient alors aux <img>)
+let bitmapOk = null;
+function canBitmap() {
+    if (bitmapOk === null) {
+        const agent = typeof navigator === 'undefined' ? '' : navigator.userAgent;
+        const safari = /^((?!chrome|android).)*safari/i.test(agent), safariVersion = Number(agent.match(/Version\/(\d+)/)?.[1] ?? -1);
+        const firefoxVersion = Number(agent.match(/Firefox\/(\d+)\./)?.[1] ?? -1);
+        // (iPhone / iPad, memoryLimited : <img> comme avant ; une ImageBitmap garde son image décodée en mémoire tant que la
+        // texture vit, WebKit ne peut plus la rendre sous la contrainte de mémoire, voir Device.js)
+        bitmapOk = typeof createImageBitmap === 'function' && typeof fetch === 'function' && !memoryLimited()
+            && !(safari && safariVersion < 17) && !(firefoxVersion >= 0 && firefoxVersion < 98);
+    }
+    return bitmapOk;
+}
+// (un décodage lancé par image, voir FrameBudget.oneByFrame : la fin de chacun coûte 3 à 6 ms au fil principal)
+function fetchBitmap(url, texture) {
+    return fetch(url).then((response) => {
+        if (!response.ok) throw new Error(`${url} : ${response.status}`);
+        return response.blob();
+    }).then(async (blob) => (await frameBudget.oneByFrame(), blob)).then((blob) => createImageBitmap(blob, {
+        imageOrientation: texture.flipY ? 'flipY' : 'none',
+        premultiplyAlpha: texture.premultiplyAlpha ? 'premultiply' : 'none',
+        colorSpaceConversion: texture.colorSpace === NoColorSpace ? 'none' : 'default',
+    }));
+}
+// Image déjà chargée dans la page sous forme de données (data:, blob: ; textures des arbres EZ-Tree) -> la même, décodée
+// hors du fil principal ; toute autre image : telle quelle
+function decodedImage(texture, image) {
+    if (!canBitmap() || typeof HTMLImageElement === 'undefined' || !(image instanceof HTMLImageElement) || !/^(data|blob):/.test(image.src)) {
+        return Promise.resolve(image);
+    }
+    return fetchBitmap(image.src, texture).catch(() => image);
 }
 
 function summary() {
@@ -221,4 +263,4 @@ class LoadingScreen {
     }
 }
 
-export { track, task, progress, loadTexture, summary, retryFailed, LoadingScreen, STEPS };
+export { track, task, progress, loadTexture, decodedImage, summary, retryFailed, LoadingScreen, STEPS };

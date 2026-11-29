@@ -923,6 +923,19 @@
 			}, true);
 		})();
 	</script>
+	<script>
+		// Contexte audio créé ici, pendant que les modules du simulateur se téléchargent (le fil principal n'a alors rien à
+		// faire) : sa création bloque la page ~300 ms (service audio du navigateur à réveiller, jusqu'à 1,6 s à froid). Faite
+		// une fois le menu affiché, elle figeait son image (mesuré le 26/11/2026) ; voir sharedAudioContext dans AudioUnlock.js.
+		// iPhone / iPad (memoryLimited, Device.js) : pas ici, AudioUnlock.js le crée à 24 kHz (mémoire des sons), comme avant
+		setTimeout(function () {
+			if ((navigator.maxTouchPoints || 0) > 1 && /Macintosh|iPad|iPhone/.test(navigator.userAgent)) return;
+			try {
+				if (navigator.audioSession) navigator.audioSession.type = 'playback';
+				window.esmeAudioContext = new (window.AudioContext || window.webkitAudioContext)();
+			} catch (e) { /* créé plus tard, au premier son (AudioUnlock.js) */ }
+		}, 0);
+	</script>
 	<script type="module" src="simulator.js" onerror="esmeStartFailed('un fichier du simulateur n’a pas pu être chargé')"></script>
 </body>
 </html>

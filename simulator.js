@@ -58,10 +58,11 @@ import { GamepadProfiles, autoRudderEnabled, brakeCommands, deviceName, presetFo
 import { Gamepads } from './js/Gamepads.js';
 import { DevicesWindow } from './js/DevicesWindow.js';
 import { isTablet, isPhone, isStandalone, isIOS, memoryLimited, memoryLimitedPhone } from './js/Device.js';
-import { track, task, progress, LoadingScreen, summary as loadingSummary } from './js/Loading.js';
+import { track, task, progress, decodedImage, LoadingScreen, summary as loadingSummary } from './js/Loading.js';
 import { Journal, describe } from './js/Journal.js';
 import { inventoryMB, formatInventory, overBudget, IPHONE_BUDGET } from './js/MemoryInventory.js';
 import { releasedTextures, enableEagerUpload, keepForRestore, restoreReleased, paintedTextures, uploadWaiting, capTextureSize } from './js/CanvasMemory.js';
+import { frameBudget } from './js/FrameBudget.js';
 // Tablette : marque sur la page (bande de la barre d'état d'iOS en plein écran, voir style.css)
 document.documentElement.classList.toggle('tablette', isTablet());
 document.documentElement.classList.toggle('telephone', isPhone());   // (téléphone : interface tactile compacte)
@@ -1079,18 +1080,22 @@ heliSystems.addEventListener('start', () => {
 });
 
 // Avion du joueur, et copie aux textures plus légères pour les avions garés et ceux des autres joueurs (suivi par
-// l'écran de chargement ; un échec du réseau se réessaie)
+// l'écran de chargement ; un échec du réseau se réessaie). Préparé par tranches entre les images du menu (voir
+// FrameBudget ; avant : ~110 ms d'un coup, l'image du menu figée d'autant)
 function setupAircraft() {
     if (aircraftModel) return Promise.resolve();
-    return loadAircraft().then(({ model, template, parts }) => {
+    return loadAircraft().then(async ({ model, template, parts }) => {
         aircraftModel = model;
         propeller = parts.propeller;
         controlSurfaces = new ControlSurfaces(parts.pivots);
         gear = parts.gear ? new Gear(parts.gear, AIRCRAFT_SCALE) : null;
         setupPropellerBlur(propeller);
         airframe.add(model);
+        await frameBudget.afterFrame();
         cockpit.fitInsideHull(model);                    // rien de la cabine ne traverse les flancs
-        const shell = buildCabinShell(model);
+        await frameBudget.nextSlice();
+        const shell = await buildCabinShell(model);
+        await frameBudget.nextSlice();
         cockpit.addCabinShell(shell);   // garnitures intérieures : l'envers de la carrosserie
         track('avion', 'Cabine (cabin.glb)', () => loadCabinParts(shell)).catch(() => {});   // carénages, aérateurs (Blender)
         cockpit.setWindshieldGlass(model);               // pluie sur la vitre du pare-brise
@@ -1104,7 +1109,7 @@ function setupAircraft() {
         // (immatriculation, livrée), faite aux images suivantes, n'arrive jamais à l'écran : 9 textures peintes pour rien.
         // iPhone / iPad : plus peintes (mémoire rendue, même image). Ailleurs, gardée : sans elle, l'ordre de dessin de deux
         // objets à égalité changeait 1 pixel (identifiants des matériaux). Leur vraie livrée : docs/feuille-de-route.md, lot 8
-        airport.addParkedPlanes(template, WHEEL_HEIGHT, memoryLimited() ? () => { /* voir plus haut */ } : (plane, livery, registration) => {
+        await airport.addParkedPlanes(template, WHEEL_HEIGHT, memoryLimited() ? () => { /* voir plus haut */ } : (plane, livery, registration) => {
             setRegistration(plane, registration);
             paintAircraft(plane, livery);
         });
@@ -1921,7 +1926,7 @@ function resize() {
     camera.updateProjectionMatrix();
     // Le canvas redimensionné est vide : on redessine tout de suite (sinon éclair noir jusqu'à l'image suivante). Pas
     // avant la première compilation des shaders en arrière-plan
-    if (weather && sceneObjects >= 0) graphics.render();
+    if (weather && sceneObjects >= 0 && !holdUncompiled()) graphics.render();
 }
 new ResizeObserver(resize).observe(view);
 resize();
@@ -3709,6 +3714,8 @@ function closeMainMenu() {
     if (!inMenu) return;
     inMenu = false;
     mainMenu.hidden = true;
+    holdUncompiled();   // (plus rien de retenu hors du menu : l'écran de chargement prépare tout, voir warmUpWorld)
+    frameBudget.setSpread(false);   // (décodages en attente lancés tout de suite : voir FrameBudget.oneByFrame)
 }
 document.getElementById('mp-vol-libre').addEventListener('click', () => {
     if (multiplayer.code) {
@@ -5770,7 +5777,7 @@ if (previousFreeze?.partie && previousFreeze.score) {
 }
 // Accès de diagnostic depuis la console (F12) : scène, moteur de rendu, caméra
 // (armes, dégâts et cibles : créés plus bas dans le fichier, lus seulement à l'usage)
-window.esmeDebug = { scene, renderer, camera, controls, multiplayer, airport, terrain,
+window.esmeDebug = { scene, renderer, camera, controls, multiplayer, airport, terrain, menuWarm: () => warmLog.slice(),
     get weapons() { return weapons; }, get damage() { return damage; }, cibles: () => lastCombatTargets.map((t) => t.name) };
 // Journal des sessions (voir Journal.js) : session précédente (sa fin : propre, rechargement, arrêt brutal), session
 // en cours, mémoire de l'instant par poste (Mo, voir MemoryInventory.js) et postes au-dessus du budget iPhone
@@ -6055,6 +6062,9 @@ function checkNewShaders(now) {
     const objects = countSceneObjects();
     if (objects === sceneObjects) return;
     sceneObjects = objects;
+    // (menu principal : ce qui arrive est retenu jusqu'à ce que ses shaders soient prêts, sans suspendre le dessin, voir
+    // holdUncompiled)
+    if (inMenu) return;
     const timeout = new Promise((resolve) => setTimeout(resolve, 8000));
     // Compilés pour la cible où la scène est vraiment dessinée (post-traitement, voir Graphics) : sinon, autre variante
     // des shaders (espace de couleur, tone mapping), recompilée quand même à la première image
@@ -6066,6 +6076,283 @@ function checkNewShaders(now) {
     shaderWarmup = Promise.race([compiling, timeout]).catch(() => {}).finally(() => { shaderWarmup = null; });
 }
 watchNewShaders(120);
+
+// Menu principal : rien n'est dessiné avant d'être prêt. Pendant le menu, tout se charge derrière lui et entre dans la
+// scène au fil de l'eau (aérodromes, avions garés, maisons, rochers, fleurs, arbres...). Dessiné tout de suite, un objet
+// neuf figeait la page (relevé du 26/11/2026, RTX 5070 Ti, qualité Haut : 180 à 700 ms, dans les 3 s qui suivent
+// l'affichage du menu) : au premier usage d'un programme, three.js lit son état et ses uniformes, et la carte graphique
+// finit d'abord tout ce qu'on lui a demandé avant, dont la compilation des autres programmes arrivés en même temps
+// (même un programme déjà prêt attendait ainsi les autres) ; ses textures étaient décodées et envoyées d'un coup. La
+// compilation de toute la scène (checkNewShaders), elle, suspendait le dessin (image figée jusqu'à 700 ms).
+// Ici, à chaque image : maillages visibles jamais vus -> leurs programmes lancés (compile, en arrière-plan avec
+// KHR_parallel_shader_compile ; beaucoup d'un coup : par tranches). Tant qu'un de leurs programmes n'a pas servi ou
+// qu'une de leurs textures n'est pas envoyée, ils passent sur un calque que la caméra ne voit pas (ni l'image ni la passe
+// d'ombre). Quand les programmes en attente sont compilés (état lu sans attendre), leur premier usage est fait hors du
+// dessin (la carte graphique n'a alors plus rien en cours : rapide), puis les textures sont envoyées, le tout par
+// tranches entre les images (FrameBudget) ; les maillages reviennent alors sur leur calque. L'image une fois tout chargé
+// ne change pas ; un objet qui arrive apparaît seulement quelques images plus tard. Première image du menu : rien n'est
+// dessiné avant que ce qui est déjà dans la scène soit prêt (comme avant : pas de scène à moitié dessinée). Hors du
+// menu : rien n'est retenu (l'écran de chargement prépare tout, voir warmUpWorld)
+const HELD_LAYER = 31;
+const RELEASE_PER_FRAME = 6;          // maillages remis en place au plus par image (après la première image du menu)
+const seenMeshes = new WeakSet();
+const heldMeshes = new Map();         // maillage retenu -> son masque de calques
+const usedPrograms = new WeakSet();   // programmes dont le premier usage est fait
+const toCompile = [];                 // maillages retenus, programmes pas encore lancés
+const warmBatches = [];               // { meshes, programs, textures, started }
+let firstMenuMeshes = null;           // (maillages de la première image du menu, pas encore prêts)
+let warming = false;                  // (warmUp en cours)
+let frameRan = true;                  // (la dernière image a été faite ; faux : sautée par la limite d'images, voir drawFrame)
+// Reprise après une image que la limite d'images a sautée (menu : une sur deux) : l'intervalle qui suit n'a pas de dessin
+// à porter en plus du travail qu'on y met (au plus trois images d'attente)
+// (préparation interrompue hors du menu, l'écran de chargement prépare tout, et sans carte graphique : contexte perdu)
+function menuWarmable() {
+    return inMenu && !loadingScreen.active && !renderer.getContext().isContextLost();
+}
+async function afterIdleFrame() {
+    for (let i = 0; i < 3; i++) {
+        await frameBudget.afterFrame();
+        if (!frameRan) return;
+    }
+}
+const warmLog = [];                   // (lots remis en place : esmeDebug.menuWarm, pour les mesures de tools/mesure-menu.mjs)
+function releaseHeld(meshes) {
+    for (const mesh of meshes) {
+        firstMenuMeshes?.delete(mesh);
+        if (!heldMeshes.has(mesh)) continue;
+        mesh.layers.mask = heldMeshes.get(mesh);
+        heldMeshes.delete(mesh);
+    }
+}
+// (copie d'un maillage retenu faite pendant qu'il l'était : clone() et mergeStatic recopient son calque caché ; le jeu ne
+// range rien ailleurs que sur le calque 0, rendu alors à la copie : sinon, elle resterait cachée pour toujours)
+function holdMesh(mesh) {
+    if (heldMeshes.has(mesh)) return;
+    heldMeshes.set(mesh, mesh.layers.mask === 1 << HELD_LAYER ? 1 : mesh.layers.mask);
+    mesh.layers.set(HELD_LAYER);
+}
+// Programmes d'une matière (toutes ses variantes : faces arrière et avant d'une matière transparente, objets instanciés...)
+function materialPrograms(material) {
+    const properties = renderer.properties.get(material);
+    return properties.programs ? [...properties.programs.values()] : [properties.currentProgram].filter(Boolean);
+}
+// Textures d'une matière pas encore envoyées à la carte graphique (image arrivée)
+function unsentTextures(material, into) {
+    for (const value of [...Object.values(material), ...Object.values(material.uniforms ?? {}).map((u) => u?.value)]) {
+        if (!value?.isTexture || value.isRenderTargetTexture || value.version === 0) continue;
+        if (renderer.properties.get(value).__version !== value.version) into.add(value);
+    }
+}
+// Matières de la passe d'ombre de ces maillages, comme three.js les fait à son rendu (WebGLShadowMap.getDepthMaterial :
+// matière d'ombre propre à l'objet, ou profondeur RGBA, copiée avec sa texture quand la matière coupe par alphaTest) ;
+// compilées d'avance sur la cible de l'ombre, le programme de même clé sert ensuite à three.js (même cache). Sans elles,
+// le premier rendu d'un objet arrivé dans le menu faisait encore le premier usage de ces programmes : ~15 ms par
+// programme (arbres, 2,5 s après le menu, relevé du 29/11/2026). Une clé qui ne correspond pas ne change rien à l'image
+// (le programme est alors fait au rendu, comme avant)
+const SHADOW_SIDE = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.FrontSide, [THREE.DoubleSide]: THREE.DoubleSide };
+const shadowDepth = new WeakMap();    // matière -> sa copie pour la passe d'ombre (gardée : son programme reste en cache)
+const SIDE_KEYS = [{}, {}, {}];       // (matière commune de three.js : une copie par face dessinée, la face entre dans la clé)
+function shadowMaterial(mesh, material) {
+    const own = (material.alphaMap && material.alphaTest > 0) || (material.map && material.alphaTest > 0)
+        || (material.displacementMap && material.displacementScale !== 0);
+    const side = material.shadowSide ?? SHADOW_SIDE[material.side];
+    const key = own ? material : SIDE_KEYS[side];
+    let depth = mesh.customDepthMaterial ?? shadowDepth.get(key);
+    if (!depth) {
+        depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+        shadowDepth.set(key, depth);
+    }
+    // (réglages recopiés de la matière comme le fait three.js, matière d'ombre propre à l'objet comprise)
+    depth.side = side;
+    depth.alphaMap = material.alphaMap;
+    depth.alphaTest = material.alphaTest;
+    depth.map = material.map;
+    depth.displacementMap = material.displacementMap;
+    depth.displacementScale = material.displacementScale;
+    depth.displacementBias = material.displacementBias;
+    return depth;
+}
+function compileShadows(meshes) {
+    // (carte d'ombre pas encore faite avant la première image : une autre cible, même variante des programmes : three.js
+    // les compile en espace linéaire, sans tone mapping, pour toute cible hors écran)
+    const target = sunLight.shadow.map ?? graphics.composer.renderTarget1;
+    if (!renderer.shadowMap.enabled) return [];
+    const proxies = [];
+    for (const mesh of meshes) {
+        if (!mesh.isMesh || !mesh.castShadow) continue;
+        for (const material of [mesh.material].flat()) {
+            if (!material?.visible) continue;
+            const proxy = Object.create(mesh);   // (même géométrie, instances, matrices ; seule la matière change)
+            proxy.material = shadowMaterial(mesh, material);
+            proxies.push(proxy);
+        }
+    }
+    if (!proxies.length) return [];
+    // (lumières de la scène comme au rendu ; sans brouillard : la passe d'ombre est dessinée sans scène, donc sans lui)
+    const previous = renderer.getRenderTarget(), fog = scene.fog;
+    try {
+        renderer.setRenderTarget(target);
+        scene.fog = null;
+        const batch = { traverse: (fn) => proxies.forEach(fn), traverseVisible: (fn) => proxies.forEach(fn) };
+        return [...renderer.compile(batch, sunLight.shadow.camera, scene)];
+    } catch (error) {
+        recordError('shaders', error);
+        return [];
+    } finally {
+        scene.fog = fog;
+        renderer.setRenderTarget(previous);
+    }
+}
+// Lance les programmes de ces maillages (et ceux de leur passe d'ombre) et range ceux qui ne sont pas prêts dans un lot
+// d'attente (les autres sont rendus tout de suite). extra : programmes à préparer en plus (post-traitement)
+function prepareMeshes(meshes, extra = []) {
+    const batch = { traverse: (fn) => { for (const mesh of meshes) fn(mesh); }, traverseVisible: (fn) => { for (const mesh of meshes) fn(mesh); } };
+    const previous = renderer.getRenderTarget();
+    let materials = null;
+    try {
+        renderer.setRenderTarget(graphics.composer.renderTarget1);   // (variante des shaders du rendu réel, voir checkNewShaders)
+        materials = renderer.compile(batch, camera, scene);   // (compile accepte tout objet qui sait se parcourir)
+    } catch (error) {
+        recordError('shaders', error);
+    } finally {
+        renderer.setRenderTarget(previous);
+    }
+    const programs = new Set(), textures = new Set(), held = [], ready = [];
+    for (const material of [...extra, ...compileShadows(meshes)]) for (const program of materialPrograms(material)) if (!usedPrograms.has(program)) programs.add(program);
+    for (const mesh of meshes) {
+        let waits = false;
+        for (const material of materials ? [mesh.material].flat() : []) {
+            if (!material || !materials.has(material)) continue;
+            for (const program of materialPrograms(material)) {
+                if (usedPrograms.has(program)) continue;
+                programs.add(program);
+                waits = true;
+            }
+            const before = textures.size;
+            unsentTextures(material, textures);
+            if (textures.size > before) waits = true;
+        }
+        (waits ? held : ready).push(mesh);
+    }
+    releaseHeld(ready);
+    for (const mesh of held) holdMesh(mesh);
+    if (held.length || programs.size) warmBatches.push({ meshes: held, programs, textures, started: performance.now() });
+}
+// Vrai : la première image du menu n'est pas encore prête (on ne la dessine pas)
+function holdUncompiled() {
+    if (!inMenu || loadingScreen.active) {
+        if (heldMeshes.size) releaseHeld([...heldMeshes.keys()]);
+        warmBatches.length = toCompile.length = 0;
+        firstMenuMeshes = new Set();
+        return false;
+    }
+    const fresh = [];
+    const visit = (o) => {
+        if (!o.visible || o.userData.transient) return;
+        if ((o.isMesh || o.isPoints || o.isLine || o.isSprite) && !seenMeshes.has(o)) {
+            seenMeshes.add(o);
+            fresh.push(o);
+        }
+        for (const child of o.children) visit(child);
+    };
+    visit(scene);
+    if (fresh.length) {
+        const first = firstMenuMeshes === null;
+        if (first) firstMenuMeshes = new Set(fresh);
+        // Peu de maillages : préparés tout de suite (ceux dont tout est prêt sont dessinés dès cette image) ; beaucoup
+        // (première image, arrivée d'un aérodrome...) : retenus, préparés par tranches (voir warmUp)
+        if (fresh.length <= 24 && !first) prepareMeshes(fresh);
+        else {
+            for (const mesh of fresh) holdMesh(mesh);
+            toCompile.push(...fresh);
+        }
+        // (première image : programmes du post-traitement aussi, voir Graphics.precompilePasses)
+        if (first) {
+            try {
+                prepareMeshes([], graphics.precompilePasses());
+            } catch (error) {
+                recordError('shaders', error);
+            }
+        }
+        if ((toCompile.length || warmBatches.length) && !warming) {
+            warming = true;
+            setTimeout(warmUp, 0);
+        }
+    }
+    return Boolean(firstMenuMeshes?.size);
+}
+// Préparation de ce qui est retenu, par tranches entre les images (voir FrameBudget) : programmes lancés, puis, une fois
+// compilés tous ceux des lots déjà là (les lots arrivés entre-temps attendent le tour suivant ; au plus 8 s : un shader
+// en erreur ne garde rien caché pour toujours), leur premier usage ; textures envoyées (décodées d'abord hors du fil
+// principal) ; maillages remis sur leur calque
+async function warmUp() {
+    try {
+        while ((toCompile.length || warmBatches.length) && inMenu) {
+            await frameBudget.nextSlice();
+            while (toCompile.length && !frameBudget.overBudget()) prepareMeshes(toCompile.splice(0, 12));
+            if (toCompile.length) continue;
+            const batches = warmBatches.slice();
+            if (!batches.length) continue;
+            const programs = new Set(batches.flatMap((b) => [...b.programs]));
+            const late = performance.now() - batches[0].started > 8000;
+            if (!late && [...programs].some((program) => !usedPrograms.has(program) && !program.isReady())) {
+                await new Promise((resolve) => setTimeout(resolve, 10));
+                continue;
+            }
+            warmLog.push({ at: Math.round(performance.now()), lots: batches.length, maillages: batches.reduce((n, b) => n + b.meshes.length, 0),
+                programmes: programs.size, attente: Math.round(performance.now() - batches[0].started), enRetard: late,
+                pasPrets: late ? [...programs].filter((p) => !usedPrograms.has(p) && !p.isReady()).map((p) => p.name) : [] });
+            if (warmLog.length > 200) warmLog.shift();
+            // (après la première image du menu : un premier usage par image, au début de l'intervalle : même compilé, il
+            // attend que la carte graphique ait fini ce qu'on lui a demandé avant, jusqu'à 25 ms ; ajouté au dessin de
+            // l'image dans le même intervalle, une image de 63 ms : relevé du 29/11/2026)
+            for (const program of programs) {
+                if (usedPrograms.has(program)) continue;
+                if (!firstMenuMeshes?.size) await afterIdleFrame();
+                if (!menuWarmable()) break;
+                try {
+                    program.getUniforms();
+                    program.getAttributes();
+                } catch (error) {
+                    recordError('shaders', error);
+                }
+                usedPrograms.add(program);
+                await frameBudget.pause();
+            }
+            for (const texture of new Set(batches.flatMap((b) => [...b.textures]))) {
+                if (renderer.properties.get(texture).__version === texture.version) continue;
+                await afterIdleFrame();   // (une texture par image sans dessin : un gros envoi peut attendre la carte graphique)
+                if (!menuWarmable()) break;
+                const decoded = await decodedImage(texture, texture.image);
+                if (decoded !== texture.image) {
+                    texture.image = decoded;
+                    texture.needsUpdate = true;
+                }
+                await frameBudget.nextSlice();
+                if (!menuWarmable()) break;
+                try { renderer.initTexture(texture); } catch { /* envoyée à son premier rendu */ }
+            }
+            await frameBudget.afterFrame();   // (remis en place au début d'une image : celle-ci a tout son temps)
+            for (const batch of batches) {
+                const index = warmBatches.indexOf(batch);
+                if (index >= 0) warmBatches.splice(index, 1);
+            }
+            // Première image du menu : tout d'un coup (rien n'est dessiné avant). Ensuite, RELEASE_PER_FRAME maillages par
+            // image : leur premier rendu fait encore le premier usage des programmes de la passe d'ombre (three.js ne les
+            // prépare qu'en la dessinant) ; tout d'un coup, une image de 55 ms (arbres, 2,5 s après le menu : 29/11/2026)
+            const meshes = batches.flatMap((batch) => batch.meshes);
+            if (firstMenuMeshes?.size) releaseHeld(meshes);
+            else {
+                for (let i = 0; i < meshes.length && inMenu; i += RELEASE_PER_FRAME) {
+                    if (i) await frameBudget.afterFrame();
+                    releaseHeld(meshes.slice(i, i + RELEASE_PER_FRAME));
+                }
+            }
+        }
+    } finally {
+        warming = false;
+    }
+}
 
 // Commandes tactiles (tablettes) : manche, gaz et boutons sur l'écran de vol (voir TouchControls.js)
 const touchControls = new TouchControls(document.getElementById('tactile'), controls, {
@@ -7368,9 +7655,11 @@ function drawFrame(time) {
     const limit = inMenu ? (fpsLimit > 0 ? Math.min(fpsLimit, MENU_FPS) : MENU_FPS) : fpsLimit;
     if (limit > 0) {
         const interval = 1000 / limit;
+        frameRan = false;
         if (time < nextFrameTime - 1.5) return;
         nextFrameTime = Math.max(nextFrameTime + interval, time); // rattrape le retard sans s'emballer
     }
+    frameRan = true;
     const frameStart = performance.now();
     freezeFrameStart(frameStart);
     const delta = clock.getDelta();
@@ -7514,7 +7803,8 @@ function drawFrame(time) {
     pilotEyeWorld.copy(cockpit.eye).multiplyScalar(CABIN_SCALE).add(COCKPIT_POSITION).applyMatrix4(aircraft.matrixWorld);
     // Dessin limité à ce qui est visible : dalles du terrain et aérodromes au-delà du brouillard cachés
     const drawRange = Math.max(scene.fog?.far ?? 3000, 2400) + 600;
-    terrain.update( camera.position, drawRange );
+    // (menu : aucune dalle construite dans l'image, elles le sont en arrière-plan ; voir Terrain.update)
+    terrain.update( camera.position, drawRange, false, inMenu ? 0 : undefined );
     airport.update( delta, Math.min(1, wind.speed / 20), camera, wind.direction, pilotEyeWorld, drawRange + 1500 );
     airport.updateHangars( delta, aircraft.position );
     decorShadowCenter.set(aircraft.position.x, terrain.heightAt(aircraft.position.x, aircraft.position.z), aircraft.position.z);
@@ -7577,7 +7867,7 @@ function drawFrame(time) {
     // non dessinée (dessin suspendu par une compilation de shaders, fréquente juste après un départ), l'écran restait
     // noir plusieurs secondes, le temps de la compilation (F-15 sur porte-avions surtout : le plus lourd)
     graphics.adaptResolution(drawing);
-    if (drawing) graphics.render();
+    if (drawing && !holdUncompiled()) graphics.render();
     lap('rendu');
     freezeFrameEnd();
     updatePerf(performance.now() - frameStart);

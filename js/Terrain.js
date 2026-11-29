@@ -14,6 +14,7 @@ import {
 } from 'three';
 import { ImprovedNoise } from 'three/addons/math/ImprovedNoise.js';
 import { loadTexture } from './Loading.js';
+import { frameBudget } from './FrameBudget.js';
 
 // Textures CC0 de Poly Haven (https://polyhaven.com), voir asset/textures/
 const TEXTURES = {
@@ -173,8 +174,10 @@ class Terrain {
     }
 
     // Chaque image : finesse de chaque dalle selon sa distance à viewer ; range : distance de dessin (brouillard)
-    // all : tout reconstruire sans limite (au départ, changement de réglage)
-    update(viewer, range = this._range, all = false) {
+    // all : tout reconstruire sans limite (au départ, changement de réglage) ; perFrame : dalles construites au plus dans
+    // cette image. Menu principal : aucune (0), elles le sont en arrière-plan, une par tranche (_buildInBackground) ; avant,
+    // trois d'un coup dans l'image pendant le survol (~12 ms chacune : images de 50 à 60 ms, relevé du 29/11/2026)
+    update(viewer, range = this._range, all = false, perFrame = BUILD_PER_FRAME) {
         // Rien à revoir tant que la caméra n'a pas bougé de 50 m (et que tout est construit)
         if (!all && !this._pending && this._viewer.distanceToSquared(viewer) < 2500 && Math.abs(range - this._range) < 50) return;
         // Saut de caméra (autre aérodrome choisi) : tout de suite en entier, plutôt que des trous dans le sol
@@ -182,7 +185,9 @@ class Terrain {
         this._viewer.copy(viewer);
         this._range = range;
         this._pending = false;
-        let budget = all ? BUILD_AT_ONCE : BUILD_PER_FRAME;
+        let budget = all ? BUILD_AT_ONCE : perFrame;
+        // (perFrame nul : au plus deux versions grossières de dalles jamais affichées par image ; les autres aux suivantes)
+        let coarse = perFrame === 0 && !all ? 2 : Infinity;
         // Les plus proches d'abord (la dalle sous l'avion est prête en premier)
         const order = this._tiles.map((t) => [t, this._distance(t, viewer)]).sort((a, b) => a[1] - b[1]);
         for (const [t, d] of order) {
@@ -196,9 +201,11 @@ class Terrain {
                 // Pas de budget : on garde la finesse actuelle (ou une plus grossière déjà prête) pour l'instant
                 if (budget <= 0) {
                     this._pending = true;   // à finir aux images suivantes
+                    if (perFrame === 0 && !all) this._buildInBackground();
                     if (t.level < 0) {
                         // Rien d'affiché : la version la plus grossière (vite faite), plutôt qu'un trou dans le sol
                         let any = [...t.cache.keys()].sort((a, b) => b - a)[0];
+                        if (any === undefined && coarse-- <= 0) continue;
                         if (any === undefined) {
                             any = LOD_DISTANCES.length;
                             t.cache.set(any, this._createTile(t, Math.max(MIN_SEGMENTS, this._fullSegments >> any)));
@@ -216,8 +223,8 @@ class Terrain {
 
     // Construit d'avance (écran de chargement) les dalles vues depuis chacun des points donnés, à la finesse qu'elles y
     // auront, et les garde : le saut de la caméra vers un aérodrome, un hangar ou un départ n'a plus rien à construire
-    // (avant : jusqu'à 9 dalles d'un coup, une image figée). Construction par morceaux de ~25 ms (la page reste fluide) ;
-    // onProgress(0 -> 1)
+    // (avant : jusqu'à 9 dalles d'un coup, une image figée). Construction par tranches courtes, entre les images du menu
+    // (voir FrameBudget ; avant : morceaux de 25 ms, plusieurs d'affilée avec le reste du chargement) ; onProgress(0 -> 1)
     async prebuild(points, range = this._range, onProgress) {
         const wanted = new Map();   // dalle -> finesses
         for (const p of points) {
@@ -231,18 +238,46 @@ class Terrain {
             }
         }
         const jobs = [...wanted].flatMap(([t, levels]) => [...levels].map((level) => [t, level]));
-        let slice = performance.now();
+        await frameBudget.nextSlice();
         for (const [i, [t, level]] of jobs.entries()) {
             (t.keep ??= new Set()).add(level);
             if (!t.cache.has(level)) t.cache.set(level, this._createTile(t, Math.max(MIN_SEGMENTS, this._fullSegments >> level)));
-            if (performance.now() - slice > 25) {
+            if (frameBudget.overBudget()) {
                 onProgress?.((i + 1) / jobs.length);
-                await new Promise((resolve) => setTimeout(resolve, 0));
-                slice = performance.now();
+                await frameBudget.nextSlice();
             }
         }
         onProgress?.(1);
         this._pending = true;   // revoir l'affichage à la prochaine image
+    }
+
+    // Dalles qui manquent à la vue (finesse voulue pas encore construite), construites hors de l'image, une par tranche
+    // (voir FrameBudget), les plus proches d'abord ; update les affiche à l'image suivante (voir perFrame)
+    async _buildInBackground() {
+        if (this._building) return;
+        this._building = true;
+        try {
+            for (;;) {
+                await frameBudget.nextSlice();
+                const viewer = this._viewer, range = this._range;
+                let next = null;
+                for (const [t, d] of this._tiles.map((t) => [t, this._distance(t, viewer)]).sort((a, b) => a[1] - b[1])) {
+                    if (d >= range + TILE * 0.75) continue;
+                    let level = LOD_DISTANCES.findIndex((limit) => d < limit);
+                    if (level < 0) level = LOD_DISTANCES.length;
+                    if (level !== t.level && !t.cache.has(level)) {
+                        next = [t, level];
+                        break;
+                    }
+                }
+                if (!next) break;
+                const [t, level] = next;
+                t.cache.set(level, this._createTile(t, Math.max(MIN_SEGMENTS, this._fullSegments >> level)));
+                this._pending = true;
+            }
+        } finally {
+            this._building = false;
+        }
     }
 
     _show(tile, level) {

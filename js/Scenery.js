@@ -29,6 +29,8 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Nature } from './Nature.js';
+import { frameBudget } from './FrameBudget.js';
+import { decodedImage } from './Loading.js';
 import { isTablet } from './Device.js';
 
 // Décor réaliste (réglage « Style du décor ») : forêts d'arbres réalistes et villages autour de l'aérodrome.
@@ -254,16 +256,20 @@ class Scenery {
         const Tree = treeLoaded.error ? null : treeLoaded.Tree ?? null;
         this.treesMissing = !Tree;
         report(0.3);
-        // Construction par morceaux, en rendant la main au navigateur entre chacun : la page ne fige pas (portables)
-        const breathe = () => new Promise((resolve) => setTimeout(resolve, 0));
-        this._buildHouses(villages, houseModels, rnd);
+        // Construction par tranches courtes, en rendant la main au navigateur entre elles : l'image du menu, dessinée
+        // pendant ce temps, ne fige pas (voir FrameBudget ; avant : morceaux de 30 à 80 ms, plusieurs d'affilée)
+        const breathe = () => frameBudget.nextSlice();
+        await breathe();
+        await this._buildHouses(villages, houseModels, rnd);
         await breathe();
         // Rochers et fleurs : tirage à part (les arbres restent à leur place)
-        this.nature = new Nature(this.group, { terrain: this.terrain, renderer: this.renderer, rnd: random(4242),
+        const nature = new Nature(this.group, { terrain: this.terrain, renderer: this.renderer, rnd: random(4242),
             free: (x, z, margin) => this._free(x, z, villages, margin), grass: (x, z, slope) => this._grass(x, z, slope),
             regions: this.regions });
+        await nature.build(frameBudget);
+        this.nature = nature;
         await breathe();
-        const trees = this._placeTrees(rnd, villages);
+        const trees = await this._placeTrees(rnd, villages);
         // Ni champs ni labours sous les villages et les bois (voir Terrain.setFarmMask)
         this._farmFree = [...villages, ...this._patches];
         if (this.group.visible) {
@@ -295,7 +301,8 @@ class Scenery {
             this._instancedLeaves(leaves);
             await this._texturesLoaded(source);
             if (TREE_TEXTURE_MOBILE) this._shrinkTextures(source, TREE_TEXTURE_MOBILE);
-            this.species.push(this._makeSpecies(source, def, trees.filter((t) => t.species === index)));
+            await this._uploadTextures(source);
+            this.species.push(await this._makeSpecies(source, def, trees.filter((t) => t.species === index)));
             report(0.4 + 0.6 * (index + 1) / SPECIES.length);
             await breathe();
         }
@@ -332,6 +339,29 @@ class Scenery {
                 || performance.now() - start > TEXTURE_WAIT ? resolve() : setTimeout(check, 30);
             check();
         })));
+    }
+
+    // Textures d'un arbre décodées hors du fil principal (decodedImage), puis envoyées à la carte graphique une par
+    // tranche (voir FrameBudget). Avant : décodées et envoyées au premier rendu de l'imposteur, ~50 ms d'un coup par espèce
+    async _uploadTextures(tree) {
+        const maps = new Set();
+        tree.traverse((child) => {
+            for (const key of ['map', 'normalMap', 'roughnessMap', 'aoMap']) if (child.material?.[key]) maps.add(child.material[key]);
+        });
+        for (const map of maps) {
+            if (this._uploaded?.has(map)) continue;
+            (this._uploaded ??= new WeakSet()).add(map);
+            if (map.image && map.version > 0) {
+                const decoded = await decodedImage(map, map.image);
+                if (decoded !== map.image) {
+                    map.image = decoded;
+                    map.needsUpdate = true;
+                }
+            }
+            await frameBudget.nextSlice();
+            if (this.renderer.getContext().isContextLost()) continue;   // (envoyée à son premier rendu, au retour du contexte)
+            try { this.renderer.initTexture(map); } catch { /* envoyée au premier rendu */ }
+        }
     }
 
     // Textures d'un arbre ramenées à size pixels de côté au plus (voir TREE_TEXTURE_MOBILE). L'image d'origine est lâchée
@@ -398,7 +428,8 @@ class Scenery {
         return villages;
     }
 
-    _placeTrees(rnd, villages) {
+    // (par tranches : voir FrameBudget ; même tirage, dans le même ordre)
+    async _placeTrees(rnd, villages) {
         // Massifs : centres et rayons tirés, puis arbres dans chaque massif (plus serrés au centre)
         const patches = [];
         // 30 massifs par région, plus 20 dans la plaine autour de l'aérodrome (entre 250 et 1500 m de son centre)
@@ -409,6 +440,7 @@ class Scenery {
             const a = rnd() * Math.PI * 2, d = 250 + rnd() * 1250;
             const x = plain ? region.x + Math.cos(a) * d : region.x + (rnd() * 2 - 1) * 2600;
             const z = plain ? region.z + Math.sin(a) * d : region.z + (rnd() * 2 - 1) * 2600;
+            if (frameBudget.overBudget()) await frameBudget.nextSlice();
             if (!this._free(x, z, villages, 40) || !this._grass(x, z, TREE_SLOPE)) continue;
             patches.push({ x, z, radius: 80 + rnd() * 160, pine: rnd() < 0.4 });
         }
@@ -425,6 +457,7 @@ class Scenery {
         for (const p of patches) {
             const count = Math.round(TREE_COUNT * this.regions.length * p.radius * p.radius / area);
             for (let k = 0, tries = 0; k < count && tries < count * 4; tries++) {
+                if (frameBudget.overBudget()) await frameBudget.nextSlice();
                 const r = p.radius * Math.sqrt(rnd()) * (0.6 + 0.4 * rnd()), a = rnd() * Math.PI * 2;
                 const x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r;
                 if (!this._free(x, z, villages, 15) || !this._grass(x, z, TREE_SLOPE)) continue;
@@ -448,6 +481,7 @@ class Scenery {
                 let heading = rnd() * Math.PI;
                 const length = 150 + rnd() * 350, bend = (rnd() - 0.5) * 0.004;
                 for (let s = 0; s < length;) {
+                    if (frameBudget.overBudget()) await frameBudget.nextSlice();
                     tree(x + (rnd() - 0.5) * 3, z + (rnd() - 0.5) * 3, rnd() < 0.15);
                     const step = 7 + rnd() * 4;
                     x += Math.cos(heading) * step; z += Math.sin(heading) * step;
@@ -456,6 +490,7 @@ class Scenery {
                 }
             }
             for (let k = 0; k < LONE_TREES; k++) {
+                if (frameBudget.overBudget()) await frameBudget.nextSlice();
                 const a = rnd() * Math.PI * 2, d = 180 + rnd() * 2200;
                 tree(region.x + Math.cos(a) * d, region.z + Math.sin(a) * d, rnd() < 0.3);
             }
@@ -465,7 +500,7 @@ class Scenery {
     }
 
     // --- Arbres -----------------------------------------------------------------------------------------------
-    _makeSpecies(source, def, trees) {
+    async _makeSpecies(source, def, trees) {
         const box = new Box3().setFromObject(source);
         const sourceHeight = box.max.y - box.min.y;
         const width = Math.max(box.max.x - box.min.x, box.max.z - box.min.z);
@@ -484,7 +519,7 @@ class Scenery {
             this.group.add(instanced);
             return instanced;
         });
-        const impostor = this._impostor(source, box, sourceHeight, width, trees.length);
+        const impostor = await this._impostor(source, box, sourceHeight, width, trees.length);
         // Ombres de tous les arbres proches (feuillage compris) : deux panneaux croisés avec l'image de l'imposteur,
         // invisibles à l'écran. Bien moins cher que les milliers de feuilles, et les imposteurs n'ont plus à s'en charger
         const crossed = mergeGeometries([0, Math.PI / 2].map((angle) => impostor.geometry.clone().rotateY(angle)));
@@ -510,7 +545,8 @@ class Scenery {
 
     // Imposteur : l'arbre rendu de profil dans une texture, posé sur un panneau tourné vers la caméra (voir update).
     // Normales vers le haut : il s'éclaire comme le feuillage vu d'en haut (pas de face noire à contre-jour)
-    _impostor(source, box, height, width, count) {
+    // (shaders de la vue de l'imposteur compilés en arrière-plan avant son premier rendu : avant, ~40 ms figées par espèce)
+    async _impostor(source, box, height, width, count) {
         const target = new WebGLRenderTarget(IMPOSTOR_SIZE, IMPOSTOR_SIZE * 2);
         target.texture.colorSpace = SRGBColorSpace;
         // Mipmaps : au loin, un imposteur ne lit qu'une petite version de l'image (sinon le cache de texture déborde)
@@ -538,6 +574,14 @@ class Scenery {
             renderer.setRenderTarget(previous);
             renderer.setClearColor(color, clear);
         };
+        {
+            const renderer = this.renderer, previous = renderer.getRenderTarget();
+            renderer.setRenderTarget(target);   // (variante des shaders de ce rendu)
+            const compiling = renderer.compileAsync(scene, camera);
+            renderer.setRenderTarget(previous);
+            await Promise.race([compiling, new Promise((resolve) => setTimeout(resolve, 8000))]);
+            await frameBudget.nextSlice();
+        }
         draw();
         (this._impostorDraws ??= []).push(draw);
         // Un panneau (largeur 2 * half, hauteur 4 * half), pied à la base de l'image
@@ -563,7 +607,8 @@ class Scenery {
         return models.filter(Boolean);
     }
 
-    _buildHouses(villages, models, rnd) {
+    // (par tranches : voir FrameBudget ; même tirage, dans le même ordre)
+    async _buildHouses(villages, models, rnd) {
         if (!models.length) return;
         const boxes = models.map((model) => { model.updateMatrixWorld(true); return new Box3().setFromObject(model); });
         const roofs = models.map((model) => {
@@ -581,6 +626,7 @@ class Scenery {
             const cos = Math.cos(angle), sin = Math.sin(angle);
             for (let i = -6; i <= 6; i++) {
                 for (let j = -6; j <= 6; j++) {
+                    if (frameBudget.overBudget()) await frameBudget.nextSlice();
                     // Alignement imparfait : maisons plus ou moins en retrait de la rue
                     const u = i * STREET[0] + (rnd() - 0.5) * 6, w = j * STREET[1] + (rnd() - 0.5) * 5;
                     // Place de l'église au centre ; plus clairsemé vers le bord du village
@@ -618,6 +664,7 @@ class Scenery {
             }
             if (!parts.length) continue;
             this._church(v, angle, parts);
+            await frameBudget.nextSlice();
             const mesh = new Mesh(mergeGeometries(parts), material);
             mesh.receiveShadow = true;
             mesh.geometry.computeBoundingSphere();

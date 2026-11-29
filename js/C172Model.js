@@ -27,6 +27,7 @@ import {
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { releaseAfterUpload } from './CanvasMemory.js';
 import { isTablet } from './Device.js';
+import { frameBudget } from './FrameBudget.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 // Cessna 172P du projet FlightGear (équipe c172p, licence GPL-2.0 : asset/c172p-LICENCE.txt), converti en GLB
@@ -82,7 +83,7 @@ const BASE_IMAGES = {};                          // images d'origine : fuselage,
 // et ceux des autres joueurs) }
 async function loadAircraft() {
     const gltf = await new GLTFLoader().loadAsync(MODEL_URL);
-    const model = prepare(gltf.scene);
+    const model = await prepare(gltf.scene);
     const template = model.clone();
     template.userData.textureSize = 1024;
     const parts = PARTS.get(model);
@@ -93,7 +94,8 @@ async function loadAircraft() {
     return { model, template, parts };
 }
 
-function prepare(scene) {
+// (par tranches entre les images du menu, voir FrameBudget : ~25 ms d'un coup avant, mesuré le 29/11/2026)
+async function prepare(scene) {
     const root = new Group();
     root.name = 'C172';
     scene.position.copy(MODEL_OFFSET);
@@ -124,7 +126,9 @@ function prepare(scene) {
     });
     // Emplanture de l'aile : dans le modèle, l'aile traverse le fuselage sans nervure (vue de la cabine à travers le
     // pare-brise, sa face intérieure n'est pas dessinée : on voyait le ciel). Fermée par son propre profil
+    await frameBudget.pause();
     closeWingRoot(meshes, scene);
+    await frameBudget.pause();
     // Hélice : cône et pales tournent ensemble autour de l'axe du cône. Centre pris dans le repère du modèle (setFromObject
     // donne le repère du monde, qui comprend MODEL_OFFSET : l'axe se trouvait 0,64 m plus haut et 2,23 m plus en arrière
     // que le moyeu, et l'hélice, dès qu'elle avait tourné, orbitait autour du nez et rentrait dans le capot)
@@ -183,12 +187,18 @@ function prepare(scene) {
         pivots[name] = group;
     };
     pivot('aileronLeft', ['leftaileron'], 'x');
+    await frameBudget.pause();
     pivot('aileronRight', ['rightaileron'], 'x');
+    await frameBudget.pause();
     pivot('flapLeft', ['flaps'], 'x');
+    await frameBudget.pause();
     pivot('elevator', ['elevatorleft', 'elevatorright', 'elevatortrim'], 'x', new Vector3(1, 0, 0));
+    await frameBudget.pause();
     pivot('rudder', ['rudder_1'], 'y');
+    await frameBudget.pause();
     const fin = meshes.vstab001 ?? meshes['vstab.001'];   // (GLTFLoader retire les points des noms)
     if (pivots.rudder && fin) paintJunction(fin, [{ mesh: meshes.rudder_1, offset: pivots.rudder.position }], 'x');
+    await frameBudget.pause();
     // Bas de la gouverne de direction, sous la dérive (derrière le cône de queue, sans pièce voisine) : chant repeint aussi
     if (pivots.rudder) paintEdges(meshes.rudder_1, (p) => p.y < -0.385 && p.z < 5, pivots.rudder.position, 'x');
     if (pivots.elevator && meshes.hstab) {
@@ -235,6 +245,7 @@ function prepare(scene) {
         meshes.RearNavLight.geometry.translate(-hinge.x, -hinge.y, -hinge.z);
         pivots.rudder.add(meshes.RearNavLight);
     }
+    await frameBudget.pause();
     const gear = buildGear(meshes, scene);
     PARTS.set(root, { propeller, pivots, gear });
     root.scale.setScalar(AIRCRAFT_SCALE);   // après les pivots (calculés dans le repère du modèle)
@@ -591,25 +602,30 @@ function* recolorRows(ctx, color) {
     }
 }
 
-// Travaux de fond : quelques millisecondes à la fois, entre deux images
+// Travaux de fond : quelques millisecondes à la fois, entre deux images (tranches de FrameBudget : avant, 8 ms par
+// tâche mais sans regarder le reste du chargement, plusieurs tâches d'affilée entre deux images du menu)
 const jobs = [];
-let jobTimer = 0;
+let jobsRunning = false;
 function schedule(job) {
     jobs.push(job);
-    if (!jobTimer) jobTimer = setTimeout(runJobs, 0);
+    if (!jobsRunning) runJobs();
 }
-function runJobs() {
-    const end = performance.now() + 8;
-    while (jobs.length && performance.now() < end) {
-        if (jobs[0].next().done) jobs.shift();
+async function runJobs() {
+    jobsRunning = true;
+    while (jobs.length) {
+        await frameBudget.nextSlice();
+        do {
+            if (jobs[0].next().done) jobs.shift();
+        } while (jobs.length && !frameBudget.overBudget());
     }
-    jobTimer = jobs.length ? setTimeout(runJobs, 0) : 0;
+    jobsRunning = false;
 }
 
 // --- Intérieur -------------------------------------------------------------------------------------------------------
 // Ciel de toit, pare-feu, moquette, sièges, harnais, palonniers (les garnitures : buildCabinShell). Repère avion
-// Garnitures : l'envers de la carrosserie de l'avion chargé (repère avion)
-function buildCabinShell(model) {
+// Garnitures : l'envers de la carrosserie de l'avion chargé (repère avion). Rend une promesse : pare-soleil ajustés par
+// tranches (voir sunVisors)
+async function buildCabinShell(model) {
     const group = new Group();
     model.updateMatrixWorld(true);
     const inverse = model.matrixWorld.clone().invert();
@@ -633,7 +649,7 @@ function buildCabinShell(model) {
         copy.matrixWorld.copy(copy.matrix);
         return copy;
     });
-    group.add(sunVisors(roofLine, surfaces));
+    group.add(await sunVisors(roofLine, surfaces));
     const glass = model.getObjectByName('glas'), roof = model.getObjectByName('fuselage');
     if (glass?.isMesh && roof?.isMesh) {
         group.add(windshieldSeal({ mesh: glass, toCabin: inverse.clone().multiply(glass.matrixWorld) },
@@ -850,7 +866,8 @@ async function loadCabinParts(shell) {
 const SUN_VISOR_UP = 0.12;                   // rotation de la charnière relevée contre le toit (rad)
 const SUN_VISOR_MAX = 2.25;                 // rabattu au plus (rad) : incliné vers la vitre (~130°), pas à plat
 const SUN_VISOR = { width: 0.34, length: 0.17, thickness: 0.004 }, SUN_VISOR_GAP = 0.012;
-function sunVisors(roofLine, surfaces) {
+// (lancers de rayons sur la vitre et le toit, ~35 ms en tout : par tranches entre les images du menu, voir FrameBudget)
+async function sunVisors(roofLine, surfaces) {
     const group = new Group();
     // Plastique teinté translucide (on devine le ciel au travers), bras et pattes noirs, curseur rouge
     const tinted = new MeshStandardMaterial({ color: 0x6a7079, roughness: 0.35, transparent: true, opacity: 0.72, side: DoubleSide });
@@ -872,7 +889,7 @@ function sunVisors(roofLine, surfaces) {
         geometry.rotateX(Math.PI / 2);   // plan (x, z), épaisseur vers le bas ; y de la forme -> z (s'éloigne de la charnière)
         return new Mesh(geometry, tinted);
     };
-    [-0.24, 0.24].forEach((x, i) => {
+    for (const [i, x] of [-0.24, 0.24].entries()) {
         const out = Math.sign(x);   // côté porte
         // Hauteur du plafond au-dessus de la charnière
         const hingeZ = z - 0.065;
@@ -907,8 +924,14 @@ function sunVisors(roofLine, surfaces) {
             return true;
         };
         let down = Math.PI / 2;
-        while (down + 0.05 <= SUN_VISOR_MAX && clearAt(down + 0.05)) down += 0.05;
-        while (down + 0.01 <= SUN_VISOR_MAX && clearAt(down + 0.01)) down += 0.01;
+        while (down + 0.05 <= SUN_VISOR_MAX && clearAt(down + 0.05)) {
+            down += 0.05;
+            await frameBudget.pause();
+        }
+        while (down + 0.01 <= SUN_VISOR_MAX && clearAt(down + 0.01)) {
+            down += 0.01;
+            await frameBudget.pause();
+        }
         hinge.userData.downAngle = down;
         group.add(hinge);
         // Bloc de pivot (fixe) au bout côté porte, dans l'encoche du volet
@@ -937,7 +960,7 @@ function sunVisors(roofLine, surfaces) {
         const post = new Mesh(new RoundedBoxGeometry(0.014, ceiling - hinge.position.y, 0.014, 2, 0.003), black);
         post.position.set(bx + out * 0.008, (ceiling + hinge.position.y) / 2, hingeZ);
         group.add(block, plateMesh, post);
-    });
+    }
     return group;
 }
 

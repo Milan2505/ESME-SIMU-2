@@ -469,6 +469,25 @@ changement d'appareil (aujourd'hui gardés : ~45 Mo pour le F-15 sur iPhone), `r
 livrées du R44, ciel étoilé en 2048 sur iPhone, et la vraie livrée des avions garés (fusionnés avant d'être peints, ils
 ont toujours montré la livrée d'origine du modèle ; leur peinture, jamais visible, n'est plus faite).
 
+**Fait hors lot (29/11/2026, menu principal fluide)** : arrivée au menu mesurée sur RTX 5070 Ti, Chromium avec fenêtre,
+qualité Haut, 30 s après l'affichage du menu, 3 lancements par cas (`tools/mesure-menu-serie.mjs`, causes par la trace
+Chrome : `tools/mesure-menu-analyse.mjs`). Avant : 13 à 16 images de plus de 50 ms par lancement (jusqu'à 502 ms) :
+premier usage des programmes au dessin (passe d'ombre comprise), compilation de toute la scène qui suspendait le dessin,
+travaux du chargement entassés entre deux images (relief, maisons, rochers, fleurs, arbres, Cessna, OBJ du kart, avions
+garés), fins de décodage d'images et de sons groupées, contexte audio créé une fois le menu affiché. Après : profil du
+navigateur déjà servi, aucune ; profil neuf (première visite), une seule, de 200 à 315 ms, vers 0,3 s : Chromium ferme
+la page vide d'avant (`widget_base` -> `ProxyMain::Stop`, ~1 s après l'ouverture) en attendant que le processus GPU ait
+fini de compiler ses programmes de dessin des canvas (Dawn, première visite seulement). Moyens : `FrameBudget.js`
+(tranches, reprises au début d'une image, décodages un par image), objets retenus tant que leurs programmes ne sont pas
+prêts (`holdUncompiled`, `compileShadows`), premiers usages et envois de textures après une image sautée, relief du
+survol hors de l'image, textures en ImageBitmap, OBJ dans un worker, contexte audio créé pendant le téléchargement des
+modules (iPhone / iPad : inchangés). Coût : l'image 3D derrière le menu arrive ~1,3 s plus tard (elle attend que tout ce
+qui est déjà là soit prêt) ; fin du chargement en arrière-plan +0,2 s (profil servi), -0,5 s (profil neuf). Menus
+suivants inchangés (`tools/mesure-menus-suivants.mjs`). Image du menu (`tools/mesure-menu-pixels.mjs`) : 126 pixels sur
+3,2 millions, sur des arêtes d'avions garés et de hangars (ordre de dessin d'objets à égalité ; deux captures « avant »
+diffèrent déjà entre elles). Page WebGL vide dans les mêmes conditions : aucune image de plus de 50 ms. Tests :
+`frame-budget.test.js`, `obj-worker.test.js`. Reste : la fermeture de la page vide d'avant au premier lancement.
+
 ---
 
 ### Lot 9. Architecture de simulator.js
