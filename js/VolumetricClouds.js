@@ -72,14 +72,17 @@ function perlinWorley3D(n) {
         };
     };
     const w1 = worley(4), w2 = worley(8), w3 = worley(16);
-    const data = new Uint8Array(n * n * n);
+    const data = new Uint8Array(n * n * n), values = new Float32Array(n * n * n);
     for (let z = 0; z < n; z++) for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
         const perlin = value(x, y, z, 4) * 0.5 + value(x, y, z, 8) * 0.3 + value(x, y, z, 16) * 0.2;
         const cells = w1(x, y, z) * 0.625 + w2(x, y, z) * 0.25 + w3(x, y, z) * 0.125;
         // Remap du bruit de valeur par le bruit cellulaire (Perlin-Worley)
-        const v = Math.min(1, Math.max(0, cells + (perlin - 1) * (1 - cells) * 0.9));
-        data[(z * n + y) * n + x] = Math.round(v * 255);
+        values[(z * n + y) * n + x] = Math.min(1, Math.max(0, cells + (perlin - 1) * (1 - cells) * 0.9));
     }
+    // Étirement entre les centiles 0,5 et 99,5 (le bruit brut n'occupe que 0 à 0,68 : nuages minces et pâles)
+    const sorted = Float32Array.from(values).sort();
+    const lo = sorted[Math.floor(sorted.length * 0.005)], hi = sorted[Math.floor(sorted.length * 0.995)];
+    for (let i = 0; i < values.length; i++) data[i] = Math.round(Math.min(1, Math.max(0, (values[i] - lo) / (hi - lo))) * 255);
     return data;
 }
 
@@ -126,8 +129,9 @@ const MARCH_SHADER = {
             // donne la hauteur des tourelles (deux lectures en tout, à plat : peu coûteuses le long des rayons)
             vec3 flat2 = vec3(p.x, 0.0, p.z);
             float turret = texture(tNoise, ROT2 * flat2 / 380.0 + 0.4).r;
-            vec2 warp = vec2(turret, texture(tNoise, ROT1 * flat2 / 700.0 + 0.53).r) - 0.5;
-            vec4 m = texture2D(tMap, (p.xz + warp * 180.0 + uMap.x) / (2.0 * uMap.x));
+            // (centré sur la médiane du bruit étiré, ~0,4 : pas de décalage d'ensemble avec le nuage du jeu)
+            vec2 warp = vec2(turret, texture(tNoise, ROT1 * flat2 / 700.0 + 0.53).r) - 0.4;
+            vec4 m = texture2D(tMap, (p.xz + warp * 120.0 + uMap.x) / (2.0 * uMap.x));
             if (m.r <= 0.004) return 0.0;
             float base = ${ALT_MIN.toFixed(1)} + m.g * ${ALT_RANGE.toFixed(1)};
             float thick = max(m.b * ${THICK_RANGE.toFixed(1)}, 20.0);
@@ -138,9 +142,9 @@ const MARCH_SHADER = {
             // tourelles : hauteur du sommet variée par un bruit horizontal de ~100 m
             // (racine : dôme plus plein qu'un cône, toujours sans plateau)
             float cover = sqrt(m.r);
-            float top = min(mix(0.15, 1.0, cover) * mix(0.7, 1.25, turret), 1.0);
+            float top = min(mix(0.15, 1.0, cover) * mix(0.7, 1.25, turret) * 1.15, 1.0);
             float profile = smoothstep(0.0, 0.06, h) * smoothstep(top, top * 0.45, h);
-            float coverage = min(cover * 1.2, 1.0) * profile;
+            float coverage = min(cover * 2.5, 1.0) * profile;
             // Bruit lu dans des repères tournés (le réseau de la texture 32³ ne s'aligne plus sur les axes du monde)
             // (à l'échelle des nuages du jeu, 180 à 450 m de large : cellules de ~105 m et ~40 m ; plus grand, le bruit
             // reste uniforme dans un nuage et la forme n'est plus que l'empreinte extrudée)
@@ -153,7 +157,8 @@ const MARCH_SHADER = {
                 float fine = texture(tNoise, ROT2 * p / 60.0 + 0.71).r * 0.7 + texture(tNoise, ROT1 * p / 24.0 + 0.13).r * 0.3;
                 float erode = mix(fine, 1.0 - fine, smoothstep(0.1, 0.6, h / top));
                 // (plus d'érosion au bord de l'empreinte : contours déchiquetés, pas de paroi nette)
-                d = clamp(remap(d, erode * mix(0.6, 0.3, cover), 1.0, 0.0, 1.0), 0.0, 1.0);
+                // (base non érodée : dessous plat et net, comme un cumulus de beau temps)
+                d = clamp(remap(d, erode * mix(0.6, 0.3, cover) * smoothstep(0.0, 0.2, h), 1.0, 0.0, 1.0), 0.0, 1.0);
             }
             return clamp(d * 2.5, 0.0, 1.0) * m.a * uMap.w;
         }
@@ -195,7 +200,7 @@ const MARCH_SHADER = {
                     vec3 p = uCamera + dir * t;
                     float d = cloudDensity(p, t < 4000.0);
                     if (!inside && d > 0.0) { inside = true; empty = 0; t = max(t - bigStep * 0.9, t0); continue; }
-                    float dt = inside ? clamp(t * 0.011, 10.0, 50.0) : bigStep;
+                    float dt = inside ? clamp(t * 0.011, 4.0, 50.0) : bigStep;   // (4 m de près : pas de grain sous un nuage proche)
                     if (inside && d <= 0.0 && ++empty > 8) inside = false;
                     if (d > 0.0) {
                         empty = 0;
@@ -216,7 +221,9 @@ const MARCH_SHADER = {
                         float hfrac = clamp((p.y - base) / max(m.b * ${THICK_RANGE.toFixed(1)}, 20.0), 0.0, 1.0);
                         // Ciel au-dessus, sol en dessous : base plus sombre
                         vec3 ambient = mix(uSkyBottom, uSkyTop, smoothstep(0.0, 1.0, hfrac)) * mix(0.55, 1.0, hfrac);
-                        vec3 S = uSunColor * (beer * phase + multi) * powder * 0.55 + ambient;
+                        // Base plus sombre : la lumière diffusée et celle du ciel n'atteignent qu'à peine le dessous
+                        float baseShade = mix(0.35, 1.0, smoothstep(0.0, 0.3, hfrac));
+                        vec3 S = uSunColor * (beer * phase + multi * baseShade) * powder * 0.55 + ambient * baseShade;
                         float stepT = exp(-sigma * dt);
                         light += T * S * (1.0 - stepT);
                         T *= stepT;

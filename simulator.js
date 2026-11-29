@@ -31,7 +31,7 @@ import { CrashEffect } from './js/CrashEffect.js';
 import { ControlSurfaces, Gear } from './js/ControlSurfaces.js';
 import { Settings, PRESETS } from './js/Settings.js';
 import { pickPreset, FpsGovernor } from './js/QualityAuto.js';
-import { transmittance, densityAt as cloudFieldDensity } from './js/CloudField.js';
+import { transmittance, densityAt as cloudFieldDensity, cloudBase, cloudThickness } from './js/CloudField.js';
 import { rasterizeClouds } from './js/CloudMap.js';
 import { AircraftLights, beaconOn } from './js/AircraftLights.js';
 import { ILS } from './js/ILS.js';
@@ -213,25 +213,30 @@ const DEFAULT_SCALE = [10, 20, 10];
 // Ambiances du panneau Météo
 // night : 0 -> 1 (feux de l'aéroport et de l'avion, éclairage de la cabine) ; stars : ciel étoilé
 // rain : 0 -> 1 ; lightning : éclairs et tonnerre ; wind : 0 -> 1 (manche à air)
+// visibility : visibilité météo (m, Koschmieder : contraste résiduel de 2 %), celle de la perspective aérienne et du jeu
+// (gameVisibility) ; sans elle (brouillard, tempête), celle du brouillard de la scène. fogFar ne règle plus que le
+// brouillard linéaire du niveau « Ciel et atmosphère » coupé. atmosphere.mie : aérosols du ciel physique (turbidité
+// de SkyAtmosphere.js ; 10 : épaisseur optique 0,05 d'un jour clair réel, contre 0,01 à 1,8 : horizon 6 à 8 fois le
+// zénith, au lieu de 2,5 à 3 pour le ciel clair CIE)
 const WEATHERS = {
     jour:       { label: 'Jour',       sky: 0x5dade2, fogNear: 400, fogFar: 2400, hemi: 1.2, sun: 2.0, turbulence: 0,
-                  night: 0, wind: 0.35,
+                  night: 0, wind: 0.35, visibility: 18000,
                   // rayleigh bas : ciel bien bleu (avec ce shader, plus de diffusion Rayleigh blanchit le ciel) ; brume bleutée assortie
-                  atmosphere: { elevation: 40, azimuth: 150, turbidity: 1.8, rayleigh: 1, fog: 0x86acd8 },
+                  atmosphere: { elevation: 40, azimuth: 150, turbidity: 1.8, mie: 10, rayleigh: 1, fog: 0x86acd8 },
                   clouds: { coverage: 0.45, light: 0xffffff, dark: 0x8f9bb0 } },
     // Journée chaude (35 °C, lot 3) : air moins dense, décollages plus longs ; ciel clair et brume de chaleur
     chaud:      { label: 'Chaud (35 °C)', sky: 0x6fb3dd, fogNear: 400, fogFar: 2000, hemi: 1.3, sun: 2.3, turbulence: 0,
-                  night: 0, wind: 0.3,
-                  atmosphere: { elevation: 55, azimuth: 180, turbidity: 3, rayleigh: 1, fog: 0x9db8d6 },
+                  night: 0, wind: 0.3, visibility: 12000,
+                  atmosphere: { elevation: 55, azimuth: 180, turbidity: 3, mie: 15, rayleigh: 1, fog: 0x9db8d6 },
                   clouds: { coverage: 0.1, light: 0xffffff, dark: 0x9aa6ba } },
     // Ciel couvert : ciel gris uniforme (pas de ciel bleu), soleil voilé, tous les nuages aux dessous gris, un peu de vent
     nuageux:    { label: 'Nuageux',    sky: 0x9ba5ae, fogNear: 220, fogFar: 1500, hemi: 1.15, sun: 0.7, turbulence: 0.35,
-                  night: 0, wind: 0.55,
+                  night: 0, wind: 0.55, visibility: 8000,
                   clouds: { coverage: 1, light: 0xdfe3e7, dark: 0x5f6873, opacity: 1, brightness: 1.4 },
                   // Plafond continu (stratus) vers 1 000 ft, quelques trouées
                   overcast: { base: 320, top: 390, coverage: 0.86, scale: 900 } },
     nuit:      { label: 'Nuit',       sky: 0x0b1a2e, fogNear: 300, fogFar: 1600, hemi: 0.18, sun: 0.35, turbulence: 0,
-                  night: 1, stars: 1, wind: 0.2, sunColor: 0x9fb4e8, moon: { elevation: 35, azimuth: 220 },
+                  night: 1, stars: 1, wind: 0.2, visibility: 10000, sunColor: 0x9fb4e8, moon: { elevation: 35, azimuth: 220 },
                   clouds: { coverage: 0.15, light: 0x2c3650, dark: 0x0e1422, opacity: 0.6, brightness: 1 } },
     brouillard: { label: 'Brouillard', sky: 0xbfc9ca, fogNear: 10,  fogFar: 220,  hemi: 1.0, sun: 0.6, turbulence: 0.2,
                   night: 0.2, wind: 0.1,
@@ -492,6 +497,8 @@ const ATMOSPHERE_EFFECTS = {
 let atmosphereEffects = ATMOSPHERE_EFFECTS.doux;
 let weatherName = 'jour';   // nom de la météo choisie (envoyé aux autres joueurs : celle du créateur donne le vent)
 const hemiLight = new THREE.HemisphereLight(COLOR_LIGHT, COLOR_GROUND_BOUNCE);
+// Couleur du ciel de la météo pour l'éclairage hémisphérique ; au crépuscule, ciel bleu profond et sol sombre (updateFog)
+const hemiSkyColor = new THREE.Color(COLOR_LIGHT), DUSK_SKY = new THREE.Color(0x6f8fd6), DUSK_GROUND = new THREE.Color(0x3a3a44);
 const sunLight = new THREE.DirectionalLight(COLOR_LIGHT);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5)); // au-delà : très coûteux, gain à peine visible (+ MSAA)
 // iPhone / iPad (mémoire comptée, voir Device.js) : MSAA 2x au plus, ombres en 1024 au plus, ciel en cubemap de 256 (3 Mo
@@ -2190,7 +2197,8 @@ function setWeather(name) {
     scene.background = new THREE.Color(w.sky); // caché par le ciel atmosphérique s'il est actif
     graphics.setAtmosphere(w.atmosphere ?? null, w.moon, w.sun);
     graphics.setSkyColors(w.sky, w.atmosphere?.fog ?? w.sky, w.hemi, w.sun);
-    hemiLight.color.set(w.sky).lerp(new THREE.Color(COLOR_LIGHT), 0.5);
+    hemiSkyColor.set(w.sky).lerp(new THREE.Color(COLOR_LIGHT), 0.5);
+    hemiLight.color.copy(hemiSkyColor);
     hemiLight.intensity = w.hemi * graphics.hemiScale;   // (éclairage léger et complet : le ciel de l'IBL fait le reste)
     sunLight.intensity = w.sun;
     sunLight.color.set(w.sunColor ?? COLOR_LIGHT);
@@ -2618,13 +2626,22 @@ function updateFog() {
     scene.background.set(weather.sky).lerp(ABOVE_CLOUDS_SKY, above).lerp(flashColor, flash * 0.6);
     scene.fog.near = THREE.MathUtils.lerp(THREE.MathUtils.lerp(weather.fogNear * fogScale, 600 * reach, above), 0, density);
     scene.fog.far = THREE.MathUtils.lerp(THREE.MathUtils.lerp(weather.fogFar * fogScale, 2800 * reach, above), 30, density);
-    hemiLight.intensity = (THREE.MathUtils.lerp(weather.hemi, ABOVE_CLOUDS_HEMI, above) + flash * 2.5) * graphics.hemiScale;
+    // (ciel physique : lumière du ciel qui baisse avec le soleil, Graphics.skyLightFactor ; au coucher, sinon, le sol
+    // restait éclairé comme à midi sous un ciel orange : voile jaune olive)
+    hemiLight.intensity = (THREE.MathUtils.lerp(weather.hemi, ABOVE_CLOUDS_HEMI, above) * graphics.skyLightFactor() + flash * 2.5) * graphics.hemiScale;
+    // (soleil bas : la lumière du ciel vient du ciel bleu profond au-dessus, le sol renvoie peu ; sans ce bleu, le
+    // sol n'était plus éclairé que par le soleil orangé : herbe jaune olive)
+    const dusk = 1 - graphics.skyLightFactor();
+    hemiLight.color.copy(hemiSkyColor).lerp(DUSK_SKY, dusk);
+    hemiLight.groundColor.set(COLOR_GROUND_BOUNCE).lerp(DUSK_GROUND, dusk);
     sunLight.intensity = THREE.MathUtils.lerp(weather.sun, ABOVE_CLOUDS_SUN, above);
     // Atmosphère physique : couleur du soleil par la transmittance de l'air (orangé au coucher)
     if (!graphics.sunLightColor(_sunColor)) _sunColor.set(weather.sunColor ?? COLOR_LIGHT);
     sunLight.color.copy(_sunColor.lerp(_white, above));
-    // Perspective aérienne : brume de la visibilité du brouillard (nuage traversé compris), couleur du ciel par temps clair
-    graphics.setHaze(scene.fog.far, Math.max(density, above, flash));
+    // Perspective aérienne : visibilité météo (18 km par beau temps : sol net sur plusieurs km ; avant, le brouillard de
+    // la scène, 4,8 km : la moitié du contraste perdue à 1 km), au moins 5,6 km au-dessus de la nappe, 30 m dans un nuage
+    const haze = THREE.MathUtils.lerp(THREE.MathUtils.lerp(meteoVisibility(), Math.max(meteoVisibility(), 2800 * reach), above), 30, density);
+    graphics.setHaze(haze, Math.max(density, above, flash));
     // Nuages éclairés (rendu léger) : soleil et ciel de l'instant (voir Graphics.cloudLight)
     const cloudLighting = graphics.cloudLight();
     clouds.setLighting(graphics.sunDirection, cloudLighting.sun, cloudLighting.top, cloudLighting.bottom);
@@ -2644,8 +2661,8 @@ function updateCloudMap() {
     const map = rasterizeClouds(clouds.field, coverage);
     let bottom = Infinity, top = -Infinity;
     for (const c of clouds.field.clouds) {
-        bottom = Math.min(bottom, c.y + c.ry * 0.4 - c.ry * 0.7);
-        top = Math.max(top, c.y + c.ry * 0.4 + c.ry * 0.7);
+        bottom = Math.min(bottom, cloudBase(c));
+        top = Math.max(top, cloudBase(c) + cloudThickness(c, coverage));
     }
     graphics.clouds3d.setMap(map, bottom - 20, top + 20);
     terrain.setCloudShadow(graphics.clouds3d.map, map.radius, (bottom + top) / 2);
@@ -2655,7 +2672,12 @@ function updateCloudMap() {
 // leur réglage de qualité. Brume de la météo : sa visibilité à la distance de vue « Lointaine » (6 km, celle des réglages
 // Moyen à Ultra) ; nuages de la partie (graine partagée) et nappe de la météo, dessinés ou non
 function gameVisibility() {
-    return weather.fogFar >= 1000 ? weather.fogFar * 2 : weather.fogFar;
+    return meteoVisibility();
+}
+// Visibilité météo (m) : celle de la météo (METAR compris), sinon celle du brouillard (brouillard, tempête : avant le
+// 30/11/2026, toutes les météos ; × 2 au-dessus de 1 km, la distance de vue « Lointaine »)
+function meteoVisibility() {
+    return weather.visibility ?? (weather.fogFar >= 1000 ? weather.fogFar * 2 : weather.fogFar);
 }
 const _layerPoint = new THREE.Vector3();
 const layerDensity = (x, y, z) => cloudLayer.densityAt(_layerPoint.set(x, y, z));

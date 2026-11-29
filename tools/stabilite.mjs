@@ -27,6 +27,9 @@ const VARIANTS = {
     // Préréglage automatique qui baisse en vol (vrai chemin : FpsGovernor par Graphics.onSecond), 3 s après le début
     'prereglage-auto': 'setTimeout(() => { for (let i = 0; i < 20; i++) g.onSecond(5, true); }, 7000);',
     cabine: 'if (d.chaseView()) d.toggleView();',
+    // Changement de vue (extérieure / cabine) toutes les 2,5 s pendant la mesure : un changement de vue est une coupure
+    // (un saut attendu), seuls comptent les allers-retours A-B-A d'une image
+    vues: 'setInterval(() => d.toggleView(), 2500);',
     'ibl-fige': 'const u = g.environment.update.bind(g.environment); let t = null; g.environment.update = () => (t ??= u());',
     'resolution-figee': 'g.autoResolution = false;',
     'figee-sans-exposition-ni-ao': 'g.autoResolution = false; g.exposure.enabled = false; g.final.uniforms.uAutoExposure.value = 0; g.ao.enabled = false; g.final.uniforms.uAO.value = 0;',
@@ -61,9 +64,15 @@ try {
             const mid = { x: rw.threshold.x + rw.direction.x * rw.length / 2, z: rw.threshold.z + rw.direction.z * rw.length / 2 };
             const state = window.__stabFlight = { moving: false, s: 0 };
             const put = (dt) => {
-                if (state.moving) state.s += 51.4 * dt;
+                if (state.moving) state.s += (height <= 5 ? 20 : 51.4) * dt;   // (au sol : 40 kt, la piste suffit)
                 const m = controls.model;
-                m.object.position.set(mid.x - rw.direction.x * (3000 - state.s), ground + height, mid.z - rw.direction.z * (3000 - state.s));
+                if (height <= 5) {
+                    // Au sol (hauteur 5 m au plus) : sur la piste, à 150 m du seuil, roulage dans l'axe (relief réel sous l'avion)
+                    const k = 150 + state.s, x = rw.threshold.x + rw.direction.x * k, z = rw.threshold.z + rw.direction.z * k;
+                    m.object.position.set(x, d.terrain.heightAt(x, z) + height, z);
+                } else {
+                    m.object.position.set(mid.x - rw.direction.x * (3000 - state.s), ground + height, mid.z - rw.direction.z * (3000 - state.s));
+                }
                 m.object.quaternion.setFromAxisAngle({ x: 0, y: 1, z: 0 }, -rw.heading * Math.PI / 180);
                 m.onGround = false;
                 m.velocity.set(rw.direction.x * (state.moving ? 51.4 : 0.01), 0, rw.direction.z * (state.moving ? 51.4 : 0.01));

@@ -7,14 +7,26 @@
 import { seededRandom } from './Random.js';
 
 export const FIELD = {
-    count: 70,          // nombre de nuages pour une couverture de 1
+    count: 72,          // nombre de nuages pour une couverture de 1 (sur un pavage de 11,2 km : même ciel couvert qu'avant)
     maxCoverage: 4,     // couverture maximale (météo Jour à 100 % : 4 fois plus de nuages)
-    radius: 2800,       // demi-côté du carré de nuages, répété comme un pavage autour de la caméra
-    minBase: 300,       // altitude de la base des nuages (m)
-    maxBase: 550,
-    minWidth: 180,
-    maxWidth: 450,
+    radius: 5600,       // demi-côté du carré de nuages, répété comme un pavage autour de la caméra (assez grand pour
+                        // que les grands nuages ne se répètent pas à vue)
+    minBase: 300,       // altitude de la base des nuages (m) : une base commune par graine (niveau de condensation),
+    maxBase: 550,       // à baseJitter près d'un nuage à l'autre (cumulus de beau temps : bases alignées)
+    baseJitter: 25,
+    minWidth: 300,      // largeur (m) : loi de puissance tronquée N(D) ~ D^-2 (beaucoup de petits, peu de grands :
+    maxWidth: 1500,     // médiane ~490 m, 12 % au-dessus de 1 km)
+    minAspect: 0.3,     // épaisseur / largeur à une couverture de 1 (grow : plus plats par beau temps)
+    maxAspect: 0.5,
 };
+
+// Épaisseur selon la météo : facteur de la couverture (0,8 par beau temps, couverture ≤ 0,3 : cumulus plats ; 1 à une
+// couverture de 1 ; jusqu'à 1,8 au-delà de 2,5 : ciel instable), base gardée. Fonction pure : même épaisseur pour tous
+export const grow = (coverage) => coverage <= 0.3 ? 0.8 : coverage <= 1 ? 0.8 + 0.2 * (coverage - 0.3) / 0.7
+    : Math.min(1.8, 1 + 0.8 * (coverage - 1) / 1.5);
+// Base (m) et épaisseur (m) d'un nuage du champ pour une couverture
+export const cloudBase = (c) => c.y - 0.3 * c.ry;
+export const cloudThickness = (c, coverage) => 1.4 * c.ry * grow(coverage);
 const PUFF_SPREAD = 0.75;   // étendue des bouffées dans un nuage (1 = largeur entière)
 
 // Extinction dans le cœur d'un nuage (1/m) : visibilité d'environ 30 m (Koschmieder : 3,912 / 30 m), celle du « jour
@@ -31,23 +43,29 @@ export function createCloudField(seed, options = {}) {
     const random = seededRandom(seed);
     const between = (min, max) => min + random() * (max - min);
     const clouds = [], puffs = [];
+    const base0 = between(o.minBase, o.maxBase);
     for (let i = 0; i < o.count * o.maxCoverage; i++) {
-        const width = between(o.minWidth, o.maxWidth);
-        // Bouffées resserrées : réparties dans 75 % du volume, mais de la taille prévue pour le nuage entier
-        const height = width * between(0.35, 0.6) * PUFF_SPREAD;
+        // Largeur : loi de puissance tronquée (inverse de la fonction de répartition), exposant 2
+        const u = random();
+        const width = 1 / (1 / o.minWidth - u * (1 / o.minWidth - 1 / o.maxWidth));
+        // Épaisseur à une couverture de 1 ; ry : 1,4 ry = épaisseur (forme du jeu : demi-ellipsoïde sur la base)
+        const thick = width * between(o.minAspect, o.maxAspect);
+        const ry = thick / 1.4;
+        const height = ry;
         const cloud = {
             index: i,
             x: between(-o.radius, o.radius),
-            y: between(o.minBase, o.maxBase),
+            // (base du nuage du jeu : y - 0,3 ry)
+            y: base0 + between(-o.baseJitter, o.baseJitter) + 0.3 * ry,
             z: between(-o.radius, o.radius),
-            rx: width / 2 * PUFF_SPREAD, ry: height, rz: width / 2 * PUFF_SPREAD * between(0.6, 1),
+            rx: width / 2 * PUFF_SPREAD, ry, rz: width / 2 * PUFF_SPREAD * between(0.6, 1),
             rank: random() * o.maxCoverage,
             opacity: between(0.85, 1),
             width,
         };
         clouds.push(cloud);
-        // 1 bouffée pour 7 m de largeur
-        const n = Math.round(width / 7);
+        // Bouffées des anciens nuages : 1 pour 12 m de largeur, 75 au plus (grands nuages : bouffées plus grosses)
+        const n = Math.round(Math.min(width, 900) / 12);
         for (let p = 0; p < n; p++) {
             const angle = random() * Math.PI * 2;
             const r = Math.sqrt(random());
@@ -55,7 +73,8 @@ export function createCloudField(seed, options = {}) {
             const dy = height * dome * Math.pow(random(), 0.6);
             puffs.push({
                 dx: Math.cos(angle) * r * cloud.rx, dy, dz: Math.sin(angle) * r * cloud.rz,
-                size: between(0.19, 0.34) * width * (0.6 + 0.4 * dome),
+                // (taille bornée par l'épaisseur : un grand nuage plat n'a pas de bouffées plus hautes que lui)
+                size: between(0.19, 0.34) * Math.min(width, 2.2 * thick) * (0.6 + 0.4 * dome),
                 shade: 0.3 + 0.7 * Math.pow(dy / height, 0.7),
                 tile: Math.floor(random() * 4),
                 rotation: random() * Math.PI * 2,
@@ -70,7 +89,7 @@ export function createCloudField(seed, options = {}) {
 // Densité des nuages au point (0 = dehors, 1 = au cœur), pour une couverture donnée. Même forme que le volume dessiné :
 // demi-ellipsoïde posé sur la base, un peu plus bas que le sommet des bouffées
 export function densityAt(field, coverage, x, y, z) {
-    const span = 2 * field.radius;
+    const span = 2 * field.radius, g = grow(coverage);
     let density = 0;
     for (const c of field.clouds) {
         if (c.rank > coverage) continue;
@@ -78,7 +97,9 @@ export function densityAt(field, coverage, x, y, z) {
         if (Math.abs(ox) > c.rx) continue;
         const oz = z - c.z - Math.round((z - c.z) / span) * span;
         if (Math.abs(oz) > c.rz) continue;
-        const dx = ox / c.rx, dy = (y - c.y - c.ry * 0.4) / (c.ry * 0.7), dz = oz / c.rz;
+        // (épaisseur selon la couverture, base fixe : centre à base + 0,7 ry g)
+        const ry = c.ry * g;
+        const dx = ox / c.rx, dy = (y - (c.y - 0.3 * c.ry) - ry * 0.7) / (ry * 0.7), dz = oz / c.rz;
         density = Math.max(density, Math.min(1, (1 - (dx * dx + dy * dy + dz * dz)) * 2) * c.opacity);
     }
     return density;

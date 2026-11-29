@@ -167,7 +167,7 @@ class FinalPass extends OutputPass {
                 // Exposition automatique : clé / luminance moyenne adaptée, bornée (cabine sombre, coucher de soleil)
                 if (uAutoExposure > 0.0) {
                     float adapted = exp(texture2D( tExposure, vec2(0.5) ).r);
-                    gl_FragColor.rgb *= clamp(${EXPOSURE_KEY} / max(adapted, 1e-4), ${EXPOSURE_MIN}, ${EXPOSURE_MAX});
+                    gl_FragColor.rgb *= clamp(${EXPOSURE_DAY} * pow(${EXPOSURE_REF} / max(adapted, 1e-4), ${EXPOSURE_SLOPE}), ${EXPOSURE_MIN}, ${EXPOSURE_MAX});
                 }
                 if (uBloom > 0.0) {
                     vec3 bloom = texture2D( tBloom, vUv ).rgb;
@@ -185,12 +185,16 @@ class FinalPass extends OutputPass {
     }
 }
 
-// Exposition automatique (éclairage léger et complet) : luminance moyenne visée (scène de jour au soleil : ~0,15 en
-// moyenne logarithmique, facteur 1), facteur borné de 0,6 (soleil couchant de face, éblouissement) à 2,2 (cabine, nuit)
-const EXPOSURE_KEY = '0.15', EXPOSURE_MIN = '0.6', EXPOSURE_MAX = '1.8';
+// Exposition automatique (éclairage léger et complet), adaptation partielle comme l'oeil ou un appareil photo : facteur
+// EXPOSURE_DAY pour la luminance moyenne d'une scène de jour au soleil (EXPOSURE_REF, moyenne logarithmique mesurée en
+// jeu : 0,16 à 0,17 au-dessus de la campagne et d'Aix), puis (EXPOSURE_REF / moyenne)^EXPOSURE_SLOPE : une scène 5 fois
+// plus sombre (coucher de soleil, 0,033) n'est relevée que de 38 % (×2,5), pas ramenée au plein jour (×9, borné à ×3,6 :
+// sol éclairé en orange relevé au niveau de midi, voile jaune olive) ; borné de 1 à 3,6 (nuit, cabine sombre).
+// Clé 0,3 (avant : 0,15, avec le pied du tone mapping Neutral : zénith bleu nuit, sol terne)
+const EXPOSURE_DAY = '1.8', EXPOSURE_REF = '0.165', EXPOSURE_SLOPE = '0.2', EXPOSURE_MIN = '1.0', EXPOSURE_MAX = '3.6';
 // Lumière d'ambiance uniforme (HemisphereLight) aux niveaux léger et complet : le ciel de l'IBL éclaire les matériaux
 // PBR ; l'ambiance garde ce qu'il faut aux matériaux sans IBL (arbres, maisons : Lambert, Phong)
-const HEMI_SCALE = 0.55;
+const HEMI_SCALE = 0.3;
 
 // Ciel pré-calculé : simple lecture dans la cubemap (le shader atmosphérique est coûteux par pixel)
 const SkyDomeShader = {
@@ -487,10 +491,17 @@ class Graphics {
         return this.clouds3d.enabled;
     }
 
+    // Lumière du ciel (éclairage hémisphérique) selon la hauteur du soleil, ciel physique seulement : 1 de jour, 0,3 au
+    // coucher (soleil à 4°), 0,08 de nuit ; même loi que la lumière du ciel des nuages (cloudLight)
+    skyLightFactor() {
+        return this.physicalSky ? MathUtils.clamp(this.sunDirection.y * 2.5 + 0.12, 0.08, 1) : 1;
+    }
+
     // Lumières des nuages (volumiques et bouffées éclairées) : soleil reçu, ciel au-dessus, sol en dessous (unités de la scène)
     cloudLight() {
         const sun = this.sunLight, hemi = this.hemiLight;
-        const ambient = hemi ? hemi.intensity / this.hemiScale : 1;
+        // (lumière du ciel ramenée à celle de midi : la baisse au coucher est comptée plus bas, day)
+        const ambient = hemi ? hemi.intensity / (this.hemiScale * this.skyLightFactor()) : 1;
         this._cloudSun.set(sun.color.r, sun.color.g, sun.color.b).multiplyScalar(sun.visible && this.sunDirection.y > -0.05 ? sun.intensity : 0);
         const sky = this.scene.background?.isColor ? this.scene.background : _white;
         const skyColor = this.physicalSky ? _tmpColor.setRGB(0.55, 0.7, 1.0) : _tmpColor.copy(sky).lerp(_white, 0.3);
@@ -654,7 +665,8 @@ class Graphics {
         this.sunStrength = sunStrength;
         // Aérosols : turbidité de la météo (1,8 : jour ; 3 : journée chaude) ; éclairement hors atmosphère tel que le
         // soleil à 40° donne au sol l'intensité de la météo
-        const turbidity = atmosphere?.turbidity ?? 1;
+        // (atmosphere.mie : aérosols du ciel physique, séparés de la turbidité du ciel de three.js, Sky.js)
+        const turbidity = atmosphere?.mie ?? atmosphere?.turbidity ?? 1;
         const ref = sunTransmittance(0, 40, turbidity);
         this._sunRef = 0.2126 * ref[0] + 0.7152 * ref[1] + 0.0722 * ref[2];
         this.atmosphere.setSun(this.sunDirection, turbidity, sunStrength / this._sunRef);

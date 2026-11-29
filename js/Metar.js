@@ -203,6 +203,9 @@ function metarToWeather(parsed, base, options = {}) {
         delete weather.overcast;
     }
     // Visibilité : brouillard de la scène resserré sous 8 km
+    // Visibilité météo (perspective aérienne, jeu) : celle du bulletin ; « 10 km ou plus » (9999, CAVOK) : celle de la
+    // base (jour : 18 km) ; sans visibilité lue : celle de la base
+    if (parsed.visibility !== null) weather.visibility = parsed.visibility >= MAX_VIS ? Math.max(base.visibility ?? MAX_VIS, MAX_VIS) : parsed.visibility;
     if (parsed.visibility !== null && parsed.visibility < 8000) {
         weather.fogFar = Math.min(base.fogFar, Math.max(150, parsed.visibility * 0.25));
         weather.fogNear = weather.fogFar / 6;

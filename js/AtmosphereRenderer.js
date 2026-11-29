@@ -50,7 +50,8 @@ const SKY_ALTITUDE_STEP = 2;        // table du ciel redessinée quand la camér
 //  0 : mode (0 coupé, 1 léger par sommet, 2 complet par pixel), extinction de la brume au sol (1/m), sa hauteur d'échelle
 //      (m), part de la couleur du brouillard de la météo (nuages, ciel couvert, nuit : 1) ;
 //  1 : échelle du ciel (éclairement du soleil hors atmosphère, unités de la scène), diffusion de Rayleigh au sol (1/m, R V B) ;
-//  2 : direction du soleil
+//  2 : direction du soleil ;
+//  3 : éclairement du soleil reçu à l'altitude de la caméra (unités de la scène, R V B : lumière que diffuse la brume)
 export const ATMO_UNIFORMS = {
     uAtmo: { value: new Matrix4().set(0, 1, 0, 0, 0, EARTH.rayleigh[0], 1, 0, HAZE_HEIGHT, EARTH.rayleigh[1], 0, 0, 1, EARTH.rayleigh[2], 0, 0) },
     uAtmoSky: { value: null },
@@ -64,6 +65,7 @@ export const ATMO_GLSL = /* glsl */`
     #define uAtmoHaze vec4(uAtmo[0].yzw, uAtmo[1].x)
     #define uAtmoRayleigh uAtmo[1].yzw
     #define uAtmoSun uAtmo[2].xyz
+    #define uAtmoSunE uAtmo[3].xyz
 `;
 // Direction du soleil et échelle du ciel (lues par Lighting.js)
 export const atmoSun = (out) => out.set(A[8], A[9], A[10]);
@@ -147,8 +149,20 @@ const AERIAL_GLSL = /* glsl */`
         T = exp(-(ray + vec3(haze)));
         float edge = smoothstep(far * 0.77, far * 0.97, dist);
         T *= 1.0 - edge;
-        vec3 colorInf = mix(atmoHorizon(d / dist), fogCol, uAtmoHaze.z);
-        L = (1.0 - T) * colorInf;
+        vec3 horizon = atmoHorizon(d / dist);
+        vec3 colorInf = mix(horizon, fogCol, uAtmoHaze.z);
+        // Lumière diffusée : air (Rayleigh) à la couleur du ciel de l'horizon ; brume (aérosols, albédo 0,9) à sa propre
+        // lumière : soleil reçu × fonction de phase (Henyey-Greenstein, g = 0,75 : dorée vers le soleil, terne à l'opposé)
+        // + ciel (zénith, ×2 pour la diffusion multiple) + sol. Avant : couleur de l'horizon partout, même sur le relief
+        // proche (au coucher, ciel orangé 36° du soleil bien plus lumineux que le sol assombri : voile jaune olive)
+        vec3 Tray = exp(-ray);
+        float mu = dot(d / dist, uAtmoSun);
+        float phase = min(0.4375 / (12.566371 * pow(1.5625 - 1.5 * mu, 1.5)), 0.4);   // (plafond : halo doré, pas de voile qui couvre le relief)
+        vec3 zenith = texture2D(uAtmoSky, atmoSkyUV(vec3(0.0, 1.0, 0.0), uAtmoSun)).rgb * uAtmoHaze.w;
+        vec3 hazeLight = 0.9 * (uAtmoSunE * (phase + 0.012 * max(uAtmoSun.y, 0.0)) + zenith * 0.5);
+        hazeLight = mix(hazeLight, fogCol, uAtmoHaze.z);
+        L = (1.0 - Tray) * colorInf + Tray * (1.0 - exp(-haze)) * hazeLight;
+        L = mix(L, colorInf, edge);
     }
 `;
 
@@ -409,6 +423,10 @@ export class AtmosphereRenderer {
         renderer.autoClear = autoClear;
         // Disque du soleil : radiance du soleil (éclairement / angle solide du disque élargi), à travers l'air
         const t = this.sunColor(_sun);
+        // (soleil reçu à l'altitude de la caméra : lumière de la brume, atmoAerial)
+        A[12] = t.x * this.irradiance;
+        A[13] = t.y * this.irradiance;
+        A[14] = t.z * this.irradiance;
         const solidAngle = Math.PI * SUN_RADIUS ** 2;
         this.sunDisk.set(t.x, t.y, t.z).multiplyScalar(this.irradiance / solidAngle * 0.004);
         // (au plus ~30 : assez pour le halo, sans saturer le halo à demi-résolution en carré)

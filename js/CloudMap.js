@@ -15,7 +15,8 @@
 // Le jeu (jour blanc, visibilité) garde la densité de CloudField.js ; la carte couvre chaque cœur de nuage du jeu
 // (tests/cloud-map.test.js). Module pur.
 export const MAP_SIZE = 512;
-export const ALT_MIN = 150, ALT_RANGE = 1000, THICK_RANGE = 800;
+import { cloudBase, cloudThickness } from './CloudField.js';
+export const ALT_MIN = 150, ALT_RANGE = 1000, THICK_RANGE = 1600;
 export const COVER_SCALE = 1.4;
 const DILATE = 1.5;
 
@@ -30,7 +31,8 @@ export function rasterizeClouds(field, coverage, size = MAP_SIZE) {
     for (const c of field.clouds) {
         if (c.rank > coverage) continue;
         const rx = c.rx * COVER_SCALE, rz = c.rz * COVER_SCALE;
-        const base = c.y + c.ry * 0.4 - c.ry * 0.7, thickness = c.ry * 1.4;
+        // (épaisseur selon la couverture : CloudField.grow)
+        const base = cloudBase(c), thickness = cloudThickness(c, coverage);
         const ex = rx * DILATE, ez = rz * DILATE;
         const i0 = Math.floor((c.x - ex + field.radius) / texel), i1 = Math.ceil((c.x + ex + field.radius) / texel);
         const j0 = Math.floor((c.z - ez + field.radius) / texel), j1 = Math.ceil((c.z + ez + field.radius) / texel);
