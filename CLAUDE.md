@@ -88,6 +88,11 @@ boutons du menu ; `tests/e2e/server.js` sert `index.html` avec three et mqtt pri
   message au format). Testé par `tests/commit-msg.test.js`. `npm install` règle aussi `commit.template` = `.gitmessage` (VS Code pré-remplit le message au format) ; `.vscode/settings.json` limite la première ligne à 100 caractères et donne le format au bouton de génération du message. Avec `core.hooksPath`, git ne lit plus `.git/hooks` : un hook
   local s'ajoute dans `.githooks/`.
 - Ne pas committer `node_modules/`, `test-results/`, `playwright-report/`, `*.blend1` (voir `.gitignore`).
+- Aucun travail ne vit hors du dépôt (règle du 29/11/2026, après la perte de deux chantiers dans un dossier temporaire
+  vidé) : toute étape terminée, y compris par un agent ou une tâche de fond, est commitée sur une branche avant d'être
+  annoncée. Pas de copie de travail dans un dossier temporaire : un travail en parallèle se fait dans un `git worktree`
+  hors des dossiers temporaires (ex. `../ESME-SIMU-2-chantiers/<nom>`, branche `chantier/<nom>`), commité au fil de
+  l'eau ; les scripts de mesure à garder vont dans `tools/`.
 
 ## Numéro de version (obligatoire après chaque modification)
 
