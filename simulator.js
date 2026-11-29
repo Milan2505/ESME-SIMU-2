@@ -496,6 +496,7 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5)); // au-delà : tr
 // iPhone / iPad (mémoire comptée, voir Device.js) : MSAA 2x au plus, ombres en 1024 au plus, ciel en cubemap de 256 (3 Mo
 // au lieu de 12 : dégradé sans détail fin), même si un préréglage plus haut reste enregistré sur l'appareil
 const graphics = new Graphics(renderer, scene, camera, sunLight, memoryLimited() ? { maxSamples: 2, maxShadowSize: 1024, skyCubeSize: 256 } : {});
+graphics.hemiLight = hemiLight;
 // Téléphone : au plus ~0,9 million de pixels calculés par image en résolution automatique (2,1 millions ailleurs). Sur un
 // écran très dense (3 pixels physiques par pixel CSS), il en calculait autant qu'un ordinateur en Full HD : ~40 Mo de
 // tampons d'image en mémoire graphique, pour une image à peine plus fine sur un si petit écran
@@ -2188,7 +2189,7 @@ function setWeather(name) {
     scene.background = new THREE.Color(w.sky); // caché par le ciel atmosphérique s'il est actif
     graphics.setAtmosphere(w.atmosphere ?? null, w.moon, w.sun);
     hemiLight.color.set(w.sky).lerp(new THREE.Color(COLOR_LIGHT), 0.5);
-    hemiLight.intensity = w.hemi;
+    hemiLight.intensity = w.hemi * graphics.hemiScale;   // (éclairage léger et complet : le ciel de l'IBL fait le reste)
     sunLight.intensity = w.sun;
     sunLight.color.set(w.sunColor ?? COLOR_LIGHT);
     setDaylight(1 - 0.92 * w.night);   // lumière renvoyée sur l'avion et dans la cabine : presque rien la nuit
@@ -2612,7 +2613,7 @@ function updateFog() {
     scene.background.set(weather.sky).lerp(ABOVE_CLOUDS_SKY, above).lerp(flashColor, flash * 0.6);
     scene.fog.near = THREE.MathUtils.lerp(THREE.MathUtils.lerp(weather.fogNear * fogScale, 600 * reach, above), 0, density);
     scene.fog.far = THREE.MathUtils.lerp(THREE.MathUtils.lerp(weather.fogFar * fogScale, 2800 * reach, above), 30, density);
-    hemiLight.intensity = THREE.MathUtils.lerp(weather.hemi, ABOVE_CLOUDS_HEMI, above) + flash * 2.5;
+    hemiLight.intensity = (THREE.MathUtils.lerp(weather.hemi, ABOVE_CLOUDS_HEMI, above) + flash * 2.5) * graphics.hemiScale;
     sunLight.intensity = THREE.MathUtils.lerp(weather.sun, ABOVE_CLOUDS_SUN, above);
     // Atmosphère physique : couleur du soleil par la transmittance de l'air (orangé au coucher)
     if (!graphics.sunLightColor(_sunColor)) _sunColor.set(weather.sunColor ?? COLOR_LIGHT);
@@ -5691,6 +5692,16 @@ function updateAutoRudder() {
     const enabled = rudderPads ? autoRudderEnabled(autoRudderSetting, rudderPads.pads, (pad) => rudderPads.profiles.bindingsFor(pad)) : autoRudderSetting;
     for (const model of [planeModel, realisticModel]) model.assists.autoRudder = enabled;
 }
+// Intérieurs des cabines : le ciel de l'IBL n'y entre presque pas (pas d'occultation dans l'IBL : sans cela, sièges et
+// tableau de bord seraient éclairés comme dehors). Revu à chaque réglage et à chaque départ (modèles chargés à la demande)
+function dimInteriors() {
+    for (const root of [cockpit.group, jetCockpit.group, heliCockpit.group]) {
+        root?.traverse((o) => {
+            for (const m of Array.isArray(o.material) ? o.material : o.material ? [o.material] : []) if ('envMapIntensity' in m) m.envMapIntensity = INTERIOR_IBL;
+        });
+    }
+}
+const INTERIOR_IBL = 0.2;
 function applySettings(values) {
     watchNewShaders();
     fpsLimit = values.fps;
@@ -5700,6 +5711,8 @@ function applySettings(values) {
     graphics.setShadows(values.shadows);
     graphics.setBloom(values.bloom);
     graphics.setAtmosphereLevel(values.sky ?? 'complet');
+    graphics.setLightingLevel(values.lighting ?? 'complet');
+    dimInteriors();
     if (weather) updateFog();
     clouds.setDetail(values.clouds);
     cloudLayer.setEnabled(values.cloudLayer);
@@ -8052,6 +8065,8 @@ function drawFrame(time) {
     const drawRange = Math.max(scene.fog?.far ?? 3000, 2400) + 600;
     // (menu : aucune dalle construite dans l'image, elles le sont en arrière-plan ; voir Terrain.update)
     terrain.update( camera.position, drawRange, false, inMenu ? 0 : undefined );
+    // Ombre du relief lointain (éclairage complet, ombres actives, soleil levé ; voir Terrain.updateReliefShadow)
+    terrain.updateReliefShadow(camera.position, graphics.sunDirection, graphics.lightingLevel === 'complet' && renderer.shadowMap.enabled && graphics.sunDirection.y > 0.02);
     roads?.update(camera.position, drawRange);
     airport.update( delta, Math.min(1, wind.speed / 20), camera, wind.direction, pilotEyeWorld, drawRange + 1500 );
     airport.updateHangars( delta, aircraft.position );

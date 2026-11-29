@@ -9,6 +9,7 @@ import { PRESET_ORDER } from '../js/QualityAuto.js';
 // Effets du chantier : réglage et ordre de ses niveaux
 const EFFECTS = {
     sky: ['coupe', 'leger', 'complet'],
+    lighting: ['coupe', 'leger', 'complet'],
 };
 
 test('chaque préréglage règle chaque effet, avec un niveau proposé dans Paramètres', () => {

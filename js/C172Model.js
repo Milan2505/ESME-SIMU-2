@@ -66,6 +66,7 @@ const ambientMaterials = new Set();
 let daylight = 1;
 function ambient(material) {
     material.emissiveIntensity = daylight;
+    material.envMapIntensity = 0.2;   // (intérieur : le ciel de l'IBL n'y entre presque pas, voir dimInteriors dans simulator.js)
     ambientMaterials.add(material);
     return material;
 }

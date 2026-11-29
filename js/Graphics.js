@@ -1,6 +1,9 @@
 import {
     ACESFilmicToneMapping,
+    NeutralToneMapping,
     BackSide,
+    Color,
+    DepthTexture,
     CubeCamera,
     DirectionalLight,
     HalfFloatType,
@@ -25,6 +28,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { AtmosphereRenderer, SKY_DOME_SHADER, shareAtmosphere } from './AtmosphereRenderer.js';
 import { sunTransmittance } from './SkyAtmosphere.js';
+import { SkyEnvironment, AutoExposurePass, AOPass } from './Lighting.js';
 
 // Pixel aberrant de la scène (rendu HDR en demi-flottants) : un reflet extrême peut dépasser leur limite (infini), un
 // calcul dégénéré donner NaN. Le flou du halo l'étalait sur une grande zone, que la passe finale rendait noire : éclairs
@@ -116,6 +120,11 @@ class FinalPass extends OutputPass {
     constructor(bloomTexture) {
         super();
         Object.assign(this.uniforms, {
+            tAO: { value: null },
+            uAO: { value: 0 },              // force de l'occlusion ambiante (0 : coupée)
+            uAOTexel: { value: new Vector2(1, 1) },
+            tExposure: { value: null },
+            uAutoExposure: { value: 0 },    // 0 : exposition fixe ; 1 : automatique (luminance adaptée, voir Lighting.js)
             tBloom: { value: bloomTexture },
             uBloom: { value: 1 },          // 0 : halo désactivé
             uVignette: { value: 0.35 },    // assombrissement des bords
@@ -124,6 +133,11 @@ class FinalPass extends OutputPass {
         });
         this.material.fragmentShader = this.material.fragmentShader
             .replace('uniform sampler2D tDiffuse;', /* glsl */`uniform sampler2D tDiffuse;
+                uniform sampler2D tAO;
+                uniform float uAO;
+                uniform vec2 uAOTexel;
+                uniform sampler2D tExposure;
+                uniform float uAutoExposure;
                 uniform sampler2D tBloom;
                 uniform float uBloom;
                 uniform float uVignette;
@@ -131,6 +145,29 @@ class FinalPass extends OutputPass {
                 uniform float uAlarm;`)
             .replace('gl_FragColor = texture2D( tDiffuse, vUv );', /* glsl */`gl_FragColor = texture2D( tDiffuse, vUv );
                 gl_FragColor.rgb = ${sanitize('gl_FragColor.rgb')};
+                // Occlusion ambiante (demi-résolution) : 5 lectures pondérées par l'écart de profondeur (bords nets)
+                if (uAO > 0.0) {
+                    vec2 c = texture2D( tAO, vUv ).rg;
+                    float sum = c.r, weight = 1.0;
+                    vec2 offsets[4];
+                    offsets[0] = vec2(uAOTexel.x, 0.0); offsets[1] = vec2(-uAOTexel.x, 0.0);
+                    offsets[2] = vec2(0.0, uAOTexel.y); offsets[3] = vec2(0.0, -uAOTexel.y);
+                    for (int i = 0; i < 4; i++) {
+                        vec2 s = texture2D( tAO, vUv + offsets[i] * 1.5 ).rg;
+                        float w = 1.0 / (1.0 + abs(s.g - c.g) * 4000.0);
+                        sum += s.r * w;
+                        weight += w;
+                    }
+                    float ao = sum / weight;
+                    // (pixels très lumineux, au soleil : moins d'occlusion, elle n'assombrit que la lumière ambiante)
+                    float bright = smoothstep(0.35, 1.2, dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722)));
+                    gl_FragColor.rgb *= mix(1.0, ao, uAO * (1.0 - 0.6 * bright));
+                }
+                // Exposition automatique : clé / luminance moyenne adaptée, bornée (cabine sombre, coucher de soleil)
+                if (uAutoExposure > 0.0) {
+                    float adapted = exp(texture2D( tExposure, vec2(0.5) ).r);
+                    gl_FragColor.rgb *= clamp(${EXPOSURE_KEY} / max(adapted, 1e-4), ${EXPOSURE_MIN}, ${EXPOSURE_MAX});
+                }
                 if (uBloom > 0.0) {
                     vec3 bloom = texture2D( tBloom, vUv ).rgb;
                     gl_FragColor.rgb += ${sanitize('bloom')};
@@ -143,6 +180,13 @@ class FinalPass extends OutputPass {
                 gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.8, 0.05, 0.05) * max(luma, 0.4), uAlarm * edge);`);
     }
 }
+
+// Exposition automatique (éclairage léger et complet) : luminance moyenne visée (scène de jour au soleil : ~0,15 en
+// moyenne logarithmique, facteur 1), facteur borné de 0,6 (soleil couchant de face, éblouissement) à 2,2 (cabine, nuit)
+const EXPOSURE_KEY = '0.15', EXPOSURE_MIN = '0.6', EXPOSURE_MAX = '2.2';
+// Lumière d'ambiance uniforme (HemisphereLight) aux niveaux léger et complet : le ciel de l'IBL éclaire les matériaux
+// PBR ; l'ambiance garde ce qu'il faut aux matériaux sans IBL (arbres, maisons : Lambert, Phong)
+const HEMI_SCALE = 0.55;
 
 // Ciel pré-calculé : simple lecture dans la cubemap (le shader atmosphérique est coûteux par pixel)
 const SkyDomeShader = {
@@ -171,6 +215,7 @@ const _shadowRight = new Vector3();
 const _shadowUp = new Vector3();
 const _shadowCenter = new Vector3();
 const _sunT = new Vector3();
+const _white = new Color(1, 1, 1), _tmpColor = new Color();
 
 // Ombres du soleil sur deux cartes : une large pour le décor, une fine qui suit l'avion (avec une seule carte de 240 m,
 // un texel faisait ~12 cm : ombre de l'avion et ombres de la cabine en escalier). Demi-côtés des zones (m) :
@@ -321,6 +366,11 @@ class Graphics {
         this.composer.renderTarget2.samples = 0;
         if (!this.halfFloat) this.composer.renderTarget2.texture.type = UnsignedByteType;
         this.composer.addPass(new RenderPass(scene, camera));
+        // Occlusion ambiante (éclairage complet) : lit la profondeur de la scène (DepthTexture de la cible, attachée
+        // seulement à ce niveau, voir setLightingLevel)
+        this.ao = new AOPass(camera);
+        this.composer.addPass(this.ao);
+        this._depthTexture = new DepthTexture(1, 1);
         // Seuil 2 : seuls les feux, éclairs et explosions dépassent (de jour, ciel et nuages montent à ~1,8 avant tone
         // mapping ; à 0,92, tout le ciel « bavait » et voilait l'image d'un blanc laiteux, surtout en altitude)
         this.bloom = new BloomPass(new Vector2(256, 256), 0.25, 0.4, 2.0);
@@ -331,8 +381,21 @@ class Graphics {
             for (const rt of [this.bloom.renderTargetBright, ...this.bloom.renderTargetsHorizontal, ...this.bloom.renderTargetsVertical]) rt.texture.type = UnsignedByteType;
         }
         this.composer.addPass(this.bloom);
+        // Exposition automatique (éclairage léger et complet, seulement avec les demi-flottants : log de la luminance)
+        this.exposure = new AutoExposurePass();
+        this.composer.addPass(this.exposure);
         this.final = new FinalPass(this.bloom.texture);
+        this.final.uniforms.tAO.value = this.ao.texture;
         this.composer.addPass(this.final);
+
+        // Lumière du ciel sur les matériaux (IBL, voir Lighting.js) : scene.environment aux niveaux léger et complet
+        this.environment = new SkyEnvironment(renderer, { halfFloat: this.halfFloat });
+        this.lightingLevel = 'coupe';
+        this.hemiScale = 1;
+        this.hemiLight = null;          // (simulator.js : lumière d'ambiance, pour le sol de l'IBL)
+        this._envTop = new Color();
+        this._envHorizon = new Color();
+        this._envGround = new Color();
 
         this.maxPixelRatio = renderer.getPixelRatio();
         this._cssSize = { width: 1, height: 1 };
@@ -358,6 +421,53 @@ class Graphics {
         if (target.samples === samples) return;
         target.samples = samples;
         target.dispose(); // recréée à la prochaine image avec le nouvel échantillonnage
+    }
+
+    // Niveau de l'éclairage (réglage « Éclairage ») : 'coupe', 'leger' ou 'complet' (Lighting.js)
+    setLightingLevel(level) {
+        if (!['coupe', 'leger', 'complet'].includes(level)) level = 'coupe';
+        this.lightingLevel = level;
+        this.environment.setLevel(level);
+        const ao = level === 'complet';
+        this.ao.enabled = ao;
+        this.final.uniforms.uAO.value = ao ? 0.75 : 0;
+        const target = this.composer.renderTarget1;
+        if (Boolean(target.depthTexture) !== ao) {
+            target.depthTexture = ao ? this._depthTexture : null;
+            target.dispose();   // (recréée à la prochaine image)
+        }
+        this.ao.depthTexture = ao ? this._depthTexture : null;
+        const auto = level !== 'coupe' && this.halfFloat;
+        this.exposure.enabled = auto;
+        this.final.uniforms.uAutoExposure.value = auto ? 1 : 0;
+        if (auto) this.exposure.reset();
+        // Tone mapping : « Neutral » de Khronos (PBR Neutral) aux niveaux léger et complet, avec l'exposition automatique :
+        // couleurs des matériaux gardées jusqu'aux hautes lumières (essai d'AgX : image laiteuse et désaturée) ; ACES
+        // d'origine au niveau coupé
+        this.renderer.toneMapping = level === 'coupe' ? ACESFilmicToneMapping : NeutralToneMapping;
+        this.renderer.toneMappingExposure = level === 'coupe' ? 0.75 : 1;
+        this.final.uniforms.uSaturation.value = level === 'coupe' ? 1.1 : 1.05;
+        this.hemiScale = level === 'coupe' ? 1 : HEMI_SCALE;
+        if (level === 'coupe') this.scene.environment = null;
+    }
+
+    // Changement brusque de lumière (vue cabine / extérieure, départ) : exposition reprise d'un coup
+    resetExposure() {
+        this.exposure.reset();
+    }
+
+    // Ciel de l'IBL : atmosphère physique, sinon dégradé du ciel et du brouillard de la météo ; sol éclairé par le soleil et
+    // l'ambiance (albédo 0,2 un peu vert). Unités de la scène : une radiance L éclaire comme une ambiance d'intensité pi L
+    _updateEnvironment() {
+        const hemi = this.hemiLight, sun = this.sunLight;
+        const ambient = hemi ? hemi.intensity / this.hemiScale : 1;
+        const sky = this.scene.background?.isColor ? this.scene.background : _white;
+        this._envTop.copy(sky).multiplyScalar(ambient / Math.PI);
+        this._envHorizon.copy(this.scene.fog?.color ?? sky).multiplyScalar(ambient / Math.PI);
+        const direct = sun.visible ? sun.intensity * Math.max(0, this.sunDirection.y) : 0;
+        this._envGround.setRGB(0.2, 0.22, 0.16).multiplyScalar((direct + ambient * 0.5) / Math.PI);
+        if (sun.visible) this._envGround.multiply(sun.color).lerp(_tmpColor.setRGB(0.2, 0.22, 0.16).multiplyScalar((direct + ambient * 0.5) / Math.PI), 0.5);
+        this.environment.set({ physical: this.physicalSky, top: this._envTop, horizon: this._envHorizon, ground: this._envGround });
     }
 
     setBloom(enabled) {
@@ -503,6 +613,7 @@ class Graphics {
     // restait noir jusqu'au prochain changement de météo
     redrawSky() {
         this.atmosphere.invalidate();
+        this.environment?.invalidate();
         if (this.skyDome.visible) this.skyCamera.update(this.renderer, this.skyScene);
     }
 
@@ -568,6 +679,13 @@ class Graphics {
     }
 
     render() {
+        if (this.lightingLevel !== 'coupe') {
+            this._updateEnvironment();
+            this.scene.environment = this.environment.update();
+            this.final.uniforms.tExposure.value = this.exposure.texture;
+            const target = this.ao.target;
+            this.final.uniforms.uAOTexel.value.set(1 / target.width, 1 / target.height);
+        }
         this.composer.render();
     }
 
@@ -593,6 +711,8 @@ class Graphics {
             this.final.fsQuad.render = draw;
         }
         jobs.push([this.final.material, this.final.renderToScreen ? null : this.composer.writeBuffer]);
+        if (this.ao.enabled) jobs.push([this.ao.quad.material, this.ao.target]);
+        if (this.exposure.enabled) jobs.push([this.exposure.lumQuad.material, this.exposure.lum], [this.exposure.adaptQuad.material, this.exposure.adapted[0]]);
         try {
             for (const [material, target] of jobs) {
                 quad.material = material;

@@ -29,6 +29,8 @@ const OPTIONS = {
                   choices: [['realiste', 'Réaliste'], ['classique', 'Anciens assets']] },
     sky:        { label: 'Ciel et atmosphère', hint: 'Diffusion de la lumière dans l’air : ciel, soleil, brume, lointains bleutés, coucher de soleil. Léger : calcul simplifié (téléphones) ; Simple : ciel et brume d’origine',
                   choices: [['coupe', 'Simple'], ['leger', 'Léger'], ['complet', 'Complet']] },
+    lighting:   { label: 'Éclairage', hint: 'Lumière du ciel sur les surfaces et reflets (IBL), exposition automatique ; Complet : occlusion ambiante et ombre du relief au loin. Simple : éclairage d’origine',
+                  choices: [['coupe', 'Simple'], ['leger', 'Léger'], ['complet', 'Complet']] },
     bloom:      { label: 'Halo lumineux', hint: 'Lueur autour des feux, éclairs, explosion',
                   choices: [[false, 'Désactivé'], [true, 'Activé']] },
     perf:       { label: 'Afficher la fluidité', hint: 'Images par seconde et résolution, en haut à gauche de l\'écran (touche P)',
@@ -70,11 +72,11 @@ const FLIGHT_DEFAULTS = { flightModel: 'realiste', controlRamp: 0.5, atmosphere:
 const PRESETS = {
     // Très bas : pour les téléphones qui ferment la page (mémoire dépassée) : décor d'origine (pas de forêts ni de villages
     // générés, le plus gros poste de mémoire du décor), pas de nuages
-    tresbas: { label: 'Très bas', fps: 30, resolution: 'auto', antialias: 0, shadows: 0, clouds: 0, cloudLayer: false, terrain: 128, visibility: 3000, decor: 0.25, decorStyle: 'classique', bloom: false, sky: 'coupe' },
-    bas:   { label: 'Bas',   fps: 30, resolution: 'auto', antialias: 0, shadows: 0,    clouds: 0.5, cloudLayer: false, terrain: 128, visibility: 3000, decor: 0.25, decorStyle: 'realiste', bloom: false, sky: 'leger' },
-    moyen: { label: 'Moyen', fps: 60, resolution: 'auto', antialias: 2, shadows: 1024, clouds: 0.5, cloudLayer: true,  terrain: 256, visibility: 6000, decor: 0.5,  decorStyle: 'realiste', bloom: true, sky: 'complet' },
-    haut:  { label: 'Haut',  fps: 60, resolution: 'auto', antialias: 4, shadows: 2048, clouds: 1,   cloudLayer: true,  terrain: 384, visibility: 6000, decor: 1,    decorStyle: 'realiste', bloom: true, sky: 'complet' },
-    ultra: { label: 'Ultra', fps: 0,  resolution: 'auto', antialias: 4, shadows: 4096, clouds: 1,   cloudLayer: true,  terrain: 512, visibility: 6000, decor: 1,    decorStyle: 'realiste', bloom: true, sky: 'complet' },
+    tresbas: { label: 'Très bas', fps: 30, resolution: 'auto', antialias: 0, shadows: 0, clouds: 0, cloudLayer: false, terrain: 128, visibility: 3000, decor: 0.25, decorStyle: 'classique', bloom: false, sky: 'coupe', lighting: 'coupe' },
+    bas:   { label: 'Bas',   fps: 30, resolution: 'auto', antialias: 0, shadows: 0,    clouds: 0.5, cloudLayer: false, terrain: 128, visibility: 3000, decor: 0.25, decorStyle: 'realiste', bloom: false, sky: 'leger', lighting: 'leger' },
+    moyen: { label: 'Moyen', fps: 60, resolution: 'auto', antialias: 2, shadows: 1024, clouds: 0.5, cloudLayer: true,  terrain: 256, visibility: 6000, decor: 0.5,  decorStyle: 'realiste', bloom: true, sky: 'complet', lighting: 'complet' },
+    haut:  { label: 'Haut',  fps: 60, resolution: 'auto', antialias: 4, shadows: 2048, clouds: 1,   cloudLayer: true,  terrain: 384, visibility: 6000, decor: 1,    decorStyle: 'realiste', bloom: true, sky: 'complet', lighting: 'complet' },
+    ultra: { label: 'Ultra', fps: 0,  resolution: 'auto', antialias: 4, shadows: 4096, clouds: 1,   cloudLayer: true,  terrain: 512, visibility: 6000, decor: 1,    decorStyle: 'realiste', bloom: true, sky: 'complet', lighting: 'complet' },
 };
 const DEFAULT_PRESET = 'haut';
 const CUSTOM = 'perso';

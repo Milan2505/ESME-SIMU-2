@@ -81,3 +81,45 @@ Les uniformes de l'atmosphère sont regroupés en deux (une matrice et la table 
 appel de dessin. Reste un surcoût processeur d'environ 0,5 ms par image avec 2 000 appels (bruit de mesure : ±5 %) ; le
 levier est le nombre d'appels (avions distants fusionnés, effet 5). Saccades de « Provence, cabine » sur Intel (images de
 ~65 ms dont ~60 ms de JS du jeu) : déjà là avant le chantier, traitées à part.
+
+## Effet 2 : éclairage
+
+`js/Lighting.js` (IBL du ciel, exposition automatique, occlusion ambiante), `Graphics.js`, `Terrain.js` (ombre du relief).
+
+- **IBL du ciel** (`SkyEnvironment`) : le ciel de l'atmosphère physique (ou le dégradé de la météo), et le sol éclairé
+  au-dessous, rendus dans une cubemap filtrée par PMREM (`scene.environment`) : lumière diffuse et reflets du ciel sur les
+  matériaux PBR. Recalculée seulement quand le soleil, la météo ou le ciel changent (jamais à chaque image : 0 recalcul en
+  5 s de vol relevé). Lumière d'ambiance uniforme réduite à 55 % (arbres et maisons, sans IBL) ; intérieurs des cabines à
+  20 % du ciel (pas d'occultation dans l'IBL).
+- **Ombres en cascade** : les deux cartes d'ombres existantes (avion, décor) et une troisième « cascade » pour le relief
+  lointain : carte de hauteurs de 128 × 128 points sur 16 km autour de la caméra (remplie par tranches, refaite tous les
+  3 km), marche vers le soleil dans le shader du sol jusqu'à ~8 km (vallées à l'ombre des crêtes au soleil bas), sans
+  appel de dessin en plus.
+- **Occlusion ambiante** à demi-résolution (profondeur de la scène, 8 échantillons, flou qui respecte les bords).
+- **Exposition automatique** entièrement sur la carte graphique (luminance moyenne logarithmique, adaptation ~0,8 s,
+  facteur borné de 0,6 à 2,2) ; **tone mapping** « Neutral » de Khronos (AgX essayé : image laiteuse).
+
+| Niveau | IBL | Occlusion | Ombre du relief | Exposition | Préréglages |
+|---|---|---|---|---|---|
+| Coupé | non (ambiance uniforme) | non | non | fixe, ACES | Très bas |
+| Léger | cubemap 32 px | non | non | automatique, Neutral | Bas |
+| Complet | cubemap 128 px | demi-résolution | oui | automatique, Neutral | Moyen, Haut, Ultra |
+
+Coût mesuré (Provence, vue extérieure, sans avions distants, 15 s) :
+
+| | Coupé | Léger | Complet |
+|---|---|---|---|
+| Ultra · RTX : GPU ms / i/s | 1,76 / 215,0 | 1,92 / 199,6 | 1,90 / 201,1 |
+| Moyen · Intel : GPU ms / i/s | 4,08 / 116,8 | 4,39 / 108,8 | 4,92 / 97,1 |
+
+Sur la puce Intel, le processeur et la carte graphique partagent leur budget de puissance : plus de travail graphique
+abaisse aussi la fréquence du processeur (JS de 8,3 à 10,0 ms par image au niveau complet).
+
+Banc après l'effet 2 (10 avions distants) :
+
+| Scénario | Ultra · RTX : i/s (1 % low) | JS / GPU ms | Moyen · Intel : i/s (1 % low) | JS / GPU ms |
+|---|---|---|---|---|
+| Campagne, vue extérieure | 91,8 (66,7) | 10,46 / 4,44 | 81,9 (55,4) | 11,73 / 4,89 |
+| Provence, vue extérieure | 95,4 (67,3) | 10,23 / 3,96 | 76,8 (29,8) | 12,72 / 5,78 |
+| Campagne, cabine | 94,0 (66,3) | 10,41 / 4,16 | 74,1 (25,0) | 13,26 / 6,15 |
+| Provence, cabine | 104,1 (71,0) | 9,39 / 3,63 | 70,3 (10,8) | 13,97 / 6,76 |

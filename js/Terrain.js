@@ -1,7 +1,10 @@
 import {
     BufferAttribute,
     BufferGeometry,
+    ClampToEdgeWrapping,
     DataTexture,
+    DataUtils,
+    HalfFloatType,
     LinearFilter,
     RedFormat,
     Group,
@@ -10,7 +13,8 @@ import {
     RepeatWrapping,
     SRGBColorSpace,
     Sphere,
-    Vector3
+    Vector3,
+    Vector4
 } from 'three';
 import { ImprovedNoise } from 'three/addons/math/ImprovedNoise.js';
 import { loadTexture } from './Loading.js';
@@ -58,6 +62,35 @@ function softMin(a, b, k) {
 }
 
 // Relief procédural : plaine au centre, collines autour, montagnes au loin ; vallées dégagées autour des pistes
+
+// Ombre du relief lointain (chantier « rendu réaliste », effet 2 : troisième cascade, au-delà des deux cartes d'ombres) :
+// carte de hauteurs autour de la caméra, marche vers le soleil par pas croissants (40 m à ~5 km). Ombre douce (pénombre
+// d'environ 2°), appliquée à la lumière du soleil du sol par getShadow (redéfinie pour le seul matériau du sol : sans
+// carte d'ombres active, pas d'ombre du relief non plus)
+const RELIEF_N = 128, RELIEF_SIZE = 16000, RELIEF_MOVE = 3000, RELIEF_ROWS = 4;
+const RELIEF_FUNCS_GLSL = /* glsl */`
+    float reliefHeight(vec2 xz) {
+        vec2 uv = (xz - uReliefBox.xy) / uReliefBox.z;
+        if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return -1e4;
+        return texture2D(tReliefShadow, uv).r;
+    }
+    float reliefSun(vec3 p) {
+        if (uReliefBox.w < 0.5 || uReliefSun.y <= 0.0) return 1.0;
+        float shade = 1.0, t = 40.0;
+        for (int i = 0; i < 14; i++) {
+            vec3 q = p + uReliefSun * t;
+            float h = reliefHeight(q.xz);
+            shade = min(shade, clamp((q.y - h + t * 0.01) / (t * 0.04), 0.0, 1.0));
+            t *= 1.45;
+        }
+        return shade;
+    }
+`;
+const RELIEF_APPLY_GLSL = /* glsl */`
+    float reliefSunFactor = reliefSun(vTerrainPos);
+    #define getShadow(m, s, i, b, r, c) (reliefSunFactor * getShadow(m, s, i, b, r, c))
+`;
+
 class Terrain {
     constructor(renderer, {
         size = 26000,         // côté du terrain (m) : deux aérodromes et leurs vallées, et assez de marge autour pour
@@ -118,6 +151,12 @@ class Terrain {
         this._farmMask = { value: Terrain._maskTexture(new Uint8Array(1), 1) };
         this.material = this._createMaterial(renderer, { snowHeight, tile, grassTint, cover: this.realMode });
         // Groupe des dalles (scene.add(terrain.mesh) ; receiveShadow transmis aux dalles)
+        // Ombre du relief lointain (voir updateReliefShadow) : texture des hauteurs, boîte (x0, z0, côté, active), soleil
+        const reliefTexture = new DataTexture(new Uint16Array(RELIEF_N * RELIEF_N), RELIEF_N, RELIEF_N, RedFormat, HalfFloatType);
+        reliefTexture.minFilter = reliefTexture.magFilter = LinearFilter;
+        reliefTexture.wrapS = reliefTexture.wrapT = ClampToEdgeWrapping;
+        this._reliefShadow = { texture: { value: reliefTexture }, box: { value: new Vector4(0, 0, 1, 0) }, sun: { value: new Vector3(0, 1, 0) },
+            center: new Vector3(), job: null };
         this.mesh = new Group();
         this.mesh.name = 'terrain';
         // (mer : aucune dalle de sol, tout est sous l'eau)
@@ -211,6 +250,39 @@ class Terrain {
     // all : tout reconstruire sans limite (au départ, changement de réglage) ; perFrame : dalles construites au plus dans
     // cette image. Menu principal : aucune (0), elles le sont en arrière-plan, une par tranche (_buildInBackground) ; avant,
     // trois d'un coup dans l'image pendant le survol (~12 ms chacune : images de 50 à 60 ms, relevé du 29/11/2026)
+    // Ombre du relief lointain (éclairage complet, ombres actives) : carte de hauteurs de RELIEF_N × RELIEF_N points sur
+    // RELIEF_SIZE m autour de la caméra, remplie par tranches de RELIEF_ROWS rangées par image (heightAt), refaite quand la
+    // caméra s'éloigne de plus de RELIEF_MOVE m du centre ; le shader du sol y cherche, vers le soleil, une crête plus
+    // haute que lui (montagnes : ombre sur les vallées au soleil bas, jusqu'à ~8 km)
+    updateReliefShadow(viewer, sunDirection, enabled) {
+        const r = this._reliefShadow;
+        r.sun.value.copy(sunDirection);
+        if (!enabled) {
+            r.box.value.w = 0;
+            r.job = null;
+            return;
+        }
+        if (!r.job && (r.box.value.w === 0 || Math.hypot(viewer.x - r.center.x, viewer.z - r.center.z) > RELIEF_MOVE)) {
+            const x0 = Math.round(viewer.x / 100) * 100 - RELIEF_SIZE / 2, z0 = Math.round(viewer.z / 100) * 100 - RELIEF_SIZE / 2;
+            r.job = { x0, z0, row: 0, data: new Uint16Array(RELIEF_N * RELIEF_N) };
+        }
+        const job = r.job;
+        if (!job) return;
+        const step = RELIEF_SIZE / (RELIEF_N - 1);
+        for (let n = 0; n < RELIEF_ROWS && job.row < RELIEF_N; n++, job.row++) {
+            for (let i = 0; i < RELIEF_N; i++) {
+                job.data[job.row * RELIEF_N + i] = DataUtils.toHalfFloat(this.heightAt(job.x0 + i * step, job.z0 + job.row * step));
+            }
+        }
+        if (job.row < RELIEF_N) return;
+        // Carte complète : échangée d'un coup avec la précédente
+        r.texture.value.image.data = job.data;
+        r.texture.value.needsUpdate = true;
+        r.box.value.set(job.x0, job.z0, RELIEF_SIZE, 1);
+        r.center.set(job.x0 + RELIEF_SIZE / 2, 0, job.z0 + RELIEF_SIZE / 2);
+        r.job = null;
+    }
+
     update(viewer, range = this._range, all = false, perFrame = BUILD_PER_FRAME) {
         // Rien à revoir tant que la caméra n'a pas bougé de 50 m (et que tout est construit)
         if (!all && !this._pending && this._viewer.distanceToSquared(viewer) < 2500 && Math.abs(range - this._range) < 50) return;
@@ -766,6 +838,9 @@ class Terrain {
         // Mélange herbe / roche / neige selon la pente et l'altitude
         material.onBeforeCompile = (shader) => {
             Object.assign(shader.uniforms, {
+                tReliefShadow: this._reliefShadow.texture,
+                uReliefBox: this._reliefShadow.box,
+                uReliefSun: this._reliefShadow.sun,
                 tGrass: { value: textures.grass },
                 tRock: { value: textures.rock },
                 tSnow: { value: textures.snow },
@@ -802,7 +877,14 @@ class Terrain {
                     vTerrainNormal = normalize(mat3(modelMatrix) * normal);`);
 
             shader.fragmentShader = shader.fragmentShader
+                .replace('#include <lights_pars_begin>', `#include <lights_pars_begin>
+                    ${RELIEF_FUNCS_GLSL}`)
+                .replace('#include <lights_fragment_begin>', `${RELIEF_APPLY_GLSL}
+                    #include <lights_fragment_begin>`)
                 .replace('#include <common>', `#include <common>
+                    uniform sampler2D tReliefShadow;
+                    uniform vec4 uReliefBox;
+                    uniform vec3 uReliefSun;
                     uniform sampler2D tGrass;
                     uniform sampler2D tRock;
                     uniform sampler2D tSnow;
