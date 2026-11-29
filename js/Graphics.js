@@ -11,6 +11,7 @@ import {
     ShaderChunk,
     ShaderMaterial,
     SphereGeometry,
+    UnsignedByteType,
     Vector2,
     Vector3,
     WebGLCubeRenderTarget,
@@ -254,8 +255,20 @@ const HIGH_FPS = 0.9;           // au-dessus de 90 % pendant plusieurs secondes 
 
 // Ciel atmosphérique, ombres portées et post-traitement
 class Graphics {
-    constructor(renderer, scene, camera, sunLight) {
+    // options (appareils à mémoire comptée, voir memoryLimited dans Device.js) : maxSamples (MSAA au plus), maxShadowSize
+    // (carte d'ombres au plus), skyCubeSize (côté de la cubemap du ciel). Sans options : comme avant, partout
+    constructor(renderer, scene, camera, sunLight, { maxSamples = 4, maxShadowSize = Infinity, skyCubeSize = SKY_CUBE_SIZE } = {}) {
         Object.assign(this, { renderer, scene, camera, sunLight });
+        // Capacités réelles de la carte graphique : MSAA plafonné à MAX_SAMPLES (0 en WebGL 1), textures de rendu en
+        // demi-flottants seulement si elles sont dessinables (EXT_color_buffer_float ou _half_float), sinon 8 bits par
+        // canal (image moins riche dans les hautes lumières, mais affichée). Là où tout existe (ordinateurs, iPhone
+        // récents) : mêmes réglages qu'avant
+        const capabilities = renderer.capabilities ?? {};
+        this.maxSamples = Math.max(0, Math.min(maxSamples, capabilities.isWebGL2 === false ? 0 : capabilities.maxSamples ?? 4));
+        this.maxShadowSize = maxShadowSize;
+        const extensions = renderer.extensions;
+        this.halfFloat = !extensions || extensions.has('EXT_color_buffer_float') || extensions.has('EXT_color_buffer_half_float');
+        const hdrType = this.halfFloat ? HalfFloatType : UnsignedByteType;
         this.sunDirection = new Vector3(0, 1, 0);
 
         renderer.toneMapping = ACESFilmicToneMapping;
@@ -294,7 +307,7 @@ class Graphics {
             .replace('void main() {', 'uniform float uSkyExposure;\nvoid main() {')
             .replace('gl_FragColor = vec4( retColor, 1.0 );', 'gl_FragColor = vec4( retColor * uSkyExposure, 1.0 );');
         this.skyScene = new Scene().add(this.sky);
-        const skyTarget = new WebGLCubeRenderTarget(SKY_CUBE_SIZE, { type: HalfFloatType });
+        const skyTarget = new WebGLCubeRenderTarget(skyCubeSize, { type: hdrType });
         this.skyCamera = new CubeCamera(1, 5000, skyTarget);
         this.skyDome = new Mesh(new SphereGeometry(2000, 32, 16), new ShaderMaterial({
             ...SkyDomeShader,
@@ -310,11 +323,12 @@ class Graphics {
         // Anticrénelage : rendu multi-échantillonné (MSAA 4x). L'option "antialias" du renderer
         // ne s'applique pas au post-traitement, qui dessine dans ses propres textures.
         const size = renderer.getDrawingBufferSize(new Vector2());
-        const target = new WebGLRenderTarget(size.x, size.y, { type: HalfFloatType, samples: 4 });
+        const target = new WebGLRenderTarget(size.x, size.y, { type: hdrType, samples: this.maxSamples });
         this.composer = new EffectComposer(renderer, target);
         // Aucune passe n'échange les textures (la passe finale dessine à l'écran) : la scène est toujours
         // dessinée dans la 1re, la 2e ne sert pas -> pas de multi-échantillonnage pour elle.
         this.composer.renderTarget2.samples = 0;
+        if (!this.halfFloat) this.composer.renderTarget2.texture.type = UnsignedByteType;
         this.composer.addPass(new RenderPass(scene, camera));
         // Seuil 2 : seuls les feux, éclairs et explosions dépassent (de jour, ciel et nuages montent à ~1,8 avant tone
         // mapping ; à 0,92, tout le ciel « bavait » et voilait l'image d'un blanc laiteux, surtout en altitude)
@@ -322,6 +336,9 @@ class Graphics {
         // Halo calculé à mi-résolution : il est flou de toute façon, 4 fois moins de pixels à traiter
         const setBloomSize = this.bloom.setSize.bind(this.bloom);
         this.bloom.setSize = (width, height) => setBloomSize(Math.ceil(width / 2), Math.ceil(height / 2));
+        if (!this.halfFloat) {
+            for (const rt of [this.bloom.renderTargetBright, ...this.bloom.renderTargetsHorizontal, ...this.bloom.renderTargetsVertical]) rt.texture.type = UnsignedByteType;
+        }
         this.composer.addPass(this.bloom);
         this.final = new FinalPass(this.bloom.texture);
         this.composer.addPass(this.final);
@@ -345,6 +362,7 @@ class Graphics {
 
     // samples : 0 (sans), 2 ou 4 (MSAA)
     setAntialias(samples) {
+        samples = Math.min(samples, this.maxSamples);
         const target = this.composer.renderTarget1; // celle où la scène est dessinée (voir constructeur)
         if (target.samples === samples) return;
         target.samples = samples;
@@ -358,6 +376,7 @@ class Graphics {
 
     // size : 0 (sans ombres), 1024, 2048 ou 4096 (finesse de la carte d'ombres)
     setShadows(size) {
+        size = Math.min(size, this.maxShadowSize);
         const enabled = size > 0;
         this.renderer.shadowMap.enabled = enabled;
         // Sans ombres, la lumière de la carte fine (intensité nulle, elle n'éclaire rien) ne sert plus : retirée du calcul

@@ -20,7 +20,14 @@ import {
     Vector3
 } from 'three';
 import { BREAKERS, AVIONICS_BREAKERS, TOGGLES } from './Systems.js';
-import { releaseAfterUpload } from './CanvasMemory.js';
+import { releaseAfterUpload, shrinkCanvas } from './CanvasMemory.js';
+import { memoryLimitedPhone } from './Device.js';
+
+// iPhone : planches du tableau (cadrans, façades, inscriptions) à mi-résolution, réduites dès qu'elles sont dessinées.
+// 25 Mo en mémoire graphique au lieu de 95, et le pic de canvas du chargement divisé d'autant ; sur un écran de 6 pouces
+// (image calculée en ~600 x 1000 px), une planche de 1024 px reste plus fine que l'écran. Ailleurs : inchangé
+const PLATE_SHRINK = memoryLimitedPhone() ? 0.5 : 1;
+const drawn = (canvas) => shrinkCanvas(canvas, PLATE_SHRINK);
 import { XPDR_MODES, DAVTRON_TOP, DAVTRON_BOTTOM, formatCom, formatNav } from './Avionics.js';
 import {
     ATLAS_SIZE, CELLS, SPRITES, ATLAS_RADIUS, PLATES, PLATE_SIZE, PLATE_HEIGHT, PLATE_SCALE, KAP_KEYS_X, KR87_KEYS_X, FACE,
@@ -289,16 +296,16 @@ class Panel172 {
         this._sinceDisplay = Infinity;
 
         // Dessinés une fois : canvas libérés dès l'envoi à la carte graphique (mémoire des canvas limitée sur iPad)
-        this.atlas = releaseAfterUpload(new CanvasTexture(drawAtlas()));
+        this.atlas = releaseAfterUpload(new CanvasTexture(drawn(drawAtlas())));
         this.atlas.colorSpace = SRGBColorSpace;
         this.atlas.anisotropy = 8;
-        const plates = releaseAfterUpload(new CanvasTexture(drawPlates()));
+        const plates = releaseAfterUpload(new CanvasTexture(drawn(drawPlates())));
         plates.colorSpace = SRGBColorSpace;
         plates.anisotropy = 8;
-        const face = releaseAfterUpload(new CanvasTexture(drawFace(LAYOUT)));
+        const face = releaseAfterUpload(new CanvasTexture(drawn(drawFace(LAYOUT))));
         face.colorSpace = SRGBColorSpace;
         face.anisotropy = 8;
-        const labels = releaseAfterUpload(new CanvasTexture(drawLabels(LAYOUT)));
+        const labels = releaseAfterUpload(new CanvasTexture(drawn(drawLabels(LAYOUT))));
         labels.colorSpace = SRGBColorSpace;
         labels.anisotropy = 8;
         const displayCanvas = document.createElement('canvas');

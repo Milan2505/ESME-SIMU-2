@@ -13,14 +13,26 @@
 // le déclarer comme « lecture » (navigator.audioSession), comme une vidéo : il joue alors même en mode silencieux.
 // Plus ancien : pas de moyen fiable, le mode silencieux coupe le son. Le volume de l'appareil reste, lui, toujours respecté
 import { track } from './Loading.js';
+import { memoryLimited } from './Device.js';
+
+// iPhone / iPad (mémoire comptée, voir Device.js) : contexte à 24 kHz. Web Audio garde chaque son décodé en flottants
+// de 32 bits à la fréquence du contexte : 48 kHz (celle de l'appareil) doublait la mémoire des sons (~55 Mo avec le
+// F-15) pour des aigus au-delà de 12 kHz, inaudibles sur un haut-parleur de téléphone. Ailleurs : fréquence de
+// l'appareil, comme avant
+const SAMPLE_RATE = memoryLimited() ? 24000 : undefined;
 
 let context = null;
 
 function sharedAudioContext() {
     if (!context) {
         try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* non pris en charge */ }
-        // (iPadOS < 14.5 : seulement le nom préfixé webkitAudioContext)
-        context = new (window.AudioContext ?? window.webkitAudioContext)();
+        // (iPadOS < 14.5 : seulement le nom préfixé webkitAudioContext, sans options)
+        const Context = window.AudioContext ?? window.webkitAudioContext;
+        try {
+            context = SAMPLE_RATE ? new Context({ sampleRate: SAMPLE_RATE }) : new Context();
+        } catch {
+            context = new Context();
+        }
     }
     return context;
 }

@@ -7,7 +7,8 @@ français. Feuille de route des chantiers : `docs/feuille-de-route.md`.
 
 ## Vérifier son travail (obligatoire)
 
-Outillage : Node.js LTS ; une fois : `npm install`, puis `npx playwright install chromium` pour les tests de bout en bout.
+Outillage : Node.js LTS ; une fois : `npm install`, puis `npx playwright install chromium webkit` pour les tests de bout en bout
+(WebKit : parcours iPhone, `tests/e2e/iphone.spec.js`).
 Le site reste statique : `package.json` ne sert qu'aux vérifications, rien de `node_modules` n'est publié.
 
 | Commande | Contenu | Durée |
@@ -15,7 +16,7 @@ Le site reste statique : `package.json` ne sert qu'aux vérifications, rien de `
 | `npm run lint` | ESLint, règles recommandées (`eslint.config.js`) sur tout le code (cache dans `node_modules/.cache`) | ~1 s |
 | `npm test` | tests Node (`tests/*.test.js`) : modèles de vol, atmosphère, moteur et hélice, comportements réglés en jeu (non-régression), ILS, VOR, vent, masse et centrage, import map, performances C172P | ~3 s |
 | `npm run check` | lint + tests Node : **à lancer après chaque modification** | ~5 s |
-| `npm run test:e2e` | Playwright (`tests/e2e/`, sauf l'initiation complète) : le vrai simulateur dans Chromium sans fenêtre, WebGL logiciel, sans réseau ; en parallèle (un simulateur par cœur physique), en temps accéléré ; les leçons du lot 6 jouées en entier | ~5 min |
+| `npm run test:e2e` | Playwright (`tests/e2e/`, sauf l'initiation complète) : le vrai simulateur dans Chromium sans fenêtre, WebGL logiciel, sans réseau ; en parallèle (un simulateur par cœur physique), en temps accéléré ; les leçons du lot 6 jouées en entier ; projet `webkit-iphone` : parcours iPhone dans WebKit (profil iPhone 13), mémoire sous le budget iPhone à chaque étape | ~5 min |
 | `npm run check:full` | check + test:e2e | ~5 min |
 | `npm run test:initiation` | Playwright : initiation complète sur le modèle réaliste, chaque étape validée par sa condition (`tests/e2e/initiation.spec.js`, pilote de test `initiation-driver.js`) ; quand lancer : voir les règles ci-dessous ; en temps accéléré ×8 | ~2 min |
 
@@ -66,7 +67,12 @@ vol, crash), `state` (vitesse, altitude, cap, moteur…), `controls`, `model`, `
 `errors`, `setMetar(texte)` (météo réelle sans réseau), `setWeather(nom)`, `setThermals(on)` (thermiques, coupées en mode test),
 `recorder`, `flightStore`, `endFlight`, `lastFlight`, `startReplay` / `stopReplay` / `replay` (carnet de vols),
 `simTime` (temps simulé en s depuis le chargement : base des attentes e2e), `setTimeScale(n)` (temps accéléré, 1 à 32, mode test seulement : pas supplémentaires de 0,1 s au plus avant
-chaque image, `simulateStep` ; attentes de la radio divisées d'autant, `js/TimeScale.js`). `window.esmeDebug` existe aussi, en tout mode. Les tests e2e (`tests/e2e/vol.spec.js`) passent par les vrais
+chaque image, `simulateStep` ; attentes de la radio divisées d'autant, `js/TimeScale.js`), `memory()` (mémoire de l'instant, octets
+par poste : `MemoryInventory.js`), `memoryDetail(n)` (plus gros éléments), `memoryBudget` / `overBudget()` (budget iPhone),
+`contextEvents` (pertes et retours du contexte WebGL), `journal` (`Journal.js` ; en mémoire seulement en mode test),
+`graphicsCaps()` (MSAA, demi-flottants, ombres, cube du ciel), `loadingDone`. Le changement de carte recharge la page en
+gardant `?test=1`. `window.esmeDebug` existe aussi, en tout mode, ainsi que `esmeFreezes()` (avec `journal` : session
+précédente, mémoire, plus gros éléments) et `esmeJournal()` (journal en texte, copié). Les tests e2e (`tests/e2e/vol.spec.js`) passent par les vrais
 boutons du menu ; `tests/e2e/server.js` sert `index.html` avec three et mqtt pris dans `node_modules` (versions
 épinglées dans `package.json`, vérifiées par `tests/import-map.test.js`) ; les captures sont dans `test-results/`.
 
@@ -170,10 +176,22 @@ Appareils et physique (`js/`) :
   `startLessonSetup` / `endLessonSetup` dans simulator.js (modèle réaliste imposé, vent, masse, NAV 1, panne moteur) ;
   note rangée dans le vol (`meta.lesson`, `grade`, `criteria`). `window.__sim.lessons`, `progress`, `engineFailed`.
 - Interface : `Settings.js` (qualité, aides au pilotage ; `persist`), `TouchControls.js`, `TabletRegistry.js`,
-  `TabletPanels.js`, `Draggable.js`, `Device.js`, `Loading.js` (écran de chargement, suivi des chargements),
+  `TabletPanels.js`, `Draggable.js`, `Device.js` (`memoryLimited` : iPhone et iPad seulement ; `memoryLimitedPhone` : iPhone), `Loading.js` (écran de
+  chargement, suivi des chargements),
   `Initiation.js` (moteur des leçons guidées : tour de piste niveaux 1 et 2, pilote automatique, et leçons du registre),
   `WeightBalance.js` (masse et centrage, `computeLoad` pur), `DataLoader.js`,
   `Version.js` (généré).
+- Mémoire (iPhone : WebKit tue sans erreur l'onglet trop gourmand) : `MemoryInventory.js` (pur : octets calculés par
+  allocation WebGL, canvas 2D, son décodé ; `IPHONE_BUDGET`), `MemoryWatch.js` (crochets sur le navigateur, importé en
+  premier par simulator.js), `Journal.js` (pur : journal persistant localStorage `esme-journal`, étape, mémoire, pertes
+  de contexte, arrêt brutal détecté au démarrage suivant ; panneau P et `esmeFreezes()`), `CanvasMemory.js` (canvas rendus
+  après envoi, `releasedTextures` : rechargement propre au retour du contexte WebGL, `shrinkCanvas`). Sur `memoryLimited()`
+  seulement : voix de l'ordinateur par défaut et un seul modèle neuronal à la demande (`RadioVoices.setLowMemory`), sons à
+  24 kHz (`AudioUnlock.js`), sons de la météo à la demande (`SoundEffects` `lazy`), ciel étoilé la nuit seulement, MSAA 2x,
+  ombres 1024, cube du ciel 256 (`Graphics` options), vidéo du menu retirée ; iPhone (`memoryLimitedPhone`) : planches du tableau à
+  mi-résolution (`Panel172.js`), sol des parkings, textures des bâtiments et du F-15 réduites. Pour tous (sans effet visible) : livrée du Cessna jamais plus fine que l'image
+  d'origine et textures peintes libérées quand plus rien ne les porte (`C172Model.js`), MSAA et demi-flottants selon les
+  capacités réelles (`Graphics.js`). Perte du contexte WebGL : `tests/e2e/contexte-perdu.spec.js`.
 
 Tests (`tests/`) : `helpers/flight.js` (banc d'essai du modèle de vol : avion seul, automatismes de test, vitesses
 tenues en indiqué), `flight-regression.test.js` (comportements réglés en jeu), `atmosphere.test.js`, `propulsion.test.js`,
@@ -187,5 +205,8 @@ Dryden branché), `metar.test.js`, `turbulence.test.js`, `carb-icing.test.js`, `
 
 `helpers/c172-perf.js` (procédures de mesure), `*.test.js` (node --test), `e2e/server.js` (serveur local, CDN remplacé
 par node_modules), `e2e/vol.spec.js` (scénarios Playwright), `e2e/realiste.spec.js` (modèle réaliste : initiation, vol libre), `e2e/peripheriques.spec.js` (yoke et palonnier
-simulés : fenêtre Périphériques, décollage), `e2e/meteo.spec.js` (QNH et altimètre, METAR, réchauffe et givrage), `e2e/pilote-auto.spec.js` (leçon pilote automatique, capture du KAP 140), `e2e/carnet.spec.js` (vol enregistré, débriefing, CSV, rejeu 3D), `e2e/lecon-*.spec.js` (chaque leçon du lot 6 jouée
+simulés : fenêtre Périphériques, décollage), `e2e/meteo.spec.js` (QNH et altimètre, METAR, réchauffe et givrage), `e2e/pilote-auto.spec.js` (leçon pilote automatique, capture du KAP 140), `e2e/carnet.spec.js` (vol enregistré, débriefing, CSV, rejeu 3D), `e2e/iphone.spec.js` (projet `webkit-iphone`, banc
+`e2e/webkit-iphone.js` : WebKit en profil iPhone 13, contact tactile, Web Audio factice qui compte la vraie taille des sons
+décodés ; parcours chargement, menu, C172 et F-15 en vol 5 min, changement de carte, sans perte de contexte et sous le
+budget mémoire à chaque étape), `memory-inventory.test.js`, `journal.test.js`, `e2e/lecon-*.spec.js` (chaque leçon du lot 6 jouée
 par le moniteur : étapes, note, progression), `playwright.config.js`, `eslint.config.js`.

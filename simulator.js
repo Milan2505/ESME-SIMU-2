@@ -1,3 +1,5 @@
+// Inventaire mémoire : importé en premier, pour voir chaque canvas et chaque son dès sa création (voir MemoryWatch.js)
+import { attachGL, contextLost as memoryContextLost, setExtra as setMemoryExtra, snapshot as memorySnapshot, details as memoryDetails } from './js/MemoryWatch.js';
 import * as THREE from 'three';
 import { Utils3dLoader } from './js/Utils3d.js';
 import { PlaneControls } from './js/PlaneControls.js';
@@ -55,11 +57,16 @@ import { TouchControls } from './js/TouchControls.js';
 import { GamepadProfiles, autoRudderEnabled, brakeCommands, deviceName, presetFor } from './js/GamepadMapping.js';
 import { Gamepads } from './js/Gamepads.js';
 import { DevicesWindow } from './js/DevicesWindow.js';
-import { isTablet, isPhone, isStandalone, isIOS } from './js/Device.js';
-import { track, task, progress, LoadingScreen } from './js/Loading.js';
+import { isTablet, isPhone, isStandalone, isIOS, memoryLimited, memoryLimitedPhone } from './js/Device.js';
+import { track, task, progress, LoadingScreen, summary as loadingSummary } from './js/Loading.js';
+import { Journal, describe } from './js/Journal.js';
+import { inventoryMB, formatInventory, overBudget, IPHONE_BUDGET } from './js/MemoryInventory.js';
+import { releasedTextures, enableEagerUpload, uploadWaiting, capTextureSize } from './js/CanvasMemory.js';
 // Tablette : marque sur la page (bande de la barre d'état d'iOS en plein écran, voir style.css)
 document.documentElement.classList.toggle('tablette', isTablet());
 document.documentElement.classList.toggle('telephone', isPhone());   // (téléphone : interface tactile compacte)
+// iPhone / iPad : canvas dessinés une fois envoyés à la carte graphique dès que possible, puis rendus (CanvasMemory)
+if (memoryLimited()) enableEagerUpload();
 // Tablette : ni zoom de la page, ni sélection de texte. Safari (iPad) ignore « user-scalable=no » du viewport : deux
 // touchers rapides sur un bouton zoomaient la page, et un doigt posé un peu longtemps (freins, manche, gaz) sélectionnait
 // le texte voisin (loupe, poignées bleues, menu Copier). En plus des règles de style.css (touch-action, user-select) :
@@ -238,23 +245,59 @@ let shaderWarmup = null, sceneObjects = -1, warmCheckUntil = 0, nextWarmCheck = 
 // Pas d'anticrénelage sur le canvas : il est fait dans les textures du post-traitement (Graphics.js). Le canvas ne
 // reçoit qu'une copie de l'image finale ; l'anticréneler calculait 4 échantillons par pixel pour rien (coûteux en plein écran)
 const renderer = new THREE.WebGLRenderer({ canvas: view, antialias: false });
-// La carte graphique peut couper l'affichage 3D (surcharge, pilote, plantage du processus graphique de Chrome) :
-// la page continue de tourner mais l'écran reste gris, sans erreur. On le signale, avec un bouton pour recharger
+attachGL(renderer.getContext());   // (inventaire mémoire : chaque allocation de la carte graphique comptée)
+// La carte graphique peut couper l'affichage 3D (surcharge, pilote, plantage du processus graphique de Chrome ; sur
+// iPhone / iPad, mémoire) : la page continue de tourner mais l'écran reste gris, sans erreur. On le signale, avec un
+// bouton pour recharger ; chaque perte et chaque retour sont journalisés (avec la mémoire de l'instant d'avant)
 view.addEventListener('webglcontextlost', (event) => {
     event.preventDefault();
+    journal.memory(inventoryMB(memorySnapshot()), { write: false });
+    journal.event('contexte-perdu', `étape ${gamePhase()}`);
+    contextEvents.push({ type: 'perdu', simTime: simClock });
+    memoryContextLost();
+    closeContextInfo();   // (message d'un rechargement précédent encore affiché : remplacé par le bandeau de perte)
     document.getElementById('contexte-perdu').hidden = false;
     // Pas revenue d'elle-même en 4 s : rechargement automatique, retour dans la partie (voir recoverFromFreeze)
     setTimeout(() => { if (renderer.getContext().isContextLost()) recoverFromFreeze('carte graphique perdue'); }, 4000);
 });
 view.addEventListener('webglcontextrestored', () => {
     document.getElementById('contexte-perdu').hidden = true;
+    const released = releasedTextures();
+    journal.event('contexte-rendu', released ? `${released} textures dessinées à refaire : rechargement` : 'reprise');
+    contextEvents.push({ type: 'rendu', simTime: simClock });
+    // Textures dessinées une seule fois puis rendues (cadrans, sol des aérodromes, livrées : CanvasMemory) : revenues
+    // vides, rien pour les refaire. Rechargement propre vers le menu (partie multijoueur rejointe au retour, message)
+    // plutôt qu'un vol avec un tableau de bord, un sol et une livrée unis
+    if (released) {
+        recoverFromFreeze('contexte WebGL rendu sans les textures dessinées');
+        return;
+    }
     // Textures calculées une seule fois (ciel, imposteurs d'arbres) : revenues vides, on les redessine (sinon ciel noir,
     // fréquent sur tablette et téléphone). À l'image suivante : three.js a fini de recréer son état
     requestAnimationFrame(() => {
         try { graphics.redrawSky(); scenery.redrawImpostors(); } catch { /* ciel uni à défaut */ }
     });
 });
-document.getElementById('contexte-perdu-recharger').addEventListener('click', () => location.reload());
+const contextEvents = [];   // pertes et retours du contexte WebGL de cette page (window.__sim.contextEvents)
+let contextPanelTexts = null;   // textes d'origine du bandeau, pendant le message d'après rechargement (voir previousFreeze)
+// Message d'après rechargement fermé (OK, ou nouvelle perte du contexte) : bandeau d'origine rendu, avec son bouton Recharger
+function closeContextInfo() {
+    const panel = document.getElementById('contexte-perdu');
+    if (!panel.dataset.info) return false;
+    delete panel.dataset.info;
+    const parts = [panel.querySelector('strong'), panel.querySelector('span'), document.getElementById('contexte-perdu-recharger')];
+    contextPanelTexts?.forEach((text, i) => { parts[i].textContent = text; });
+    contextPanelTexts = null;
+    return true;
+}
+document.getElementById('contexte-perdu-recharger').addEventListener('click', () => {
+    if (closeContextInfo()) {   // (message après un rechargement automatique : simple fermeture)
+        document.getElementById('contexte-perdu').hidden = true;
+        return;
+    }
+    journalReloading = true;
+    location.reload();
+});
 // Aérodromes (ESME, MONTVAL) : airport répond comme un aérodrome seul, celui choisi au départ (airport.current)
 // Carte chargée : 'campagne' (ESME et AIX, dans les collines), 'ville' (ESME et AIX, une grande ville entre les deux) ou
 // 'mer' (deux porte-avions en pleine mer). Choisie au
@@ -271,6 +314,17 @@ const MAP = (() => {
         return valid(asked);
     }
 })();
+// Journal persistant des sessions (localStorage, voir Journal.js) : dernière étape, mémoire, pertes de contexte, gardés
+// même si iOS tue l'onglet ; au démarrage suivant, une session jamais fermée est un arrêt brutal. Mode test : journal
+// en mémoire seulement (ni lu ni écrit : chaque test part propre)
+const journal = new Journal({ storage: TEST_MODE ? null : (() => { try { return localStorage; } catch { return null; } })() });
+journal.begin({ version: VERSION, carte: MAP, ua: navigator.userAgent.slice(0, 160), ecran: `${screen.width}x${screen.height}@${devicePixelRatio}`,
+    appareil: isPhone() ? 'téléphone' : isTablet() ? 'tablette' : 'ordinateur', ios: isIOS(), memoireAppareil: navigator.deviceMemory ?? null });
+journal.stage('chargement');
+let journalReloading = false;   // (rechargement voulu par le jeu : fin de session notée « rechargement »)
+window.addEventListener('pagehide', () => journal.close(journalReloading ? 'rechargement' : 'propre'));
+window.addEventListener('pageshow', (event) => { if (event.persisted) journal.reopen(); });
+document.addEventListener('visibilitychange', () => journal.hidden(document.hidden));
 const SEA = MAP === 'mer';
 const airport = SEA ? new AirportNetwork([CARRIERS.bleu, CARRIERS.rouge], (config) => new Carrier(config)) : new AirportNetwork();
 // Carte « Ville » : la ville (sol plat et sans montagnes sous elle, voir flatten et clearings ci-dessous)
@@ -295,7 +349,7 @@ const terrainWarning = new TerrainWarning();
 const engineSound = new EngineSound();
 const jetSound = new JetSound();   // réacteurs du F-15
 const r44Sound = new R44Sound();   // moteur, rotor et alarmes du R44
-const sounds = new SoundEffects();
+const sounds = new SoundEffects({ lazy: memoryLimited() });   // (iPhone / iPad : sons de la météo à la demande)
 const storm = new Storm({ groundHeight: (x, z) => terrain.heightAt(x, z), sounds });
 const cessnaCockpit = new Cockpit();
 const jetCockpit = new F15Cockpit();   // (chargé avec le F-15)
@@ -317,7 +371,9 @@ let weatherName = 'jour';   // nom de la météo choisie (envoyé aux autres jou
 const hemiLight = new THREE.HemisphereLight(COLOR_LIGHT, COLOR_GROUND_BOUNCE);
 const sunLight = new THREE.DirectionalLight(COLOR_LIGHT);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5)); // au-delà : très coûteux, gain à peine visible (+ MSAA)
-const graphics = new Graphics(renderer, scene, camera, sunLight);
+// iPhone / iPad (mémoire comptée, voir Device.js) : MSAA 2x au plus, ombres en 1024 au plus, ciel en cubemap de 256 (3 Mo
+// au lieu de 12 : dégradé sans détail fin), même si un préréglage plus haut reste enregistré sur l'appareil
+const graphics = new Graphics(renderer, scene, camera, sunLight, memoryLimited() ? { maxSamples: 2, maxShadowSize: 1024, skyCubeSize: 256 } : {});
 // Téléphone : au plus ~0,9 million de pixels calculés par image en résolution automatique (2,1 millions ailleurs). Sur un
 // écran très dense (3 pixels physiques par pixel CSS), il en calculait autant qu'un ordinateur en Full HD : ~40 Mo de
 // tampons d'image en mémoire graphique, pour une image à peine plus fine sur un si petit écran
@@ -955,7 +1011,11 @@ function setupAircraft() {
         cessnaLights.setRudder(parts.pivots.rudder);
         singlePassTransparents(aircraft);   // (Cessna et sa cabine, voir singlePassTransparents)
         remotePlayers.setTemplate(template);
-        airport.addParkedPlanes(template, WHEEL_HEIGHT, (plane, livery, registration) => {
+        // Avions garés : fusionnés (mergeStatic) aussitôt clonés, avec les matériaux d'origine du modèle ; leur peinture
+        // (immatriculation, livrée), faite aux images suivantes, n'arrive jamais à l'écran : 9 textures peintes pour rien.
+        // iPhone / iPad : plus peintes (mémoire rendue, même image). Ailleurs, gardée : sans elle, l'ordre de dessin de deux
+        // objets à égalité changeait 1 pixel (identifiants des matériaux). Leur vraie livrée : docs/feuille-de-route.md, lot 8
+        airport.addParkedPlanes(template, WHEEL_HEIGHT, memoryLimited() ? () => { /* voir plus haut */ } : (plane, livery, registration) => {
             setRegistration(plane, registration);
             paintAircraft(plane, livery);
         });
@@ -974,7 +1034,10 @@ function setupJet() {
             jetLoading?.finally(() => setTimeout(() => markHeavyLoad(false), 3000)).catch(() => {});
         }, 0);
     }
-    jetLoading ??= Promise.all([loadF15(), jetCockpit.load()]).then(([{ model }]) => {
+    jetLoading ??= Promise.all([loadF15(), jetCockpit.load()]).then(async ([{ model }]) => {
+        // iPhone : textures du cockpit du F-15 en 1024 au plus (2048 : 21 Mo -> 5 Mo), de l'extérieur en 512 (vu en
+        // entier sur un petit écran : quelques centaines de pixels), avant leur premier envoi à la carte graphique
+        if (memoryLimitedPhone()) await Promise.all([capTextureSize(model, 512), capTextureSize(jetCockpit.group, 1024)]);
         jetModel = model;
         jetFrame.add(model);
         // Armement visible : canon, pylônes, AIM-9 et AGM-65 sous les ailes (aussi sur les F-15 des autres joueurs)
@@ -3596,6 +3659,11 @@ function showMapPreview(name) {
         mapPreviewTimer = setTimeout(() => {
             mapPreview.pause();
             mapPreview.hidden = true;
+            // iPhone / iPad : vidéo retirée (décodeur et images rendus), rechargée au prochain affichage
+            if (memoryLimited()) {
+                mapPreview.removeAttribute('src');
+                mapPreview.load();
+            }
         }, 400);
         return;
     }
@@ -3680,7 +3748,7 @@ function continueMapChoice() {
             localStorage.setItem('carte', mapChoice);
             sessionStorage.setItem('esme-mise-a-jour', JSON.stringify({ volLibre: true, le: Date.now() }));
         } catch { /* stockage indisponible */ }
-        location.replace(`${location.pathname}?carte=${mapChoice}`);
+        location.replace(`${location.pathname}?carte=${mapChoice}${TEST_MODE ? '&test=1' : ''}`);   // (mode test gardé)
         return;
     }
     newWind(TEST_MODE ? 1 : Math.floor(Math.random() * 2 ** 32));   // nouvelle partie solo : nouveau vent (mode test : toujours le même)
@@ -3725,7 +3793,7 @@ for (const [name, label] of Object.entries({ campagne: 'Campagne', ville: 'Ville
             localStorage.setItem('carte', name);
             sessionStorage.setItem('esme-mise-a-jour', JSON.stringify({ volLibre: true, le: Date.now() }));
         } catch { /* stockage indisponible */ }
-        location.replace(`${location.pathname}?carte=${name}`);
+        location.replace(`${location.pathname}?carte=${name}${TEST_MODE ? '&test=1' : ''}`);   // (mode test gardé)
     });
     departMaps.appendChild(button);
 }
@@ -4244,12 +4312,17 @@ atcTransponder.addEventListener('keydown', (event) => {
         voice = localStorage.getItem('atc-voix') !== '0';
         persons = Number(localStorage.getItem('atc-bord') ?? 2);
         // (mode test : rien à télécharger, et aucune voix : chaque message dure son temps de lecture, accéléré avec le temps)
-        radioVoices.mode = TEST_MODE ? 'silent' : localStorage.getItem('atc-voix-type') === 'system' ? 'system' : 'neural';
+        // iPhone / iPad : voix de l'ordinateur par défaut (aucune mémoire) ; voix réalistes seulement si le joueur les a
+        // choisies, alors un seul modèle, chargé au premier message (voir RadioVoices.setLowMemory)
+        const saved = localStorage.getItem('atc-voix-type');
+        radioVoices.mode = TEST_MODE ? 'silent' : saved === 'system' || (memoryLimited() && saved !== 'neural') ? 'system' : 'neural';
     } catch { /* stockage indisponible */ }
+    radioVoices.setLowMemory(memoryLimited());
     atcVoiceType.value = radioVoices.mode;
     // Voix réalistes téléchargées et préparées dès l'ouverture de la page (fil séparé : rien ne se fige), pour être
-    // prêtes au premier message radio
-    radioVoices.preload();
+    // prêtes au premier message radio. Pas sur iPhone / iPad (mémoire comptée : chargées au premier message, voir
+    // RadioVoices : chaque modèle coûte ~400 Mo jamais rendus)
+    if (!memoryLimited()) radioVoices.preload();
     setAtcLanguage(lang);
     setAtcVoice(voice);
     atc.setPersons(persons);
@@ -5269,6 +5342,22 @@ const lastAircraftPosition = aircraft.position.clone();
 
 // Compteur de performances (touche P) : images par seconde, temps de calcul, appels de dessin, triangles
 const perfPanel = document.getElementById('perf');
+const perfText = document.getElementById('perf-texte');
+// Session précédente du journal (Journal.js), affichée sous les chiffres : dernière étape, mémoire, pertes de contexte,
+// et sa fin (arrêt brutal : onglet tué par iOS) ; bouton pour copier tout le journal et le transmettre
+{
+    const previous = journal.previous;
+    const box = document.getElementById('perf-journal');
+    if (previous) {
+        box.textContent = `\n${describe(previous)}`;
+        box.classList.toggle('alerte', previous.fin?.raison === 'arret-brutal');
+        box.hidden = false;
+    }
+    document.getElementById('perf-copier').addEventListener('click', (event) => {
+        window.esmeJournal();
+        event.currentTarget.textContent = 'Journal copié ✓';
+    });
+}
 const perf = { frames: 0, time: 0, cpu: 0, calls: 0, triangles: 0, last: performance.now() };
 renderer.info.autoReset = false; // le post-traitement dessine en plusieurs passes : on compte l'image entière
 window.addEventListener('keydown', (event) => {
@@ -5474,14 +5563,18 @@ function updatePerf(cpuTime) {
     const now = performance.now();
     if (now - perf.last < 1000) return;
     const n = perf.frames, elapsed = (now - perf.last) / 1000;
-    perfPanel.textContent = `${(n / elapsed).toFixed(0)} i/s  ·  JS ${(perf.cpu / n).toFixed(1)} ms/image
+    // (mémoire : seulement panneau affiché, l'inventaire parcourt toutes les allocations)
+    const memory = perfPanel.hidden ? '' : `
+mémoire ${formatInventory(currentMemory())}`;
+    perfText.textContent = `${(n / elapsed).toFixed(0)} i/s  ·  JS ${(perf.cpu / n).toFixed(1)} ms/image
 `
         + `${Math.round(perf.calls / n)} appels de dessin  ·  ${(perf.triangles / n / 1000).toFixed(0)} k triangles
 `
         + `résolution ×${renderer.getPixelRatio().toFixed(2)}  ·  ${view.width}×${view.height}`
         + (freezeLog.length ? `
 à-coups : ${freezeLog.length}  ·  dernier : ${Math.max(freezeLog.at(-1).image, freezeLog.at(-1).horsImage)} ms`
-            + ` (${freezeLog.at(-1).parts[0] ?? (freezeLog.at(-1).horsImage >= FREEZE_MS ? 'hors image' : '?')})` : '');
+            + ` (${freezeLog.at(-1).parts[0] ?? (freezeLog.at(-1).horsImage >= FREEZE_MS ? 'hors image' : '?')})` : '')
+        + memory;
     perfPanel.dataset.fps = (n / elapsed).toFixed(1);
     Object.assign(perf, { frames: 0, cpu: 0, calls: 0, triangles: 0, last: now });
 }
@@ -5563,6 +5656,17 @@ try {
     previousFreeze = JSON.parse(sessionStorage.getItem('esme-freeze-precedent') ?? 'null');
     sessionStorage.removeItem('esme-freeze-precedent');
 } catch { /* stockage indisponible */ }
+// Rechargé après une perte du contexte WebGL : le joueur sait pourquoi il est revenu au menu
+if (/contexte|carte graphique/.test(previousFreeze?.raison ?? '')) {
+    const panel = document.getElementById('contexte-perdu');
+    const parts = [panel.querySelector('strong'), panel.querySelector('span'), document.getElementById('contexte-perdu-recharger')];
+    contextPanelTexts = parts.map((part) => part.textContent);   // (bandeau d'origine, rendu à la fermeture : closeContextInfo)
+    parts[0].textContent = 'Affichage 3D relancé';
+    parts[1].textContent = "La carte graphique avait interrompu l'affichage : le simulateur a été rechargé proprement.";
+    parts[2].textContent = 'OK';
+    panel.dataset.info = '1';
+    panel.hidden = false;
+}
 // Retour dans la même partie après un rechargement automatique : le score d'avant est repris (victoires, fois abattu)
 if (previousFreeze?.partie && previousFreeze.score) {
     multiplayer.addEventListener('joined', ({ detail }) => {
@@ -5575,24 +5679,80 @@ if (previousFreeze?.partie && previousFreeze.score) {
 // (armes, dégâts et cibles : créés plus bas dans le fichier, lus seulement à l'usage)
 window.esmeDebug = { scene, renderer, camera, controls, multiplayer, airport, terrain,
     get weapons() { return weapons; }, get damage() { return damage; }, cibles: () => lastCombatTargets.map((t) => t.name) };
+// Journal des sessions (voir Journal.js) : session précédente (sa fin : propre, rechargement, arrêt brutal), session
+// en cours, mémoire de l'instant par poste (Mo, voir MemoryInventory.js) et postes au-dessus du budget iPhone
 window.esmeFreezes = () => ({ erreurs: loopErrors.slice(), aCoups: freezeLog.slice(), tachesLongues: longTasks.slice(), messagesLents: multiplayer.slowMessages.slice(),
-    ...(previousFreeze ? { avantRechargement: previousFreeze } : {}) });
+    ...(previousFreeze ? { avantRechargement: previousFreeze } : {}),
+    journal: { precedente: journal.previous, enCours: journal.current, memoire: inventoryMB(currentMemory()), plusGros: memoryDetails(),
+        horsBudgetIphone: overBudget(currentMemory()).map((o) => `${o.poste} ${Math.round(o.octets / 1048576)} Mo > ${Math.round(o.max / 1048576)}`) } });
+// Journal en texte, copié dans le presse-papiers (pour le transmettre) : esmeJournal() dans la console, ou le bouton
+// « Copier le journal » du panneau P
+window.esmeJournal = () => {
+    journal.memory(inventoryMB(currentMemory()));
+    const text = journal.report();
+    navigator.clipboard?.writeText(text).catch(() => { /* presse-papiers refusé : texte rendu quand même */ });
+    return text;
+};
+
+// Où en est le jeu : 'chargement', 'menu', 'carte', 'aerodrome', 'hangar', 'depart', 'vol', 'rejeu' ou 'crash'
+function gamePhase() {
+    if (loadingScreen.active) return 'chargement';
+    if (inMenu && !mainMenu.hidden) return 'menu';
+    if (!mapChoicePanel.hidden) return 'carte';
+    if (!airportPanel.hidden) return 'aerodrome';
+    if (inHangar) return 'hangar';
+    if (choosingSpawn) return 'depart';
+    if (replay) return 'rejeu';
+    return controls.isCrashed() ? 'crash' : 'vol';
+}
+// Mémoire de l'instant (octets par poste) ; les voix neuronales comptent la taille de leurs modèles chargés
+function currentMemory() {
+    setMemoryExtra('voix', radioVoices.loadedBytes());
+    return memorySnapshot();
+}
+// Étape notée au journal dès qu'elle change (vérifiée chaque seconde), avec sa précision : sous-étape du chargement
+// (fichiers qui se chargent encore derrière le menu), appareil du hangar au vol. Mémoire notée au changement d'étape et
+// toutes les 5 s (page visible) : le dernier relevé avant un arrêt brutal a au plus 5 s
+let journalMemoryAt = 0;
+setInterval(() => {
+    if (document.hidden) return;
+    // (iPhone / iPad : canvas dessinés une fois envoyés tout de suite à la carte graphique, puis rendus, voir CanvasMemory)
+    if (memoryLimited()) uploadWaiting(renderer);
+    let phase = 'chargement';
+    try { phase = gamePhase(); } catch { /* page pas encore prête */ }
+    let detail = '';
+    try {
+        const loading = loadingSummary();
+        if (loading.current && (phase === 'chargement' || phase === 'menu')) detail = `chargement : ${loading.current}`;
+    } catch { /* écran de chargement pas encore prêt */ }
+    if (['hangar', 'depart', 'vol', 'crash', 'rejeu'].includes(phase)) detail = aircraftType;
+    const changed = journal.stage(phase, detail);
+    const now = performance.now();
+    if (changed || now - journalMemoryAt >= 5000) {
+        journalMemoryAt = now;
+        journal.memory(inventoryMB(currentMemory()));
+    }
+}, 1000);
+
 // Tests automatiques (tests/e2e) et essais : état du jeu et du vol, commandes, lus et pilotés depuis Playwright ou la
 // console (voir TEST_MODE et CLAUDE.md)
 window.__sim = {
     test: TEST_MODE, version: VERSION, map: MAP,
     get aircraftType() { return aircraftType; },
     // Où en est le jeu : 'chargement', 'menu', 'carte', 'aerodrome', 'hangar', 'depart', 'vol' ou 'crash'
-    get phase() {
-        if (loadingScreen.active) return 'chargement';
-        if (inMenu && !mainMenu.hidden) return 'menu';
-        if (!mapChoicePanel.hidden) return 'carte';
-        if (!airportPanel.hidden) return 'aerodrome';
-        if (inHangar) return 'hangar';
-        if (choosingSpawn) return 'depart';
-        if (replay) return 'rejeu';
-        return controls.isCrashed() ? 'crash' : 'vol';
-    },
+    get phase() { return gamePhase(); },
+    // Mémoire de l'instant, octets par poste (MemoryInventory.js) ; budget iPhone ; pertes et retours du contexte WebGL ;
+    // journal des sessions (Journal.js)
+    memory: () => currentMemory(),
+    memoryDetail: (n) => memoryDetails(n),
+    // Tout ce qui se charge derrière le menu est prêt (fichiers, sons, instruments)
+    get loadingDone() { return loadingSummary().pending.length === 0; },
+    memoryBudget: IPHONE_BUDGET,
+    overBudget: () => overBudget(currentMemory()),
+    contextEvents,
+    journal,
+    graphicsCaps: () => ({ maxSamples: graphics.maxSamples, halfFloat: graphics.halfFloat, maxShadowSize: graphics.maxShadowSize,
+        skyCube: graphics.skyCamera.renderTarget.width, pixelRatio: renderer.getPixelRatio() }),
     // État du modèle de vol (unités SI : m, m/s, rad ; cap en degrés), lisible d'un coup
     get state() {
         const model = controls.model, p = aircraft.position;
@@ -5665,9 +5825,12 @@ function recoverFromFreeze(reason) {
             score: code ? multiplayer.score : null, erreurs: loopErrors.slice(-20), aCoups: freezeLog.slice(-20), tachesLongues: longTasks.slice(-20), messagesLents: multiplayer.slowMessages.slice(-20) }));
     } catch { /* stockage indisponible */ }
     console.warn('Jeu figé, rechargement automatique :', reason);
+    journal.memory(inventoryMB(currentMemory()), { write: false });
+    journal.event('rechargement', reason);
     // Mode test : pas de rechargement (il ferait quitter le mode test : l'adresse rechargée n'a plus ?test=1) ; sous la
     // charge des tests en parallèle (WebGL logiciel), une image peut tarder plus de FREEZE_STALL sans que le jeu soit figé
     if (TEST_MODE) { recovering = false; lastLoopAt = performance.now(); return; }
+    journalReloading = true;
     location.href = code ? `${location.pathname}?partie=${code}` : location.pathname;
 }
 setInterval(() => {
@@ -6681,8 +6844,9 @@ function updateCombat(frameDelta) {
 setTimeout(() => {
     for (const sound of [stallWarning, bankAngleWarning, terrainWarning, engineSound, sounds]) sound.unlock().catch(() => { /* refait au prochain geste */ });
 }, 0);
-// Ciel étoilé : chargé d'avance (avant : au premier passage à la nuit, en vol)
-nightSky.preload();
+// Ciel étoilé : chargé d'avance (avant : au premier passage à la nuit, en vol). iPhone / iPad : à la première nuit
+// seulement (panorama de 4096 x 1024 : 21 Mo en mémoire graphique et 16 Mo d'image décodée, pour rien de jour)
+if (!memoryLimited()) nightSky.preload();
 
 // Dalles du terrain vues depuis chaque endroit où la caméra peut sauter (aérodromes, hangars, départs, menu) :
 // construites d'avance et gardées (voir Terrain.prebuild)

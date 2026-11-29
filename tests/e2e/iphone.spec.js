@@ -1,0 +1,108 @@
+// iPhone (WebKit, profil iPhone 13 : projet 'webkit-iphone' de playwright.config.js, banc webkit-iphone.js). Sur iPhone,
+// WebKit tue sans erreur JavaScript l'onglet qui dépasse sa limite de mémoire (« Un problème est survenu de manière
+// répétée ») : ce test joue le parcours d'un joueur et relève à chaque étape la mémoire calculée par le jeu lui-même
+// (window.__sim.memory : MemoryInventory.js, chaque allocation WebGL, canvas 2D et son décodé comptés), contre le budget
+// iPhone (IPHONE_BUDGET). Chargement, menu, carte, hangar, départ et vol du C172 puis du F-15 (5 min de vol en tout, en
+// temps simulé, accéléré), retour au hangar, changement de carte (rechargement de la page), hangar de la nouvelle carte.
+// Aucune perte du contexte WebGL tolérée, aucune erreur de page. Relevé joint au rapport (memoire-iphone.json).
+import { test, expect } from '@playwright/test';
+import { LOADING, waitPhase, waitSimSeconds, waitStarted } from './sim-time.js';
+import { iphoneInit } from './webkit-iphone.js';
+
+const MB = 1048576;
+const FLIGHT = { c172: 150, f15: 150 };   // s de temps simulé : 5 min de vol en tout
+
+test('iPhone : parcours complet sous le budget mémoire, sans perte de contexte', async ({ page, context }, testInfo) => {
+    test.skip(testInfo.project.name !== 'webkit-iphone', 'parcours iPhone : projet webkit-iphone seulement');
+    await context.addInitScript(iphoneInit);
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(`pageerror : ${error.message}`));
+    page.on('crash', () => errors.push('page plantée'));
+    // Aucun réseau : tout vient du serveur local (les adresses blob: des textures des GLB passent aussi par ici)
+    await page.route('**/*', (route) => {
+        const url = new URL(route.request().url());
+        return !url.protocol.startsWith('http') || url.hostname === 'localhost' ? route.continue() : route.abort();
+    });
+    const sim = (expression, arg) => page.evaluate(expression, arg);
+    // (clics par le DOM : sur l'écran tactile émulé, un vrai toucher dépend de la mise en page du téléphone)
+    const click = (selector) => page.evaluate((s) => document.querySelector(s).click(), selector);
+
+    const steps = [];
+    async function check(step) {
+        const r = await sim(() => ({ memory: window.__sim.memory(), over: window.__sim.overBudget(), lost: window.__sim.contextEvents.slice(),
+            phase: window.__sim.phase, aircraft: window.__sim.aircraftType, map: window.__sim.map, detail: window.__sim.memoryDetail(6) }));
+        const mb = Object.fromEntries(Object.entries(r.memory).map(([k, v]) => [k, Math.round(v / MB * 10) / 10]));
+        steps.push({ step, phase: r.phase, aircraft: r.aircraft, map: r.map, mb, plusGros: r.detail });
+        console.log(`[iPhone] ${step.padEnd(28)} ${String(mb.total).padStart(6)} Mo  textures ${mb.textures} · géom ${mb.geometries} · RT ${mb.renderTargets}`
+            + ` · affichage ${mb.drawingBuffer} · canvas ${mb.canvas2d} · sons ${mb.audio} · voix ${mb.voices}`);
+        await testInfo.attach('memoire-iphone.json', { body: JSON.stringify(steps, null, 1), contentType: 'application/json' }).catch(() => {});
+        expect(r.lost, `${step} : aucune perte du contexte WebGL`).toEqual([]);
+        if (r.over.length) console.log(`[iPhone] plus gros éléments : ${JSON.stringify(r.detail)}`);
+        expect(r.over.map((o) => `${o.poste} ${Math.round(o.octets / MB)} Mo > ${Math.round(o.max / MB)} Mo`), `${step} : sous le budget iPhone`).toEqual([]);
+        expect(errors, `${step} : aucune erreur de page`).toEqual([]);
+    }
+    async function chooseAircraft(type) {
+        if (await sim(() => window.__sim.aircraftType) === type) return;
+        await click(`#hangar-avions [data-avion="${type}"]`);
+        await page.waitForFunction((a) => window.__sim.aircraftType === a && !document.querySelector('#hangar-avions button:disabled'), type, { timeout: LOADING, polling: 250 });
+    }
+    async function departAndFly(type) {
+        await chooseAircraft(type);
+        await click('#hangar-partir');
+        await waitPhase(page, 'depart');
+        await check(`départ ${type}`);
+        await click('#depart-liste button');
+        await waitPhase(page, 'vol');
+        await sim(() => { window.__sim.setTimeScale(16); window.__sim.setThrottle(1); });
+        // Vol relevé toutes les 50 s simulées
+        for (let t = 0; t < FLIGHT[type]; t += 50) {
+            await waitSimSeconds(page, Math.min(50, FLIGHT[type] - t));
+            await check(`vol ${type} ${Math.min(t + 50, FLIGHT[type])} s`);
+        }
+        await sim(() => window.__sim.setTimeScale(1));
+        await click('#retour-hangar');
+        await waitPhase(page, 'hangar');
+        await check(`hangar après ${type}`);
+    }
+
+    await page.goto('/?test=1&carte=campagne');
+    await waitStarted(page);
+    // Tout ce qui se charge derrière le menu (avion, aérodromes, sons, instruments) : relevé une fois tout prêt
+    await page.waitForFunction(() => window.__sim.loadingDone, null, { timeout: LOADING, polling: 500 });
+    expect(await sim(() => document.documentElement.classList.contains('telephone')), 'reconnu comme téléphone (Device.js)').toBe(true);
+    const caps = await sim(() => window.__sim.graphicsCaps());
+    console.log(`[iPhone] rendu : ${JSON.stringify(caps)}`);
+    expect(caps.maxSamples, 'MSAA plafonné sur iPhone').toBeLessThanOrEqual(2);
+    expect(caps.skyCube, 'cubemap du ciel réduite sur iPhone').toBe(256);
+    await check('menu (chargement fini)');
+
+    await click('#mp-vol-libre');
+    await waitPhase(page, 'carte');
+    await check('choix de la carte');
+    await click('#carte-liste button[data-carte="campagne"]');
+    await click('#carte-continuer');
+    await waitPhase(page, 'aerodrome');
+    await click('#aerodrome-liste button');
+    await waitPhase(page, 'hangar');
+    await check('hangar');
+
+    await departAndFly('c172');
+    await departAndFly('f15');
+
+    // Changement de carte : retour au menu, autre carte (la page se recharge : tout est rendu), hangar de la Ville
+    await click('#hangar-menu');
+    await waitPhase(page, 'menu');
+    await click('#mp-vol-libre');
+    await waitPhase(page, 'carte');
+    await click('#carte-liste button[data-carte="ville"]');
+    await Promise.all([page.waitForNavigation({ waitUntil: 'load', timeout: LOADING }), click('#carte-continuer')]);
+    // (la page rechargée reprend d'elle-même le vol libre : choix de l'aérodrome de la nouvelle carte)
+    await page.waitForFunction(() => window.esmeStarted === true, null, { timeout: LOADING, polling: 250 });
+    await waitPhase(page, 'aerodrome');
+    await page.waitForFunction(() => window.__sim.loadingDone, null, { timeout: LOADING, polling: 500 });
+    expect(await sim(() => window.__sim.map)).toBe('ville');
+    await check('Ville : après rechargement');
+    await click('#aerodrome-liste button');
+    await waitPhase(page, 'hangar');
+    await check('Ville : hangar');
+});
