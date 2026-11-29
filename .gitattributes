@@ -1,2 +1,4 @@
 # Hook git : script shell, fins de ligne LF (sinon « /bin/sh^M » sous Linux et macOS)
 .githooks/commit-msg text eol=lf
+# Tuiles de relief (gzip) : binaires, jamais de conversion de fins de ligne
+data/**/*.bin.gz binary

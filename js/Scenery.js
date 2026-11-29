@@ -68,6 +68,11 @@ const STREET = [36, 40];         // m : pas de la grille des rues (entre maisons
 const TREE_SLOPE = 0.08;         // 1 - normale.y
 const HOUSE_SLOPE = 0.035;
 const GRASS_TOP = 65;            // m
+// Relief réel (carte « Provence ») : arbres et maisons aussi sur les versants (pentes de la Sainte-Victoire, collines)
+const REAL_TREE_SLOPE = 0.3;
+const REAL_HOUSE_SLOPE = 0.08;
+const REAL_CELL = 500;           // m : maisons réelles regroupées par cases de ce côté (pas d'arbres ni de champs dessous)
+const REAL_MERGE = 2000;         // m : cases de maisons réelles réunies en un maillage par bloc de ce côté (voir _buildHouses)
 const TREE_COUNT = 9000;         // arbres des massifs par région à 100 % du réglage « Arbres et décor » (massifs denses)
 const HEDGES = 30;               // haies par région (rangées d'arbres le long des champs, en plaine)
 const LONE_TREES = 350;          // arbres isolés par région (en plaine)
@@ -208,8 +213,19 @@ class Scenery {
     // terrain : { heightAt(x, z) } ; airport : { contains(x, z, marge) } ; corridor(x, z) : vrai dans l'axe d'approche
     // regions : centres des zones décorées (une par aérodrome), carrés de REGION m de demi-côté
     // trees : false = sans arbres, donc sans le générateur EZ-Tree du CDN (mode test, hors réseau : voir simulator.js)
-    constructor(scene, { renderer, terrain, airport, corridor, regions = [{ x: 0, z: 0 }], trees = true }) {
-        Object.assign(this, { scene, renderer, terrain, airport, corridor, regions, trees });
+    // Carte « Provence » (relief et occupation du sol réels) : cover() rend (promesse) { lookAt(x, z) (Provence.js,
+    // COVER_LOOK : essences des bois), buildings(x0, z0, x1, z1) (bâtiments d'OpenStreetMap, LandCover.js) } ; les bois
+    // suivent alors les forêts réelles, les maisons sont posées sur les bâtiments réels (au plus houseMax par région), sur
+    // des pentes plus fortes et à toute altitude ; edge : rectangle du monde décoré ; regionSize : demi-côté des régions
+    // (m). Sans cover : décor inventé autour des aérodromes, comme avant
+    constructor(scene, { renderer, terrain, airport, corridor, regions = [{ x: 0, z: 0 }], trees = true, cover = null,
+        edge = { minX: -MAP_EDGE, maxX: MAP_EDGE, minZ: -MAP_EDGE, maxZ: MAP_EDGE }, regionSize = REGION, houseMax = Infinity,
+        treeCount = TREE_COUNT } = {}) {
+        Object.assign(this, { scene, renderer, terrain, airport, corridor, regions, trees, cover, edge, regionSize, houseMax, treeCount });
+        this._cover = null;
+        this._grassTop = cover ? Infinity : GRASS_TOP;
+        this._treeSlope = cover ? REAL_TREE_SLOPE : TREE_SLOPE;
+        this._houseSlope = cover ? REAL_HOUSE_SLOPE : HOUSE_SLOPE;
         this.group = new Group();
         this.group.name = 'decor-realiste';
         this.group.visible = false;
@@ -236,7 +252,8 @@ class Scenery {
 
     async _build() {
         const rnd = random(1729);
-        const villages = this._placeVillages(rnd);
+        if (this.cover) this._cover = await this.cover();   // (carte « Provence » : occupation du sol chargée d'abord)
+        const villages = this._cover ? this._realVillages(rnd) : this._placeVillages(rnd);
         const report = (fraction) => this.onProgress?.(fraction);
         // Chaque source à tour de rôle (nouvel essai après un échec : autre adresse, le navigateur peut garder en mémoire
         // l'import raté). Toutes en échec : le décor se fait quand même (maisons, rochers, fleurs), sans arbres
@@ -269,7 +286,7 @@ class Scenery {
         await nature.build(frameBudget);
         this.nature = nature;
         await breathe();
-        const trees = await this._placeTrees(rnd, villages);
+        const trees = this._cover ? await this._realTrees(rnd, villages) : await this._placeTrees(rnd, villages);
         // Ni champs ni labours sous les villages et les bois (voir Terrain.setFarmMask)
         this._farmFree = [...villages, ...this._patches];
         if (this.group.visible) {
@@ -388,8 +405,9 @@ class Scenery {
 
     // --- Placement --------------------------------------------------------------------------------------------
     _free(x, z, villages, margin = 0) {
-        if (!this.regions.some((r) => Math.abs(x - r.x) <= REGION && Math.abs(z - r.z) <= REGION)) return false;
-        if (Math.abs(x) > MAP_EDGE || Math.abs(z) > MAP_EDGE) return false;   // (bord du terrain)
+        const half = this.regionSize, edge = this.edge;
+        if (!this.regions.some((r) => Math.abs(x - r.x) <= half && Math.abs(z - r.z) <= half)) return false;
+        if (x < edge.minX || x > edge.maxX || z < edge.minZ || z > edge.maxZ) return false;   // (bord du terrain)
         if (this.airport.contains(x, z, 60)) return false;
         if (this.corridor(x, z)) return false;
         if (this.terrain.lakeAt?.(x, z, 8)) return false;
@@ -399,7 +417,7 @@ class Scenery {
     // Vrai si le sol en (x, z) est de l'herbe assez plate : pente (1 - normale.y) sous maxSlope, sous la roche
     _grass(x, z, maxSlope) {
         const h = this.terrain.heightAt(x, z);
-        if (h > GRASS_TOP) return false;
+        if (h > this._grassTop) return false;
         const e = 6;
         const dx = this.terrain.heightAt(x + e, z) - this.terrain.heightAt(x - e, z);
         const dz = this.terrain.heightAt(x, z + e) - this.terrain.heightAt(x, z - e);
@@ -426,6 +444,69 @@ class Scenery {
             if (flat / total > 0.85) villages.push({ x, z, radius });
         }
         return villages;
+    }
+
+    // Carte « Provence » : maisons sur les bâtiments réels (OpenStreetMap) de chaque région, groupées par cases de REAL_CELL
+    // m (un maillage par case : écartées d'un bloc hors champ). Bâtiments d'habitation seulement (maisons, immeubles,
+    // autres), de taille d'une maison ; au plus houseMax par région, tirés au hasard (les plus serrés restent denses : Aix)
+    _realVillages(rnd) {
+        const villages = [];
+        const half = this.regionSize;
+        for (const region of this.regions) {
+            const found = [];
+            for (const b of this._cover.buildings(region.x - half, region.z - half, region.x + half, region.z + half)) {
+                if (b.kind === 'activite' || b.kind === 'agricole' || b.size < 6 || b.size > 40) continue;
+                if (this.airport.contains(b.x, b.z, 60) || this.corridor(b.x, b.z)) continue;
+                found.push({ ...b, order: rnd() });
+            }
+            found.sort((a, b) => a.order - b.order);
+            const cells = new Map();
+            for (const b of found.slice(0, this.houseMax)) {
+                const key = `${Math.floor(b.x / REAL_CELL)}_${Math.floor(b.z / REAL_CELL)}`;
+                if (!cells.has(key)) cells.set(key, []);
+                cells.get(key).push(b);
+            }
+            for (const houses of cells.values()) {
+                const x = houses.reduce((s, h) => s + h.x, 0) / houses.length, z = houses.reduce((s, h) => s + h.z, 0) / houses.length;
+                const radius = Math.max(60, ...houses.map((h) => Math.hypot(h.x - x, h.z - z))) + 15;
+                villages.push({ x, z, radius, houses, real: true });
+            }
+        }
+        return villages;
+    }
+
+    // Carte « Provence » : arbres tirés au hasard dans chaque région, gardés là où l'occupation du sol porte un bois
+    // (essence et densité : Provence.js, COVER_LOOK), hors des cases de maisons ; quelques arbres isolés ailleurs
+    async _realTrees(rnd, villages) {
+        const trees = [];
+        const half = this.regionSize;
+        const kinds = { leafy: [false], pine: [true], mixed: [false, true], sparse: [true, false, true] };
+        const pick = (pine) => {
+            const candidates = SPECIES.map((s, i) => i).filter((i) => (SPECIES[i].kind === 'pine') === pine);
+            let total = candidates.reduce((sum, i) => sum + SPECIES[i].weight, 0), r = rnd() * total;
+            for (const i of candidates) if ((r -= SPECIES[i].weight) <= 0) return i;
+            return candidates[0];
+        };
+        // (cases de maisons : pas d'arbres sous les maisons, mais les bois qui les bordent restent)
+        const houseFree = (x, z) => !villages.some((v) => (x - v.x) ** 2 + (z - v.z) ** 2 < (v.radius * 0.6) ** 2);
+        for (const region of this.regions) {
+            for (let k = 0, tries = 0; k < this.treeCount && tries < this.treeCount * 12; tries++) {
+                if (frameBudget.overBudget()) await frameBudget.nextSlice();
+                const x = region.x + (rnd() * 2 - 1) * half, z = region.z + (rnd() * 2 - 1) * half;
+                const look = this._cover.lookAt(x, z);
+                const keep = look.trees ? look.density ?? 1 : 0.004;   // (arbres isolés dans les champs et les friches)
+                if (rnd() >= keep || !this._free(x, z, [], 10) || !houseFree(x, z) || !this._grass(x, z, this._treeSlope)) continue;
+                const choices = kinds[look.trees ?? 'mixed'];
+                const species = pick(choices[Math.floor(rnd() * choices.length)]);
+                const [h0, h1] = SPECIES[species].height;
+                // (garrigue : arbres plus petits, pins d'Alep)
+                const scale = look.trees === 'sparse' ? 0.55 + 0.25 * rnd() : 1;
+                trees.push({ x, z, species, height: (h0 + (h1 - h0) * rnd()) * scale, angle: rnd() * Math.PI * 2, order: rnd() });
+                k++;
+            }
+        }
+        this._patches = [];
+        return trees.sort((a, b) => a.order - b.order);
     }
 
     // (par tranches : voir FrameBudget ; même tirage, dans le même ordre)
@@ -617,6 +698,7 @@ class Scenery {
             return cells;
         });
         let material = null;
+        const realBlocks = new Map();   // (carte « Provence » : géométries des cases de maisons, par bloc de REAL_MERGE m)
         for (const v of villages) {
             // Un seul maillage par village (toutes les maisons partagent la même texture) : 5 appels de dessin en tout,
             // et un village hors champ (ou hors de la zone d'ombre) est écarté d'un bloc
@@ -624,20 +706,32 @@ class Scenery {
             // Rues : grille de 24 m, maisons tournées vers la rue
             const angle = rnd() * Math.PI;
             const cos = Math.cos(angle), sin = Math.sin(angle);
-            for (let i = -6; i <= 6; i++) {
-                for (let j = -6; j <= 6; j++) {
+            // Maisons d'un village : sur la grille des rues ; carte « Provence » : sur les bâtiments réels (v.houses : centre,
+            // taille, orientation du bâtiment, de +x vers +z)
+            const spots = v.houses ? v.houses.map((h) => ({ x: h.x, z: h.z, facing: -h.angle + (rnd() < 0.5 ? 0 : Math.PI), size: h.size }))
+                : (function* grid() {
+                    for (let i = -6; i <= 6; i++) {
+                        for (let j = -6; j <= 6; j++) {
+                            // Alignement imparfait : maisons plus ou moins en retrait de la rue
+                            const u = i * STREET[0] + (rnd() - 0.5) * 6, w = j * STREET[1] + (rnd() - 0.5) * 5;
+                            // Place de l'église au centre ; plus clairsemé vers le bord du village
+                            const edge = Math.hypot(u, w) / v.radius;
+                            if (edge > 1 || Math.hypot(u, w) < 34 || rnd() < 0.15 + 0.45 * edge * edge) continue;
+                            yield { x: v.x + u * cos - w * sin, z: v.z + u * sin + w * cos, j };
+                        }
+                    }
+                })();
+            for (const spot of spots) {
+                {   // (bloc gardé : corps de l'ancienne double boucle des rues)
                     if (frameBudget.overBudget()) await frameBudget.nextSlice();
-                    // Alignement imparfait : maisons plus ou moins en retrait de la rue
-                    const u = i * STREET[0] + (rnd() - 0.5) * 6, w = j * STREET[1] + (rnd() - 0.5) * 5;
-                    // Place de l'église au centre ; plus clairsemé vers le bord du village
-                    const edge = Math.hypot(u, w) / v.radius;
-                    if (edge > 1 || Math.hypot(u, w) < 34 || rnd() < 0.15 + 0.45 * edge * edge) continue;
-                    const x = v.x + u * cos - w * sin, z = v.z + u * sin + w * cos;
-                    if (this.airport.contains(x, z, 60) || this.corridor(x, z) || !this._grass(x, z, HOUSE_SLOPE)) continue;
-                    const facing = angle + (j % 2 ? 0 : Math.PI) + (rnd() - 0.5) * 0.08;
+                    const { x, z } = spot;
+                    if (this.airport.contains(x, z, 60) || this.corridor(x, z) || !this._grass(x, z, this._houseSlope)) continue;
+                    // (tirée ici, après les refus : même tirage qu'avant pour les villages inventés)
+                    const facing = spot.facing ?? angle + (spot.j % 2 ? 0 : Math.PI) + (rnd() - 0.5) * 0.08;
                     const k = Math.floor(rnd() * models.length), box = boxes[k], roof = pickRoof(rnd);
-                    // Tailles un peu variées ; posée au plus bas des quatre coins (pas de maison qui flotte sur une pente)
-                    const scale = HOUSE_SCALE * (0.88 + rnd() * 0.24);
+                    // Tailles un peu variées (bâtiment réel : selon sa surface) ; posée au plus bas des quatre coins (pas de
+                    // maison qui flotte sur une pente)
+                    const scale = spot.size ? HOUSE_SCALE * Math.min(1.35, Math.max(0.7, spot.size / 13)) : HOUSE_SCALE * (0.88 + rnd() * 0.24);
                     const r = (box.max.x - box.min.x) * scale / 2;
                     const y = Math.min(...[[r, r], [-r, r], [r, -r], [-r, -r], [0, 0]].map(([dx, dz]) => this.terrain.heightAt(x + dx, z + dz)));
                     const m = new Matrix4().compose(new Vector3(x, y, z), new Quaternion().setFromAxisAngle(UP, facing),
@@ -663,10 +757,31 @@ class Scenery {
                 }
             }
             if (!parts.length) continue;
-            this._church(v, angle, parts);
+            if (!v.real) this._church(v, angle, parts);   // (bâtiments réels : pas d'église inventée)
             await frameBudget.nextSlice();
+            if (v.real) {
+                // (bâtiments réels : cases de REAL_CELL réunies par blocs de REAL_MERGE, voir plus bas)
+                const key = `${Math.floor(v.x / REAL_MERGE)}_${Math.floor(v.z / REAL_MERGE)}`;
+                if (!realBlocks.has(key)) realBlocks.set(key, []);
+                realBlocks.get(key).push(mergeGeometries(parts));
+                continue;
+            }
             const mesh = new Mesh(mergeGeometries(parts), material);
             mesh.receiveShadow = true;
+            mesh.geometry.computeBoundingSphere();
+            this.group.add(mesh);
+            this.villages.push(mesh);
+        }
+        // Carte « Provence » : un maillage par bloc de REAL_MERGE m (et non par case de 500 m : ~380 maillages sur Aix,
+        // parcourus et testés contre le champ de vue à chaque image, -0,5 ms par image, i/s 13 % sous ceux de Campagne ;
+        // tools/mesure-vol.mjs). Matrice fixe (identité : sommets déjà dans le monde)
+        for (const geometries of realBlocks.values()) {
+            await frameBudget.nextSlice();
+            const geometry = geometries.length > 1 ? mergeGeometries(geometries) : geometries[0];
+            if (geometries.length > 1) for (const g of geometries) g.dispose();
+            const mesh = new Mesh(geometry, material);
+            mesh.receiveShadow = true;
+            mesh.matrixAutoUpdate = false;
             mesh.geometry.computeBoundingSphere();
             this.group.add(mesh);
             this.villages.push(mesh);

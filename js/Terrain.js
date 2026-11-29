@@ -39,6 +39,12 @@ const LAKE_DEPTH = 8;   // (assez creux : vu de loin, la précision de profondeu
 const FARM_MASK_SIZE = 1024;
 const FARM_MASK_MARGIN = -10;   // (bois : les arbres du bord sont un peu en deçà du rayon du massif)
 const FARM_MASK_FADE = 30;
+// Relief réel (carte « Provence », voir setReal) : profondeur de l'eau sous sa surface (m, lacs et mer de l'occupation du
+// sol : fond pour les roues d'un avion posé dessus) ; hors de l'emprise du relief, le bord rejoint en REAL_FADE_OUT m des
+// collines douces (REAL_OUT_HEIGHT m en moyenne), jusqu'au bout des dalles, sous le brouillard
+const REAL_WATER_DEPTH = 4;
+const REAL_FADE_OUT = 5000;
+const REAL_OUT_HEIGHT = 150;
 
 function smoothstep(edge0, edge1, x) {
     const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
@@ -77,6 +83,12 @@ class Terrain {
         // ponts des porte-avions : platformAt(x, z) -> hauteur du pont, null hors des ponts
         ocean = null,         // { depth }
         platformAt = () => null,
+        // Carte « Provence » : relief réel (données posées par setReal une fois chargées ; avant : sol plat à flatHeight),
+        // dalles sur ce rectangle (monde, m) au lieu du carré de size m centré, couleurs du sol selon l'occupation du sol
+        real = false,
+        bounds = null,        // { minX, maxX, minZ, maxZ }
+        flatHeight = 0,       // m : altitude de la zone aplanie (flatten = 0 : aérodrome)
+        coverLooks = null,    // aspect du sol par classe d'occupation du sol (Provence.js, COVER_LOOK)
     } = {}) {
         this.noise = new ImprovedNoise();
         Object.assign(this, { flatRadius, hillHeight, mountainStart, mountainFull, mountainHeight, flatten, clearings, limit, dips, rolling });
@@ -84,6 +96,10 @@ class Terrain {
         this.lakes = ocean ? [] : lakes.map((lake, i) => ({ ...lake, seed: 11.3 + i * 4.7 }));
         this.ocean = ocean;
         this.platformAt = platformAt;
+        this.realMode = Boolean(real);
+        this.real = null;          // sol réel (Provence.js, ProvenceGround) : setReal
+        this.flatHeight = flatHeight;
+        this.coverLooks = coverLooks;
         // Mer : un seul « lac » sans bord, au niveau 0 (l'avion s'y pose ou y coule comme sur un lac, voir simulator.js)
         this.sea = ocean ? { x: 0, z: 0, radius: Infinity, level: 0, seed: 0, sea: true } : null;
         for (const lake of this.lakes) {
@@ -96,18 +112,21 @@ class Terrain {
         }
 
         this.size = size;
+        this.bounds = bounds ?? { minX: -size / 2, maxX: size / 2, minZ: -size / 2, maxZ: size / 2 };
         this._waterTime = { value: 0 };   // vagues de l'eau et reflets ondulants sur le fond des lacs (voir animate)
         // Zones sans champs (villages, bois) : carte de tout le terrain, 0 = champs possibles, 1 = non (voir setFarmMask)
         this._farmMask = { value: Terrain._maskTexture(new Uint8Array(1), 1) };
-        this.material = this._createMaterial(renderer, { snowHeight, tile, grassTint });
+        this.material = this._createMaterial(renderer, { snowHeight, tile, grassTint, cover: this.realMode });
         // Groupe des dalles (scene.add(terrain.mesh) ; receiveShadow transmis aux dalles)
         this.mesh = new Group();
         this.mesh.name = 'terrain';
-        const count = ocean ? 0 : Math.ceil(size / TILE);   // (mer : aucune dalle de sol, tout est sous l'eau)
+        // (mer : aucune dalle de sol, tout est sous l'eau)
+        const countX = ocean ? 0 : Math.ceil((this.bounds.maxX - this.bounds.minX) / TILE);
+        const countZ = ocean ? 0 : Math.ceil((this.bounds.maxZ - this.bounds.minZ) / TILE);
         this._tiles = [];
-        for (let i = 0; i < count; i++) {
-            for (let j = 0; j < count; j++) {
-                const x0 = -size / 2 + i * TILE, z0 = -size / 2 + j * TILE;
+        for (let i = 0; i < countX; i++) {
+            for (let j = 0; j < countZ; j++) {
+                const x0 = this.bounds.minX + i * TILE, z0 = this.bounds.minZ + j * TILE;
                 const mesh = new Mesh(new BufferGeometry(), this.material);
                 mesh.receiveShadow = true;
                 mesh.visible = false;
@@ -140,6 +159,7 @@ class Terrain {
     // juste autour (avant : champs de blé ou labours sous les maisons et sous les arbres). Carte de FARM_MASK_SIZE² pixels
     // (~25 m) sur tout le terrain, bord adouci ; vide : null (décor classique)
     setFarmMask(circles) {
+        if (this.realMode) return;   // (relief réel : champs d'après l'occupation du sol, voir _createTile)
         const n = circles?.length ? FARM_MASK_SIZE : 1, data = new Uint8Array(n * n);
         const cell = this.size / n;
         for (const c of circles ?? []) {
@@ -157,6 +177,20 @@ class Terrain {
         }
         this._farmMask.value.dispose();
         this._farmMask.value = Terrain._maskTexture(data, n);
+    }
+
+    // Relief réel chargé (Provence.js, ProvenceGround : relief, cover) : dalles déjà construites refaites (avant lui, sol
+    // plat à flatHeight). Une seule fois, au chargement de la carte
+    setReal(ground) {
+        this.real = ground;
+        for (const t of this._tiles) {
+            for (const geometry of t.cache.values()) geometry.dispose();
+            t.cache.clear();
+            t.keep?.clear();
+            t.level = -1;
+            t.mesh.visible = false;
+        }
+        this._pending = true;
     }
 
     // Finesse du maillage (réglage "Détail du sol", segments pour 6000 m) ; les collisions utilisent heightAt
@@ -307,7 +341,10 @@ class Terrain {
         const step = TILE / n, side = n + 1;
         const heights = new Float32Array((n + 3) * (n + 3));
         for (let j = -1; j <= n + 1; j++) {
-            for (let i = -1; i <= n + 1; i++) heights[(j + 1) * (n + 3) + (i + 1)] = this.groundAt(t.x0 + i * step, t.z0 + j * step);
+            // (relief réel : la surface de l'eau est dessinée par le sol lui-même, à son niveau ; ailleurs, fond des lacs)
+            for (let i = -1; i <= n + 1; i++) {
+                heights[(j + 1) * (n + 3) + (i + 1)] = this.realMode ? this.heightAt(t.x0 + i * step, t.z0 + j * step) : this.groundAt(t.x0 + i * step, t.z0 + j * step);
+            }
         }
         const h = (i, j) => heights[(j + 1) * (n + 3) + (i + 1)];
         const vertexCount = side * side + 4 * side;
@@ -319,6 +356,9 @@ class Terrain {
         // Terres cultivées (0 -> 1) : parcelles de champs (voir le shader) sur les fonds de vallée plats, loin des pistes et
         // des lacs. Calculé ici, une fois par sommet : rien de plus à faire par pixel pour savoir où sont les champs
         const farm = new Float32Array(vertexCount);
+        // Relief réel : couleur de l'occupation du sol (rgb, part) et (eau, roche) par sommet (voir Provence.js, COVER_LOOK)
+        const cover = this.realMode ? new Float32Array(vertexCount * 4) : null;
+        const coverExtra = this.realMode ? new Float32Array(vertexCount * 2) : null;
         const n3 = new Vector3();
         const put = (index, i, j, y) => {
             const x = t.x0 + i * step, z = t.z0 + j * step;
@@ -331,6 +371,17 @@ class Terrain {
             normals[index * 3] = n3.x;
             normals[index * 3 + 1] = n3.y;
             normals[index * 3 + 2] = n3.z;
+            if (cover) {
+                const look = this._look(x, z);
+                cover.set(look.tint, index * 4);
+                cover[index * 4 + 3] = look.amount;
+                const water = this.real ? this.real.cover.waterAt(x, z) : 0;
+                coverExtra[index * 2] = water;
+                coverExtra[index * 2 + 1] = look.rock ?? 0;
+                lakeDepth[index] = -1;
+                farm[index] = (look.farm ?? 0) * (1 - water) * smoothstep(0.55, 0.95, this.flatten(x, z)) * smoothstep(0.93, 0.985, n3.y);
+                return;
+            }
             const shore = this.lakes.length && this.lakeAt(x, z, 60);   // (champs arrêtés à 60 m de la rive)
             farm[index] = shore ? 0 : smoothstep(0.55, 0.95, this.flatten(x, z)) * smoothstep(0.955, 0.99, n3.y)
                 * (1 - smoothstep(45, 110, y));
@@ -368,6 +419,10 @@ class Terrain {
         geometry.setAttribute('normal', new BufferAttribute(normals, 3));
         geometry.setAttribute('aLakeDepth', new BufferAttribute(lakeDepth, 1));
         geometry.setAttribute('aFarm', new BufferAttribute(farm, 1));
+        if (cover) {
+            geometry.setAttribute('aCover', new BufferAttribute(cover, 4));
+            geometry.setAttribute('aCoverExtra', new BufferAttribute(coverExtra, 2));
+        }
         geometry.setIndex(indices);
         let minY = Infinity, maxY = -Infinity;
         for (let k = 1; k < positions.length; k += 3) { minY = Math.min(minY, positions[k]); maxY = Math.max(maxY, positions[k]); }
@@ -378,6 +433,12 @@ class Terrain {
     // Hauteur de la surface au point (x, z) : sol, ou eau d'un lac. Pour poser les objets et pour les collisions
     heightAt(x, z) {
         if (this.ocean) return this.platformAt(x, z) ?? 0;
+        if (this.realMode) {
+            // (relief réel : surface de l'eau là où l'eau domine, fond ailleurs : rive en pente douce, sans marche)
+            const water = this.real ? this.real.cover.waterAt(x, z) : 0;
+            const surface = this._realSurface(x, z);
+            return water < 0.5 ? surface - REAL_WATER_DEPTH * water : surface;
+        }
         const lake = this.lakeAt(x, z);
         const ground = this.groundAt(x, z, lake);
         return lake && ground < lake.level ? lake.level : ground;
@@ -386,6 +447,15 @@ class Terrain {
     // Lac en (x, z) (null hors des lacs et de leurs rives) ; margin : m autour de la rive
     lakeAt(x, z, margin = 0) {
         if (this.ocean) return this.platformAt(x, z) === null ? this.sea : null;
+        if (this.realMode) {
+            // Relief réel : eau de l'occupation du sol (lacs, étang de Berre, mer), surface au niveau du relief ; margin :
+            // eau à moins de margin m (quatre points autour)
+            const cover = this.real?.cover;
+            if (!cover) return null;
+            const wet = cover.waterAt(x, z) >= 0.5 || (margin > 0 && [[margin, 0], [-margin, 0], [0, margin], [0, -margin]]
+                .some(([dx, dz]) => cover.waterAt(x + dx, z + dz) >= 0.5));
+            return wet ? { x, z, radius: Infinity, level: this._realSurface(x, z), real: true } : null;
+        }
         for (const lake of this.lakes) {
             const dx = x - lake.x, dz = z - lake.z, reach = lake.radius * LAKE_RIM * 1.3 + margin;
             if (dx * dx + dz * dz < reach * reach && Math.hypot(dx, dz) < lake.radius * LAKE_RIM * this._lakeWobble(lake, Math.atan2(dz, dx)) + margin) return lake;
@@ -394,8 +464,9 @@ class Terrain {
     }
 
     // Hauteur du sol (fond des lacs compris) : maillage du terrain
-    groundAt(x, z, lake = this.lakeAt(x, z)) {
+    groundAt(x, z, lake = this.realMode ? null : this.lakeAt(x, z)) {
         if (this.ocean) return this.platformAt(x, z) ?? -this.ocean.depth;
+        if (this.realMode) return this.real ? this._realSurface(x, z) - REAL_WATER_DEPTH * this.real.cover.waterAt(x, z) : this.flatHeight;
         const base = this._baseHeight(x, z);
         if (!lake) return base;
         // Cuvette. s : distance à la rive (m, positive dehors). Pente douce de part et d'autre de la ligne d'eau (8 à 10 %) :
@@ -407,6 +478,28 @@ class Terrain {
         const bank = lake.level + Math.min(s * 0.1, 1.5);
         const dry = Math.max(base, lake.level + 1.5);
         return bank + (dry - bank) * smoothstep(0, 0.35 * radius, s);
+    }
+
+    // Relief réel : altitude du sol (surface de l'eau comprise) ; zone aplanie (flatten = 0 : aérodrome) à flatHeight ;
+    // hors de l'emprise, le bord rejoint des collines douces (sauf la mer, qui reste à son niveau)
+    _realSurface(x, z) {
+        if (!this.real) return this.flatHeight;
+        const relief = this.real.relief;
+        let h = relief.heightAt(x, z);
+        const out = relief.outside(x, z);
+        if (out > 0 && h > 1) {
+            const far = REAL_OUT_HEIGHT + 90 * this.noise.noise(x / 4000, z / 4000, 1.3) + 35 * this.noise.noise(x / 1300, z / 1300, 2.7);
+            h += (far - h) * smoothstep(0, REAL_FADE_OUT, out);
+        }
+        const f = this.flatten(x, z);
+        return f < 1 ? this.flatHeight + (h - this.flatHeight) * f : h;
+    }
+
+    // Aspect du sol en (x, z) (Provence.js, COVER_LOOK : classe hors de l'occupation du sol -> « non renseigné »)
+    _look(x, z) {
+        const looks = this.coverLooks;
+        if (!this.real || !looks) return looks?.[0] ?? { tint: [0, 0, 0], amount: 0 };
+        return looks[this.real.cover.classAt(x, z)] ?? looks[0];
     }
 
     // Plans d'eau de tous les lacs (un seul maillage) : grille polaire jusqu'à 1,3 × le rayon (sous la berge relevée).
@@ -654,7 +747,7 @@ class Terrain {
         return factor;
     }
 
-    _createMaterial(renderer, { snowHeight, tile, grassTint }) {
+    _createMaterial(renderer, { snowHeight, tile, grassTint, cover = false }) {
         const textures = {};
         for (const [name, url] of Object.entries(TEXTURES)) {
             textures[name] = loadTexture('terrain', url, (texture) => {
@@ -665,6 +758,9 @@ class Terrain {
         }
 
         const material = new MeshStandardMaterial({ roughness: 1 });
+        // Relief réel : couleur du sol selon l'occupation du sol (attributs aCover, aCoverExtra : voir _createTile) ; un seul
+        // matériau par carte, les autres cartes gardent exactement leur shader
+        if (cover) material.defines = { TERRAIN_COVER: '' };
         const tint = new Vector3(...[16, 8, 0].map((shift) => ((grassTint >> shift) & 0xff) / 255));
 
         // Mélange herbe / roche / neige selon la pente et l'altitude
@@ -688,8 +784,18 @@ class Terrain {
                     varying float vLakeDepth;
                     varying float vFarm;
                     varying vec3 vTerrainPos;
-                    varying vec3 vTerrainNormal;`)
+                    varying vec3 vTerrainNormal;
+                    #ifdef TERRAIN_COVER
+                        attribute vec4 aCover;
+                        attribute vec2 aCoverExtra;
+                        varying vec4 vCover;
+                        varying vec2 vCoverExtra;
+                    #endif`)
                 .replace('#include <begin_vertex>', `#include <begin_vertex>
+                    #ifdef TERRAIN_COVER
+                        vCover = aCover;
+                        vCoverExtra = aCoverExtra;
+                    #endif
                     vLakeDepth = aLakeDepth;
                     vFarm = aFarm;
                     vTerrainPos = (modelMatrix * vec4(position, 1.0)).xyz;
@@ -710,6 +816,10 @@ class Terrain {
                     varying float vFarm;
                     varying vec3 vTerrainPos;
                     varying vec3 vTerrainNormal;
+                    #ifdef TERRAIN_COVER
+                        varying vec4 vCover;        // occupation du sol : couleur (rgb), part de cette couleur (a)
+                        varying vec2 vCoverExtra;   // part d'eau, part de roche
+                    #endif
 
                     // Hasard reproductible (0 -> 1) d'une cellule, sans sin() (précision des GPU mobiles)
                     float terrainHash(vec2 p) {
@@ -766,6 +876,10 @@ class Terrain {
                             field = mix(field, vec3(0.030, 0.050, 0.020), hedge * step(0.5, terrainHash(vec2(column, row) + 5.3)) * 0.85);
                             color = mix(meadow, field, farmland);
                         }
+                        #ifdef TERRAIN_COVER
+                            // Couleur de l'occupation du sol (garrigue, bois, villes…) sur l'herbe, détail de la photo gardé
+                            color = mix(color, vCover.rgb * (0.85 + 0.3 * terrainNoise(p / 90.0 + 3.1)), vCover.a);
+                        #endif
                         return color * detail;
                     }
 
@@ -799,6 +913,11 @@ class Terrain {
                     float slope = 1.0 - terrainNormal.y;
                     float rockAmount = clamp(smoothstep(0.12, 0.3, slope)
                         + smoothstep(uSnowHeight * 0.4, uSnowHeight * 0.8, vTerrainPos.y), 0.0, 1.0);
+                    #ifdef TERRAIN_COVER
+                        // Relief réel : roche nue de l'occupation du sol (barres, éboulis), pentes raides un peu moins
+                        // minérales (garrigue et pins s'accrochent aux versants)
+                        rockAmount = clamp(smoothstep(0.2, 0.42, slope) + vCoverExtra.y * 0.85, 0.0, 1.0) * (1.0 - vCoverExtra.x);
+                    #endif
                     float snowAmount = smoothstep(uSnowHeight, uSnowHeight + 40.0, vTerrainPos.y)
                         * (1.0 - smoothstep(0.35, 0.6, slope));
 
@@ -814,6 +933,22 @@ class Terrain {
                     }
                     if (rockWeight > 0.0) terrainColor += rockWeight * rockSample(tRock, rockPos, terrainNormal, rockDx, rockDy);
                     if (snowAmount > 0.0) terrainColor += snowAmount * terrainSample(tSnow, terrainUv, uvDx, uvDy);
+                    #ifdef TERRAIN_COVER
+                        // Eau (lacs, étang de Berre, mer) : bleu profond vu de haut, reflet du ciel en rasant (Fresnel, couleur
+                        // du brouillard = horizon), comme l'eau des lacs du jeu ; le sol dessine lui-même sa surface
+                        float coverWater = smoothstep(0.35, 0.65, vCoverExtra.x);
+                        if (coverWater > 0.0) {
+                            vec3 toEye = normalize(cameraPosition - vTerrainPos);
+                            float fresnel = 0.03 + 0.97 * pow(1.0 - clamp(toEye.y, 0.0, 1.0), 5.0);
+                            #ifdef USE_FOG
+                                vec3 skyTint = fogColor;
+                            #else
+                                vec3 skyTint = vec3(0.62, 0.72, 0.8);
+                            #endif
+                            vec3 water = mix(vec3(0.0086, 0.0497, 0.0742), skyTint * 0.55, clamp(fresnel, 0.0, 0.85));
+                            terrainColor = mix(terrainColor, water, coverWater);
+                        }
+                    #endif
 
                     // Fond des lacs : sable et vase, taches d'algues, reflets ondulants de la lumière à travers les vagues ;
                     // plus sombre et bleu-vert avec la profondeur

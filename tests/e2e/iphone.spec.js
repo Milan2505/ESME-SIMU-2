@@ -5,6 +5,8 @@
 // iPhone (IPHONE_BUDGET). Chargement, menu, carte, hangar, départ et vol du C172 puis du F-15 (5 min de vol en tout, en
 // temps simulé, accéléré), retour au hangar, changement de carte (rechargement de la page), hangar de la nouvelle carte.
 // Aucune perte du contexte WebGL tolérée, aucune erreur de page. Relevé joint au rapport (memoire-iphone.json).
+// Carte « Provence » (lot 7, second test) : chargement de la carte (relief et sol réels), départ du C172 à LFMA et vol,
+// départ du F-15 et vol, chaque étape sous le même budget (relevé : memoire-iphone-provence.json).
 import { test, expect } from '@playwright/test';
 import { LOADING, waitPhase, waitSimSeconds, waitStarted } from './sim-time.js';
 import { iphoneInit } from './webkit-iphone.js';
@@ -12,8 +14,8 @@ import { iphoneInit } from './webkit-iphone.js';
 const MB = 1048576;
 const FLIGHT = { c172: 150, f15: 150 };   // s de temps simulé : 5 min de vol en tout
 
-test('iPhone : parcours complet sous le budget mémoire, sans perte de contexte', async ({ page, context }, testInfo) => {
-    test.skip(testInfo.project.name !== 'webkit-iphone', 'parcours iPhone : projet webkit-iphone seulement');
+// Banc du parcours : page iPhone sans réseau, relevé de la mémoire à chaque étape (check), départ et vol (departAndFly)
+async function iphoneRun(page, context, testInfo, report = 'memoire-iphone.json') {
     await context.addInitScript(iphoneInit);
     const errors = [];
     page.on('pageerror', (error) => errors.push(`pageerror : ${error.message}`));
@@ -35,7 +37,7 @@ test('iPhone : parcours complet sous le budget mémoire, sans perte de contexte'
         steps.push({ step, phase: r.phase, aircraft: r.aircraft, map: r.map, mb, plusGros: r.detail });
         console.log(`[iPhone] ${step.padEnd(28)} ${String(mb.total).padStart(6)} Mo  textures ${mb.textures} · géom ${mb.geometries} · RT ${mb.renderTargets}`
             + ` · affichage ${mb.drawingBuffer} · canvas ${mb.canvas2d} · sons ${mb.audio} · voix ${mb.voices}`);
-        await testInfo.attach('memoire-iphone.json', { body: JSON.stringify(steps, null, 1), contentType: 'application/json' }).catch(() => {});
+        await testInfo.attach(report, { body: JSON.stringify(steps, null, 1), contentType: 'application/json' }).catch(() => {});
         expect(r.lost, `${step} : aucune perte du contexte WebGL`).toEqual([]);
         if (r.over.length) console.log(`[iPhone] plus gros éléments : ${JSON.stringify(r.detail)}`);
         expect(r.over.map((o) => `${o.poste} ${Math.round(o.octets / MB)} Mo > ${Math.round(o.max / MB)} Mo`), `${step} : sous le budget iPhone`).toEqual([]);
@@ -64,7 +66,12 @@ test('iPhone : parcours complet sous le budget mémoire, sans perte de contexte'
         await waitPhase(page, 'hangar');
         await check(`hangar après ${type}`);
     }
+    return { sim, click, check, departAndFly };
+}
 
+test('iPhone : parcours complet sous le budget mémoire, sans perte de contexte', async ({ page, context }, testInfo) => {
+    test.skip(testInfo.project.name !== 'webkit-iphone', 'parcours iPhone : projet webkit-iphone seulement');
+    const { sim, click, check, departAndFly } = await iphoneRun(page, context, testInfo);
     await page.goto('/?test=1&carte=campagne');
     await waitStarted(page);
     // Tout ce qui se charge derrière le menu (avion, aérodromes, sons, instruments) : relevé une fois tout prêt
@@ -105,4 +112,30 @@ test('iPhone : parcours complet sous le budget mémoire, sans perte de contexte'
     await click('#aerodrome-liste button');
     await waitPhase(page, 'hangar');
     await check('Ville : hangar');
+});
+
+// Carte « Provence » (lot 7) : choisie au menu (rechargement de la page), relief et sol réels téléchargés ; C172 au départ
+// de LFMA puis F-15, vols de 2 min 30 s chacun : chaque étape sous le budget iPhone, sans perte de contexte
+test('iPhone : carte Provence (chargement, C172 et F-15 au départ de LFMA) sous le budget mémoire', async ({ page, context }, testInfo) => {
+    test.skip(testInfo.project.name !== 'webkit-iphone', 'parcours iPhone : projet webkit-iphone seulement');
+    const { sim, click, check, departAndFly } = await iphoneRun(page, context, testInfo, 'memoire-iphone-provence.json');
+    await page.goto('/?test=1&carte=campagne');
+    await waitStarted(page);
+    await page.waitForFunction(() => window.__sim.loadingDone, null, { timeout: LOADING, polling: 500 });
+    await check('Campagne : menu');
+    await click('#mp-vol-libre');
+    await waitPhase(page, 'carte');
+    await click('#carte-liste button[data-carte="provence"]');
+    await Promise.all([page.waitForNavigation({ waitUntil: 'load', timeout: LOADING }), click('#carte-continuer')]);
+    await page.waitForFunction(() => window.esmeStarted === true, null, { timeout: LOADING, polling: 250 });
+    await waitPhase(page, 'aerodrome');
+    await page.waitForFunction(() => window.__sim.loadingDone, null, { timeout: LOADING, polling: 500 });
+    expect(await sim(() => window.__sim.map)).toBe('provence');
+    expect(await sim(() => window.__sim.provence?.loaded), 'relief et sol réels chargés').toBe(true);
+    await check('Provence : après chargement');
+    await click('#aerodrome-liste button');
+    await waitPhase(page, 'hangar');
+    await check('Provence : hangar LFMA');
+    await departAndFly('c172');
+    await departAndFly('f15');
 });

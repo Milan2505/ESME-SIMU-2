@@ -177,26 +177,44 @@ class GroundGuide {
 // piste (~1 050 m de part et d'autre de l'axe, simulator.js : clearings ; au-delà, les collines montent à 900 ft).
 // Hauteurs des étapes du circuit : au-dessus de l'aérodrome (c.aal, comme à l'altimètre), pas du sol sous l'avion.
 // (Avant : virage vent traversier à 600 ft et à 2 100 m ; il fallait ~900 ft/min pour faire l'étape « 900 pieds »)
-const CIRCUIT = [
-    [450, 0, 80],          // après l'envol
-    [2700, 0, 700],        // virage vent traversier
-    [2700, 1000, 1000],    // virage vent arrière
-    [0, 1000, 1000],       // travers du seuil : on réduit
-    [-1800, 1000, 750],    // virage en étape de base
-    [-1800, 0, 450],       // dernier virage
-    [-200, 0, 60],         // courte finale (pente ~4°, vers le point d'aboutissement)
-];
+// Carte « Provence » (LFMA) : tour de piste publié (VAC LFMA TXT 01, Provence.js : aerodrome.circuit) : à l'est, 1 500 ft
+// QNH (1 150 ft au-dessus de la plateforme du jeu), branche vent arrière à la verticale du centre commercial (1 900 m),
+// virage vent traversier en 14 au-delà de la prison de Luynes (5 000 m) ; mêmes étapes, hauteurs décalées d'autant.
+// height : hauteur du circuit (ft) ; lateral : écart de la branche vent arrière (m) ; crosswind : virage vent traversier
+// (m le long de l'axe)
+function circuitGeometry({ height = 1000, lateral = 1000, crosswind = 2700 } = {}) {
+    return [
+        [450, 0, 80],                          // après l'envol
+        [crosswind, 0, height - 300],          // virage vent traversier
+        [crosswind, lateral, height],          // virage vent arrière
+        [0, lateral, height],                  // travers du seuil : on réduit
+        [-1800, lateral, height - 250],        // virage en étape de base
+        [-1800, 0, 450],                       // dernier virage
+        [-200, 0, 60],                         // courte finale (pente ~4°, vers le point d'aboutissement)
+    ];
+}
+const CIRCUIT = circuitGeometry();   // ESME (et tout aérodrome sans tour de piste publié)
 const CIRCUIT_TURN = 400;      // m : rayon des virages (20° d'inclinaison à 75 kt)
 const LIFTOFF_RUN = 400;       // m de l'avion aligné au premier cadre
 const FRAME_SPACING = 160;     // m entre deux cadres
 const FRAMES_AHEAD = 10;       // cadres bien marqués devant l'avion (les suivants, plus pâles, tracent tout le circuit)
 // Début de chaque virage du circuit (là où le tracé commence à tourner), pour les consignes du moniteur
-const TURN_AT = {
-    crosswind: CIRCUIT[1][0] - CIRCUIT_TURN,   // le long de l'axe
-    downwind: CIRCUIT[2][1] - CIRCUIT_TURN,    // à côté de l'axe
-    base: CIRCUIT[4][0] + CIRCUIT_TURN,        // le long de l'axe
-    final: CIRCUIT[5][1] + CIRCUIT_TURN,       // à côté de l'axe
-};
+function circuitTurns(points) {
+    return {
+        crosswind: points[1][0] - CIRCUIT_TURN,   // le long de l'axe
+        downwind: points[2][1] - CIRCUIT_TURN,    // à côté de l'axe
+        base: points[4][0] + CIRCUIT_TURN,        // le long de l'axe
+        final: points[5][1] + CIRCUIT_TURN,       // à côté de l'axe
+    };
+}
+const TURN_AT = circuitTurns(CIRCUIT);
+// Tour de piste de la piste rw de l'aérodrome (aerodrome.circuit : heightFt, lateral, crosswind par piste) : { points,
+// turnAt, height }
+function circuitFor(rw, published = null) {
+    if (!published) return { points: CIRCUIT, turnAt: TURN_AT, height: 1000 };
+    const points = circuitGeometry({ height: published.heightFt, lateral: published.lateral, crosswind: published.crosswind?.[rw?.name] });
+    return { points, turnAt: circuitTurns(points), height: published.heightFt };
+}
 const TURN_LEAD = 4;           // s : la consigne de virage est dite ce temps avant (le temps de l'entendre)
 
 class FlightPath {
@@ -220,15 +238,16 @@ class FlightPath {
 
     // Pose les cadres le long du circuit de la piste rw (coins arrondis) ; start : position de l'avion le long de l'axe
     // (aligné au milieu de la piste : le premier cadre est devant lui, pas derrière)
-    set(rw, start = 0) {
+    set(rw, start = 0, circuit = CIRCUIT) {
         this.clear();
+        const turnAt = circuitTurns(circuit);
         const field = this.groundHeight(rw.threshold.x, rw.threshold.z);
         const point = ([along, lateral, ft]) => new Vector3(
             rw.threshold.x + rw.direction.x * along + rw.circuitSide.x * lateral,
             field + ft * 0.3048,
             rw.threshold.z + rw.direction.z * along + rw.circuitSide.z * lateral);
-        const first = Math.min(TURN_AT.crosswind - FRAME_SPACING, Math.max(CIRCUIT[0][0], start + LIFTOFF_RUN));
-        const corners = [[first, 0, CIRCUIT[0][2]], ...CIRCUIT.slice(1)].map(point);
+        const first = Math.min(turnAt.crosswind - FRAME_SPACING, Math.max(circuit[0][0], start + LIFTOFF_RUN));
+        const corners = [[first, 0, circuit[0][2]], ...circuit.slice(1)].map(point);
         // Tracé fin : lignes droites, virages en arc (courbe de Bézier entre l'entrée et la sortie du virage)
         const path = [corners[0]];
         for (let i = 1; i < corners.length - 1; i++) {
@@ -345,7 +364,8 @@ class Initiation {
         this.instructor.reset();
         this.tools = def ? this._tools() : null;
         this._showGrade(null);
-        this.steps = def ? this._buildLesson(def) : this.lesson === 'ap' ? buildAutopilotSteps(this.lang) : buildSteps(this.level, this.lang);
+        this.site = this._site();
+        this.steps = def ? this._buildLesson(def) : this.lesson === 'ap' ? buildAutopilotSteps(this.lang) : buildSteps(this.level, this.lang, this.site);
         this.index = -1;
         this._runway = null;   // piste du décollage, fixée à l'alignement : tout le tour de piste s'y rapporte
         this._owed = [];       // messages radio d'étapes passées sans avoir été faits (voir _owe)
@@ -672,6 +692,7 @@ class Initiation {
             // tour de piste se vole à 1 000 ft au-dessus du terrain, quel que soit le relief sous l'avion
             c.aal = c.agl + (this.groundHeight(p.x, p.z) - this.groundHeight(rw.threshold.x, rw.threshold.z)) / 0.3048;
             c.runway = rw;
+            c.circuit = this.circuitFor(rw);
             c.along = (p.x - rw.threshold.x) * rw.direction.x + (p.z - rw.threshold.z) * rw.direction.z;
             c.lateral = (p.x - rw.threshold.x) * rw.circuitSide.x + (p.z - rw.threshold.z) * rw.circuitSide.z;   // > 0 : côté du circuit
             // Écarts par rapport à la piste : à gauche de l'axe prolongé (m, vu de l'avion qui atterrit), distance au seuil
@@ -682,6 +703,27 @@ class Initiation {
             c.trackToAxis = ((c.track - rw.heading) % 360 + 540) % 360 - 180;
         }
         return c;
+    }
+
+    // Tour de piste de la piste rw sur l'aérodrome de la leçon (publié sur la carte « Provence », celui d'ESME sinon)
+    circuitFor(rw) {
+        return circuitFor(rw, this.atc.airport.aerodrome.circuit ?? null);
+    }
+
+    // Aérodrome de la leçon (Airport.js : repère local <-> monde des chemins de roulage)
+    get field() {
+        return this.atc.airport.current ?? this.atc.airport;
+    }
+
+    // Circuit de l'aérodrome pour les consignes (buildSteps) : hauteur (ft), altitude QNH lue à l'altimètre, repères
+    _site() {
+        const published = this.atc.airport.aerodrome.circuit;
+        if (!published) return {};
+        const rw = this.atc.airport.runways[0];
+        const fieldFt = this.groundHeight(rw.threshold.x, rw.threshold.z) / 0.3048;
+        return { height: published.heightFt, fieldFt, altitudeFt: published.altitudeFt, crosswind: published.crosswind ?? {},
+            landmarks: Object.fromEntries(Object.entries(published.landmarks ?? {}).map(([k, l]) => [k, l.name])),
+            name: this.atc.airport.aerodrome.name };
     }
 
     // --- À chaque image ----------------------------------------------------------------------------
@@ -720,7 +762,7 @@ class Initiation {
         this._updateOwed(c, delta);
         // En vol (décollage -> atterrissage) : les cadres de tout le tour de piste, devant l'avion aligné (pas dans les
         // leçons du registre)
-        if (step.flight && !this.def && !this.path.shown && c.runway) this.path.set(c.runway, c.along);
+        if (step.flight && !this.def && !this.path.shown && c.runway) this.path.set(c.runway, c.along, c.circuit.points);
         else if (!step.flight && this.path.shown) this.path.clear();
         this.path.update(this.aircraft.position, this._time);
         // Conditions des étapes : une situation incomplète (avion crashé, hors de l'aérodrome…) vaut « pas encore »
@@ -940,8 +982,9 @@ class Initiation {
             'Full power: push the carburettor heat in, ² key, for full power.'));
         advise('carbHeatIdle', c.airborne && !c.sys.switches.carbHeat && c.throttle < 0.25 && c.aal > 200, t('Gaz réduits : tirez la réchauffe carburateur, touche ². À bas régime, le carburateur givre facilement.',
             'Power reduced: pull the carburettor heat, ² key. At low power the carburettor ices easily.'));
-        advise('low', c.airborne && c.aal < 300 && !c.s?.final && c.along !== undefined && c.along < 0, t('Vous êtes trop bas : remettez de la puissance et remontez vers 1000 pieds.',
-            'You are too low: add power and climb back to 1000 feet.'));
+        const circuitFt = siteAltitude(this.site, this.site?.height ?? 1000);
+        advise('low', c.airborne && c.aal < 300 && !c.s?.final && c.along !== undefined && c.along < 0, t(`Vous êtes trop bas : remettez de la puissance et remontez vers ${circuitFt} pieds.`,
+            `You are too low: add power and climb back to ${circuitFt} feet.`));
     }
 
     // --- Éléments de la page qui clignotent (panneau radio) --------------------------------------------
@@ -973,7 +1016,10 @@ class Initiation {
         this.ui.why.textContent = step.why ?? '';
         this.ui.why.hidden = !step.why;
         this.ui.next.hidden = !step.end;
-        if (!this._state.spoken) this.ui.text.textContent = step.waiting ?? this._t('Continuez…', 'Carry on…');
+        // (waiting : texte, ou fonction de la situation : repère de l'aérodrome selon la piste)
+        let waiting = step.waiting;
+        if (typeof waiting === 'function') { try { waiting = waiting(this._context()); } catch { waiting = null; } }
+        if (!this._state.spoken) this.ui.text.textContent = waiting ?? this._t('Continuez…', 'Carry on…');
         this.ui.hint.hidden = true;
     }
 
@@ -1149,6 +1195,17 @@ class Initiation {
     }
 }
 
+// Points du plan type (repère de l'aérodrome, Airport.js : ESME = monde) -> monde de l'aérodrome de la leçon
+const onField = (c, points) => points.map(([x, z]) => {
+    const field = c.atc.airport.current ?? c.atc.airport;
+    const p = field.toWorld(x, z);
+    return [p.x, p.z];
+});
+const fieldLocal = (c, x, z) => (c.atc.airport.current ?? c.atc.airport).toLocal(x, z);
+// Altitude dite par le moniteur pour une hauteur au-dessus du terrain (ft) : la hauteur elle-même à ESME (terrain à
+// l'altitude 0 : l'altimètre la lit) ; carte « Provence » : l'altitude QNH lue à l'altimètre, arrondie à 50 ft
+const siteAltitude = (site, aal) => (site?.fieldFt ? Math.round((aal + site.fieldFt) / 50) * 50 : aal);
+
 // Anneaux de roulage du point d'attente à l'alignement : la voie de circulation rejoint la piste en son milieu ; on entre
 // sur la piste, on la remonte jusqu'au seuil de la piste en service (à côté de l'axe), demi-tour, arrêt aligné sur l'axe
 const LINEUP_PATH = [[500, 22], [470, 8], [370, 8], [270, 8], [170, 8], [80, 10], [40, 10], [22, 0], [40, -10], [70, 0]];
@@ -1174,8 +1231,15 @@ const alongDeparture = (c) => {
 //   radio { ids, until } : message radio à faire passer (niveau 1 : par le moniteur), guide (balises de roulage),
 //   urgent (en vol : on n'attend pas la fin de la phrase), praise, frame (toutes les cibles dans la même vue),
 //   lookOutWhen (c) : commande faite, la caméra revient à la vue du pilote }
-function buildSteps(level, lang = 'fr') {
+// site (Initiation._site) : tour de piste publié de l'aérodrome (carte « Provence ») ; {} : ESME, consignes d'origine
+function buildSteps(level, lang = 'fr', site = {}) {
     const L1 = level === 1;
+    // Hauteurs du circuit (ft au-dessus du terrain) et altitudes dites (QNH sur la carte « Provence ») : H = 1000 à ESME
+    const H = site.height ?? 1000;
+    const A = (aal) => siteAltitude(site, aal);
+    const lm = site.landmarks ?? {};
+    const lmName = (k) => (lm[k] ? (lang === 'en' ? lm[k].en : lm[k].fr) : null);
+    const published = (c) => Boolean(site.crosswind?.[c.runway?.name]);   // virage vent traversier publié pour cette piste
     const EN = lang === 'en';
     const T = (fr, en) => (EN ? en : fr);
     const capSay = (h) => (EN ? capSpokenEn(h) : capSpoken(h));
@@ -1187,6 +1251,8 @@ function buildSteps(level, lang = 'fr') {
     const turned = (c, deg) => c.runway.heading + (right(c) ? deg : -deg);   // cap après un virage de deg° côté circuit
     const rwySay = (rw) => T(`piste ${[...rw.name].map((d) => DIGITS_FR[d]).join(' ')}`, `runway ${[...rw.name].map((d) => DIGITS_EN[d]).join(' ')}`);
     const steps = [];
+    const siteIntro = site.altitudeFt ? T(` Nous sommes à ${site.name} : le tour de piste se fait à l'est de la piste, à ${site.altitudeFt} pieds au QNH, soit ${Math.round(H / 50) * 50} pieds au-dessus du terrain.`,
+        ` We are at ${site.name}: the circuit is flown east of the runway, at ${site.altitudeFt} feet on the QNH, which is ${Math.round(H / 50) * 50} feet above the airfield.`) : '';
     // Gestes des 900 pieds faits : volets rentrés, phare d'atterrissage et pompe électrique éteints
     const after900 = (c) => c.flaps === 0 && !c.sys.switches.land && !c.sys.switches.fuelPump;
     // Phases : clé (les étapes en vol avancent d'elles-mêmes) et nom affiché
@@ -1206,9 +1272,9 @@ function buildSteps(level, lang = 'fr') {
     let P = 'intro';
     add(P, { title: T('Bienvenue à bord', 'Welcome aboard'), next: true, camera: 'pilot',
         say: L1 ? T("Bonjour et bienvenue ! Je suis votre moniteur. Aujourd'hui, nous allons faire un tour de piste complet : mise en route, roulage, décollage, tour de piste, atterrissage et retour au parking. Je m'occupe de la radio, vous vous concentrez sur le pilotage.",
-            "Hello and welcome! I'm your flight instructor. Today we'll fly a complete traffic circuit: engine start, taxi, take-off, circuit, landing and back to the parking. I'll handle the radio, you focus on flying.")
+            "Hello and welcome! I'm your flight instructor. Today we'll fly a complete traffic circuit: engine start, taxi, take-off, circuit, landing and back to the parking. I'll handle the radio, you focus on flying.") + siteIntro
             : T("Bonjour et bienvenue ! Je suis votre moniteur. Aujourd'hui, nous allons faire un tour de piste complet, et cette fois c'est vous qui parlez aux contrôleurs. Je vous soufflerai quoi dire à chaque étape.",
-                "Hello and welcome! I'm your flight instructor. Today we'll fly a complete traffic circuit, and this time you'll talk to the controllers yourself. I'll tell you what to say at each step."),
+                "Hello and welcome! I'm your flight instructor. Today we'll fly a complete traffic circuit, and this time you'll talk to the controllers yourself. I'll tell you what to say at each step.") + siteIntro,
         why: T('Astuce : la caméra se tourne vers chaque commande à utiliser, et celle-ci clignote en jaune. Le bouton Montrer la retrouve, Répéter me fait redire la consigne.',
             'Tip: the camera turns towards each control you need, and it flashes yellow. Show finds it again, Repeat makes me say the instruction again.') });
     add(P, { title: T('Regarder autour de soi', 'Looking around'), next: true, camera: 'pilot',
@@ -1322,8 +1388,8 @@ function buildSteps(level, lang = 'fr') {
     add(P, { title: T('Desserrer le frein', 'Release the brake'), target: 'brake', done: (c) => !c.controls.parkingBrake,
         say: T('Desserrez le frein de parking en cliquant dessus.', 'Release the parking brake by clicking on it.') });
     add(P, { title: T("Rouler jusqu'au point d'attente", 'Taxi to the holding point'), camera: 'pilot',
-        guide: () => [[312, -20], [312, 0], [272, 0]],   // dernier anneau juste avant la ligne d'attente (x = 265)
-        act: (c, t) => t.teleport([[312, 0], [272, 0]]),
+        guide: (c) => onField(c, [[312, -20], [312, 0], [272, 0]]),   // dernier anneau juste avant la ligne d'attente (x = 265)
+        act: (c, t) => t.teleport(onField(c, [[312, 0], [272, 0]])),
         done: (c) => c.s?.nearHolding && c.groundKt < 4,
         say: T("Suivez les anneaux jaunes jusqu'au point d'attente. Gaz avec Espace et Ctrl, direction avec A et E, freins avec B. Au roulage, on ne dépasse pas la vitesse d'un homme qui court : environ 10 nœuds. Arrêtez-vous au dernier anneau, avant la piste.",
             'Follow the yellow rings to the holding point. Throttle with Space and Ctrl, steering with A and E, brakes with B. When taxiing, no faster than a running man: about 10 knots. Stop at the last ring, before the runway.'),
@@ -1443,40 +1509,44 @@ function buildSteps(level, lang = 'fr') {
         why: T("Le trim annule l'effort sur le manche : l'avion garde sa vitesse tout seul, vous pilotez plus finement et sans fatigue.",
             'The trim removes the force on the yoke: the aeroplane keeps its speed by itself, so you fly more precisely and without tiring.') });
     add(P, { title: T('Virage vent traversier', 'Crosswind turn'), camera: 'none', urgent: true, target: 'inst:dg', auto: 35,
-        wait: (c) => c.along > TURN_AT.crosswind - c.lead && c.aal > 650, waiting: T("Continuez la montée droit devant, dans les cadres, vers 700 pieds.", 'Keep climbing straight ahead, through the frames, to 700 feet.'),
+        wait: (c) => c.along > c.circuit.turnAt.crosswind - c.lead && c.aal > H - 350,
+        waiting: (c) => (published(c) && lmName('prison') ? T(`Continuez la montée droit devant, dans les cadres : on ne vire qu'au-delà de ${lmName('prison')}, devant nous.`, `Keep climbing straight ahead, through the frames: we only turn once past ${lmName('prison')}, ahead of us.`)
+            : T(`Continuez la montée droit devant, dans les cadres, vers ${A(H - 300)} pieds.`, `Keep climbing straight ahead, through the frames, to ${A(H - 300)} feet.`)),
         done: (c) => headingDiff(c.heading, turned(c, 90)) < 20,
-        say: (c) => T(`Virage à ${hand(c)} maintenant, en suivant les cadres : cap ${capSay(turned(c, 90))}, avec 20 degrés d'inclinaison. Touche ${bankKey(c)} pour incliner, et un peu de S pour tenir le nez. Continuez de monter vers 1000 pieds.`,
-            `Turn ${hand(c)} now, following the frames: heading ${capSay(turned(c, 90))}, with 20 degrees of bank. ${bankKey(c)} key to bank, and a little S to hold the nose up. Keep climbing to 1000 feet.`) });
-    add(P, { title: T('900 pieds : volets, phare, pompe', '900 feet: flaps, light, pump'), camera: 'none', urgent: true, auto: 25,
+        say: (c) => T(`${published(c) && lmName('prison') ? `Nous avons passé ${lmName('prison')}. ` : ''}Virage à ${hand(c)} maintenant, en suivant les cadres : cap ${capSay(turned(c, 90))}, avec 20 degrés d'inclinaison. Touche ${bankKey(c)} pour incliner, et un peu de S pour tenir le nez. Continuez de monter vers ${A(H)} pieds.`,
+            `${published(c) && lmName('prison') ? `We are past ${lmName('prison')}. ` : ''}Turn ${hand(c)} now, following the frames: heading ${capSay(turned(c, 90))}, with 20 degrees of bank. ${bankKey(c)} key to bank, and a little S to hold the nose up. Keep climbing to ${A(H)} feet.`) });
+    add(P, { id: 'climbChecks', title: T(`${A(H - 100)} pieds : volets, phare, pompe`, `${A(H - 100)} feet: flaps, light, pump`), camera: 'none', urgent: true, auto: 25,
         parts: [['flaps:lever', (c) => c.flaps === 0], ['switch:land', (c) => !c.sys.switches.land], ['switch:fuelPump', (c) => !c.sys.switches.fuelPump]],
         // En vent traversier, virage fini (un avion qui monte bien passe 880 ft pendant le virage : il ne saute pas ce virage)
-        wait: (c) => c.aal > 880 && c.lateral > 100 && headingDiff(c.heading, turned(c, 90)) < 30, waiting: T('Continuez la montée à 75 nœuds.', 'Keep climbing at 75 knots.'),
+        wait: (c) => c.aal > H - 120 && c.lateral > 100 && headingDiff(c.heading, turned(c, 90)) < 30, waiting: T('Continuez la montée à 75 nœuds.', 'Keep climbing at 75 knots.'),
         done: after900,
-        say: T("900 pieds : rentrez les volets, touche T. Puis éteignez le phare d'atterrissage, LAND, et la pompe électrique, FUEL PUMP.",
-            '900 feet: retract the flaps, T key. Then switch off the LAND light and the electric FUEL PUMP.'),
+        say: T(`${A(H - 100)} pieds : rentrez les volets, touche T. Puis éteignez le phare d'atterrissage, LAND, et la pompe électrique, FUEL PUMP.`,
+            `${A(H - 100)} feet: retract the flaps, T key. Then switch off the LAND light and the electric FUEL PUMP.`),
         why: T("Loin du sol, la pompe de secours et le phare ne servent plus ; volets rentrés, l'avion traîne moins et monte mieux.",
             'Away from the ground, the backup pump and the landing light are no longer needed; with the flaps up, the aeroplane has less drag and climbs better.') });
     const step900 = steps.at(-1);
     add(P, { title: T('Virage vent arrière', 'Downwind turn'), camera: 'none', urgent: true, target: 'inst:dg', auto: 40,
         // La leçon attend la fin de l'étape « 900 pieds » (seuil inchangé) : un avion qui monte moins bien continue en vent
         // traversier jusqu'à la hauteur du circuit (AC 90-66C § 11.7), et l'étape « 900 pieds » n'est jamais sautée
-        wait: (c) => c.lateral > TURN_AT.downwind - c.lead && c.along > 200 && c.index > steps.indexOf(step900), waiting: T('Continuez en vent traversier, montée vers 1000 pieds.', 'Continue on crosswind, climbing to 1000 feet.'),
+        wait: (c) => c.lateral > c.circuit.turnAt.downwind - c.lead && c.along > 200 && c.index > steps.indexOf(step900), waiting: T(`Continuez en vent traversier, montée vers ${A(H)} pieds.`, `Continue on crosswind, climbing to ${A(H)} feet.`),
         done: (c) => c.s?.downwind || headingDiff(c.heading, c.runway.heading + 180) < 20,
-        say: (c) => T(`Virage à ${hand(c)} maintenant : cap ${capSay(c.runway.heading + 180)}, la branche vent arrière. La piste doit défiler à ${hand(c)}, parallèle.`,
-            `Turn ${hand(c)} now: heading ${capSay(c.runway.heading + 180)}, the downwind leg. The runway should slide by on our ${hand(c)}, parallel.`) });
+        say: (c) => T(`Virage à ${hand(c)} maintenant : cap ${capSay(c.runway.heading + 180)}, la branche vent arrière. La piste doit défiler à ${hand(c)}, parallèle.${lmName('mall') ? ` La branche passe à la verticale de ${lmName('mall')}, au travers de la piste.` : ''}`,
+            `Turn ${hand(c)} now: heading ${capSay(c.runway.heading + 180)}, the downwind leg. The runway should slide by on our ${hand(c)}, parallel.${lmName('mall') ? ` The leg passes over ${lmName('mall')}, abeam the runway.` : ''}`) });
     radio(P, { title: T('Report vent arrière', 'Downwind report'), ids: ['downwind'], until: (c) => ['downwind', 'continue', 'landing', 'touchgo'].includes(c.atc.state), camera: 'none', auto: 25,
         say1: T("J'annonce notre position à la Tour : vent arrière.", "I'm reporting our position to the Tower: downwind."),
         say2: T('Annoncez votre position à la Tour : vent arrière. Le message clignote dans le panneau radio.', 'Report your position to the Tower: downwind. The message is flashing in the radio panel.') });
     add(P, { title: T("Palier : assiette d'attente", 'Level off: holding attitude'), camera: 'none', target: ['inst:alt', 'throttle'], urgent: true, auto: 20,
-        done: (c) => c.aal > 800 && c.rpm < 2250,
-        say: T("À 1000 pieds, passez en palier, en assiette d'attente : réduisez la puissance vers 2100 tours et gardez le nez juste au-dessus de l'horizon. La vitesse se stabilise vers 85 nœuds, le variomètre revient à zéro.",
-            'At 1000 feet, level off in the holding attitude: reduce power to about 2100 RPM and keep the nose just above the horizon. The speed settles around 85 knots, the vertical speed back to zero.'),
-        why: T("L'assiette d'attente : un palier à vitesse réduite, qui laisse le temps de préparer l'atterrissage sans arriver trop vite. Le tour de piste se fait à 1000 pieds au-dessus du terrain.",
-            'The holding attitude: level flight at reduced speed, which leaves time to prepare the landing without arriving too fast. The circuit is flown 1000 feet above the airfield.') });
+        done: (c) => c.aal > H - 200 && c.rpm < 2250,
+        say: T(`À ${A(H)} pieds, passez en palier, en assiette d'attente : réduisez la puissance vers 2100 tours et gardez le nez juste au-dessus de l'horizon. La vitesse se stabilise vers 85 nœuds, le variomètre revient à zéro.`,
+            `At ${A(H)} feet, level off in the holding attitude: reduce power to about 2100 RPM and keep the nose just above the horizon. The speed settles around 85 knots, the vertical speed back to zero.`),
+        why: site.altitudeFt ? T(`L'assiette d'attente : un palier à vitesse réduite, qui laisse le temps de préparer l'atterrissage sans arriver trop vite. Ici, le tour de piste publié se fait à ${site.altitudeFt} pieds au QNH : l'altimètre, calé au QNH, les affiche.`,
+            `The holding attitude: level flight at reduced speed, which leaves time to prepare the landing without arriving too fast. Here the published circuit is flown at ${site.altitudeFt} feet on the QNH: the altimeter, set to the QNH, shows them.`)
+            : T("L'assiette d'attente : un palier à vitesse réduite, qui laisse le temps de préparer l'atterrissage sans arriver trop vite. Le tour de piste se fait à 1000 pieds au-dessus du terrain.",
+                'The holding attitude: level flight at reduced speed, which leaves time to prepare the landing without arriving too fast. The circuit is flown 1000 feet above the airfield.') });
     add(P, { title: T('Trim en palier', 'Level trim'), target: 'trimWheel', camera: 'none', urgent: true, auto: 15,
-        done: (c, f, dt) => (f.t = (f.t ?? 0) + (Math.abs(c.controls.getInputs().pitch) < 0.05 && Math.abs(c.aal - 1000) < 250 ? dt : 0)) > 4,
-        say: T("Retrimez pour le palier : W ou X jusqu'à ce que l'avion reste à 1000 pieds manche lâché. Le variomètre doit rester sur zéro.",
-            'Re-trim for level flight: W or X until the aeroplane stays at 1000 feet hands off. The vertical speed should stay at zero.') });
+        done: (c, f, dt) => (f.t = (f.t ?? 0) + (Math.abs(c.controls.getInputs().pitch) < 0.05 && Math.abs(c.aal - H) < 250 ? dt : 0)) > 4,
+        say: T(`Retrimez pour le palier : W ou X jusqu'à ce que l'avion reste à ${A(H)} pieds manche lâché. Le variomètre doit rester sur zéro.`,
+            `Re-trim for level flight: W or X until the aeroplane stays at ${A(H)} feet hands off. The vertical speed should stay at zero.`) });
     // (réchauffe tirée avant de réduire : POH 172P p. 4-9, Before Landing, « Carburetor Heat -- ON (apply full heat before
     // reducing power) », et p. 4-20)
     add(P, { title: T('Vent arrière : phare, pompe, réchauffe, volets', 'Downwind: light, pump, carb heat, flaps'), camera: 'none', auto: 30,
@@ -1488,20 +1558,21 @@ function buildSteps(level, lang = 'fr') {
         why: T("On prépare l'atterrissage : phare pour être vu, pompe de secours près du sol, réchauffe tirée avant de réduire (moteur presque au ralenti, le carburateur givre le plus facilement), premier cran de volets pour ralentir avant l'approche.",
             'We prepare for landing: light to be seen, backup pump close to the ground, carburettor heat on before reducing power (at low power the carburettor ices most easily), first stage of flap to slow down before the approach.') });
     add(P, { title: T('Travers du seuil : réduire', 'Abeam the threshold: reduce'), camera: 'none', urgent: true, target: 'throttle', auto: 20,
-        wait: (c) => c.along < 50 && c.lateral > 250, waiting: T('Continuez en vent arrière, à 1000 pieds.', 'Continue downwind at 1000 feet.'),
+        wait: (c) => c.along < 50 && c.lateral > 250, waiting: T(`Continuez en vent arrière, à ${A(H)} pieds.`, `Continue downwind at ${A(H)} feet.`),
         done: (c) => c.throttle < 0.4 && c.sys.switches.carbHeat,
         say: T('Nous passons le bout de la piste : réchauffe tirée, réduisez les gaz vers 1500 tours pour commencer la descente. Laissez la vitesse descendre vers 70 nœuds, puis trimez pour la garder : touche X.',
             'We are passing the end of the runway: reduce power to about 1500 RPM to start the descent. Let the speed come back to 70 knots, then trim to hold it: X key.') });
     add(P, { title: T('Virage en étape de base', 'Base turn'), camera: 'none', urgent: true, target: 'inst:dg', auto: 35,
-        wait: (c) => c.along < TURN_AT.base + c.lead && c.lateral > 250, waiting: T('Continuez en descente douce, 70 nœuds.', 'Continue a gentle descent at 70 knots.'),
+        wait: (c) => c.along < c.circuit.turnAt.base + c.lead && c.lateral > 250, waiting: T('Continuez en descente douce, 70 nœuds.', 'Continue a gentle descent at 70 knots.'),
         done: (c) => headingDiff(c.heading, turned(c, -90)) < 25,
-        say: (c) => T(`Virage à ${hand(c)} maintenant, en étape de base : cap ${capSay(turned(c, -90))}, en suivant les cadres.`,
-            `Turn ${hand(c)} now onto base leg: heading ${capSay(turned(c, -90))}, following the frames.`) });
+        // (carte « Provence », piste 32 : la prison de Luynes, plus loin dans l'axe, ne se survole pas : VAC TXT 01)
+        say: (c) => T(`Virage à ${hand(c)} maintenant, en étape de base : cap ${capSay(turned(c, -90))}, en suivant les cadres.${lmName('prison') && !published(c) ? ` On vire avant ${lmName('prison')}, qu'on ne survole pas.` : ''}`,
+            `Turn ${hand(c)} now onto base leg: heading ${capSay(turned(c, -90))}, following the frames.${lmName('prison') && !published(c) ? ` We turn before ${lmName('prison')}, which we do not overfly.` : ''}`) });
     add(P, { title: T('Volets 20°', 'Flaps 20°'), target: 'flaps:lever', camera: 'none', urgent: true, auto: 15, done: (c) => c.flaps >= 2,
         say: T('Sortez un deuxième cran de volets, 20 degrés : touche G.', 'Set a second stage of flap, 20 degrees: G key.'),
         why: T("Plus de volets : l'avion vole plus lentement et descend plus fort, sans prendre de vitesse.", 'More flap: the aeroplane flies slower and descends more steeply without picking up speed.') });
     add(P, { title: T('Dernier virage', 'Final turn'), camera: 'none', urgent: true, auto: 40,
-        wait: (c) => c.lateral < TURN_AT.final + c.lead && c.along < -1000, waiting: T('Étape de base : descente vers 500 pieds, 70 nœuds, dans les cadres.', 'Base leg: descend to 500 feet, 70 knots, through the frames.'),
+        wait: (c) => c.lateral < c.circuit.turnAt.final + c.lead && c.along < -1000, waiting: T(`Étape de base : descente vers ${A(500)} pieds, 70 nœuds, dans les cadres.`, `Base leg: descend to ${A(500)} feet, 70 knots, through the frames.`),
         done: (c) => Boolean(c.s?.final),
         say: (c) => T(`Dernier virage à ${hand(c)} maintenant : cap ${capSay(c.runway.heading)}, alignez-vous sur l'axe de la piste.`,
             `Final turn to the ${hand(c)} now: heading ${capSay(c.runway.heading)}, line up with the runway centre line.`) });
@@ -1525,12 +1596,13 @@ function buildSteps(level, lang = 'fr') {
     // --- Après l'atterrissage -------------------------------------------------------------------------------
     P = 'after';
     add(P, { title: T('Dégager la piste', 'Vacate the runway'), camera: 'none',
-        guide: () => [[250, 0], [275, 0]],
-        act: (c, t) => t.teleport([[250, 0], [275, 0]]),
+        guide: (c) => onField(c, [[250, 0], [275, 0]]),
+        act: (c, t) => t.teleport(onField(c, [[250, 0], [275, 0]])),
         // Sur la bretelle après le point d'attente, ou déjà sur le parking ; une sortie par l'herbe ne compte pas
         done: (c) => c.s?.zone === 'taxiway' || c.s?.zone === 'apron',
         say: (c) => {
-            const left = c.runway && (275 - c.runway.threshold.x) * c.runway.left.x + (0 - c.runway.threshold.z) * c.runway.left.z > 0;
+            const [[tx, tz]] = onField(c, [[275, 0]]);
+            const left = c.runway && (tx - c.runway.threshold.x) * c.runway.left.x + (tz - c.runway.threshold.z) * c.runway.left.z > 0;
             return T(`Dégagez la piste par la voie de circulation au milieu, à ${left ? 'gauche' : 'droite'} : roulez doucement jusqu'au deuxième anneau jaune, après le point d'attente.`,
                 `Vacate the runway via the taxiway in the middle, on the ${left ? 'left' : 'right'}: taxi slowly to the second yellow ring, past the holding point.`);
         } });
@@ -1546,9 +1618,10 @@ function buildSteps(level, lang = 'fr') {
         say2: T('Appelez le Sol pour rouler vers le parking.', 'Call Ground for taxi to the parking.') });
     add(P, { title: T("Rouler jusqu'au parking", 'Taxi to the stand'), camera: 'pilot',
         guide: (c) => {
-            const stand = c.atc.aerodrome.stands.find((st) => st.name === c.atc.assignedStand) ?? { x: 336, z: -20 };
-            const points = [[285, 0], [312, 0], [312, stand.z], [334, stand.z]];
-            return c.position.x > 290 ? points.slice(1) : points;   // déjà sur la voie du parking : pas de retour en arrière
+            const found = c.atc.aerodrome.stands.find((st) => st.name === c.atc.assignedStand);
+            const stand = found ? fieldLocal(c, found.x, found.z) : { x: 336, z: -20 };
+            const points = onField(c, [[285, 0], [312, 0], [312, stand.z], [334, stand.z]]);
+            return fieldLocal(c, c.position.x, c.position.z).x > 290 ? points.slice(1) : points;   // déjà sur la voie du parking : pas de retour en arrière
         },
         done: (c) => c.s?.stand === c.atc.assignedStand && c.groundKt < 2,
         say: (c) => T(`Suivez les anneaux jusqu'à la place ${c.atc.assignedStand}, et arrêtez-vous dessus.`, `Follow the rings to stand ${c.atc.assignedStand} and stop on it.`) });
@@ -1672,4 +1745,4 @@ function buildAutopilotSteps(lang = 'fr') {
     return steps;
 }
 
-export { Initiation, buildSteps, buildAutopilotSteps, CIRCUIT, TURN_AT };
+export { Initiation, buildSteps, buildAutopilotSteps, CIRCUIT, TURN_AT, circuitFor, circuitGeometry };

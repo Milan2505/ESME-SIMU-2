@@ -59,11 +59,12 @@ class ILS {
     }
 
     // Calcule l'état ILS pour la position de l'avion ; coupe l'ILS s'il n'est plus disponible. frequency : seules les
-    // pistes de cet ILS (runway.ilsFrequency, chaque aérodrome a le sien) ; absente : toutes
+    // pistes de cet ILS (runway.ilsFrequency, chaque aérodrome a le sien) ; absente : toutes (sauf les pistes sans ILS)
     update(position, frequency = null) {
         let best = null;
         for (const runway of this.runways) {
             if (frequency && runway.ilsFrequency !== frequency) continue;
+            if (runway.ilsFrequency === null) continue;   // (piste sans ILS : LFMA, carte « Provence »)
             const runwayLength = runway.length ?? this.runwayLength;
             _offset.subVectors(position, runway.threshold);
             const before = -_offset.dot(runway.direction);       // distance avant le seuil (m)

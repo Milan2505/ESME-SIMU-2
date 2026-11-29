@@ -8,6 +8,8 @@
 // Bibliothèques du CDN (three.js, générateur d'arbres ez-tree, mqtt) : leur adresse porte leur version (three@0.174.0),
 // leur contenu ne change jamais. Gardées dans le cache du site après la première visite : la partie suivante ne les
 // retélécharge pas (Safari, sur iPad, vide vite son cache ordinaire)
+// Rien n'est mis en cache d'avance : les données de la carte « Provence » (data/provence/, ~9 Mo) ne sont demandées que
+// sur cette carte, et revérifiées comme le reste du site (hors de asset/)
 const ASSET_CACHE = 'esme-assets-v1';
 const CDN_CACHE = 'esme-cdn-v1';
 

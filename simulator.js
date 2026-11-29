@@ -17,6 +17,8 @@ import { RemotePlayers, formatNM } from './js/RemotePlayers.js';
 import { AirportNetwork } from './js/Airport.js';
 import { Carrier, CARRIERS } from './js/Carrier.js';
 import { City } from './js/City.js';
+import { lfmaAirportConfig, loadProvence, COVER_LOOK, EXTENT as PROVENCE_EXTENT, MARGIN as PROVENCE_MARGIN, ELEVATION as LFMA_ELEVATION, worldOf, LANDMARKS, ATTRIBUTION as PROVENCE_ATTRIBUTION } from './js/Provence.js';
+import { Roads } from './js/Roads.js';
 import { NightSky } from './js/NightSky.js';
 import { Storm } from './js/Storm.js';
 import { Cockpit, vorIndicator } from './js/Cockpit.js';
@@ -261,9 +263,8 @@ view.addEventListener('webglcontextlost', (event) => {
     closeContextInfo();   // (message d'un rechargement précédent encore affiché : remplacé par le bandeau de perte)
     document.getElementById('contexte-perdu').hidden = false;
     // Pas revenue d'elle-même en 4 s : rechargement automatique, retour dans la partie (voir recoverFromFreeze). Mode
-    // test : 30 s, comme FREEZE_STALL sous la charge des tests en parallèle (WebGL logiciel) ; le test qui perd le
-    // contexte puis le rend mettait parfois plus de 4 s en temps réel entre les deux (rechargement noté à tort)
-    setTimeout(() => { if (renderer.getContext().isContextLost()) recoverFromFreeze('carte graphique perdue'); }, TEST_MODE ? 30000 : 4000);
+    // test : délai dépassé sans effet (timed), sous la charge des tests en parallèle il ne prouve rien
+    setTimeout(() => { if (renderer.getContext().isContextLost()) recoverFromFreeze('carte graphique perdue', { timed: true }); }, 4000);
 });
 view.addEventListener('webglcontextrestored', () => {
     document.getElementById('contexte-perdu').hidden = true;
@@ -392,10 +393,11 @@ document.getElementById('contexte-perdu-recharger').addEventListener('click', ()
 });
 // Aérodromes (ESME, MONTVAL) : airport répond comme un aérodrome seul, celui choisi au départ (airport.current)
 // Carte chargée : 'campagne' (ESME et AIX, dans les collines), 'ville' (ESME et AIX, une grande ville entre les deux) ou
-// 'mer' (deux porte-avions en pleine mer). Choisie au
+// 'mer' (deux porte-avions en pleine mer) ou 'provence' (relief et occupation du sol réels autour d'Aix-les-Milles, LFMA :
+// voir js/Provence.js ; ses données ne sont téléchargées que sur cette carte). Choisie au
 // menu principal (gardée d'une visite à l'autre), ou imposée par la partie multijoueur rejointe : changer de carte
 // recharge la page (tout le monde est construit au chargement). ?carte=mer dans l'adresse la choisit aussi
-const MAP_LABELS = { campagne: 'Campagne', ville: 'Ville', mer: 'Mer' };
+const MAP_LABELS = { campagne: 'Campagne', ville: 'Ville', mer: 'Mer', provence: 'Provence' };
 const MAP = (() => {
     const asked = new URLSearchParams(location.search).get('carte');
     const valid = (name) => (Object.hasOwn(MAP_LABELS, name ?? '') ? name : 'campagne');
@@ -418,12 +420,20 @@ window.addEventListener('pagehide', () => journal.close(journalReloading ? 'rech
 window.addEventListener('pageshow', (event) => { if (event.persisted) journal.reopen(); });
 document.addEventListener('visibilitychange', () => journal.hidden(document.hidden));
 const SEA = MAP === 'mer';
-const airport = SEA ? new AirportNetwork([CARRIERS.bleu, CARRIERS.rouge], (config) => new Carrier(config)) : new AirportNetwork();
+const PROVENCE = MAP === 'provence';
+const airport = SEA ? new AirportNetwork([CARRIERS.bleu, CARRIERS.rouge], (config) => new Carrier(config))
+    : PROVENCE ? new AirportNetwork([lfmaAirportConfig()]) : new AirportNetwork();
 // Carte « Ville » : la ville (sol plat et sans montagnes sous elle, voir flatten et clearings ci-dessous)
 const city = MAP === 'ville' ? new City({ airport }) : null;
 // Vallée dégagée dans l'axe de chaque piste : ~2,5 km de chaque côté, ~1 km de large (plaine ondulée, lacs)
 // Terrain de 16 km : une vallée par aérodrome, allongée dans l'axe de sa piste, et des couloirs d'approche dégagés
-const terrain = new Terrain(renderer, { grassTint: COLOR_GROUND,
+// Carte « Provence » : relief réel (js/Provence.js), posé quand ses données sont arrivées (voir provenceReady) ; dalles sur
+// l'emprise du relief et 6 km autour ; pas de neige (sommet à 1 011 m) ; plateforme de LFMA aplanie à son altitude
+const terrain = PROVENCE ? new Terrain(renderer, { grassTint: COLOR_GROUND, real: true, coverLooks: COVER_LOOK, snowHeight: 5000,
+    flatHeight: LFMA_ELEVATION, flatten: (x, z) => airport.reliefFactor(x, z),
+    bounds: { minX: PROVENCE_EXTENT.minX - PROVENCE_MARGIN, maxX: PROVENCE_EXTENT.maxX + PROVENCE_MARGIN,
+        minZ: PROVENCE_EXTENT.minZ - PROVENCE_MARGIN, maxZ: PROVENCE_EXTENT.maxZ + PROVENCE_MARGIN } })
+    : new Terrain(renderer, { grassTint: COLOR_GROUND,
     flatten: city ? (x, z) => Math.min(airport.reliefFactor(x, z), city.reliefFactor(x, z)) : (x, z) => airport.reliefFactor(x, z),
     clearings: [...airport.allRunways.filter((rw, i) => i % 2 === 0).map((rw) => {
         const mx = rw.threshold.x + rw.direction.x * rw.length / 2, mz = rw.threshold.z + rw.direction.z * rw.length / 2;
@@ -432,6 +442,23 @@ const terrain = new Terrain(renderer, { grassTint: COLOR_GROUND,
     }), ...(city ? [city.clearing] : [])],
     limit: (x, z) => airport.terrainLimit(x, z), dips: (x, z) => airport.dipFactor(x, z), lakes: airport.lakes,
     ocean: SEA ? { depth: 40 } : null, platformAt: (x, z) => airport.platformAt(x, z) });
+// Carte « Provence » : relief (IGN RGE ALTI, mailles de 12,5 m) et occupation du sol (OpenStreetMap) téléchargés au
+// chargement, sur cette carte seulement (~9,4 Mo, voir docs/provence-sources.md) ; provenceReady : résolue au premier
+// chargement réussi (« Réessayer » de l'écran de chargement après un échec)
+let provenceGround = null;
+let provenceResolve = null;
+const provenceReady = new Promise((resolve) => { provenceResolve = resolve; });
+if (PROVENCE) {
+    const provenceLoading = track('terrain', 'Relief et sol réels (IGN, OpenStreetMap)', () => loadProvence({
+        onProgress: (fraction) => progress(provenceLoading.item, fraction),
+    }).then((ground) => {
+        provenceGround = ground;
+        terrain.setReal(ground);
+        provenceResolve(ground);
+        return ground;
+    }), { weight: 8 });
+    provenceLoading.catch(() => {});
+}
 const clouds = new Clouds();
 const cloudLayer = new CloudLayer();
 const nightSky = new NightSky();
@@ -565,9 +592,20 @@ const CLASSIC_ASSETS = new Set(['TREE', 'TREE_F', 'FLOWER_Y', 'FLOWER_P', 'ROCK'
 // Décor réaliste (Scenery.js) : rien dans l'axe d'approche de la piste (x 220, nord-sud), ni sur l'aérodrome
 // Forêts et villages réalistes autour de chaque aérodrome (régions : centres), rien dans l'axe des pistes
 // (carte « Ville » : ni bois ni villages dans la ville et sur ses abords)
+// (carte « Provence » : bois et maisons d'après l'occupation du sol réelle, autour de LFMA, dans Aix, au pied et sur les
+// pentes de la Sainte-Victoire ; voir Scenery, option cover)
+const PROVENCE_REGIONS = PROVENCE ? [airport.main.center, worldOf(LANDMARKS.aix.lat, LANDMARKS.aix.lon),
+    worldOf(43.523, 5.525), worldOf(LANDMARKS.croixDeProvence.lat, LANDMARKS.croixDeProvence.lon)].map((p) => ({ x: p.x, z: p.z })) : null;
 const scenery = new Scenery(scene, { renderer, terrain, airport, trees: !TEST_MODE,
     corridor: (x, z) => airport.inCorridor(x, z) || Boolean(city?.contains(x, z, 120)),
-    regions: airport.list.map((a) => ({ x: a.center.x, z: a.center.z })) });
+    regions: PROVENCE_REGIONS ?? airport.list.map((a) => ({ x: a.center.x, z: a.center.z })),
+    ...(PROVENCE ? {
+        cover: () => provenceReady.then((ground) => ({
+            lookAt: (x, z) => COVER_LOOK[ground.cover.classAt(x, z)] ?? COVER_LOOK[0],
+            buildings: (x0, z0, x1, z1) => ground.landCover.buildings(x0, z0, x1, z1),
+        })),
+        edge: terrain.bounds, regionSize: 3000, houseMax: 700, treeCount: 7000,
+    } : {}) });
 let aircraftModel = null;
 let propeller = null;
 let propellerParts = new Set();   // pièces de l'hélice (estompées quand elle tourne vite)
@@ -1795,7 +1833,8 @@ const spawnViewState = (view, field = airport.current) => {
     const key = Object.keys(SPAWN_VIEWS).find((name) => SPAWN_VIEWS[name] === view);
     view = field.spawnViews?.[key] ?? view;
     const p = field.toWorld(view.target[0], view.target[2]);
-    return { target: new THREE.Vector3(p.x, view.target[1], p.z), yaw: view.yaw + field.rotation, pitch: view.pitch, distance: view.distance };
+    // (cible au niveau du terrain : altitude réelle de LFMA sur la carte « Provence »)
+    return { target: new THREE.Vector3(p.x, view.target[1] + (field.spawnViews ? 0 : field.elevation ?? 0), p.z), yaw: view.yaw + field.rotation, pitch: view.pitch, distance: view.distance };
 };
 const spawnCam = { ...spawnViewState(SPAWN_VIEWS.ensemble), goal: spawnViewState(SPAWN_VIEWS.ensemble) };
 // Vue préréglée choisie (null : caméra déplacée à la souris) ; snap : sans glissement
@@ -2080,7 +2119,19 @@ async function buildWorld() {
     }
 }
 
-if (!SEA) track('decor', 'Données du décor (data/*.csv)', buildWorld).catch(() => {});   // (en mer : ni arbres ni maisons)
+// (en mer : ni arbres ni maisons ; Provence : décor d'après l'occupation du sol réelle seulement, le décor des CSV est
+// placé autour d'ESME)
+if (!SEA && !PROVENCE) track('decor', 'Données du décor (data/*.csv)', buildWorld).catch(() => {});
+// Carte « Provence » : routes, voies ferrées et rivières (OpenStreetMap) posées sur le relief réel
+let roads = null;
+if (PROVENCE) {
+    track('decor', 'Routes et rivières (OpenStreetMap)', () => provenceReady.then(async (ground) => {
+        if (roads) return;
+        const built = new Roads({ lines: [...ground.landCover.lines()], heightAt: (x, z) => terrain.heightAt(x, z) });
+        scene.add(await built.build());
+        roads = built;
+    }), { weight: 2 }).catch(() => {});
+}
 
 // Mâts d'éclairage du parking de l'aéroport (construits dans Airport.js)
 airport.addFloodlights();
@@ -2712,6 +2763,15 @@ function updateCreateChoice() {
         ? 'Bleus contre rouges : capturez le porte-avions adverse' : 'Bleus contre rouges : capturez le terrain adverse';
     modeHelp.textContent = createMode === 'wardog' && navy ? MODE_HELP.navy : MODE_HELP[createMode];
     if (createMode === 'wardog-troll' && navy) modeHelp.textContent += ' (en mer, depuis les porte-avions)';
+    // Carte « Provence » : un seul aérodrome (LFMA), pas de terrain adverse : Wardog impossible (l'équipe bleue, seule
+    // à tenir un terrain, gagnerait chaque manche dès son début, voir refereeTick) ; vol libre seulement
+    const single = createMap === 'provence';
+    for (const button of document.querySelectorAll('#multi-modes button[data-mode^="wardog"]')) button.disabled = single;
+    if (single && createMode !== 'libre') {
+        document.querySelector('#multi-modes button[data-mode="libre"]').click();   // (rappelle updateCreateChoice)
+        return;
+    }
+    if (single)modeHelp.textContent += ' Carte Provence : un seul aérodrome, Wardog indisponible.';
 }
 for (const button of document.querySelectorAll('#multi-cartes button')) {
     button.addEventListener('click', () => { createMap = button.dataset.carte; updateCreateChoice(); });
@@ -2721,7 +2781,8 @@ for (const button of document.querySelectorAll('#multi-pa button')) {
 }
 updateCreateChoice();
 document.getElementById('multi-creer').addEventListener('click', () => {
-    const mode = createMode === 'wardog-troll' ? 'wardog' : createMode, troll = createMode === 'wardog-troll';
+    const single = createMap === 'provence';   // (Wardog impossible sur un seul aérodrome, voir updateCreateChoice)
+    const mode = single ? 'libre' : createMode === 'wardog-troll' ? 'wardog' : createMode, troll = !single && createMode === 'wardog-troll';
     // Autre carte que celle chargée : la page se recharge sur la bonne carte, puis crée la partie (voir resumeAfterUpdate)
     if (createMap !== MAP) {
         try {
@@ -3138,6 +3199,13 @@ for (const field of airport.list) field.spawns.forEach((spawn, i) => {
     box.userData.spawn = spawn;
     spawnMarkers.add(marker);
 });
+// (carte « Provence » : cases reposées sur le relief réel une fois chargé ; départ en vol : case à son altitude)
+provenceReady.then(() => {
+    for (const marker of spawnMarkers.children) {
+        const { spawn } = marker.userData;
+        marker.position.y = spawn.air ? spawn.air.altitudeFt * 0.3048 : terrain.heightAt(spawn.x, spawn.z) + 0.1;
+    }
+});
 
 // Case survolée : plus lumineuse ; les autres pulsent doucement
 const SPAWN_EDGE_HOVER = new THREE.Color(0xffffff), SPAWN_EDGE = new THREE.Color(0xffe14d);   // (pas d'allocation par image)
@@ -3250,8 +3318,28 @@ function spawnAt(spawn) {
     syncPlaneModel();
     controls.placeOnGround();
     applySpawnState();
+    if (spawn.air) placeInFlight(spawn.air);
     controls.saveState();
     controls.reset();   // repart de là (même chemin que la touche R : caméra, effets, bandeau de crash)
+}
+
+// Départ en vol (carte « Provence » : au-dessus de la Sainte-Victoire) : { altitudeFt (altitude, ft), speedKt (vitesse
+// indiquée), headingDeg } ; moteur en marche, volets rentrés, trim de croisière, altimètre au QNH (comme startAirborne)
+function placeInFlight({ altitudeFt, speedKt = 100, headingDeg = 0 }) {
+    const model = controls.model;
+    const ground = terrain.heightAt(aircraft.position.x, aircraft.position.z);
+    aircraft.position.y = Math.max(altitudeFt * 0.3048, ground + 150);
+    aircraft.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -headingDeg * Math.PI / 180);
+    const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(aircraft.quaternion);
+    const tas = casToTas(speedKt * 0.514444, aircraft.position.y);
+    model.restart(false);
+    model.velocity.copy(forward).multiplyScalar(tas);
+    model.airspeed = tas;
+    model.throttle = 0.7;
+    model.setFlapLevel(0);
+    model.flaps = 0;
+    model.trim = THREE.MathUtils.degToRad(14);
+    avionics.baro = Math.round(wind.qnh);
 }
 
 function openSpawnDialog() {
@@ -3508,7 +3596,7 @@ function openAirportChoice() {
         text.textContent = `${field.aerodrome.name} (${field.aerodrome.icao})`;
         const detail = document.createElement('small');
         detail.textContent = `${field.description} · pistes ${field.runways.map((rw) => rw.name).join(' / ')} · `
-            + `Tour ${field.aerodrome.frequencies.tower} · VOR ${field.vor.ident} ${field.vor.frequency} · ILS ${field.ilsFrequency}`;
+            + `Tour ${field.aerodrome.frequencies.tower} · VOR ${field.vor.ident} ${field.vor.frequency}${field.ilsFrequency ? ` · ILS ${field.ilsFrequency}` : " · pas d'ILS"}`;
         text.append(detail);
         button.append(number, text);
         button.classList.toggle('survol', field === airport.current);
@@ -3768,7 +3856,12 @@ const MAP_CHOICES = {
     campagne: { label: 'Campagne', detail: 'Aérodromes d’ESME et d’AIX, dans les collines' },
     ville: { label: 'Ville', detail: 'ESME et AIX, une grande ville entre les deux' },
     mer: { label: 'Mer · porte-avions', detail: 'Deux porte-avions en pleine mer : catapulte et brins d’arrêt' },
+    // (données téléchargées à son premier chargement seulement : ~9,4 Mo)
+    provence: { label: 'Provence', detail: `Relief réel autour d’Aix-les-Milles (LFMA), Sainte-Victoire · ${PROVENCE_ATTRIBUTION.relief} · ${PROVENCE_ATTRIBUTION.osm}` },
 };
+// Cartes qui ont leur vidéo de survol (asset/menu/carte-*.mp4) ; les autres : scène 3D derrière le panneau
+const MAP_PREVIEWS = new Set(['campagne', 'ville', 'mer']);
+document.getElementById('mp-credits-provence').hidden = !PROVENCE;   // (sources des données de la carte, menu principal)
 let mapChoiceFor = 'solo', mapChoice = MAP;
 // Fond : vidéo en boucle du survol de la carte choisie (asset/menu/carte-*.mp4 : 12 s à 24 images/s, enregistrées dans
 // le jeu image par image, temps du jeu avancé de 1/24 s à chaque image, fin fondue dans le début pour une boucle sans
@@ -3780,7 +3873,7 @@ const mapPreview = document.getElementById('carte-apercu');
 let mapPreviewTimer = 0;
 function showMapPreview(name) {
     clearTimeout(mapPreviewTimer);
-    if (name === null) {
+    if (name === null || !MAP_PREVIEWS.has(name)) {
         // (scène redessinée tout de suite, sous la vidéo qui s'efface ; puis vidéo arrêtée et retirée)
         mapPreviewCovers = false;
         mapPreview.classList.remove('visible');
@@ -3908,7 +4001,7 @@ for (const [name, w] of Object.entries(WEATHERS)) {
 // Carte (choix du départ, vol libre en solo) : une autre carte recharge la page, puis revient au choix du départ
 // (voir resumeAfterUpdate). En partie multijoueur, la carte est celle de la partie : pas de choix
 const departMaps = document.getElementById('depart-cartes');
-for (const [name, label] of Object.entries({ campagne: 'Campagne', ville: 'Ville', mer: 'Mer · porte-avions' })) {
+for (const [name, label] of Object.entries({ campagne: 'Campagne', ville: 'Ville', mer: 'Mer · porte-avions', provence: 'Provence' })) {
     const button = document.createElement('button');
     button.textContent = label;
     button.classList.toggle('actif', name === MAP);
@@ -4252,7 +4345,8 @@ const mapButton = document.getElementById('carte-bouton');
 const mapView = new MapView(document.getElementById('carte-canvas'), {
     heightAt: (x, z) => terrain.heightAt(x, z),
     waterAt: (x, z) => { const lake = terrain.lakeAt(x, z); return Boolean(lake) && terrain.groundAt(x, z, lake) < lake.level; },
-    worldSize: 16000,   // (zone des deux aérodromes ; le terrain s'étend plus loin, pour la distance de vue)
+    // (zone des deux aérodromes ; le terrain s'étend plus loin, pour la distance de vue ; Provence : emprise du relief réel)
+    worldSize: PROVENCE ? 60000 : 16000,
     shapes: city ? [{ kind: 'city', label: 'VILLE', x: city.center.x, z: city.center.z, radius: city.radius }, ...airport.mapShapes]
         : airport.mapShapes,
     runways: airport.allRunways,
@@ -4610,7 +4704,13 @@ atc.addEventListener('transmit', ({ from, text, station, label, on }) => {
 const _atcForward = new THREE.Vector3();
 // Radio de bord <-> contrôle aérien : la COM choisie au micro (boîte audio) règle la station écoutée ; un changement
 // fait dans la fenêtre Tour (ou par le contrôleur) s'affiche sur cette COM. Transpondeur : même code des deux côtés
-const stationOn = (khz) => Object.keys(airport.aerodrome.frequencies).find((id) => parseFrequency(airport.aerodrome.frequencies[id]) === khz) ?? null;
+// (deux stations sur la même fréquence, LFMA : PROVENCE Approche et PROVENCE Information sur 124.355 -> celle où l'on est
+// reste choisie)
+const stationOn = (khz) => {
+    const frequencies = airport.aerodrome.frequencies;
+    if (frequencies[atc.freq] && parseFrequency(frequencies[atc.freq]) === khz) return atc.freq;
+    return Object.keys(frequencies).find((id) => parseFrequency(frequencies[id]) === khz) ?? null;
+};
 // Fréquence d'un autre aérodrome affichée sur la COM (en route vers lui) : c'est désormais lui qui répond (tour,
 // ILS conseillé, places de parking) ; le point de départ (touche R) ne change pas
 function followTunedAirport(khz) {
@@ -4858,6 +4958,12 @@ function renderLessonList() {
         const p = progress[lesson.id];
         best.className = p?.passed ? 'lecon-reussie' : '';
         best.textContent = p ? `Meilleure note : ${p.best}/100${p.passed ? ' · réussie' : ''} · ${p.attempts} essai${p.attempts > 1 ? 's' : ''}` : 'Pas encore faite';
+        // Carte « Provence » : les leçons du registre restent sur la carte Campagne (départs, champs, VOR et ILS d'ESME ;
+        // LFMA n'a ni VOR ni ILS) ; le tour de piste (niveaux 1 et 2) et le pilote automatique se font à LFMA
+        if (PROVENCE) {
+            button.disabled = true;
+            best.textContent = 'Sur la carte Campagne (aérodrome d’ESME, VOR et ILS)';
+        }
         button.append(title, summary, goals, best);
         return button;
     }));
@@ -5808,7 +5914,9 @@ if (previousFreeze?.partie && previousFreeze.score) {
 }
 // Accès de diagnostic depuis la console (F12) : scène, moteur de rendu, caméra
 // (armes, dégâts et cibles : créés plus bas dans le fichier, lus seulement à l'usage)
+// (chaseView, toggleView : vue extérieure ou cabine, pour tools/mesure-vol.mjs)
 window.esmeDebug = { scene, renderer, camera, controls, multiplayer, airport, terrain, menuWarm: () => warmLog.slice(), menuCover: () => ({ ...menuCover }),
+    chaseView: () => chaseView, toggleView: () => toggleView(),
     get weapons() { return weapons; }, get damage() { return damage; }, cibles: () => lastCombatTargets.map((t) => t.name) };
 // Journal des sessions (voir Journal.js) : session précédente (sa fin : propre, rechargement, arrêt brutal), session
 // en cours, mémoire de l'instant par poste (Mo, voir MemoryInventory.js) et postes au-dessus du budget iPhone
@@ -5916,6 +6024,12 @@ window.__sim = {
     get progress() { return lessonProgress(); },
     get engineFailed() { return lessonEngineFailed; },
     get errors() { return loopErrors; },
+    // Sol (hauteur du terrain et de l'eau en (x, z) monde) ; Provence : données réelles chargées, monde <-> WGS 84
+    // (js/Provence.js)
+    heightAt: (x, z) => terrain.heightAt(x, z),
+    // KAP 140 : bouton de la façade pressé (comme dans la cabine : 'ap', 'hdg', 'alt'…)
+    kapPress: (button) => kap.press(button, autopilotSensors()),
+    get provence() { return provenceGround ? { loaded: true, tiles: provenceGround.relief.loaded, worldOf } : null; },
     // Commandes : gaz (0 -> 1 ; R44 : collectif), manche et palonnier (-1 -> 1, voir PlaneControls.setTouchInput), volets
     setThrottle(value) { controls.throttle = Math.min(1, Math.max(0, value)); },
     // Temps accéléré (mode test seulement, 1 à 32) : le jeu avance de scale fois le temps réel (voir simulateStep)
@@ -5952,8 +6066,11 @@ window.__sim = {
 // (Un blocage du code lui-même empêche tout contrôle : seul le navigateur peut alors arrêter la page)
 const FREEZE_STALL = 8000;
 let lastLoopAt = performance.now(), lastWatch = performance.now(), stalledChecks = 0, recovering = false;
-function recoverFromFreeze(reason) {
+// timed : déclenché par un délai (image qui tarde, contexte pas encore rendu) ; en mode test, sous la charge des tests en
+// parallèle (WebGL logiciel), un délai dépassé ne prouve rien : rien n'est noté (ni rechargé)
+function recoverFromFreeze(reason, { timed = false } = {}) {
     if (recovering) return;
+    if (TEST_MODE && timed) { lastLoopAt = performance.now(); return; }
     recovering = true;
     const code = multiplayer.code;
     try {
@@ -5963,8 +6080,7 @@ function recoverFromFreeze(reason) {
     console.warn('Jeu figé, rechargement automatique :', reason);
     journal.memory(inventoryMB(currentMemory()), { write: false });
     journal.event('rechargement', reason);
-    // Mode test : pas de rechargement (il ferait quitter le mode test : l'adresse rechargée n'a plus ?test=1) ; sous la
-    // charge des tests en parallèle (WebGL logiciel), une image peut tarder plus de FREEZE_STALL sans que le jeu soit figé
+    // Mode test : pas de rechargement (il ferait quitter le mode test : l'adresse rechargée n'a plus ?test=1)
     if (TEST_MODE) { recovering = false; lastLoopAt = performance.now(); return; }
     journalReloading = true;
     location.href = code ? `${location.pathname}?partie=${code}` : location.pathname;
@@ -5977,7 +6093,7 @@ setInterval(() => {
         stalledChecks = 0;
         return;
     }
-    if (++stalledChecks >= 3) recoverFromFreeze('affichage bloqué (plus aucune image)');
+    if (++stalledChecks >= 3) recoverFromFreeze('affichage bloqué (plus aucune image)', { timed: true });
 }, 1000);
 document.addEventListener('visibilitychange', () => { lastLoopAt = performance.now(); });
 
@@ -7320,6 +7436,7 @@ function terrainViewpoints() {
     return points;
 }
 const terrainLoading = track('terrain', 'Relief autour des aérodromes', () => new Promise((resolve) => setTimeout(resolve, 200))
+    .then(() => (PROVENCE ? provenceReady : null))   // (carte « Provence » : relief réel d'abord)
     .then(() => terrain.prebuild(terrainViewpoints(), Math.max(viewDistance, scene.fog?.far ?? 0, 2400) + 600,
         (fraction) => progress(terrainLoading.item, fraction))), { weight: 3 });
 terrainLoading.catch(() => {});
@@ -7408,6 +7525,7 @@ function updateWarmView() {
     const drawRange = Math.max(scene.fog?.far ?? 3000, 2400) + 600;
     pilotEyeWorld.copy(cockpit.eye).multiplyScalar(CABIN_SCALE).add(COCKPIT_POSITION).applyMatrix4(aircraft.matrixWorld);
     terrain.update(camera.position, drawRange, true);
+    roads?.update(camera.position, drawRange);
     airport.update(0, Math.min(1, wind.speed / 20), camera, wind.direction, pilotEyeWorld, drawRange + 1500);
     airport.updateHangars(0, aircraft.position);
     decorShadowCenter.set(aircraft.position.x, terrain.heightAt(aircraft.position.x, aircraft.position.z), aircraft.position.z);
@@ -7876,6 +7994,7 @@ function drawFrame(time) {
     const drawRange = Math.max(scene.fog?.far ?? 3000, 2400) + 600;
     // (menu : aucune dalle construite dans l'image, elles le sont en arrière-plan ; voir Terrain.update)
     terrain.update( camera.position, drawRange, false, inMenu ? 0 : undefined );
+    roads?.update(camera.position, drawRange);
     airport.update( delta, Math.min(1, wind.speed / 20), camera, wind.direction, pilotEyeWorld, drawRange + 1500 );
     airport.updateHangars( delta, aircraft.position );
     decorShadowCenter.set(aircraft.position.x, terrain.heightAt(aircraft.position.x, aircraft.position.z), aircraft.position.z);

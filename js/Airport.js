@@ -103,6 +103,21 @@ const RUNWAY_RECT = {
     minZ: RUNWAY.z - RUNWAY.length / 2, maxZ: RUNWAY.z + RUNWAY.length / 2,
 };
 
+// Plan d'un aérodrome selon la longueur de sa piste (m) : piste, raquettes aux deux bouts, zone aplanie (bouts à
+// ±(longueur / 2 + 40) m). 1000 m : exactement les constantes ci-dessus (ESME, AIX). Carte « Provence » : 1604 m (LFMA)
+function runwayLayout(length = RUNWAY.length) {
+    if (length === RUNWAY.length) return { runway: RUNWAY, rect: RUNWAY_RECT, pads: TURN_PADS, flat: FLAT_ZONE };
+    const runway = { ...RUNWAY, length };
+    const rect = { ...RUNWAY_RECT, minZ: RUNWAY.z - length / 2, maxZ: RUNWAY.z + length / 2 };
+    const pads = [1, -1].map((end) => {
+        const tip = RUNWAY.z + end * length / 2;
+        const x0 = RUNWAY.x + RUNWAY.width / 2;
+        return { end, minX: x0, maxX: x0 + TURN_PAD.width, minZ: Math.min(tip, tip - end * TURN_PAD.length), maxZ: Math.max(tip, tip - end * TURN_PAD.length) };
+    });
+    const flat = { ...FLAT_ZONE, minZ: -(length / 2 + 40), maxZ: length / 2 + 40 };
+    return { runway, rect, pads, flat };
+}
+
 // phoneScale : iPhone seulement, texture réduite d'autant dès qu'elle est dessinée (voir apronTexture)
 function canvasTexture(width, height, draw, { repeat = null, anisotropy = 8, phoneScale = 1 } = {}) {
     const paint = () => {
@@ -164,8 +179,8 @@ const APPROACH_LENGTH = 9000;
 const APPROACH_SLOPE = Math.tan(MathUtils.degToRad(2.5));
 
 // names : [numéro peint au nord, au sud] (repère de l'aérodrome)
-function runwayTexture(maxAnisotropy, names = ['18', '36']) {
-    const { width: w, length: l } = RUNWAY;
+function runwayTexture(maxAnisotropy, names = ['18', '36'], length = RUNWAY.length) {
+    const { width: w } = RUNWAY, l = length;
     return canvasTexture(256, 4096, (ctx, cw, ch) => {
         speckle(ctx, cw, ch, '#3b3c3e', 0.12, 60000);
         ctx.setTransform(cw / w, 0, 0, ch / l, 0, 0); // dessin en mètres (haut du canvas = nord)
@@ -501,6 +516,23 @@ const CARDINALS = ['nord', 'est', 'sud', 'ouest'];
 const cardinal = (deg) => CARDINALS[Math.round(((deg % 360) + 360) % 360 / 90) % 4];
 const runwayName = (deg) => String(Math.round(((deg % 360) + 360) % 360 / 10) || 36).padStart(2, '0');
 
+// Boîte de collision d'un aérodrome tourné hors des quarts de tour : garde sa boîte dans le repère de l'aérodrome
+// (local) ; min / max deviennent sa boîte englobante dans le monde (rangement des obstacles, FlightModel), et la distance
+// d'un point (seul test des modèles de vol) est mesurée dans le repère de l'aérodrome. Boîte vide (porte de hangar
+// ouverte, makeEmpty) : rien à percuter
+const _orientedPoint = new Vector3();
+function orientedDistance(point) {
+    if (this.isEmpty()) return Infinity;
+    return this.local.distanceToPoint(_orientedPoint.copy(point).applyMatrix4(this.inverse));
+}
+function orientBox(box, matrix, inverse) {
+    box.local = box.clone();
+    box.inverse = inverse;
+    box.applyMatrix4(matrix);
+    box.distanceToPoint = orientedDistance;
+    return box;
+}
+
 class Airport {
     constructor(config = AIRPORTS.esme) {
         this.config = config;
@@ -519,28 +551,37 @@ class Airport {
         this._ox = config.position.x;
         this._oz = config.position.z;
         this._rotationDeg = MathUtils.radToDeg(rotation);
-        this._matrix = new Matrix4().makeRotationY(rotation).setPosition(this._ox, 0, this._oz);
+        // Altitude de la plateforme (m, y du monde) : 0 sur les cartes inventées ; carte « Provence » : altitude réelle de
+        // LFMA (tout le plan, plat, y est posé : piste, parking, bâtiments, PAPI, boîtes de collision)
+        this.elevation = config.elevation ?? 0;
+        // Plan au gré de la longueur de la piste (voir runwayLayout)
+        this._lay = runwayLayout(config.runwayLength);
+        // Rotation hors des quarts de tour (LFMA : 34,35°) : boîtes de collision orientées (voir orientBox), et non plus
+        // leur boîte englobante alignée sur les axes, trop grande
+        this._oblique = Math.abs(Math.sin(2 * rotation)) > 1e-6;
+        this._matrix = new Matrix4().makeRotationY(rotation).setPosition(this._ox, this.elevation, this._oz);
         const world = (x, z) => this.toWorld(x, z);
-        const vector = (x, y, z) => { const p = world(x, z); return new Vector3(p.x, y, p.z); };
+        const vector = (x, y, z) => { const p = world(x, z); return new Vector3(p.x, y + this.elevation, p.z); };
 
         // Pistes, dans le repère de l'aérodrome (PAPI) puis dans le monde (tour, ILS, carte, départs)
         this._localRunways = [
-            { heading: 0, threshold: new Vector3(RUNWAY.x, 0, RUNWAY.z + RUNWAY.length / 2), direction: new Vector3(0, 0, -1) },
-            { heading: 180, threshold: new Vector3(RUNWAY.x, 0, RUNWAY.z - RUNWAY.length / 2), direction: new Vector3(0, 0, 1) },
+            { heading: 0, threshold: new Vector3(RUNWAY.x, 0, RUNWAY.z + this._lay.runway.length / 2), direction: new Vector3(0, 0, -1) },
+            { heading: 180, threshold: new Vector3(RUNWAY.x, 0, RUNWAY.z - this._lay.runway.length / 2), direction: new Vector3(0, 0, 1) },
         ];
         for (const runway of this._localRunways) {
             runway.aimPoint = runway.threshold.clone().addScaledVector(runway.direction, AIMING_POINT);
             runway.left = new Vector3(runway.direction.z, 0, -runway.direction.x);
         }
         // Tour de piste : toujours du même côté du terrain (circuitSide), donc main gauche pour une piste, main droite
-        // pour l'autre
-        this.runways = this._localRunways.map((r) => {
+        // pour l'autre. Nom : tiré du cap vrai, sauf nom imposé (config.runwayNames, dans l'ordre des pistes locales : cap
+        // local 0 puis 180), celui de l'AIP quand la déclinaison magnétique le fait différer (LFMA : 14/32)
+        this.runways = this._localRunways.map((r, i) => {
             const heading = ((r.heading - this._rotationDeg) % 360 + 360) % 360;
             const direction = this.directionToWorld(r.direction);
             const left = new Vector3(direction.z, 0, -direction.x);   // à gauche de l'avion qui atterrit
             const circuit = r.left.x * (config.circuitSide ?? -1) > 0 ? 'left' : 'right';
             return {
-                name: runwayName(heading), heading, airport: this, length: RUNWAY.length, ilsFrequency: config.ils,
+                name: config.runwayNames?.[i] ?? runwayName(heading), heading, airport: this, length: this._lay.runway.length, ilsFrequency: config.ils,
                 threshold: vector(r.threshold.x, 0, r.threshold.z), direction,
                 aimPoint: vector(r.aimPoint.x, 0, r.aimPoint.z),
                 left,
@@ -549,8 +590,8 @@ class Airport {
             };
         });
         this._localRunways.forEach((r, i) => { r.name = this.runways[i].name; });
-        this.runwayLength = RUNWAY.length;
-        const startLocal = { x: RUNWAY.x, z: RUNWAY.z + RUNWAY.length / 2 - 15 };
+        this.runwayLength = this._lay.runway.length;
+        const startLocal = { x: RUNWAY.x, z: RUNWAY.z + this._lay.runway.length / 2 - 15 };
         this.start = world(startLocal.x, startLocal.z);   // seuil de la première piste
         // Points de départ (écran de choix) : seuils de piste, avion prêt à décoller ; places de parking libres,
         // avion éteint. heading : rotation autour de la verticale (0 = nord, PI / 2 = ouest). Identifiants d'ESME
@@ -565,21 +606,27 @@ class Airport {
         const runwaySpawn = (rw) => `Seuil ${cardinal(rw.heading + 180)}, face ${facing[cardinal(rw.heading)]} · prêt à décoller`;
         this.spawns = [
             spawnAt(`rwy${rw1.name}`, `Piste ${rw1.name}`, runwaySpawn(rw1), startLocal.x, startLocal.z, 0, { cold: false }),
-            spawnAt(`rwy${rw2.name}`, `Piste ${rw2.name}`, runwaySpawn(rw2), RUNWAY.x, RUNWAY.z - RUNWAY.length / 2 + 15, Math.PI, { cold: false }),
+            spawnAt(`rwy${rw2.name}`, `Piste ${rw2.name}`, runwaySpawn(rw2), RUNWAY.x, RUNWAY.z - this._lay.runway.length / 2 + 15, Math.PI, { cold: false }),
             spawnAt('stand4', `Parking ${STAND_NAMES[3]}`, 'Avion éteint : à mettre en route', 336, STANDS[3], Math.PI / 2, { cold: true, stand: STAND_NAMES[3] }),
             spawnAt('stand7', `Parking ${STAND_NAMES[6]}`, 'Avion éteint : à mettre en route', 336, STANDS[6], Math.PI / 2, { cold: true, stand: STAND_NAMES[6] }),
         ];
+        // Départs propres à l'aérodrome (carte « Provence » : en vol), donnés dans le monde : { id, name, detail, x, z, heading, air }
+        for (const extra of config.spawns ?? []) this.spawns.push({ ...extra, id: prefix + extra.id, airport: this, cold: false });
         // Tour de contrôle (ATC.js) : identité du terrain, places (libres : celles des départs au parking)
         this.aerodrome = { ...config.aerodrome, speech: config.speech, holdingX: HOLDING_X,
             stands: STANDS.map((z, i) => ({ name: STAND_NAMES[i], ...world(336, z), free: i === 3 || i === 6 })) };
         // Balise VOR (antenne à 6,5 m de haut)
-        this.vor = { ...config.vor, ...world(VOR_STATION.x, VOR_STATION.z), y: 6.5 };
+        // (config.vor.world : station hors de l'aérodrome, à sa position réelle dans le monde, sans bâtiment dessiné)
+        this.vor = { ...config.vor, ...(config.vor.world ?? world(VOR_STATION.x, VOR_STATION.z)), y: (config.vor.world?.y ?? this.elevation) + 6.5 };
+        delete this.vor.world;
         this.ilsFrequency = config.ils;
         // Balises NDB (ADF) : { ident, khz, position (Vector3, monde), range (m), kind: 'ndb' | 'locator', runway? } ;
         // ndb : position de la balise du terrain (ancien accesseur, gardé)
         this.ndbs = [];
         if (config.ndb) {
-            this.ndbs.push({ ...config.ndb, kind: 'ndb', range: NDB_RANGE, position: vector(NDB_LOCAL.x, 0, NDB_LOCAL.z) });
+            // (config.ndb.world : position réelle dans le monde)
+            const { world: at, ...ndb } = config.ndb;
+            this.ndbs.push({ ...ndb, kind: 'ndb', range: NDB_RANGE, position: at ? new Vector3(at.x, this.elevation, at.z) : vector(NDB_LOCAL.x, 0, NDB_LOCAL.z) });
         }
         for (const runway of this.runways) {
             const locator = config.locators?.[runway.name];
@@ -595,8 +642,10 @@ class Airport {
             spot: { ...world(h.x + 2, h.z), heading: Math.PI / 2 + rotation },
         }));
         // Contours pour la carte (MapView.js), dans le monde
+        // (corners : les quatre coins dans le monde, pour un aérodrome tourné hors des quarts de tour)
         this.mapShapes = [{ ...TAXIWAY, kind: 'asphalt' }, { ...APRON, kind: 'asphalt' }, { ...HANGAR_APRON, kind: 'asphalt' },
-            ...TURN_PADS.map((pad) => ({ ...pad, kind: 'asphalt' })), { ...RUNWAY_RECT, kind: 'runway' }].map((s) => ({ ...s, ...this.rectToWorld(s) }));
+            ...this._lay.pads.map((pad) => ({ ...pad, kind: 'asphalt' })), { ...this._lay.rect, kind: 'runway' }].map((s) => ({ ...s, ...this.rectToWorld(s),
+            corners: [[s.minX, s.minZ], [s.maxX, s.minZ], [s.maxX, s.maxZ], [s.minX, s.maxZ]].map(([x, z]) => world(x, z)) }));
         // Centre de l'aérodrome (choix du départ, carte) et rayon autour duquel il est dessiné
         this.center = vector(300, 0, 0);
         // Lacs des abords (Terrain.js : cuvette et plan d'eau), dans le monde
@@ -629,10 +678,15 @@ class Airport {
 
     // Boîtes de collision ajoutées depuis le dernier appel : repère de l'aérodrome -> monde
     _obstaclesToWorld() {
-        for (let i = this._worldObstacles; i < this.obstacles.length; i++) this.obstacles[i].applyMatrix4(this._matrix);
+        this._inverse ??= this._matrix.clone().invert();
+        for (let i = this._worldObstacles; i < this.obstacles.length; i++) {
+            if (this._oblique) orientBox(this.obstacles[i], this._matrix, this._inverse);
+            else this.obstacles[i].applyMatrix4(this._matrix);
+        }
         for (const hangar of this._hangars) {
             if (hangar.doorWorld) continue;
-            hangar.doorBox.applyMatrix4(this._matrix);   // (la porte elle-même est dans obstacles)
+            hangar.doorBox.applyMatrix4(this._matrix);   // (la porte elle-même est dans obstacles ; boîte englobante seule : elle
+                                                         // y est recopiée, sa forme orientée reste celle de la porte)
             hangar.doorWorld = true;
         }
         this._worldObstacles = this.obstacles.length;
@@ -641,36 +695,36 @@ class Airport {
     // 0 au milieu de l'aérodrome (sol plat), 1 loin autour (relief normal)
     reliefFactor(x, z) {
         const p = this.toLocal(x, z);
-        const dx = Math.max(FLAT_ZONE.minX - p.x, 0, p.x - FLAT_ZONE.maxX);
-        const dz = Math.max(FLAT_ZONE.minZ - p.z, 0, p.z - FLAT_ZONE.maxZ);
-        return smoothstep(0, FLAT_ZONE.blend, Math.hypot(dx, dz));
+        const dx = Math.max(this._lay.flat.minX - p.x, 0, p.x - this._lay.flat.maxX);
+        const dz = Math.max(this._lay.flat.minZ - p.z, 0, p.z - this._lay.flat.maxZ);
+        return smoothstep(0, this._lay.flat.blend, Math.hypot(dx, dz));
     }
 
     // 0 au bord de l'aérodrome, 1 à 450 m : creux et ondulations du relief s'y effacent (pas de talus autour de la piste)
     dipFactor(x, z) {
         const p = this.toLocal(x, z);
-        const dx = Math.max(FLAT_ZONE.minX - p.x, 0, p.x - FLAT_ZONE.maxX);
-        const dz = Math.max(FLAT_ZONE.minZ - p.z, 0, p.z - FLAT_ZONE.maxZ);
+        const dx = Math.max(this._lay.flat.minX - p.x, 0, p.x - this._lay.flat.maxX);
+        const dz = Math.max(this._lay.flat.minZ - p.z, 0, p.z - this._lay.flat.maxZ);
         return smoothstep(0, 450, Math.hypot(dx, dz));
     }
 
     // Zone où l'on ne place pas d'arbres ni de rochers
     contains(x, z, margin = 0) {
         const p = this.toLocal(x, z);
-        return inside(FLAT_ZONE, p.x, p.z, margin);
+        return inside(this._lay.flat, p.x, p.z, margin);
     }
 
     surfaceAt(x, z) {
         ({ x, z } = this.toLocal(x, z));
-        return inside(RUNWAY_RECT, x, z) || inside(TAXIWAY, x, z) || inside(APRON, x, z) || inside(HANGAR_APRON, x, z)
-            || TURN_PADS.some((pad) => inside(pad, x, z)) || HANGARS.some((h) => inside(h, x, z)) ? 'asphalt' : 'grass';
+        return inside(this._lay.rect, x, z) || inside(TAXIWAY, x, z) || inside(APRON, x, z) || inside(HANGAR_APRON, x, z)
+            || this._lay.pads.some((pad) => inside(pad, x, z)) || HANGARS.some((h) => inside(h, x, z)) ? 'asphalt' : 'grass';
     }
 
     // Zone de l'aérodrome pour la tour : 'runway' (piste et raquettes), 'entry' (entre le point d'attente et la
     // piste), 'taxiway', 'apron' (parking, hangars) ou 'grass'
     zoneAt(x, z) {
         ({ x, z } = this.toLocal(x, z));
-        if (inside(RUNWAY_RECT, x, z) || TURN_PADS.some((pad) => inside(pad, x, z))) return 'runway';
+        if (inside(this._lay.rect, x, z) || this._lay.pads.some((pad) => inside(pad, x, z))) return 'runway';
         if (inside(LEAD_ON, x, z) || (inside(TAXIWAY, x, z) && x < HOLDING_X)) return 'entry';
         if (inside(TAXIWAY, x, z)) return 'taxiway';
         if (inside(APRON, x, z) || inside(HANGAR_APRON, x, z) || HANGARS.some((h) => inside(h, x, z))) return 'apron';
@@ -702,7 +756,7 @@ class Airport {
         for (const rw of this.runways) {
             const dx = x - rw.threshold.x, dz = z - rw.threshold.z;
             const before = -(dx * rw.direction.x + dz * rw.direction.z);   // distance avant le seuil, dans l'axe
-            if (before < -RUNWAY.length || before > APPROACH_LENGTH) continue;
+            if (before < -this._lay.runway.length || before > APPROACH_LENGTH) continue;
             const lateral = Math.abs(dx * rw.left.x + dz * rw.left.z);
             const along = Math.max(0, before);
             const halfWidth = 300 + along * 0.15;
@@ -719,7 +773,7 @@ class Airport {
         this._buildWindsock();
         this._buildLights();
         this._buildPapi();
-        this._buildVor();
+        if (!this.config.vor.world) this._buildVor();   // (station hors de l'aérodrome : pas de bâtiment)
         this.group.traverse((child) => {
             if (child.isMesh) {
                 child.receiveShadow = true;
@@ -731,7 +785,7 @@ class Airport {
         const dynamic = new Set([this._beacon, this._sockPivot, ...this._hangars.flatMap((h) => h.panels.map((panel) => panel.mesh))]);
         mergeStatic(this.group, (node) => dynamic.has(node));
         // Tout est dessiné dans le repère de l'aérodrome : placé maintenant dans le monde (et ses boîtes de collision)
-        this.group.position.set(this._ox, 0, this._oz);
+        this.group.position.set(this._ox, this.elevation, this._oz);
         this.group.rotation.y = this.rotation;
         this.group.updateMatrixWorld(true);
         this._obstaclesToWorld();
@@ -952,7 +1006,7 @@ class Airport {
         if (!this.group.visible) return;
         const local = (world, out) => {
             const p = this.toLocal(world.x, world.z);
-            return out.set(p.x, world.y, p.z);
+            return out.set(p.x, world.y - this.elevation, p.z);
         };
         if (camera) camera = { position: local(camera.position, this._eye) };
         if (pilotEye) pilotEye = local(pilotEye, this._pilotEye);
@@ -1032,7 +1086,7 @@ class Airport {
             map, color, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
         });
 
-        this._flat(new PlaneGeometry(RUNWAY.width, RUNWAY.length), surface(runwayTexture(maxAnisotropy, [this._localRunways[1].name, this._localRunways[0].name])),
+        this._flat(new PlaneGeometry(RUNWAY.width, this._lay.runway.length), surface(runwayTexture(maxAnisotropy, [this._localRunways[1].name, this._localRunways[0].name], this._lay.runway.length)),
             RUNWAY.x, 0.02, RUNWAY.z);
 
         // Bretelle (taxiway) avec ses marques jaunes : axe, bords, point d'attente
@@ -1055,7 +1109,7 @@ class Airport {
         this._flat(new PlaneGeometry(hw, hh), surface(asphalt(hw, hh)),
             (HANGAR_APRON.minX + HANGAR_APRON.maxX) / 2, 0.016, (HANGAR_APRON.minZ + HANGAR_APRON.maxZ) / 2);
         // Raquettes de retournement aux bouts de piste, avec la ligne jaune de demi-tour
-        for (const pad of TURN_PADS) {
+        for (const pad of this._lay.pads) {
             this._flat(turnPadGeometry(pad), surface(turnPadTexture(pad, maxAnisotropy)), 0, 0.017, 0);
             const area = turnLoopArea(pad);
             this._flat(new PlaneGeometry(area.maxX - area.minX, area.maxZ - area.minZ), new MeshStandardMaterial({
@@ -1201,7 +1255,7 @@ class Airport {
     updateHangars(delta, position) {
         if (position) {
             const p = this.toLocal(position.x, position.z);
-            position = this._eye.set(p.x, position.y, p.z);
+            position = this._eye.set(p.x, position.y - this.elevation, p.z);
         }
         for (const hangar of this._hangars) {
             const near = position && position.distanceTo(hangar.front) < DOOR_TRIGGER;
@@ -1228,7 +1282,7 @@ class Airport {
     _buildSigns() {
         const red = { text: `${this._localRunways[0].name} - ${this._localRunways[1].name}`, bg: '#c8102e', fg: '#ffffff', width: 1.9 };
         const location = { text: 'A', bg: '#111111', fg: YELLOW, width: 0.8, border: true };
-        const info = { text: `TORA ${RUNWAY.length} m`, bg: YELLOW, fg: '#111111', width: 2.6, size: 54 };
+        const info = { text: `TORA ${this._lay.runway.length} m`, bg: YELLOW, fg: '#111111', width: 2.6, size: 54 };
         const back = new MeshStandardMaterial({ color: 0x2a2a2a, roughness: 0.8 });
         const post = new MeshStandardMaterial({ color: 0x9a9a9a, roughness: 0.5, metalness: 0.4 });
         const place = (panels, z) => {
@@ -1335,11 +1389,11 @@ class Airport {
         };
         const white = new Color(1, 0.95, 0.8), green = new Color(0.1, 1, 0.2), red = new Color(1, 0.08, 0.05);
         const blue = new Color(0.15, 0.3, 1);
-        const half = RUNWAY.length / 2, side = RUNWAY.width / 2 + 1.5;
+        const half = this._lay.runway.length / 2, side = RUNWAY.width / 2 + 1.5;
 
         // Feux de bord de piste tous les 50 m, feux de seuil verts et d'extrémité rouges
         // Côté est : pas de feu au milieu des raccordements (bretelle, raquettes de retournement), on y roule
-        const onPavement = (x, z) => inside(TAXIWAY, x, z, 2) || TURN_PADS.some((pad) => inside(pad, x, z, 2));
+        const onPavement = (x, z) => inside(TAXIWAY, x, z, 2) || this._lay.pads.some((pad) => inside(pad, x, z, 2));
         for (let z = -half; z <= half; z += 50) {
             add(RUNWAY.x - side, RUNWAY.z + z, white);
             if (!onPavement(RUNWAY.x + side, RUNWAY.z + z)) add(RUNWAY.x + side, RUNWAY.z + z, white);

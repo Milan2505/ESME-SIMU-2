@@ -71,8 +71,8 @@ function jetState(j) {
     return { gear: v[0], speedbrake: v[1], flaps: v[2], ab: v[3], canopy: v[4] };
 }
 
-// Carte annoncée par un joueur : 'campagne' (par défaut), 'ville' ou 'mer'
-const mapFrom = (code) => (code === 'mer' || code === 'ville' ? code : 'campagne');
+// Carte annoncée par un joueur : 'campagne' (par défaut), 'ville', 'mer' ou 'provence'
+const mapFrom = (code) => (code === 'mer' || code === 'ville' || code === 'provence' ? code : 'campagne');
 
 function cleanState(state) {
     const p = numbers(state?.p, 3), q = numbers(state?.q, 4), v = numbers(state?.v, 3);

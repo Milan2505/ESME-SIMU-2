@@ -1,0 +1,2068 @@
+{
+ "format": 1,
+ "description": "Occupation du sol de la carte Provence (lot 7), produite par tools/provence-osm.mjs, lue par js/LandCover.js",
+ "source": "OpenStreetMap, extrait Geofabrik Provence-Alpes-Côte d'Azur (https://download.geofabrik.de/europe/france/provence-alpes-cote-d-azur/provence-alpes-cote-d-azur-261127.osm.pbf)",
+ "osmDate": null,
+ "attribution": "© les contributeurs d'OpenStreetMap",
+ "licence": "ODbL 1.0 (Open Database License), https://opendatacommons.org/licenses/odbl/1-0/ ; données : https://www.openstreetmap.org/copyright",
+ "commande": "node tools/provence-osm.mjs",
+ "emprise": {
+  "south": 43.319792,
+  "west": 5.11,
+  "north": 43.69,
+  "east": 5.7002536
+ },
+ "grid": {
+  "file": "occupation.png",
+  "width": 1702,
+  "height": 1472,
+  "dLat": 0.0002515,
+  "dLon": 0.0003468,
+  "stepMeters": 28,
+  "origin": "coin nord-ouest, ligne 0 = nord"
+ },
+ "classes": [
+  {
+   "id": 0,
+   "key": "aucun",
+   "nom": "non renseigné",
+   "color": "#c9c3a3",
+   "part": 19.48
+  },
+  {
+   "id": 1,
+   "key": "eau",
+   "nom": "eau douce (lacs, bassins, rivières larges)",
+   "color": "#3d7fb8",
+   "part": 4
+  },
+  {
+   "id": 2,
+   "key": "mer",
+   "nom": "mer et étangs salés côtiers",
+   "color": "#24578a",
+   "part": 2.01
+  },
+  {
+   "id": 3,
+   "key": "humide",
+   "nom": "zone humide, salins",
+   "color": "#6f9a8a",
+   "part": 0.29
+  },
+  {
+   "id": 4,
+   "key": "urbain_dense",
+   "nom": "urbain dense",
+   "color": "#8a5048",
+   "part": 2.06
+  },
+  {
+   "id": 5,
+   "key": "urbain",
+   "nom": "urbain peu dense (pavillons)",
+   "color": "#c79a86",
+   "part": 11.73
+  },
+  {
+   "id": 6,
+   "key": "activites",
+   "nom": "zones d'activités, équipements",
+   "color": "#9c88a6",
+   "part": 2.75
+  },
+  {
+   "id": 7,
+   "key": "feuillus",
+   "nom": "forêt de feuillus",
+   "color": "#4b8a36",
+   "part": 2.08
+  },
+  {
+   "id": 8,
+   "key": "coniferes",
+   "nom": "forêt de conifères",
+   "color": "#25562c",
+   "part": 10.56
+  },
+  {
+   "id": 9,
+   "key": "foret",
+   "nom": "forêt mixte ou essence non renseignée",
+   "color": "#356d31",
+   "part": 13.54
+  },
+  {
+   "id": 10,
+   "key": "garrigue",
+   "nom": "garrigue, maquis, landes",
+   "color": "#8f9c5a",
+   "part": 17.81
+  },
+  {
+   "id": 11,
+   "key": "prairie",
+   "nom": "prairies, pelouses, parcs",
+   "color": "#a9c46e",
+   "part": 1.85
+  },
+  {
+   "id": 12,
+   "key": "cultures",
+   "nom": "cultures",
+   "color": "#dccd82",
+   "part": 5.34
+  },
+  {
+   "id": 13,
+   "key": "vignes",
+   "nom": "vignes",
+   "color": "#9e6c8c",
+   "part": 3.71
+  },
+  {
+   "id": 14,
+   "key": "vergers",
+   "nom": "vergers, oliveraies",
+   "color": "#87ad5c",
+   "part": 0.83
+  },
+  {
+   "id": 15,
+   "key": "roche",
+   "nom": "roche nue, éboulis",
+   "color": "#bcb4a4",
+   "part": 0.95
+  },
+  {
+   "id": 16,
+   "key": "sable",
+   "nom": "sable, plages",
+   "color": "#eadfb2",
+   "part": 0.01
+  },
+  {
+   "id": 17,
+   "key": "carriere",
+   "nom": "carrières, décharges, chantiers",
+   "color": "#d4c2a6",
+   "part": 0.78
+  },
+  {
+   "id": 18,
+   "key": "aerodrome",
+   "nom": "enceinte d'aérodrome",
+   "color": "#b4cc94",
+   "part": 0.12
+  },
+  {
+   "id": 19,
+   "key": "piste",
+   "nom": "pistes, taxiways, aires de l'aérodrome",
+   "color": "#505050",
+   "part": 0.09
+  }
+ ],
+ "buildings": {
+  "file": "batiments.bin",
+  "count": 507083,
+  "format": "zlib ; « ESB1 », nombre (u32) ; colonnes : x u16 (ouest -> est sur l'emprise), écart de y u16 (sud -> nord), taille u8 (racine de la surface, m), angle u8 (côté le plus long, 256 = 180°, depuis l'est vers le sud), type u8, étages u8 (0 inconnu)",
+  "kinds": [
+   "maison",
+   "immeuble",
+   "activite",
+   "agricole",
+   "public",
+   "autre"
+  ]
+ },
+ "lines": {
+  "file": "lignes.bin",
+  "count": 11713,
+  "quant": 0.00001,
+  "format": "zlib ; JSON {strings, lines} ; ligne : [type, ref, nom, 0 | 1 pont | 2 tunnel, x0, y0, dx, dy…] en 1e-5 degré depuis le coin sud-ouest (arrondi)",
+  "kinds": [
+   "autoroute",
+   "bretelle",
+   "voie_rapide",
+   "principale",
+   "secondaire",
+   "voie_ferree",
+   "lgv",
+   "riviere",
+   "canal"
+  ]
+ },
+ "places": [
+  {
+   "name": "Aix-en-Provence",
+   "kind": "city",
+   "lat": 43.52984,
+   "lon": 5.44747,
+   "population": 147478
+  },
+  {
+   "name": "13e Arrondissement",
+   "kind": "suburb",
+   "lat": 43.34673,
+   "lon": 5.43208,
+   "population": 92261
+  },
+  {
+   "name": "15e Arrondissement",
+   "kind": "suburb",
+   "lat": 43.35316,
+   "lon": 5.36477,
+   "population": 79656
+  },
+  {
+   "name": "14e Arrondissement",
+   "kind": "suburb",
+   "lat": 43.34636,
+   "lon": 5.39059,
+   "population": 59948
+  },
+  {
+   "name": "Vitrolles",
+   "kind": "town",
+   "lat": 43.45937,
+   "lon": 5.24826,
+   "population": 35532
+  },
+  {
+   "name": "Marignane",
+   "kind": "town",
+   "lat": 43.41622,
+   "lon": 5.21453,
+   "population": 33003
+  },
+  {
+   "name": "Les Pennes-Mirabeau",
+   "kind": "town",
+   "lat": 43.40988,
+   "lon": 5.30903,
+   "population": 22161
+  },
+  {
+   "name": "Allauch",
+   "kind": "town",
+   "lat": 43.3359,
+   "lon": 5.48218,
+   "population": 21490
+  },
+  {
+   "name": "Gardanne",
+   "kind": "town",
+   "lat": 43.45561,
+   "lon": 5.47107,
+   "population": 21174
+  },
+  {
+   "name": "Châteauneuf-les-Martigues",
+   "kind": "town",
+   "lat": 43.38043,
+   "lon": 5.16464,
+   "population": 17909
+  },
+  {
+   "name": "16e Arrondissement",
+   "kind": "suburb",
+   "lat": 43.36257,
+   "lon": 5.31645,
+   "population": 15487
+  },
+  {
+   "name": "Bouc-Bel-Air",
+   "kind": "town",
+   "lat": 43.45118,
+   "lon": 5.41278,
+   "population": 15248
+  },
+  {
+   "name": "Berre-l'Étang",
+   "kind": "town",
+   "lat": 43.47571,
+   "lon": 5.1676,
+   "population": 13912
+  },
+  {
+   "name": "Auriol",
+   "kind": "town",
+   "lat": 43.36884,
+   "lon": 5.62986,
+   "population": 12839
+  },
+  {
+   "name": "Rognac",
+   "kind": "town",
+   "lat": 43.48723,
+   "lon": 5.23429,
+   "population": 12175
+  },
+  {
+   "name": "Septèmes-les-Vallons",
+   "kind": "town",
+   "lat": 43.39895,
+   "lon": 5.3664,
+   "population": 11734
+  },
+  {
+   "name": "Plan-de-Cuques",
+   "kind": "town",
+   "lat": 43.346,
+   "lon": 5.4618,
+   "population": 11396
+  },
+  {
+   "name": "Pélissanne",
+   "kind": "town",
+   "lat": 43.63067,
+   "lon": 5.14967,
+   "population": 10779
+  },
+  {
+   "name": "Trets",
+   "kind": "town",
+   "lat": 43.44691,
+   "lon": 5.68514,
+   "population": 10678
+  },
+  {
+   "name": "Fuveau",
+   "kind": "town",
+   "lat": 43.45391,
+   "lon": 5.56081,
+   "population": 10115
+  },
+  {
+   "name": "Gignac-la-Nerthe",
+   "kind": "village",
+   "lat": 43.38877,
+   "lon": 5.23291,
+   "population": 10083
+  },
+  {
+   "name": "Cabriès",
+   "kind": "village",
+   "lat": 43.4412,
+   "lon": 5.37989,
+   "population": 10070
+  },
+  {
+   "name": "Lambesc",
+   "kind": "village",
+   "lat": 43.6542,
+   "lon": 5.26209,
+   "population": 9991
+  },
+  {
+   "name": "Lançon-Provence",
+   "kind": "village",
+   "lat": 43.59131,
+   "lon": 5.12586,
+   "population": 9340
+  },
+  {
+   "name": "La Fare-les-Oliviers",
+   "kind": "village",
+   "lat": 43.55115,
+   "lon": 5.18692,
+   "population": 8867
+  },
+  {
+   "name": "Velaux",
+   "kind": "village",
+   "lat": 43.52177,
+   "lon": 5.25406,
+   "population": 8713
+  },
+  {
+   "name": "Roquevaire",
+   "kind": "village",
+   "lat": 43.34928,
+   "lon": 5.60461,
+   "population": 8673
+  },
+  {
+   "name": "Venelles",
+   "kind": "village",
+   "lat": 43.60031,
+   "lon": 5.4805,
+   "population": 8426
+  },
+  {
+   "name": "Éguilles",
+   "kind": "village",
+   "lat": 43.56872,
+   "lon": 5.3544,
+   "population": 8220
+  },
+  {
+   "name": "Saint-Victoret",
+   "kind": "village",
+   "lat": 43.41939,
+   "lon": 5.23687,
+   "population": 6648
+  },
+  {
+   "name": "La Bouilladisse",
+   "kind": "village",
+   "lat": 43.39342,
+   "lon": 5.59553,
+   "population": 6341
+  },
+  {
+   "name": "Meyreuil",
+   "kind": "village",
+   "lat": 43.48674,
+   "lon": 5.49522,
+   "population": 5935
+  },
+  {
+   "name": "Simiane-Collongue",
+   "kind": "village",
+   "lat": 43.42839,
+   "lon": 5.43723,
+   "population": 5849
+  },
+  {
+   "name": "Le Puy-Sainte-Réparade",
+   "kind": "village",
+   "lat": 43.66291,
+   "lon": 5.43551,
+   "population": 5830
+  },
+  {
+   "name": "Ensuès-la-Redonne",
+   "kind": "village",
+   "lat": 43.35572,
+   "lon": 5.20363,
+   "population": 5768
+  },
+  {
+   "name": "Carry-le-Rouet",
+   "kind": "village",
+   "lat": 43.33164,
+   "lon": 5.1523,
+   "population": 5708
+  },
+  {
+   "name": "Saint-Cannat",
+   "kind": "village",
+   "lat": 43.62072,
+   "lon": 5.29678,
+   "population": 5653
+  },
+  {
+   "name": "Peypin",
+   "kind": "village",
+   "lat": 43.38381,
+   "lon": 5.57785,
+   "population": 5613
+  },
+  {
+   "name": "Ventabren",
+   "kind": "village",
+   "lat": 43.53853,
+   "lon": 5.29263,
+   "population": 5484
+  },
+  {
+   "name": "Peyrolles-en-Provence",
+   "kind": "village",
+   "lat": 43.64656,
+   "lon": 5.58362,
+   "population": 5223
+  },
+  {
+   "name": "Rousset",
+   "kind": "village",
+   "lat": 43.48065,
+   "lon": 5.62237,
+   "population": 5209
+  },
+  {
+   "name": "Le Rove",
+   "kind": "village",
+   "lat": 43.36909,
+   "lon": 5.24964,
+   "population": 5194
+  },
+  {
+   "name": "Rognes",
+   "kind": "village",
+   "lat": 43.66383,
+   "lon": 5.3469,
+   "population": 4586
+  },
+  {
+   "name": "Jouques",
+   "kind": "village",
+   "lat": 43.63689,
+   "lon": 5.63676,
+   "population": 4404
+  },
+  {
+   "name": "Gréasque",
+   "kind": "village",
+   "lat": 43.43216,
+   "lon": 5.54345,
+   "population": 4392
+  },
+  {
+   "name": "Mimet",
+   "kind": "village",
+   "lat": 43.414,
+   "lon": 5.50438,
+   "population": 4187
+  },
+  {
+   "name": "La Destrousse",
+   "kind": "village",
+   "lat": 43.37658,
+   "lon": 5.60583,
+   "population": 3913
+  },
+  {
+   "name": "Meyrargues",
+   "kind": "village",
+   "lat": 43.63529,
+   "lon": 5.52847,
+   "population": 3830
+  },
+  {
+   "name": "Coudoux",
+   "kind": "village",
+   "lat": 43.55846,
+   "lon": 5.25012,
+   "population": 3726
+  },
+  {
+   "name": "Peynier",
+   "kind": "village",
+   "lat": 43.44715,
+   "lon": 5.64033,
+   "population": 3650
+  },
+  {
+   "name": "Saint-Savournin",
+   "kind": "village",
+   "lat": 43.40639,
+   "lon": 5.52721,
+   "population": 3501
+  },
+  {
+   "name": "Châteauneuf-le-Rouge",
+   "kind": "village",
+   "lat": 43.48874,
+   "lon": 5.56814,
+   "population": 2357
+  },
+  {
+   "name": "Le Tholonet",
+   "kind": "village",
+   "lat": 43.52172,
+   "lon": 5.51204,
+   "population": 2355
+  },
+  {
+   "name": "Cadolive",
+   "kind": "village",
+   "lat": 43.39543,
+   "lon": 5.54576,
+   "population": 2202
+  },
+  {
+   "name": "Vernègues",
+   "kind": "village",
+   "lat": 43.68586,
+   "lon": 5.17234,
+   "population": 2123
+  },
+  {
+   "name": "Belcodène",
+   "kind": "village",
+   "lat": 43.42599,
+   "lon": 5.58935,
+   "population": 1948
+  },
+  {
+   "name": "Puyloubier",
+   "kind": "village",
+   "lat": 43.52596,
+   "lon": 5.67462,
+   "population": 1783
+  },
+  {
+   "name": "Saint-Marc-Jaumegarde",
+   "kind": "village",
+   "lat": 43.54729,
+   "lon": 5.52263,
+   "population": 1247
+  },
+  {
+   "name": "Vauvenargues",
+   "kind": "village",
+   "lat": 43.5549,
+   "lon": 5.60429,
+   "population": 1041
+  },
+  {
+   "name": "La Barben",
+   "kind": "village",
+   "lat": 43.62848,
+   "lon": 5.17407,
+   "population": 850
+  },
+  {
+   "name": "Beaurecueil",
+   "kind": "village",
+   "lat": 43.5116,
+   "lon": 5.54552,
+   "population": 607
+  },
+  {
+   "name": "Aurons",
+   "kind": "village",
+   "lat": 43.66492,
+   "lon": 5.1569,
+   "population": 564
+  },
+  {
+   "name": "Saint-Estève-Janson",
+   "kind": "village",
+   "lat": 43.68605,
+   "lon": 5.39496,
+   "population": 372
+  },
+  {
+   "name": "Saint-Antonin-sur-Bayon",
+   "kind": "village",
+   "lat": 43.5186,
+   "lon": 5.58263,
+   "population": 125
+  },
+  {
+   "name": "Ancien Moulin de Chapus",
+   "kind": "hamlet",
+   "lat": 43.47124,
+   "lon": 5.48307,
+   "population": null
+  },
+  {
+   "name": "Ancienne Cité du Forestage",
+   "kind": "hamlet",
+   "lat": 43.67465,
+   "lon": 5.65224,
+   "population": null
+  },
+  {
+   "name": "Ancienne Cité du Plateau",
+   "kind": "hamlet",
+   "lat": 43.67028,
+   "lon": 5.65012,
+   "population": null
+  },
+  {
+   "name": "Ancienne Cité E.D.F",
+   "kind": "hamlet",
+   "lat": 43.67221,
+   "lon": 5.65037,
+   "population": null
+  },
+  {
+   "name": "Ancienne Cité Phénix",
+   "kind": "hamlet",
+   "lat": 43.66905,
+   "lon": 5.65043,
+   "population": null
+  },
+  {
+   "name": "Bausset",
+   "kind": "hamlet",
+   "lat": 43.40086,
+   "lon": 5.19554,
+   "population": null
+  },
+  {
+   "name": "Bèdes",
+   "kind": "hamlet",
+   "lat": 43.64649,
+   "lon": 5.65951,
+   "population": null
+  },
+  {
+   "name": "Biver",
+   "kind": "suburb",
+   "lat": 43.43659,
+   "lon": 5.4656,
+   "population": null
+  },
+  {
+   "name": "Branguier",
+   "kind": "hamlet",
+   "lat": 43.42563,
+   "lon": 5.62552,
+   "population": null
+  },
+  {
+   "name": "Calas",
+   "kind": "village",
+   "lat": 43.46045,
+   "lon": 5.35359,
+   "population": null
+  },
+  {
+   "name": "Cavaillarde",
+   "kind": "hamlet",
+   "lat": 43.43314,
+   "lon": 5.43517,
+   "population": null
+  },
+  {
+   "name": "Couteron",
+   "kind": "hamlet",
+   "lat": 43.59962,
+   "lon": 5.4485,
+   "population": null
+  },
+  {
+   "name": "Coutran",
+   "kind": "hamlet",
+   "lat": 43.39012,
+   "lon": 5.60844,
+   "population": null
+  },
+  {
+   "name": "Creux du Loup",
+   "kind": "hamlet",
+   "lat": 43.35777,
+   "lon": 5.22143,
+   "population": null
+  },
+  {
+   "name": "Cuques",
+   "kind": "suburb",
+   "lat": 43.5169,
+   "lon": 5.45325,
+   "population": null
+  },
+  {
+   "name": "Domaine de Chanteperdrix",
+   "kind": "hamlet",
+   "lat": 43.51629,
+   "lon": 5.48734,
+   "population": null
+  },
+  {
+   "name": "Font Rousse",
+   "kind": "hamlet",
+   "lat": 43.59793,
+   "lon": 5.44362,
+   "population": null
+  },
+  {
+   "name": "Fourneillier",
+   "kind": "hamlet",
+   "lat": 43.39347,
+   "lon": 5.15923,
+   "population": null
+  },
+  {
+   "name": "Gascon",
+   "kind": "hamlet",
+   "lat": 43.38546,
+   "lon": 5.60776,
+   "population": null
+  },
+  {
+   "name": "Grand Léou",
+   "kind": "hamlet",
+   "lat": 43.39339,
+   "lon": 5.14985,
+   "population": null
+  },
+  {
+   "name": "Hameau Brogilum",
+   "kind": "hamlet",
+   "lat": 43.43666,
+   "lon": 5.55722,
+   "population": null
+  },
+  {
+   "name": "Hameau du Douaou",
+   "kind": "hamlet",
+   "lat": 43.67787,
+   "lon": 5.24645,
+   "population": null
+  },
+  {
+   "name": "Janet",
+   "kind": "hamlet",
+   "lat": 43.67804,
+   "lon": 5.28918,
+   "population": null
+  },
+  {
+   "name": "Jas Blanc",
+   "kind": "hamlet",
+   "lat": 43.65233,
+   "lon": 5.38055,
+   "population": null
+  },
+  {
+   "name": "Jas de Bouffan",
+   "kind": "suburb",
+   "lat": 43.52934,
+   "lon": 5.41397,
+   "population": null
+  },
+  {
+   "name": "Jas de Rhodes",
+   "kind": "suburb",
+   "lat": 43.38979,
+   "lon": 5.3131,
+   "population": null
+  },
+  {
+   "name": "Jean le Maître",
+   "kind": "hamlet",
+   "lat": 43.41418,
+   "lon": 5.42985,
+   "population": null
+  },
+  {
+   "name": "Kirbon",
+   "kind": "hamlet",
+   "lat": 43.41369,
+   "lon": 5.66678,
+   "population": null
+  },
+  {
+   "name": "L'Arenas",
+   "kind": "hamlet",
+   "lat": 43.39081,
+   "lon": 5.16902,
+   "population": null
+  },
+  {
+   "name": "L'Oratoire",
+   "kind": "hamlet",
+   "lat": 43.39734,
+   "lon": 5.62242,
+   "population": null
+  },
+  {
+   "name": "La Barque",
+   "kind": "hamlet",
+   "lat": 43.4787,
+   "lon": 5.53822,
+   "population": null
+  },
+  {
+   "name": "La Bastide",
+   "kind": "hamlet",
+   "lat": 43.4052,
+   "lon": 5.60454,
+   "population": null
+  },
+  {
+   "name": "La Bauma Negra",
+   "kind": "hamlet",
+   "lat": 43.65168,
+   "lon": 5.14206,
+   "population": null
+  },
+  {
+   "name": "La Bourride",
+   "kind": "hamlet",
+   "lat": 43.38824,
+   "lon": 5.65912,
+   "population": null
+  },
+  {
+   "name": "La Cavillière",
+   "kind": "hamlet",
+   "lat": 43.51072,
+   "lon": 5.13031,
+   "population": null
+  },
+  {
+   "name": "La Courounade Nord",
+   "kind": "hamlet",
+   "lat": 43.5168,
+   "lon": 5.35356,
+   "population": null
+  },
+  {
+   "name": "La Cride",
+   "kind": "hamlet",
+   "lat": 43.64643,
+   "lon": 5.42159,
+   "population": null
+  },
+  {
+   "name": "La Duranne",
+   "kind": "suburb",
+   "lat": 43.48997,
+   "lon": 5.35591,
+   "population": null
+  },
+  {
+   "name": "La Fève",
+   "kind": "hamlet",
+   "lat": 43.36452,
+   "lon": 5.4944,
+   "population": null
+  },
+  {
+   "name": "La Glacière",
+   "kind": "hamlet",
+   "lat": 43.39612,
+   "lon": 5.13005,
+   "population": null
+  },
+  {
+   "name": "La Grande Bastide",
+   "kind": "hamlet",
+   "lat": 43.4718,
+   "lon": 5.5534,
+   "population": null
+  },
+  {
+   "name": "La Gréou",
+   "kind": "hamlet",
+   "lat": 43.41286,
+   "lon": 5.44576,
+   "population": null
+  },
+  {
+   "name": "La Mède",
+   "kind": "suburb",
+   "lat": 43.39806,
+   "lon": 5.11244,
+   "population": null
+  },
+  {
+   "name": "La Mellonne",
+   "kind": "hamlet",
+   "lat": 43.38662,
+   "lon": 5.66091,
+   "population": null
+  },
+  {
+   "name": "La Merindole",
+   "kind": "hamlet",
+   "lat": 43.50216,
+   "lon": 5.32717,
+   "population": null
+  },
+  {
+   "name": "La Nerthe",
+   "kind": "hamlet",
+   "lat": 43.3788,
+   "lon": 5.2949,
+   "population": null
+  },
+  {
+   "name": "La Palunette",
+   "kind": "hamlet",
+   "lat": 43.39727,
+   "lon": 5.13648,
+   "population": null
+  },
+  {
+   "name": "La Pégoulière",
+   "kind": "hamlet",
+   "lat": 43.36903,
+   "lon": 5.18511,
+   "population": null
+  },
+  {
+   "name": "La Pelouque",
+   "kind": "hamlet",
+   "lat": 43.36851,
+   "lon": 5.33394,
+   "population": null
+  },
+  {
+   "name": "La Plaine de Montaiguet",
+   "kind": "hamlet",
+   "lat": 43.49541,
+   "lon": 5.47992,
+   "population": null
+  },
+  {
+   "name": "La Ponsarde",
+   "kind": "hamlet",
+   "lat": 43.40933,
+   "lon": 5.21184,
+   "population": null
+  },
+  {
+   "name": "La Prouvenque",
+   "kind": "hamlet",
+   "lat": 43.62803,
+   "lon": 5.15122,
+   "population": null
+  },
+  {
+   "name": "La Source",
+   "kind": "hamlet",
+   "lat": 43.39689,
+   "lon": 5.61759,
+   "population": null
+  },
+  {
+   "name": "La Tuilière",
+   "kind": "suburb",
+   "lat": 43.42467,
+   "lon": 5.26843,
+   "population": null
+  },
+  {
+   "name": "La Tuilière",
+   "kind": "hamlet",
+   "lat": 43.3879,
+   "lon": 5.61386,
+   "population": null
+  },
+  {
+   "name": "La Vesse",
+   "kind": "hamlet",
+   "lat": 43.34282,
+   "lon": 5.25938,
+   "population": null
+  },
+  {
+   "name": "Lascours",
+   "kind": "hamlet",
+   "lat": 43.34628,
+   "lon": 5.58255,
+   "population": null
+  },
+  {
+   "name": "Laure",
+   "kind": "suburb",
+   "lat": 43.38668,
+   "lon": 5.22151,
+   "population": null
+  },
+  {
+   "name": "Le Bouquet",
+   "kind": "hamlet",
+   "lat": 43.52068,
+   "lon": 5.56592,
+   "population": null
+  },
+  {
+   "name": "Le Cabaret",
+   "kind": "hamlet",
+   "lat": 43.39625,
+   "lon": 5.60561,
+   "population": null
+  },
+  {
+   "name": "Le Canet",
+   "kind": "hamlet",
+   "lat": 43.49329,
+   "lon": 5.52442,
+   "population": null
+  },
+  {
+   "name": "Le Clos",
+   "kind": "hamlet",
+   "lat": 43.48414,
+   "lon": 5.1396,
+   "population": null
+  },
+  {
+   "name": "Le Coulet",
+   "kind": "hamlet",
+   "lat": 43.39466,
+   "lon": 5.18449,
+   "population": null
+  },
+  {
+   "name": "Le Maltrait",
+   "kind": "hamlet",
+   "lat": 43.37392,
+   "lon": 5.61158,
+   "population": null
+  },
+  {
+   "name": "Le Marinier",
+   "kind": "hamlet",
+   "lat": 43.37069,
+   "lon": 5.3137,
+   "population": null
+  },
+  {
+   "name": "Le Martre",
+   "kind": "hamlet",
+   "lat": 43.37552,
+   "lon": 5.61737,
+   "population": null
+  },
+  {
+   "name": "Le Merlançon",
+   "kind": "hamlet",
+   "lat": 43.38159,
+   "lon": 5.6068,
+   "population": null
+  },
+  {
+   "name": "Le Péage",
+   "kind": "hamlet",
+   "lat": 43.41649,
+   "lon": 5.37611,
+   "population": null
+  },
+  {
+   "name": "Le Pesquier",
+   "kind": "hamlet",
+   "lat": 43.63654,
+   "lon": 5.16799,
+   "population": null
+  },
+  {
+   "name": "Le Petit Moulin",
+   "kind": "hamlet",
+   "lat": 43.50362,
+   "lon": 5.343,
+   "population": null
+  },
+  {
+   "name": "Le Pigeonnier",
+   "kind": "hamlet",
+   "lat": 43.40219,
+   "lon": 5.60981,
+   "population": null
+  },
+  {
+   "name": "Le Plan de Clavel",
+   "kind": "hamlet",
+   "lat": 43.6369,
+   "lon": 5.14067,
+   "population": null
+  },
+  {
+   "name": "Le Pont de Joux",
+   "kind": "hamlet",
+   "lat": 43.36493,
+   "lon": 5.61248,
+   "population": null
+  },
+  {
+   "name": "Le Poulet",
+   "kind": "hamlet",
+   "lat": 43.4258,
+   "lon": 5.44805,
+   "population": null
+  },
+  {
+   "name": "Le Terme",
+   "kind": "hamlet",
+   "lat": 43.38438,
+   "lon": 5.55901,
+   "population": null
+  },
+  {
+   "name": "Le Val de Cuech",
+   "kind": "hamlet",
+   "lat": 43.64545,
+   "lon": 5.11615,
+   "population": null
+  },
+  {
+   "name": "Lencouven",
+   "kind": "hamlet",
+   "lat": 43.42265,
+   "lon": 5.45069,
+   "population": null
+  },
+  {
+   "name": "Les Aspres",
+   "kind": "hamlet",
+   "lat": 43.64538,
+   "lon": 5.14844,
+   "population": null
+  },
+  {
+   "name": "Les Baïsses",
+   "kind": "hamlet",
+   "lat": 43.54024,
+   "lon": 5.15039,
+   "population": null
+  },
+  {
+   "name": "Les Barres",
+   "kind": "hamlet",
+   "lat": 43.40536,
+   "lon": 5.6008,
+   "population": null
+  },
+  {
+   "name": "Les Basses Plaines",
+   "kind": "hamlet",
+   "lat": 43.63306,
+   "lon": 5.13358,
+   "population": null
+  },
+  {
+   "name": "Les Bastides",
+   "kind": "hamlet",
+   "lat": 43.37651,
+   "lon": 5.35555,
+   "population": null
+  },
+  {
+   "name": "Les Bauds",
+   "kind": "hamlet",
+   "lat": 43.39587,
+   "lon": 5.16669,
+   "population": null
+  },
+  {
+   "name": "Les Bellons",
+   "kind": "hamlet",
+   "lat": 43.32409,
+   "lon": 5.5147,
+   "population": null
+  },
+  {
+   "name": "Les Bouires",
+   "kind": "hamlet",
+   "lat": 43.37709,
+   "lon": 5.61102,
+   "population": null
+  },
+  {
+   "name": "Les Boyers",
+   "kind": "hamlet",
+   "lat": 43.39834,
+   "lon": 5.61938,
+   "population": null
+  },
+  {
+   "name": "Les Cassades",
+   "kind": "hamlet",
+   "lat": 43.63401,
+   "lon": 5.1645,
+   "population": null
+  },
+  {
+   "name": "Les Chemins d'Aix",
+   "kind": "hamlet",
+   "lat": 43.46765,
+   "lon": 5.46534,
+   "population": null
+  },
+  {
+   "name": "Les Cocarrières",
+   "kind": "hamlet",
+   "lat": 43.34533,
+   "lon": 5.21896,
+   "population": null
+  },
+  {
+   "name": "Les Coulins",
+   "kind": "hamlet",
+   "lat": 43.35657,
+   "lon": 5.19618,
+   "population": null
+  },
+  {
+   "name": "Les Courrens",
+   "kind": "hamlet",
+   "lat": 43.39739,
+   "lon": 5.17317,
+   "population": null
+  },
+  {
+   "name": "Les Crottes",
+   "kind": "hamlet",
+   "lat": 43.66197,
+   "lon": 5.47116,
+   "population": null
+  },
+  {
+   "name": "Les Encrimauds",
+   "kind": "hamlet",
+   "lat": 43.40451,
+   "lon": 5.6136,
+   "population": null
+  },
+  {
+   "name": "Les Figons",
+   "kind": "hamlet",
+   "lat": 43.56133,
+   "lon": 5.37959,
+   "population": null
+  },
+  {
+   "name": "Les Frères",
+   "kind": "hamlet",
+   "lat": 43.41439,
+   "lon": 5.45559,
+   "population": null
+  },
+  {
+   "name": "Les Goirands",
+   "kind": "hamlet",
+   "lat": 43.66286,
+   "lon": 5.45177,
+   "population": null
+  },
+  {
+   "name": "Les Grands Louis",
+   "kind": "hamlet",
+   "lat": 43.36154,
+   "lon": 5.49431,
+   "population": null
+  },
+  {
+   "name": "Les Granettes",
+   "kind": "hamlet",
+   "lat": 43.53546,
+   "lon": 5.39415,
+   "population": null
+  },
+  {
+   "name": "Les Grapoux",
+   "kind": "hamlet",
+   "lat": 43.51801,
+   "lon": 5.20053,
+   "population": null
+  },
+  {
+   "name": "Les Guigues",
+   "kind": "hamlet",
+   "lat": 43.54951,
+   "lon": 5.17931,
+   "population": null
+  },
+  {
+   "name": "Les Marres",
+   "kind": "hamlet",
+   "lat": 43.41265,
+   "lon": 5.4729,
+   "population": null
+  },
+  {
+   "name": "Les Martinons",
+   "kind": "hamlet",
+   "lat": 43.41679,
+   "lon": 5.46411,
+   "population": null
+  },
+  {
+   "name": "Les Mérentiers",
+   "kind": "hamlet",
+   "lat": 43.41631,
+   "lon": 5.43938,
+   "population": null
+  },
+  {
+   "name": "Les Michels",
+   "kind": "hamlet",
+   "lat": 43.44741,
+   "lon": 5.60299,
+   "population": null
+  },
+  {
+   "name": "Les Milles",
+   "kind": "suburb",
+   "lat": 43.50369,
+   "lon": 5.3874,
+   "population": null
+  },
+  {
+   "name": "Les Moulières",
+   "kind": "hamlet",
+   "lat": 43.42634,
+   "lon": 5.47672,
+   "population": null
+  },
+  {
+   "name": "Les Naudins",
+   "kind": "hamlet",
+   "lat": 43.35837,
+   "lon": 5.46737,
+   "population": null
+  },
+  {
+   "name": "Les Pinèdes",
+   "kind": "hamlet",
+   "lat": 43.65407,
+   "lon": 5.14926,
+   "population": null
+  },
+  {
+   "name": "Les Plâtrières",
+   "kind": "hamlet",
+   "lat": 43.41861,
+   "lon": 5.45339,
+   "population": null
+  },
+  {
+   "name": "Les Playes",
+   "kind": "hamlet",
+   "lat": 43.38307,
+   "lon": 5.61156,
+   "population": null
+  },
+  {
+   "name": "Les Putis",
+   "kind": "hamlet",
+   "lat": 43.41941,
+   "lon": 5.45978,
+   "population": null
+  },
+  {
+   "name": "Les Rampauds",
+   "kind": "hamlet",
+   "lat": 43.41388,
+   "lon": 5.52326,
+   "population": null
+  },
+  {
+   "name": "Les Roquettes",
+   "kind": "hamlet",
+   "lat": 43.38932,
+   "lon": 5.60485,
+   "population": null
+  },
+  {
+   "name": "Les Vincents",
+   "kind": "hamlet",
+   "lat": 43.41226,
+   "lon": 5.44153,
+   "population": null
+  },
+  {
+   "name": "Logis Neuf",
+   "kind": "suburb",
+   "lat": 43.35607,
+   "lon": 5.48681,
+   "population": null
+  },
+  {
+   "name": "Luynes",
+   "kind": "suburb",
+   "lat": 43.48473,
+   "lon": 5.41875,
+   "population": null
+  },
+  {
+   "name": "Matheron",
+   "kind": "hamlet",
+   "lat": 43.63595,
+   "lon": 5.15587,
+   "population": null
+  },
+  {
+   "name": "Mauran",
+   "kind": "hamlet",
+   "lat": 43.50804,
+   "lon": 5.13446,
+   "population": null
+  },
+  {
+   "name": "Mazargues",
+   "kind": "hamlet",
+   "lat": 43.46723,
+   "lon": 5.4722,
+   "population": null
+  },
+  {
+   "name": "Moulin de Redon",
+   "kind": "hamlet",
+   "lat": 43.3806,
+   "lon": 5.68073,
+   "population": null
+  },
+  {
+   "name": "Moustier",
+   "kind": "hamlet",
+   "lat": 43.39604,
+   "lon": 5.62332,
+   "population": null
+  },
+  {
+   "name": "Niolon",
+   "kind": "hamlet",
+   "lat": 43.33929,
+   "lon": 5.25715,
+   "population": null
+  },
+  {
+   "name": "Palette",
+   "kind": "suburb",
+   "lat": 43.51046,
+   "lon": 5.48894,
+   "population": null
+  },
+  {
+   "name": "Pas des Lanciers",
+   "kind": "hamlet",
+   "lat": 43.40604,
+   "lon": 5.25931,
+   "population": null
+  },
+  {
+   "name": "Peire Plantade",
+   "kind": "hamlet",
+   "lat": 43.39326,
+   "lon": 5.16419,
+   "population": null
+  },
+  {
+   "name": "Petit Léou",
+   "kind": "hamlet",
+   "lat": 43.39467,
+   "lon": 5.15286,
+   "population": null
+  },
+  {
+   "name": "Piconin",
+   "kind": "hamlet",
+   "lat": 43.51437,
+   "lon": 5.69491,
+   "population": null
+  },
+  {
+   "name": "Pignan",
+   "kind": "hamlet",
+   "lat": 43.41947,
+   "lon": 5.44573,
+   "population": null
+  },
+  {
+   "name": "Plan de Campagne",
+   "kind": "hamlet",
+   "lat": 43.41769,
+   "lon": 5.3572,
+   "population": null
+  },
+  {
+   "name": "Plan de Meyreuil",
+   "kind": "hamlet",
+   "lat": 43.47409,
+   "lon": 5.49822,
+   "population": null
+  },
+  {
+   "name": "Plan Redon",
+   "kind": "hamlet",
+   "lat": 43.39001,
+   "lon": 5.61657,
+   "population": null
+  },
+  {
+   "name": "Pont de Bayeux",
+   "kind": "hamlet",
+   "lat": 43.50143,
+   "lon": 5.51539,
+   "population": null
+  },
+  {
+   "name": "Pont de Béraud",
+   "kind": "suburb",
+   "lat": 43.53415,
+   "lon": 5.46482,
+   "population": null
+  },
+  {
+   "name": "Pont de l'Arc",
+   "kind": "suburb",
+   "lat": 43.50891,
+   "lon": 5.43977,
+   "population": null
+  },
+  {
+   "name": "Pont de l'Étoile",
+   "kind": "hamlet",
+   "lat": 43.3271,
+   "lon": 5.59706,
+   "population": null
+  },
+  {
+   "name": "Pont des Trois Sautets",
+   "kind": "hamlet",
+   "lat": 43.51067,
+   "lon": 5.47368,
+   "population": null
+  },
+  {
+   "name": "Pontes",
+   "kind": "hamlet",
+   "lat": 43.58431,
+   "lon": 5.38974,
+   "population": null
+  },
+  {
+   "name": "Pourchier",
+   "kind": "hamlet",
+   "lat": 43.39364,
+   "lon": 5.62518,
+   "population": null
+  },
+  {
+   "name": "Pourquié",
+   "kind": "hamlet",
+   "lat": 43.39691,
+   "lon": 5.15739,
+   "population": null
+  },
+  {
+   "name": "Pujol",
+   "kind": "hamlet",
+   "lat": 43.63566,
+   "lon": 5.14541,
+   "population": null
+  },
+  {
+   "name": "Puyricard",
+   "kind": "suburb",
+   "lat": 43.58268,
+   "lon": 5.42061,
+   "population": null
+  },
+  {
+   "name": "Roquefavour",
+   "kind": "hamlet",
+   "lat": 43.51561,
+   "lon": 5.30685,
+   "population": null
+  },
+  {
+   "name": "Saint-Barthélemy",
+   "kind": "hamlet",
+   "lat": 43.37696,
+   "lon": 5.62591,
+   "population": null
+  },
+  {
+   "name": "Saint-Canadet",
+   "kind": "hamlet",
+   "lat": 43.63114,
+   "lon": 5.45754,
+   "population": null
+  },
+  {
+   "name": "Saint-Estève",
+   "kind": "hamlet",
+   "lat": 43.50666,
+   "lon": 5.15112,
+   "population": null
+  },
+  {
+   "name": "Saint-Eutrope",
+   "kind": "suburb",
+   "lat": 43.54093,
+   "lon": 5.45245,
+   "population": null
+  },
+  {
+   "name": "Saint-Français",
+   "kind": "hamlet",
+   "lat": 43.36182,
+   "lon": 5.65147,
+   "population": null
+  },
+  {
+   "name": "Saint-Germain",
+   "kind": "hamlet",
+   "lat": 43.41606,
+   "lon": 5.44477,
+   "population": null
+  },
+  {
+   "name": "Saint-Hilaire",
+   "kind": "hamlet",
+   "lat": 43.4711,
+   "lon": 5.38726,
+   "population": null
+  },
+  {
+   "name": "Saint-Honorat",
+   "kind": "hamlet",
+   "lat": 43.38572,
+   "lon": 5.61654,
+   "population": null
+  },
+  {
+   "name": "Saint-Magdelaine et Roué",
+   "kind": "hamlet",
+   "lat": 43.41344,
+   "lon": 5.46007,
+   "population": null
+  },
+  {
+   "name": "Saint-Pons",
+   "kind": "hamlet",
+   "lat": 43.50613,
+   "lon": 5.34747,
+   "population": null
+  },
+  {
+   "name": "Saragousse",
+   "kind": "hamlet",
+   "lat": 43.49434,
+   "lon": 5.26106,
+   "population": null
+  },
+  {
+   "name": "Sargas",
+   "kind": "hamlet",
+   "lat": 43.39821,
+   "lon": 5.18256,
+   "population": null
+  },
+  {
+   "name": "Tournon",
+   "kind": "hamlet",
+   "lat": 43.39466,
+   "lon": 5.60774,
+   "population": null
+  },
+  {
+   "name": "Val de Ricard",
+   "kind": "hamlet",
+   "lat": 43.35483,
+   "lon": 5.18394,
+   "population": null
+  },
+  {
+   "name": "Val Saint-André",
+   "kind": "suburb",
+   "lat": 43.51561,
+   "lon": 5.47203,
+   "population": null
+  },
+  {
+   "name": "Valabre",
+   "kind": "hamlet",
+   "lat": 43.47236,
+   "lon": 5.45279,
+   "population": null
+  },
+  {
+   "name": "Valentine",
+   "kind": "hamlet",
+   "lat": 43.33166,
+   "lon": 5.69611,
+   "population": null
+  },
+  {
+   "name": "Vigneroles",
+   "kind": "hamlet",
+   "lat": 43.63001,
+   "lon": 5.13982,
+   "population": null
+  }
+ ],
+ "waterBodies": [
+  {
+   "name": "Étang de Berre",
+   "lat": 43.44999,
+   "lon": 5.15877,
+   "areaHa": 6261,
+   "bbox": [
+    43.39977,
+    5.11,
+    43.52502,
+    5.22999
+   ]
+  },
+  {
+   "name": "Étang de Bolmon",
+   "lat": 43.41265,
+   "lon": 5.17683,
+   "areaHa": 564,
+   "bbox": [
+    43.40002,
+    5.14191,
+    43.43096,
+    5.19913
+   ]
+  },
+  {
+   "name": "La Durance",
+   "lat": 43.67138,
+   "lon": 5.541,
+   "areaHa": 193,
+   "bbox": [
+    43.65856,
+    5.41831,
+    43.69,
+    5.66869
+   ]
+  },
+  {
+   "name": "Canal EDF",
+   "lat": 43.64675,
+   "lon": 5.43959,
+   "areaHa": 142,
+   "bbox": [
+    43.58588,
+    5.11,
+    43.69,
+    5.70025
+   ]
+  },
+  {
+   "name": "Lac de Bimont",
+   "lat": 43.54693,
+   "lon": 5.54922,
+   "areaHa": 95,
+   "bbox": [
+    43.53835,
+    5.53448,
+    43.55469,
+    5.5709
+   ]
+  },
+  {
+   "name": "Avant-port Nord",
+   "lat": 43.34803,
+   "lon": 5.3255,
+   "areaHa": 61,
+   "bbox": [
+    43.34293,
+    5.31877,
+    43.35274,
+    5.33126
+   ]
+  },
+  {
+   "name": "Canal de Marseille au Rhône",
+   "lat": 43.40323,
+   "lon": 5.17273,
+   "areaHa": 53,
+   "bbox": [
+    43.39826,
+    5.13705,
+    43.40983,
+    5.22479
+   ]
+  },
+  {
+   "name": "Bassin Léon Gourret",
+   "lat": 43.33934,
+   "lon": 5.33596,
+   "areaHa": 51,
+   "bbox": [
+    43.33538,
+    5.32675,
+    43.34469,
+    5.34513
+   ]
+  },
+  {
+   "name": "Plan d'eau de Plantain",
+   "lat": 43.6552,
+   "lon": 5.59082,
+   "areaHa": 49,
+   "bbox": [
+    43.65202,
+    5.5813,
+    43.65781,
+    5.60107
+   ]
+  },
+  {
+   "name": "Bassin du Réaltor",
+   "lat": 43.46376,
+   "lon": 5.32992,
+   "areaHa": 48,
+   "bbox": [
+    43.45711,
+    5.32259,
+    43.47069,
+    5.33542
+   ]
+  },
+  {
+   "name": "Bassin Mirabeau",
+   "lat": 43.34571,
+   "lon": 5.33525,
+   "areaHa": 45,
+   "bbox": [
+    43.34117,
+    5.32952,
+    43.35022,
+    5.34097
+   ]
+  },
+  {
+   "name": "Bassin du Président Wilson",
+   "lat": 43.33203,
+   "lon": 5.34487,
+   "areaHa": 23,
+   "bbox": [
+    43.32885,
+    5.34062,
+    43.33589,
+    5.35033
+   ]
+  },
+  {
+   "name": "Bassin de la Pinède",
+   "lat": 43.32647,
+   "lon": 5.34982,
+   "areaHa": 21,
+   "bbox": [
+    43.32331,
+    5.34617,
+    43.3296,
+    5.35345
+   ]
+  },
+  {
+   "name": "Bassin National",
+   "lat": 43.3217,
+   "lon": 5.35501,
+   "areaHa": 20,
+   "bbox": [
+    43.31979,
+    5.35103,
+    43.32432,
+    5.35935
+   ]
+  },
+  {
+   "name": "Réservoir du Vallon Dol",
+   "lat": 43.3628,
+   "lon": 5.40103,
+   "areaHa": 18,
+   "bbox": [
+    43.36028,
+    5.39784,
+    43.36506,
+    5.40409
+   ]
+  },
+  {
+   "name": "Bassin de Remisage",
+   "lat": 43.33405,
+   "lon": 5.34788,
+   "areaHa": 13,
+   "bbox": [
+    43.33287,
+    5.34305,
+    43.33513,
+    5.35241
+   ]
+  },
+  {
+   "name": "Darse de Réparation",
+   "lat": 43.35186,
+   "lon": 5.31989,
+   "areaHa": 9,
+   "bbox": [
+    43.34972,
+    5.316,
+    43.354,
+    5.32328
+   ]
+  },
+  {
+   "name": "Ancien Canal de Marseille",
+   "lat": 43.67078,
+   "lon": 5.44318,
+   "areaHa": 8,
+   "bbox": [
+    43.66309,
+    5.39611,
+    43.68522,
+    5.4946
+   ]
+  },
+  {
+   "name": "Canal de Marseille",
+   "lat": 43.60899,
+   "lon": 5.24094,
+   "areaHa": 8,
+   "bbox": [
+    43.55872,
+    5.21265,
+    43.65982,
+    5.28167
+   ]
+  },
+  {
+   "name": "Bassin de Radoub",
+   "lat": 43.3227,
+   "lon": 5.36014,
+   "areaHa": 6,
+   "bbox": [
+    43.3213,
+    5.35866,
+    43.32432,
+    5.36212
+   ]
+  },
+  {
+   "name": "Station de Filtrage Du Merlan",
+   "lat": 43.33791,
+   "lon": 5.40294,
+   "areaHa": 5,
+   "bbox": [
+    43.33664,
+    5.40131,
+    43.33891,
+    5.40478
+   ]
+  },
+  {
+   "name": "Lac Zola",
+   "lat": 43.53239,
+   "lon": 5.51467,
+   "areaHa": 4,
+   "bbox": [
+    43.5303,
+    5.51125,
+    43.53457,
+    5.5168
+   ]
+  },
+  {
+   "name": "Bassin du Môle I",
+   "lat": 43.35361,
+   "lon": 5.32523,
+   "areaHa": 4,
+   "bbox": [
+    43.35249,
+    5.32328,
+    43.3545,
+    5.3271
+   ]
+  },
+  {
+   "name": "Anse de Saumaty",
+   "lat": 43.3557,
+   "lon": 5.32558,
+   "areaHa": 3,
+   "bbox": [
+    43.35475,
+    5.32432,
+    43.35676,
+    5.32675
+   ]
+  },
+  {
+   "name": "Lac de La Tuilière",
+   "lat": 43.42015,
+   "lon": 5.27558,
+   "areaHa": 3,
+   "bbox": [
+    43.41913,
+    5.27438,
+    43.42115,
+    5.27785
+   ]
+  }
+ ]
+}

@@ -422,6 +422,37 @@ environ 40 × 40 km, Montagne Sainte-Victoire comprise.
 Soumets-moi d'abord le plan, les sources de données et leurs licences.
 ```
 
+**Fait (29/11/2026, branche `chantier/provence`)** : carte « Provence » de 50 × 40 km (au lieu de ~40 × 40 : décalée de
+5 km vers l'est pour avoir toute la Sainte-Victoire), téléchargée seulement si on la choisit.
+- Relief : IGN RGE ALTI (Licence Ouverte Etalab 2.0), 4 niveaux de 100 à 12,5 m en tuiles « ERT1 » (gzip, sans
+  bibliothèque) par `tools/provence-relief.mjs` ; le jeu charge le niveau de 12,5 m (500 tuiles). Bords adoucis sur 5 km.
+- LFMA : piste à sa position, son orientation (145,65° vrai), sa longueur (1 604 m) et son altitude réelles (AIP du SIA,
+  AIRAC du 26 NOV 2026, `data/provence/lfma.json`) ; plan au sol simplifié du jeu (tourné de 34,35°). Radio : Aix Sol
+  121.605, Aix Tour 118.755, ATIS 136.230, Provence Approche / Information 124.355 ; points VFR AN, AT, AE, AR (entrée et
+  sortie), AS, AW ; tour de piste à l'est à 1 500 ft QNH ; piste en service selon le vent ; NDB ALM, VOR-DME MRM.
+- Initiation (niveaux 1 et 2) au tour de piste publié de LFMA : vent arrière à la verticale du centre commercial, en 14
+  virage vent traversier au-delà de la prison de Luynes (repères relevés dans OSM, `tools/provence-reperes.mjs`).
+- Occupation du sol : OpenStreetMap (ODbL), extrait Geofabrik (`tools/provence-osm.mjs`) : 20 classes, 507 083
+  bâtiments, routes, voies ferrées, rivières ; arbres et maisons du jeu posés dessus.
+- Poids : 11,9 Mo publiés, 8,9 Mo téléchargés au premier chargement (iPhone compris), budget de 30 Mo.
+- Mémoire iPhone (parcours WebKit, `iphone.spec.js`) : 253 Mo au plus sur Provence (C172 puis F-15), budget 400 Mo ;
+  rien à réduire. i/s sur RTX (`tools/mesure-vol.mjs`, « Haut », 100 %, non plafonné) : à la relecture, Provence à -13 %
+  de Campagne en cabine du C172 (3 essais) : ~380 maillages de maisons (un par case de 500 m) parcourus à chaque image
+  (options `--profil`, `--objets`). Maisons réunies par blocs de 2 km : -3 % en cabine (3 essais), -2 % en vue
+  extérieure, 0 % en F-15 (2 essais) : dans les ±10 %. Trajectoire mesurée : l'axe de la piste, pas le survol d'Aix.
+
+Écarts avec la demande :
+- Piste nommée **14/32**, nom de l'AIP en vigueur (renommée le 01 OCT 2026, AMDT 10/26 : déclinaison), et non **15/33**
+  comme dans la demande (ancien nom, et celui que donnerait le cap vrai) : décision du 29/11/2026 (`runwayNames`).
+- Zone de la Tour : la CTR AIX (9 points, AD 2 LFMA.17) ramenée à un cercle de 4 NM ; pas de déclinaison magnétique
+  dans le jeu (caps vrais) ; ni VOR ni ILS à LFMA (AIP) : les leçons du lot 6 restent sur la carte Campagne.
+- Plan au sol : celui du jeu, pas celui de LFMA ; seuils aux bouts de la piste revêtue (les seuils réels sont 123 m et
+  232 m en retrait). Multijoueur : Wardog indisponible sur cette carte (un seul aérodrome), vol libre seulement.
+- Non relus : licence de réutilisation des données du SIA, secteur du SIV, contours de la TMA et des zones voisines,
+  centre commercial du vent arrière (choisi dans OSM, à 1,9 km de l'axe).
+- Mémoire : `MemoryInventory` compte la carte graphique, les canvas et les sons, pas le tas JavaScript (grille du relief :
+  25,6 Mo en plus).
+
 ---
 
 ### Lot 8. Poids du site et chargement

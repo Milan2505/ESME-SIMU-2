@@ -3074,6 +3074,11 @@ body:has(#simulator.jeu) {
 #multi-dialog #multi-modes button:hover {
   opacity: 1;
 }
+/* Mode indisponible sur la carte choisie (Wardog sur la carte Provence : un seul aérodrome) */
+#multi-dialog #multi-modes button:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
 #multi-dialog #multi-modes .mode-icone {
   font-size: 26px;
   line-height: 1;

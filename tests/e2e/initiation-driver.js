@@ -15,7 +15,9 @@
 export async function installInitiationDriver({ fastUntil = -1 } = {}) {
     const sim = window.__sim, init = sim.initiation, controls = sim.controls, model = sim.model, sys = () => sim.systems;
     const { InputRamp } = await import('/js/InputRamp.js');
-    const { CIRCUIT, TURN_AT } = await import('/js/Initiation.js');   // géométrie du tour de piste de la leçon
+    // Géométrie du tour de piste de la leçon : celle de la piste et de l'aérodrome (Initiation.circuitFor : ESME, ou tour
+    // de piste publié de LFMA sur la carte « Provence ») ; H : hauteur du circuit (ft au-dessus du terrain)
+    const circuit = (rw) => init.circuitFor(rw);
     const KT = 0.514444, FT = 0.3048, RAD = 180 / Math.PI;
     const ramp = new InputRamp();
     const wrap = (a) => ((a + 540) % 360) - 180;
@@ -154,18 +156,19 @@ export async function installInitiationDriver({ fastUntil = -1 } = {}) {
         D.cmd.brake = target === 0 ? 1 : clamp((v - target - 0.5) / 3, 0, 1);
     }
 
-    // Vol : tour de piste dans le repère de la piste (CIRCUIT de Initiation.js)
+    // Vol : tour de piste dans le repère de la piste (circuitFor de Initiation.js)
     function fly(dt) {
         const rw = runway(), c = init._context(), a = att();
         if (!rw) return;
+        const { points: CIRCUIT, turnAt: TURN_AT, height: H } = circuit(rw);
         const along = c.along, lateral = c.lateral, v = model.indicatedSpeed / KT;
         D.max.kias = Math.max(D.max.kias, v);
         if (!model.onGround) { D.max.load = Math.max(D.max.load, model.loadFactor); D.max.minLoad = Math.min(D.max.minLoad, model.loadFactor); }
         // Branches : montée dans l'axe, vent traversier, vent arrière, base, finale
         const leg = D.leg ?? 'upwind';
-        if (leg === 'upwind' && along > TURN_AT.crosswind && aal() / FT > 650) D.leg = 'crosswind';
-        // (la leçon annonce le virage vent arrière une fois l'étape « 900 pieds » finie)
-        else if (leg === 'crosswind' && lateral > TURN_AT.downwind && init.index > init.steps.findIndex((st) => st.title.startsWith('900 pieds'))) D.leg = 'downwind';
+        if (leg === 'upwind' && along > TURN_AT.crosswind && aal() / FT > H - 350) D.leg = 'crosswind';
+        // (la leçon annonce le virage vent arrière une fois l'étape « 900 pieds » finie : H - 100 ft)
+        else if (leg === 'crosswind' && lateral > TURN_AT.downwind && init.index > init.steps.findIndex((st) => st.id === 'climbChecks')) D.leg = 'downwind';
         else if (leg === 'downwind' && along < TURN_AT.base) D.leg = 'base';
         else if (leg === 'base' && lateral < TURN_AT.final) D.leg = 'final';
         D.leg ??= 'upwind';
@@ -192,10 +195,10 @@ export async function installInitiationDriver({ fastUntil = -1 } = {}) {
             throttleTo(1, dt);
             pitchTo(speedByPitch(75, dt), dt);
             autoTrim(dt);
-            if (aal() / FT > 950) { D.fp = 'level'; altI = null; note('palier à 1000 ft'); }
+            if (aal() / FT > H - 50) { D.fp = 'level'; altI = null; note(`palier à ${H} ft au-dessus du terrain`); }
         } else if (fp === 'level') {
             rpmByThrottle(2100, dt);
-            pitchTo(altitudeByPitch(1000, dt), dt);
+            pitchTo(altitudeByPitch(H, dt), dt);
             autoTrim(dt);
             if (D.leg === 'downwind' && along < 50) { D.fp = 'descent'; speedI = null; throttleI = null; note('travers du seuil : descente'); }
         } else if (fp === 'descent') {
@@ -264,7 +267,9 @@ export async function installInitiationDriver({ fastUntil = -1 } = {}) {
                 let points = step.guide(c).map(([x, z]) => [x, z]);
                 if (step.title === 'Dégager la piste') {
                     // Point de l'axe de piste en face de la bretelle, puis la bretelle (balises de l'étape)
-                    const rw = runway(), s = (250 - rw.threshold.x) * rw.direction.x + (0 - rw.threshold.z) * rw.direction.z;
+                    // (bretelle en x = 250 du repère de l'aérodrome : Airport.js, plan type ; monde sur la carte « Provence »)
+                    const rw = runway(), field = sim.atc.airport.current ?? sim.atc.airport, b = field.toWorld(250, 0);
+                    const s = (b.x - rw.threshold.x) * rw.direction.x + (b.z - rw.threshold.z) * rw.direction.z;
                     points = [[rw.threshold.x + rw.direction.x * s, rw.threshold.z + rw.direction.z * s], ...points];
                 }
                 if (step.title === 'Frein desserré, alignement') {

@@ -16,9 +16,9 @@ Le site reste statique : `package.json` ne sert qu'aux vérifications, rien de `
 | `npm run lint` | ESLint, règles recommandées (`eslint.config.js`) sur tout le code (cache dans `node_modules/.cache`) | ~1 s |
 | `npm test` | tests Node (`tests/*.test.js`) : modèles de vol, atmosphère, moteur et hélice, comportements réglés en jeu (non-régression), ILS, VOR, vent, masse et centrage, import map, performances C172P, décrochage du modèle réaliste | ~3 s |
 | `npm run check` | lint + tests Node : **à lancer après chaque modification** | ~5 s |
-| `npm run test:e2e` | Playwright (`tests/e2e/`, sauf l'initiation complète) : le vrai simulateur dans Chromium sans fenêtre, WebGL logiciel, sans réseau ; en parallèle (un simulateur par cœur physique), en temps accéléré ; les leçons du lot 6 jouées en entier ; projet `webkit-iphone` : parcours iPhone dans WebKit (profil iPhone 13), mémoire sous le budget iPhone à chaque étape | ~5 min |
+| `npm run test:e2e` | Playwright (`tests/e2e/`, sauf l'initiation complète) : le vrai simulateur dans Chromium sans fenêtre, WebGL logiciel, sans réseau ; en parallèle (un simulateur par cœur physique), en temps accéléré ; les leçons du lot 6 jouées en entier ; projet `webkit-iphone` : parcours iPhone dans WebKit (profil iPhone 13, cartes Campagne et Provence), mémoire sous le budget iPhone à chaque étape | ~5 min |
 | `npm run check:full` | check + test:e2e | ~5 min |
-| `npm run test:initiation` | Playwright : initiation complète sur le modèle réaliste, chaque étape validée par sa condition (`tests/e2e/initiation.spec.js`, pilote de test `initiation-driver.js`) ; quand lancer : voir les règles ci-dessous ; en temps accéléré ×8 | ~2 min |
+| `npm run test:initiation` | Playwright : initiation complète sur le modèle réaliste, chaque étape validée par sa condition, carte Campagne (`tests/e2e/initiation.spec.js`) et carte Provence à LFMA (`tests/e2e/initiation-provence.spec.js`, tour de piste publié), même pilote de test `initiation-driver.js` ; quand lancer : voir les règles ci-dessous ; en temps accéléré ×8 | ~4 min |
 
 Règles :
 - Quand lancer quoi (décision du 20/11/2026) : pendant le travail, seulement `npm run check` ; `npm run check:full` une
@@ -174,6 +174,23 @@ Appareils et physique (`js/`) :
   `NightSky.js`, `Graphics.js` (rendu, résolution, post-traitement), `Billboards.js`, `CrashEffect.js`, `Wind.js`
   (vent et QNH à graine), `Turbulence.js` (pur : Dryden MIL-F-8785C, cisaillement, thermiques), `Metar.js` (pur :
   METAR -> météo du jeu ; météo réelle par VATSIM, LFMA puis LFML), `PlaneCollision.js`.
+  Carte « Provence » (lot 7, `MAP === 'provence'`, données téléchargées sur cette carte seulement) : `Provence.js` (pur :
+  repère, LFMA réel pour Airport.js (`lfmaAirportConfig` : piste 14/32 (nom de l'AIP imposé, `runwayNames`) tournée de 34,35°, 1 604 m, à 107 m, départ en
+  vol), `loadProvence` -> relief (`ReliefGrid`, niveau 3 de 12,5 m) et sol (`CoverGrid`), aspect du sol `COVER_LOOK`),
+  `ReliefTiles.js` (pur : projection et format des tuiles ERT1, `data/provence/relief/` par `tools/provence-relief.mjs`,
+  IGN RGE ALTI), `LandCover.js` (pur : occupation du sol, bâtiments, lignes ; données OSM ODbL dans `data/provence/sol/`,
+  produites par `tools/provence-osm.mjs` depuis l'extrait Geofabrik, lecteur `tools/osm-pbf.mjs`), `Roads.js` (routes,
+  voies ferrées, rivières en rubans sur le relief) ; Terrain.js en mode réel (`real`, `setReal`, `bounds`, couleurs du
+  sol `TERRAIN_COVER`), Scenery.js avec `cover` (bois réels, maisons sur les bâtiments réels), Airport.js paramétré
+  (`elevation`, `runwayLength`, rotation quelconque : boîtes de collision orientées), sources dans `docs/provence-sources.md`.
+  LFMA à la radio (`aerodrome` de `lfmaAirportConfig`, lu par ATC.js) : indicatifs `callsign` / `stationNames` (Aix Sol,
+  Aix Tour, Provence Approche et Provence Information sur 124.355), zone de la Tour `zoneNm` (CTR AIX : 4 NM), points VFR
+  `vfrPoints` (VAC TXT 03 : retour par le point d'entrée le plus proche, sortie par le point de la direction annoncée),
+  tour de piste `circuit` (à l'est, 1 500 ft QNH ; repères prison de Luynes et centre commercial, relevés dans OSM par
+  `tools/provence-reperes.mjs`) repris par l'initiation (`Initiation.circuitFor`, `circuitGeometry`). Leçons du lot 6 :
+  carte Campagne seulement (boutons grisés sur Provence : départs, VOR et ILS d'ESME). Mesure des i/s en vol sur la vraie
+  carte graphique, Campagne contre Provence : `tools/mesure-vol.mjs` (sous le verrou e2e ; `--profil=N` : fonctions les plus
+  coûteuses, `--objets` : objets de la scène). Wardog grisé sur Provence (un seul aérodrome).
 - Navigation et radio : `ILS.js` (et radiobornes OM / MM, `markerAt`), `VOR.js`, `Avionics.js` (radios du tableau, calage
   altimétrique, ADF KR 87, `adfBearing`), `NavAudio.js` (sons des radiobornes, morse des NDB, alarmes du pilote
   automatique), `KAP140.js` (pilote automatique pur : modes, boucles, trim ; servos par `PlaneControls.setAutopilotOutput`),
@@ -228,15 +245,15 @@ tenues en indiqué), `flight-regression.test.js` (comportements réglés en jeu)
 réaliste : alarme 5 à 10 kt avant, buffet, rupture et aile qui tombe seulement décoordonné, hystérésis, décrochage
 secondaire, ressource trop tôt, perte d'altitude de la sortie contre le POH, joueur au clavier), `keyboard-feel.test.js` (réglages du jeu au clavier comparés au simplifié : touches tenues, virage d'un joueur qui réagit en 0,25 s), `straight-flight.test.js` (avion droit manche lâché : effets de l'hélice supprimés), `gamepads.test.js` (périphériques), `auto-rudder.test.js` (palonnier automatique coupé quand un axe de direction est affecté), `autopilot.test.js` (KAP 140 sur le modèle réaliste, banc `helpers/autopilot.js`),
 `adf.test.js`, `markers.test.js`, `nav-audio.test.js`, `flight-recorder.test.js`, `replay.test.js`, `flight-review.test.js`, `c172-speeds.test.js` (repères du badin du 172P), `charts.test.js`, `altimeter.test.js`, `meteo.test.js` (QNH, METAR réel, temps chaud,
-Dryden branché), `metar.test.js`, `turbulence.test.js`, `carb-icing.test.js`, `frame-rate.test.js` (même vol à 60, 30 et 15 images/s),
+Dryden branché), `metar.test.js`, `land-cover.test.js` (occupation du sol Provence : points connus), `relief-tiles.test.js` (tuiles du relief), `provence-lfma.test.js` (relevé de l'AIP), `provence.test.js` (LFMA du jeu contre l'AIP, relief et sol chargés comme dans le jeu, poids ≤ 30 Mo), `atc-provence.test.js` (radio de LFMA : indicatifs, fréquences, piste selon le vent, retour par un point d'entrée, sortie par un point VFR, ATIS ; ESME inchangé), `turbulence.test.js`, `carb-icing.test.js`, `frame-rate.test.js` (même vol à 60, 30 et 15 images/s),
 `lesson-grade.test.js`, `instructor-pilot.test.js`, `lessons-*.test.js` (chaque leçon du lot 6 jouée au banc réaliste),
 `helpers/modes.js` (modèle linéaire, identification), `frame-budget.test.js` (tranches entre les images),
 `obj-worker.test.js` (OBJ lus par le worker identiques à l'OBJLoader),
 
 `helpers/c172-perf.js` (procédures de mesure), `*.test.js` (node --test), `e2e/server.js` (serveur local, CDN remplacé
 par node_modules), `e2e/vol.spec.js` (scénarios Playwright), `e2e/realiste.spec.js` (modèle réaliste : initiation, vol libre), `e2e/peripheriques.spec.js` (yoke et palonnier
-simulés : fenêtre Périphériques, décollage), `e2e/meteo.spec.js` (QNH et altimètre, METAR, réchauffe et givrage), `e2e/pilote-auto.spec.js` (leçon pilote automatique, capture du KAP 140), `e2e/carnet.spec.js` (vol enregistré, débriefing, CSV, rejeu 3D), `e2e/iphone.spec.js` (projet `webkit-iphone`, banc
+simulés : fenêtre Périphériques, décollage), `e2e/meteo.spec.js` (QNH et altimètre, METAR, réchauffe et givrage), `e2e/pilote-auto.spec.js` (leçon pilote automatique, capture du KAP 140), `e2e/carnet.spec.js` (vol enregistré, débriefing, CSV, rejeu 3D), `e2e/provence.spec.js` (carte Provence choisie au menu et chargée alors seulement, décollages de LFMA en 14 et 32, vol au-dessus de la Sainte-Victoire, altitudes du sol réelles), `e2e/initiation-provence.spec.js` (initiation complète niveau 1 à LFMA, dans `npm run test:initiation`), `e2e/iphone.spec.js` (projet `webkit-iphone`, banc
 `e2e/webkit-iphone.js` : WebKit en profil iPhone 13, contact tactile, Web Audio factice qui compte la vraie taille des sons
 décodés ; parcours chargement, menu, C172 et F-15 en vol 5 min, changement de carte, sans perte de contexte et sous le
-budget mémoire à chaque étape), `memory-inventory.test.js`, `journal.test.js`, `e2e/lecon-*.spec.js` (chaque leçon du lot 6 jouée
+budget mémoire à chaque étape ; second test : carte Provence, chargement, C172 puis F-15 au départ de LFMA), `memory-inventory.test.js`, `journal.test.js`, `e2e/lecon-*.spec.js` (chaque leçon du lot 6 jouée
 par le moniteur : étapes, note, progression), `playwright.config.js`, `eslint.config.js`.

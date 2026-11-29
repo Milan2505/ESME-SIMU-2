@@ -415,6 +415,8 @@
 			</section>
 		</div>
 		<p class="mp-pied">Réalisé par Milan Eliayan · Projet étudiant ESME · Modèle c172p FlightGear (GPL-2.0)</p>
+		<!-- Carte « Provence » : sources des données (affiché sur cette carte seulement, voir simulator.js) -->
+		<p class="mp-pied" id="mp-credits-provence" hidden>Carte Provence : relief © IGN – RGE ALTI® (Licence Ouverte Etalab 2.0) · sol © les contributeurs d'OpenStreetMap (ODbL) · aérodrome d'après l'AIP France (SIA), pas pour la navigation réelle</p>
 	</div>
 
 	<!-- Écran de chargement (entrée en partie) : barre de l'avancement réel, étape en cours ; la partie s'ouvre d'elle-même
@@ -832,6 +834,7 @@
 			<button type="button" data-carte="campagne">Campagne</button>
 			<button type="button" data-carte="ville">Ville</button>
 			<button type="button" data-carte="mer">Mer · porte-avions</button>
+			<button type="button" data-carte="provence">Provence</button>
 		</div>
 		<div id="multi-pa" class="multi-ligne multi-choix-ligne" role="radiogroup" aria-label="Porte-avions">
 			<button type="button" data-regles="arcade" title="Catapulte et brins d'arrêt automatiques">Arcade</button>

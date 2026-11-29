@@ -9,9 +9,12 @@ import { wait } from './TimeScale.js';   // attentes au temps de jeu (accélér�
 
 const FT = 0.3048;
 const NM = 1852;
-const ZONE_NM = 1;              // rayon de la zone de la tour ; au-delà : Approche
-const LEAVE_AT_NM = ZONE_NM * 0.8;    // la sortie de zone s'annonce en arrivant à la limite
-const HANDOFF_NM = ZONE_NM + 0.3;     // marge autour de la limite pour passer de la Tour à l'Approche (et retour)
+// Zone de la tour : rayon (NM) de l'aérodrome (aerodrome.zoneNm, carte « Provence » : CTR AIX), 1 NM par défaut ; au-delà :
+// Approche. La sortie de zone s'annonce en arrivant à la limite (0,8 du rayon) ; marge de 0,3 NM autour de la limite pour
+// passer de la Tour à l'Approche (et retour). Voir les accesseurs zoneNm, _leaveAt, _handoff
+const ZONE_NM = 1;
+const POINT_NM = 1;             // point VFR : « verticale » à moins de ce rayon
+const POINT_CALL_NM = 5;        // retour par un point d'entrée : la Tour s'appelle ~3 min avant (VAC LFMA TXT 01), à 5 NM du point
 const READBACK_TIMEOUT = 20;    // s sans collationnement : le contrôleur le réclame
 const SQUAWK_GRACE = 30;        // s pour afficher le code transpondeur demandé avant le rappel
 const PHONETIC = {
@@ -56,7 +59,7 @@ const LABELS = {
     inboundJoin: 'Intégration · vent arrière', inboundStraight: 'Intégration · finale directe',
     vacated: 'Piste dégagée', groundIn: 'Appel Sol · roulage vers le parking', parked: 'Au parking · fin de vol', parkedLeave: 'Au parking · quitter la fréquence',
     approachOut: 'Premier appel Approche · sortie de zone', approachIn: 'Premier appel Approche · retour au terrain',
-    returnRequest: 'Demande de retour au terrain', report2nm: `À ${ZONE_NM} NM du terrain`, leaveFrequency: 'Quitter la fréquence',
+    returnRequest: 'Demande de retour au terrain', report2nm: 'À la limite de la zone', entryReport: "Point d'entrée", exitReport: 'Point de sortie · quitter la zone', leaveFrequency: 'Quitter la fréquence',
     infoFirst: 'Premier contact · information de vol', infoWeather: 'Demande de météo', infoTraffic: 'Demande de trafic',
     infoPosition: 'Report de position',
     readback: 'Collationner', sayAgain: 'Répétez',
@@ -68,14 +71,14 @@ const STATUS = {
     downwind: 'Rappeler en finale', continue: "Continuer l'approche", landing: "Autorisé à l'atterrissage",
     touchgo: 'Autorisé toucher', landed: 'Atterri', vacate: 'Dégager la piste, rappeler piste dégagée',
     toGround: 'Contacter le Sol', taxiIn: 'Roulage vers le parking', leaving: 'Rappeler sortie de zone',
-    toApproach: "Contacter l'Approche", outbound: "Identifié par l'Approche", appIn: `Rappeler à ${ZONE_NM} NM du terrain`,
+    toApproach: "Contacter l'Approche", outbound: "Identifié par l'Approche", appIn: 'Rappeler à la limite de la zone', entry: "Rappeler au point d'entrée",
     toTower: 'Contacter la Tour',
 };
 // Piste en service : changement possible seulement dans ces états (rien d'engagé vers une piste), et quand le vent
 // moyen vient à plus de RUNWAY_SWITCH° de son axe (15° au-delà du travers : pas d'aller-retour quand il hésite)
 const RUNWAY_FREE_STATES = ['idle', 'startup', 'taxiIn', 'toGround', 'leaving', 'outbound'];
 const RUNWAY_SWITCH = 105;
-const TOWER_STATES = ['holding', 'lineup', 'takeoff', 'circuit', 'inbound', 'downwind', 'continue', 'landing', 'touchgo', 'landed', 'vacate', 'leaving'];
+const TOWER_STATES = ['entry', 'holding', 'lineup', 'takeoff', 'circuit', 'inbound', 'downwind', 'continue', 'landing', 'touchgo', 'landed', 'vacate', 'leaving'];
 
 const headingDiff = (a, b) => Math.abs(((a - b) % 360 + 540) % 360 - 180);
 
@@ -139,23 +142,59 @@ class ATC extends EventDispatcher {
     }
 
     get stations() {
-        return Object.keys(STATIONS).map((id) => ({ id, name: `${this.aerodrome.name} ${STATIONS[id].fr}`, label: STATIONS[id].fr,
+        return Object.keys(STATIONS).map((id) => ({ id, name: this._stationLabel(id, 'fr'), label: STATIONS[id].fr,
             frequency: this.aerodrome.frequencies[id] }));
+    }
+
+    // Nom affiché d'une station : « ESME Tour » ; carte « Provence » : « Aix Tour », « Provence Approche »,
+    // « Provence Information » (aerodrome.callsign, aerodrome.stationNames)
+    _stationLabel(id, lang = this.lang) {
+        const own = this.aerodrome.stationNames?.[id];
+        const word = own?.word?.[lang] ?? STATIONS[id][lang];
+        return `${own?.[lang] ?? this.aerodrome.callsign ?? this.aerodrome.name} ${word}`;
+    }
+
+    // Rayon de la zone de la Tour (NM), limite où la sortie s'annonce, marge du passage Tour <-> Approche
+    get zoneNm() {
+        return this.aerodrome.zoneNm ?? ZONE_NM;
+    }
+
+    get _leaveAt() {
+        return this.zoneNm * 0.8;
+    }
+
+    get _handoff() {
+        return this.zoneNm + 0.3;
+    }
+
+    // Points de compte rendu VFR publiés (carte « Provence » : VAC LFMA) ; aucun sur les terrains inventés
+    get vfrPoints() {
+        return this.aerodrome.vfrPoints ?? [];
     }
 
     get status() {
         if (!this.radio.powered) return "Radio éteinte : allumez l'avionique (AVIONICS BUS 1) et la NAV/COM 1";
         if (!this.radio.tuned) return `Aucune station sur ${this.radio.frequency} : affichez une fréquence de l'aérodrome sur la COM`;
-        if (this.freq === 'info') return this.contacted.has('info') ? `Information de vol : ${this.aerodrome.name} Info (trafic, météo)` : `Pas de contact avec ${this.aerodrome.name} Info`;
+        if (this.freq === 'info') return this.contacted.has('info') ? `Information de vol : ${this._stationLabel('info', 'fr')} (trafic, météo)` : `Pas de contact avec ${this._stationLabel('info', 'fr')}`;
         if (!this.contact) return STATUS.idle;
         if (this.state === 'taxiIn') return `Roulage vers le parking ${this.assignedStand}`;
+        if (this.state === 'appIn' && !this.vfrPoints.length) return `Rappeler à ${this.zoneNm} NM du terrain`;
         const handoff = { toGround: 'ground', toApproach: 'approach', toTower: 'tower' }[this.state];
         if (handoff) return `${STATUS[this.state]} (${this.aerodrome.frequencies[handoff]})`;
         // Sortie de zone : distance jusqu'à la limite (le message est proposé à partir de 1,5 NM du terrain)
         if (this.state === 'leaving' && this.s) {
             const d = this.s.distance.toFixed(1).replace('.', ',');
-            return this.s.distance > LEAVE_AT_NM ? `Limite de zone atteinte (${d} NM) : annoncez la sortie de zone`
-                : `Rappeler sortie de zone : limite à ${ZONE_NM} NM du terrain, vous êtes à ${d} NM`;
+            if (this._exit) {
+                const to = (this._pointDistance(this._exit, this.s.position)).toFixed(1).replace('.', ',');
+                return this._exitReached(this.s) ? `Point ${this._exit.id} atteint : annoncez la sortie de zone` : `Sortie par ${this._exit.id} (${this._exit.name}) : à ${to} NM`;
+            }
+            return this.s.distance > this._leaveAt ? `Limite de zone atteinte (${d} NM) : annoncez la sortie de zone`
+                : `Rappeler sortie de zone : limite à ${this.zoneNm} NM du terrain, vous êtes à ${d} NM`;
+        }
+        if ((this.state === 'entry' || this.state === 'appIn') && this._entry && this.s) {
+            const to = this._pointDistance(this._entry, this.s.position).toFixed(1).replace('.', ',');
+            return this.state === 'entry' ? `Rappeler verticale ${this._entry.id} (${this._entry.name}), à ${to} NM`
+                : `Rejoindre ${this._entry.id} (${this._entry.name}), à ${to} NM : rappeler avant le point`;
         }
         return STATUS[this.state] ?? '';
     }
@@ -180,6 +219,7 @@ class ATC extends EventDispatcher {
         this._prevZone = null;
         this._clearDelay = 0;
         this._departureRunway = this._landingRunway = null;   // pistes données au vol précédent
+        this._entry = this._exit = null;                      // points VFR d'entrée et de sortie donnés
         this._holdPosition = false;
         this._changed();
     }
@@ -200,6 +240,7 @@ class ATC extends EventDispatcher {
         this.contacted = new Set();
         this.abbreviated = false;
         this.state = 'idle';
+        this._entry = this._exit = null;
         this.squawk = null;
         this._squawkTime = 0;
         this._qnhGiven = false;
@@ -476,7 +517,7 @@ class ATC extends EventDispatcher {
 
     // Autres avions en vol dans la zone de la tour (ceux en finale exceptés si exclude)
     _circuitTraffic(exclude = null) {
-        return this._others().filter((o) => !o.onGround && o.distance <= HANDOFF_NM && !(exclude === 'final' && o.final));
+        return this._others().filter((o) => !o.onGround && o.distance <= this._handoff && !(exclude === 'final' && o.final));
     }
 
     // Autres avions en vol à moins de 5 NM de nous (Approche)
@@ -627,7 +668,7 @@ class ATC extends EventDispatcher {
         }
         if (st === 'toApproach' || st === 'outbound' || st === 'appIn') return 'approach';
         if (st === 'toTower' || st === 'leaving') return 'tower';
-        if (s.distance > HANDOFF_NM && !TOWER_STATES.includes(st)) return 'approach';
+        if (s.distance > this._handoff && !TOWER_STATES.includes(st)) return 'approach';
         return 'tower';
     }
 
@@ -672,7 +713,7 @@ class ATC extends EventDispatcher {
             this._handoffAtHolding = false;
             this.standbyFreq = this.freq;
             this.freq = 'tower';
-            this._note(`Radio affichée sur ${this.aerodrome.name} ${STATIONS.tower.fr} ${this.aerodrome.frequencies.tower}`);
+            this._note(`Radio affichée sur ${this._stationLabel('tower', 'fr')} ${this.aerodrome.frequencies.tower}`);
         }
 
         // Code transpondeur demandé mais pas affiché
@@ -818,7 +859,11 @@ class ATC extends EventDispatcher {
 
     _buildOptions(s) {
         const list = [];
-        const add = (id, message, reply = null, action = null) => list.push({ id, label: LABELS[id] ?? id, message, reply, action });
+        const add = (id, message, reply = null, action = null) => {
+            const option = { id, label: LABELS[id] ?? id, message, reply, action };
+            list.push(option);
+            return option;   // (libellé changé par l'appelant au besoin)
+        };
         const sayAgain = () => add('sayAgain', this._t(() => msg`${this._pilotCs()}, répétez.`, () => msg`${this._pilotCs()}, say again.`), () => this._repeat());
 
         if (this.pending) {
@@ -973,10 +1018,23 @@ class ATC extends EventDispatcher {
             return;
         }
 
-        const leaveZone = () => add('leaveZone', this._t(
+        // Retour par un point d'entrée (carte « Provence ») : verticale du point, puis intégration dans le circuit
+        if (this.state === 'entry' && this._entry) {
+            const point = this._entry;
+            if (this._pointDistance(point, s.position) < POINT_NM * 1.5 || s.distance < this._pointFieldDistance(point) - 0.5) {
+                add('entryReport', this._t(() => msg`${cs()}, verticale ${this._pointTok(point)}, ${s.altitude} pieds.`,
+                    () => msg`${cs()}, overhead ${this._pointTok(point)}, ${s.altitude} feet.`), () => this._joinCircuit(rw)).label = `Verticale ${point.id}`;
+            }
+            return;
+        }
+
+        const leaveZone = () => add(this._exit ? 'exitReport' : 'leaveZone', this._exit ? this._t(
+            () => msg`${cs()}, verticale ${this._pointTok(this._exit)}, quittons la zone, ${s.altitude} pieds.`,
+            () => msg`${cs()}, overhead ${this._pointTok(this._exit)}, leaving the zone, ${s.altitude} feet.`) : this._t(
             () => msg`${cs()}, sortie de zone ${this._par(s.bearing)}, ${s.altitude} pieds.`,
             () => msg`${cs()}, leaving the zone ${this._par(s.bearing)}, ${s.altitude} feet.`), () => {
             this.state = 'toApproach';
+            this._exit = null;
             const contact = this._contactTok('approach');
             const freq = this._freqTok('approach');
             return {
@@ -987,7 +1045,7 @@ class ATC extends EventDispatcher {
             };
         });
         if (this.state === 'leaving') {
-            if (s.distance > LEAVE_AT_NM) leaveZone();   // on l'annonce en arrivant à la limite de la zone
+            if (this._exit ? this._exitReached(s) : s.distance > this._leaveAt) leaveZone();   // on l'annonce en arrivant à la limite de la zone
             return;
         }
 
@@ -1041,16 +1099,27 @@ class ATC extends EventDispatcher {
                 readback: this._t(() => msg`Rappellerons vent arrière, ${this._abbr()}.`, () => msg`Wilco, ${this._abbr()}.`),
             };
         });
-        if (!approach && !s.final && s.distance <= ZONE_NM) add('leaveCircuit', this._t(
+        if (!approach && !s.final && s.distance <= this.zoneNm) add('leaveCircuit', this._t(
             () => msg`${cs()}, quittons le circuit ${this._par(s.heading)}, ${s.altitude} pieds.`,
             () => msg`${cs()}, leaving the circuit ${this._par(s.heading)}, ${s.altitude} feet.`), () => {
             this.state = 'leaving';
+            // Points VFR publiés : sortie par le point d'entrée / sortie le plus proche de la direction annoncée
+            const exit = this._exitPoint(s.heading);
+            this._exit = exit;
+            if (exit) {
+                return {
+                    message: this._t(() => msg`${this._abbr()}, sortie par ${this._pointTok(exit)}, rappelez verticale ${this._pointTok(exit)}.`,
+                        () => msg`${this._abbr()}, leave via ${this._pointTok(exit)}, report overhead ${this._pointTok(exit)}.`),
+                    readback: this._t(() => msg`Sortie par ${this._pointTok(exit)}, rappellerons verticale ${this._pointTok(exit)}, ${this._abbr()}.`,
+                        () => msg`Leave via ${this._pointTok(exit)}, wilco, ${this._abbr()}.`),
+                };
+            }
             return {
                 message: this._t(() => msg`${this._abbr()}, rappelez sortie de zone.`, () => msg`${this._abbr()}, report leaving the zone.`),
                 readback: this._t(() => msg`Rappellerons sortie de zone, ${this._abbr()}.`, () => msg`Wilco, ${this._abbr()}.`),
             };
         });
-        if (!approach && s.distance > LEAVE_AT_NM) leaveZone();
+        if (!approach && s.distance > this._leaveAt) leaveZone();
     }
 
     _approachOptions(s, add) {
@@ -1085,7 +1154,14 @@ class ATC extends EventDispatcher {
                 () => msg`${cs()}, ${this._position(s)}, request rejoining ${this._stationName()} for landing.`),
             () => this._approachInboundReply(s));
         }
-        if (this.state === 'appIn' && s.distance <= HANDOFF_NM) add('report2nm', this._t(
+        if (this.state === 'appIn' && this._entry) {
+            // Retour par un point d'entrée : la Tour s'appelle avant d'y arriver (VAC LFMA TXT 01 : 3 min avant la CTR)
+            const point = this._entry;
+            if (this._pointDistance(point, s.position) <= POINT_CALL_NM || s.distance <= this._handoff) {
+                add('report2nm', this._t(() => msg`${cs()}, ${this._nm(this._pointDistance(point, s.position))} de ${this._pointTok(point)}, ${s.altitude} pieds.`,
+                    () => msg`${cs()}, ${this._nm(this._pointDistance(point, s.position))} from ${this._pointTok(point)}, ${s.altitude} feet.`), () => this._handToTower()).label = `Avant ${point.id}`;
+            }
+        } else if (this.state === 'appIn' && s.distance <= this._handoff) add('report2nm', this._t(
             () => msg`${cs()}, ${this._position(s)}.`, () => msg`${cs()}, ${this._position(s)}.`), () => this._handToTower());
     }
 
@@ -1315,7 +1391,9 @@ class ATC extends EventDispatcher {
 
     // Arrivée à la Tour : trop loin, elle renvoie vers l'Approche ; sinon intégration (code transpondeur si besoin)
     _joinReply(rw, straightIn, s) {
-        if (s.distance > HANDOFF_NM + 0.4 && !this.contacted.has('approach')) {
+        // (points VFR publiés : la Tour s'appelle jusqu'à 5 NM avant le point d'entrée, voir POINT_CALL_NM)
+        const reach = this.vfrPoints.length ? this._handoff + POINT_CALL_NM : this._handoff + 0.4;
+        if (s.distance > reach && !this.contacted.has('approach')) {
             const open = this._opening('tower');
             const contact = this._contactTok('approach');
             this.state = 'toApproach';
@@ -1334,18 +1412,89 @@ class ATC extends EventDispatcher {
         const first = (word) => code ? word.charAt(0).toLowerCase() + word.slice(1) : word;
         const qnh = this._qnhOnce('');
         const qnhPart = qnh ? msg`${qnh}, ` : '';
+        // Points VFR publiés, avion encore hors de la zone : rappeler verticale du point d'entrée (le plus proche, ou
+        // celui donné par l'Approche), l'intégration vient au point
+        const entry = !straightIn && s.distance > this.zoneNm * 0.75 ? (this._entry ?? this._entryPoint(s.position)) : null;
+        if (entry) {
+            this.state = 'entry';
+            this._entry = entry;
+            return this._addTraffic({
+                message: this._t(() => msg`${this._abbr()}, ${open}${sq}rappelez verticale ${this._pointTok(entry)}, ${qnhPart}${this._rwy(rw)} en service.`,
+                    () => msg`${this._abbr()}, ${open}${sq}report overhead ${this._pointTok(entry)}, ${qnhPart}${this._rwy(rw)} in use.`),
+                readback: this._t(() => msg`${sqRb}${first('Rappellerons')} verticale ${this._pointTok(entry)}, ${qnhPart}${this._rwy(rw)}, ${this._abbr()}.`,
+                    () => msg`${sqRb}${first('Wilco')} overhead ${this._pointTok(entry)}, ${qnhPart}${this._rwy(rw)}, ${this._abbr()}.`),
+            }, this._circuitTraffic());
+        }
         this.state = straightIn ? 'downwind' : 'inbound';
         return this._addTraffic(straightIn ? {
             message: this._t(() => msg`${this._abbr()}, ${open}${sq}rejoignez la longue finale ${this._rwy(rw)}, ${qnhPart}rappelez en finale.`,
                 () => msg`${this._abbr()}, ${open}${sq}join long final ${this._rwy(rw)}, ${qnhPart}report final.`),
             readback: this._t(() => msg`${sqRb}${first('Rejoignons')} la longue finale ${this._rwy(rw)}, ${qnhPart}rappellerons en finale, ${this._abbr()}.`,
                 () => msg`${sqRb}${first('Join')} long final ${this._rwy(rw)}, ${qnhPart}wilco, ${this._abbr()}.`),
-        } : {
-            message: this._t(() => msg`${this._abbr()}, ${open}${sq}rejoignez vent arrière ${this._hand(rw)} ${this._rwy(rw)}, ${qnhPart}rappelez vent arrière.`,
-                () => msg`${this._abbr()}, ${open}${sq}join ${this._hand(rw)} downwind ${this._rwy(rw)}, ${qnhPart}report downwind.`),
-            readback: this._t(() => msg`${sqRb}${first('Rejoignons')} vent arrière ${this._hand(rw)} ${this._rwy(rw)}, ${qnhPart}rappellerons vent arrière, ${this._abbr()}.`,
-                () => msg`${sqRb}${first('Join')} ${this._hand(rw)} downwind ${this._rwy(rw)}, ${qnhPart}wilco, ${this._abbr()}.`),
-        }, this._circuitTraffic());
+        } : this._downwindJoin(rw, open, sq, sqRb, first, qnhPart), this._circuitTraffic());
+    }
+
+    // Intégration en vent arrière (Tour) : « rejoignez vent arrière main gauche piste 14[, 1500 pieds], rappelez vent arrière »
+    _downwindJoin(rw, open = '', sq = '', sqRb = '', first = (word) => word, qnhPart = '') {
+        const alt = this._circuitAltitude();
+        const altFr = alt ? msg`${alt.fr}, ` : '', altEn = alt ? msg`${alt.en}, ` : '';
+        return {
+            message: this._t(() => msg`${this._abbr()}, ${open}${sq}rejoignez vent arrière ${this._hand(rw)} ${this._rwy(rw)}, ${altFr}${qnhPart}rappelez vent arrière.`,
+                () => msg`${this._abbr()}, ${open}${sq}join ${this._hand(rw)} downwind ${this._rwy(rw)}, ${altEn}${qnhPart}report downwind.`),
+            readback: this._t(() => msg`${sqRb}${first('Rejoignons')} vent arrière ${this._hand(rw)} ${this._rwy(rw)}, ${altFr}${qnhPart}rappellerons vent arrière, ${this._abbr()}.`,
+                () => msg`${sqRb}${first('Join')} ${this._hand(rw)} downwind ${this._rwy(rw)}, ${altEn}${qnhPart}wilco, ${this._abbr()}.`),
+        };
+    }
+
+    // Avion verticale du point d'entrée : intégration dans le circuit
+    _joinCircuit(rw) {
+        this.state = 'inbound';
+        this._entry = null;
+        return this._addTraffic(this._downwindJoin(this._activeRunway() ?? rw), this._circuitTraffic());
+    }
+
+    // Altitude publiée du tour de piste (aerodrome.circuit.altitudeFt, QNH) : « 1500 pieds » ; aucune sur les terrains inventés
+    _circuitAltitude() {
+        const ft = this.aerodrome.circuit?.altitudeFt;
+        return ft ? { fr: tok(`${ft} pieds`), en: tok(`${ft} feet`) } : null;
+    }
+
+    // --- Points VFR --------------------------------------------------------------------------------
+    // Distance (NM) d'un point VFR à une position du monde, et au terrain
+    _pointDistance(point, p) {
+        return Math.hypot(p.x - point.x, p.z - point.z) / NM;
+    }
+
+    _pointFieldDistance(point) {
+        const [a, b] = this.airport.runways;
+        return Math.hypot(point.x - (a.threshold.x + b.threshold.x) / 2, point.z - (a.threshold.z + b.threshold.z) / 2) / NM;
+    }
+
+    // Point d'entrée le plus proche de l'avion (points d'entrée et de sortie publiés seulement)
+    _entryPoint(p) {
+        const list = this.vfrPoints.filter((pt) => pt.entry);
+        if (!list.length) return null;
+        return list.reduce((best, pt) => (this._pointDistance(pt, p) < this._pointDistance(best, p) ? pt : best));
+    }
+
+    // Point de sortie dans la direction annoncée (cap, °) : relèvement depuis le terrain le plus proche de ce cap
+    _exitPoint(heading) {
+        const list = this.vfrPoints.filter((pt) => pt.entry);
+        if (!list.length) return null;
+        const [a, b] = this.airport.runways;
+        const cx = (a.threshold.x + b.threshold.x) / 2, cz = (a.threshold.z + b.threshold.z) / 2;
+        const bearing = (pt) => (Math.atan2(pt.x - cx, -(pt.z - cz)) * 180 / Math.PI + 360) % 360;
+        return list.reduce((best, pt) => (headingDiff(bearing(pt), heading) < headingDiff(bearing(best), heading) ? pt : best));
+    }
+
+    // Point de sortie atteint : à moins de POINT_NM, ou dépassé (plus loin du terrain que lui)
+    _exitReached(s) {
+        return this._pointDistance(this._exit, s.position) < POINT_NM || s.distance > this._pointFieldDistance(this._exit) + 0.3;
+    }
+
+    // « AE » dit « Alpha Echo »
+    _pointTok(point) {
+        return tok(point.id, [...point.id].map((c) => PHONETIC[c] ?? c).join(' '));
     }
 
     // Approche, avion qui rentre : code transpondeur et QNH ; près du terrain, passage à la Tour
@@ -1358,7 +1507,7 @@ class ATC extends EventDispatcher {
         const qnhPart = qnh ? msg`${qnh}, ` : '';
         this._inboundViaApproach = false;
         const nearby = this._nearbyTraffic(s);
-        if (s.distance <= HANDOFF_NM) {
+        if (s.distance <= this._handoff) {
             this.state = 'toTower';
             const contact = this._contactTok('tower');
             return this._addTraffic({
@@ -1368,10 +1517,21 @@ class ATC extends EventDispatcher {
             }, nearby);
         }
         this.state = 'appIn';
+        const entry = this._entryPoint(s.position);
+        this._entry = entry;
+        if (entry) {
+            return this._addTraffic({
+                message: this._t(() => msg`${this._abbr()}, ${open}${sq}${qnhPart}rejoignez ${this._pointTok(entry)}, rappelez avant ${this._pointTok(entry)}.`,
+                    () => msg`${this._abbr()}, ${open}${sq}${qnhPart}proceed to ${this._pointTok(entry)}, report before ${this._pointTok(entry)}.`),
+                readback: this._t(() => msg`${sqRb}${qnhPart}rejoignons ${this._pointTok(entry)}, rappellerons avant ${this._pointTok(entry)}, ${this._abbr()}.`,
+                    () => msg`${sqRb}${qnhPart}proceed to ${this._pointTok(entry)}, wilco, ${this._abbr()}.`),
+            }, nearby);
+        }
+        const zone = this.zoneNm;
         return this._addTraffic({
-            message: this._t(() => msg`${this._abbr()}, ${open}${sq}${qnhPart}rappelez à ${ZONE_NM} NM du terrain.`,
-                () => msg`${this._abbr()}, ${open}${sq}${qnhPart}report ${ZONE_NM} mile${ZONE_NM > 1 ? 's' : ''} from the field.`),
-            readback: this._t(() => msg`${sqRb}${qnhPart}rappellerons à ${ZONE_NM} NM, ${this._abbr()}.`,
+            message: this._t(() => msg`${this._abbr()}, ${open}${sq}${qnhPart}rappelez à ${zone} NM du terrain.`,
+                () => msg`${this._abbr()}, ${open}${sq}${qnhPart}report ${zone} mile${zone > 1 ? 's' : ''} from the field.`),
+            readback: this._t(() => msg`${sqRb}${qnhPart}rappellerons à ${zone} NM, ${this._abbr()}.`,
                 () => msg`${sqRb}${qnhPart}wilco, ${this._abbr()}.`),
         }, nearby);
     }
@@ -1397,8 +1557,8 @@ class ATC extends EventDispatcher {
         const time = tok(this.atisTime, this._digits(this.atisTime));
         const rwy = tok(rw.name, this._digits(rw.name));
         return this._t(
-            () => msg`${this._stationName()} information ${L}, enregistrée à ${time} UTC. Piste en service ${rwy}. ${this._capital(this._atisWind())}. Visibilité ${m.vis[0]}. ${this._capital(tok(m.clouds[0]))}. Température ${m.temp}, point de rosée ${m.dew}. ${this._qnh()}. Tour de piste ${this._hand(rw)}. Sol ${this._freqTok('ground')}, Tour ${this._freqTok('tower')}. Au premier contact, confirmez avoir reçu l'information ${L}.`,
-            () => msg`${this._stationName()} information ${L}, time ${time}. Runway in use ${rwy}. ${this._capital(this._atisWind())}. Visibility ${m.vis[1]}. ${this._capital(tok(m.clouds[1]))}. Temperature ${m.temp}, dew point ${m.dew}. ${this._qnh()}. ${this._capital(this._hand(rw))}-hand circuit. Ground ${this._freqTok('ground')}, Tower ${this._freqTok('tower')}. Acknowledge information ${L} on initial contact.`);
+            () => msg`${this._stationName()} information ${L}, enregistrée à ${time} UTC. Piste en service ${rwy}. ${this._capital(this._atisWind())}. Visibilité ${m.vis[0]}. ${this._capital(tok(m.clouds[0]))}. Température ${m.temp}, point de rosée ${m.dew}. ${this._qnh()}. Tour de piste ${this._hand(rw)}${this._circuitAltitude() ? msg`, ${this._circuitAltitude().fr}` : ''}. Sol ${this._freqTok('ground')}, Tour ${this._freqTok('tower')}. Au premier contact, confirmez avoir reçu l'information ${L}.`,
+            () => msg`${this._stationName()} information ${L}, time ${time}. Runway in use ${rwy}. ${this._capital(this._atisWind())}. Visibility ${m.vis[1]}. ${this._capital(tok(m.clouds[1]))}. Temperature ${m.temp}, dew point ${m.dew}. ${this._qnh()}. ${this._capital(this._hand(rw))}-hand circuit${this._circuitAltitude() ? msg`, ${this._circuitAltitude().en}` : ''}. Ground ${this._freqTok('ground')}, Tower ${this._freqTok('tower')}. Acknowledge information ${L} on initial contact.`);
     }
 
     // --- Émission -------------------------------------------------------------------------------
@@ -1604,8 +1764,10 @@ class ATC extends EventDispatcher {
 
     // "ESME Sol", "ESME Tower"…
     _station(id = this.freq) {
-        const word = STATIONS[id][this.lang];
-        return tok(`${this.aerodrome.name} ${word}`, `${this._spoken()} ${word}`);
+        const own = this.aerodrome.stationNames?.[id];
+        const word = own?.word?.[this.lang] ?? STATIONS[id][this.lang];
+        if (own) return tok(`${own[this.lang]} ${word}`);
+        return tok(`${this.aerodrome.callsign ?? this.aerodrome.name} ${word}`, `${this._spoken()} ${word}`);
     }
 
     // Station sans le nom du terrain, dans les collationnements ("Tour 118.300")
@@ -1670,6 +1832,8 @@ class ATC extends EventDispatcher {
 
     // "à 3 NM au nord du terrain, 1500 pieds"
     _position(s) {
+        const near = this.vfrPoints.find((pt) => this._pointDistance(pt, s.position) < POINT_NM);
+        if (near) return this._t(() => msg`verticale ${this._pointTok(near)}, ${s.altitude} pieds`, () => msg`overhead ${this._pointTok(near)}, ${s.altitude} feet`);
         return this._t(
             () => msg`à ${this._nm(s.distance)} ${this._au(s.bearing)} du terrain, ${s.altitude} pieds`,
             () => msg`${this._nm(s.distance)} ${CARDINALS.en[this._octant(s.bearing)]} of the field, ${s.altitude} feet`);
