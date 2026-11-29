@@ -296,18 +296,18 @@ class Panel172 {
         this._sinceDisplay = Infinity;
 
         // Dessinés une fois : canvas libérés dès l'envoi à la carte graphique (mémoire des canvas limitée sur iPad)
-        this.atlas = releaseAfterUpload(new CanvasTexture(drawn(drawAtlas())));
-        this.atlas.colorSpace = SRGBColorSpace;
-        this.atlas.anisotropy = 8;
-        const plates = releaseAfterUpload(new CanvasTexture(drawn(drawPlates())));
-        plates.colorSpace = SRGBColorSpace;
-        plates.anisotropy = 8;
-        const face = releaseAfterUpload(new CanvasTexture(drawn(drawFace(LAYOUT))));
-        face.colorSpace = SRGBColorSpace;
-        face.anisotropy = 8;
-        const labels = releaseAfterUpload(new CanvasTexture(drawn(drawLabels(LAYOUT))));
-        labels.colorSpace = SRGBColorSpace;
-        labels.anisotropy = 8;
+        // (redessinés après une perte du contexte WebGL, sur ordinateur : voir CanvasMemory)
+        const plate = (name, paint) => {
+            const texture = releaseAfterUpload(new CanvasTexture(paint()), { redraw: paint });
+            texture.name = name;
+            texture.colorSpace = SRGBColorSpace;
+            texture.anisotropy = 8;
+            return texture;
+        };
+        this.atlas = plate('tableau-cadrans', () => drawn(drawAtlas()));
+        const plates = plate('tableau-planches', () => drawn(drawPlates()));
+        const face = plate('tableau-facade', () => drawn(drawFace(LAYOUT)));
+        const labels = plate('tableau-inscriptions', () => drawn(drawLabels(LAYOUT)));
         const displayCanvas = document.createElement('canvas');
         displayCanvas.width = DISPLAY_SIZE.width;
         displayCanvas.height = DISPLAY_SIZE.height;

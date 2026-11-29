@@ -61,12 +61,14 @@ import { isTablet, isPhone, isStandalone, isIOS, memoryLimited, memoryLimitedPho
 import { track, task, progress, LoadingScreen, summary as loadingSummary } from './js/Loading.js';
 import { Journal, describe } from './js/Journal.js';
 import { inventoryMB, formatInventory, overBudget, IPHONE_BUDGET } from './js/MemoryInventory.js';
-import { releasedTextures, enableEagerUpload, uploadWaiting, capTextureSize } from './js/CanvasMemory.js';
+import { releasedTextures, enableEagerUpload, keepForRestore, restoreReleased, paintedTextures, uploadWaiting, capTextureSize } from './js/CanvasMemory.js';
 // Tablette : marque sur la page (bande de la barre d'état d'iOS en plein écran, voir style.css)
 document.documentElement.classList.toggle('tablette', isTablet());
 document.documentElement.classList.toggle('telephone', isPhone());   // (téléphone : interface tactile compacte)
 // iPhone / iPad : canvas dessinés une fois envoyés à la carte graphique dès que possible, puis rendus (CanvasMemory)
+// Ailleurs : chacune sait se redessiner après une perte du contexte WebGL, le vol continue (voir restoreContext)
 if (memoryLimited()) enableEagerUpload();
+else keepForRestore();
 // Tablette : ni zoom de la page, ni sélection de texte. Safari (iPad) ignore « user-scalable=no » du viewport : deux
 // touchers rapides sur un bouton zoomaient la page, et un doigt posé un peu longtemps (freins, manche, gaz) sélectionnait
 // le texte voisin (loupe, poignées bleues, menu Copier). En plus des règles de style.css (touch-action, user-select) :
@@ -262,22 +264,109 @@ view.addEventListener('webglcontextlost', (event) => {
 });
 view.addEventListener('webglcontextrestored', () => {
     document.getElementById('contexte-perdu').hidden = true;
-    const released = releasedTextures();
-    journal.event('contexte-rendu', released ? `${released} textures dessinées à refaire : rechargement` : 'reprise');
     contextEvents.push({ type: 'rendu', simTime: simClock });
-    // Textures dessinées une seule fois puis rendues (cadrans, sol des aérodromes, livrées : CanvasMemory) : revenues
-    // vides, rien pour les refaire. Rechargement propre vers le menu (partie multijoueur rejointe au retour, message)
-    // plutôt qu'un vol avec un tableau de bord, un sol et une livrée unis
-    if (released) {
-        recoverFromFreeze('contexte WebGL rendu sans les textures dessinées');
+    // iPhone / iPad : textures dessinées une seule fois puis rendues (cadrans, sol des aérodromes, livrées : CanvasMemory)
+    // revenues vides, rien pour les refaire (les redessiner doublerait un pic de mémoire). Rechargement propre vers le menu
+    // (partie multijoueur rejointe au retour, message) plutôt qu'un vol avec un tableau de bord, un sol et une livrée unis
+    if (memoryLimited()) {
+        const released = releasedTextures();
+        journal.event('contexte-rendu', released ? `${released} textures dessinées à refaire : rechargement` : 'reprise');
+        if (released) {
+            recoverFromFreeze('contexte WebGL rendu sans les textures dessinées');
+            return;
+        }
+        // Textures calculées une seule fois (ciel, imposteurs d'arbres) : revenues vides, on les redessine (sinon ciel
+        // noir). À l'image suivante : three.js a fini de recréer son état
+        requestAnimationFrame(() => {
+            try { graphics.redrawSky(); scenery.redrawImpostors(); } catch { /* ciel uni à défaut */ }
+        });
         return;
     }
-    // Textures calculées une seule fois (ciel, imposteurs d'arbres) : revenues vides, on les redessine (sinon ciel noir,
-    // fréquent sur tablette et téléphone). À l'image suivante : three.js a fini de recréer son état
-    requestAnimationFrame(() => {
-        try { graphics.redrawSky(); scenery.redrawImpostors(); } catch { /* ciel uni à défaut */ }
-    });
+    // Ordinateur : three.js a recréé son état ; on garde le vol (restoreContext, plus bas)
+    journal.event('contexte-rendu', 'restauration');
+    requestAnimationFrame(restoreContext);
 });
+// Ordinateur, après le retour du contexte WebGL : ciel, imposteurs d'arbres et textures dessinées une seule fois redessinés
+// et renvoyés à la carte graphique (CanvasMemory.restoreReleased), puis restauration vérifiée sur les images suivantes :
+// contexte toujours là, au moins une image dessinée, aucune erreur WebGL, toutes les textures revenues. Dans le délai
+// de 4 s (celui d'un contexte qui ne revient pas) ; sinon, rechargement propre vers le menu, comme sur iPhone
+const CONTEXT_RESTORE_DELAY = 4000;
+let contextRestoreFails = false;   // (mode test : prochaine restauration donnée pour ratée, window.__sim.failNextContextRestore)
+function restoreContext() {
+    const started = performance.now();
+    const gl = renderer.getContext();
+    let result = { redrawn: 0, failed: 0 }, problem = '';
+    gl.getError();   // (erreurs d'avant la restauration oubliées : celles des envois qui suivent restent à lire)
+    // Première erreur WebGL de chaque étape (journal : où la restauration a raté)
+    const glError = (step) => {
+        const error = gl.getError();
+        if (error !== gl.NO_ERROR && !problem) problem = `erreur WebGL 0x${error.toString(16)} (${step})`;
+    };
+    try {
+        graphics.redrawSky();
+        glError('ciel');
+        scenery.redrawImpostors();
+        glError('imposteurs');
+        result = restoreReleased(renderer);
+        glError('textures dessinées');
+    } catch (error) {
+        problem = `textures non redessinées (${error?.message ?? error})`;
+    }
+    if (!problem && result.failed) problem = `${result.failed} textures dessinées non revenues (${result.error || 'sans moyen de les redessiner'})`;
+    if (!problem && contextRestoreFails) problem = 'échec simulé (mode test)';
+    contextRestoreFails = false;
+    const frameAtStart = renderer.info.render.frame;
+    const fail = (reason) => {
+        journal.event('contexte-non-restaure', reason);
+        contextEvents.push({ type: 'echec', simTime: simClock, raison: reason });
+        recoverFromFreeze(`contexte WebGL non restauré : ${reason}`);
+    };
+    if (problem) { fail(problem); return; }
+    const check = () => {
+        if (gl.isContextLost()) { fail('contexte reperdu'); return; }
+        if (renderer.info.render.frame === frameAtStart) {   // (pas encore d'image dessinée depuis)
+            if (performance.now() - started > CONTEXT_RESTORE_DELAY) fail('aucune image dessinée');
+            else requestAnimationFrame(check);
+            return;
+        }
+        const error = gl.getError();
+        if (error !== gl.NO_ERROR) { fail(`erreur WebGL 0x${error.toString(16)} (image)`); return; }
+        const detail = `${result.redrawn} textures redessinées en ${Math.round(performance.now() - started)} ms`;
+        journal.event('contexte-restaure', detail);
+        contextEvents.push({ type: 'restaure', simTime: simClock, textures: result.redrawn });
+    };
+    requestAnimationFrame(check);
+}
+// (tests, window.__sim.textureSpread) Écart type de la luminance d'une texture telle que la carte graphique la porte
+function textureSpread(texture) {
+    const size = 64;
+    const target = new THREE.WebGLRenderTarget(size, size);
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: texture }));
+    const flat = new THREE.Scene();
+    flat.add(quad);
+    const previous = renderer.getRenderTarget();
+    const pixels = new Uint8Array(size * size * 4);
+    try {
+        renderer.setRenderTarget(target);
+        const eye = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 2);
+        eye.position.z = 1;
+        renderer.render(flat, eye);
+        renderer.readRenderTargetPixels(target, 0, 0, size, size, pixels);
+    } finally {
+        renderer.setRenderTarget(previous);
+        target.dispose();
+        quad.geometry.dispose();
+        quad.material.dispose();
+    }
+    let sum = 0, sum2 = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+        const v = 0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2];
+        sum += v;
+        sum2 += v * v;
+    }
+    const n = size * size, mean = sum / n;
+    return Math.sqrt(Math.max(0, sum2 / n - mean * mean));
+}
 const contextEvents = [];   // pertes et retours du contexte WebGL de cette page (window.__sim.contextEvents)
 let contextPanelTexts = null;   // textes d'origine du bandeau, pendant le message d'après rechargement (voir previousFreeze)
 // Message d'après rechargement fermé (OK, ou nouvelle perte du contexte) : bandeau d'origine rendu, avec son bouton Recharger
@@ -5750,6 +5839,11 @@ window.__sim = {
     memoryBudget: IPHONE_BUDGET,
     overBudget: () => overBudget(currentMemory()),
     contextEvents,
+    failNextContextRestore() { contextRestoreFails = true; },
+    releasedTextures: () => releasedTextures(),
+    // Textures dessinées une fois (CanvasMemory) nommées name : écart type de leur luminance (0..255), relue dans la carte
+    // graphique (rendue en 64 x 64 puis readPixels). Une texture revenue unie après une perte du contexte donne ~0
+    textureSpread: (name) => paintedTextures().filter((t) => t.name === name).map((t) => textureSpread(t)),
     journal,
     graphicsCaps: () => ({ maxSamples: graphics.maxSamples, halfFloat: graphics.halfFloat, maxShadowSize: graphics.maxShadowSize,
         skyCube: graphics.skyCamera.renderTarget.width, pixelRatio: renderer.getPixelRatio() }),

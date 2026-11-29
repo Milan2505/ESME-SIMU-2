@@ -104,13 +104,17 @@ const RUNWAY_RECT = {
 
 // phoneScale : iPhone seulement, texture réduite d'autant dès qu'elle est dessinée (voir apronTexture)
 function canvasTexture(width, height, draw, { repeat = null, anisotropy = 8, phoneScale = 1 } = {}) {
-    let canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
-    draw(canvas.getContext('2d'), width, height);
-    if (phoneScale !== 1 && memoryLimitedPhone()) canvas = shrinkCanvas(canvas, phoneScale);
-    // Dessinée une fois : canvas libéré dès l'envoi à la carte graphique (mémoire des canvas limitée sur iPad)
-    const texture = releaseAfterUpload(new CanvasTexture(canvas));
+    const paint = () => {
+        let canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        draw(canvas.getContext('2d'), width, height);
+        if (phoneScale !== 1 && memoryLimitedPhone()) canvas = shrinkCanvas(canvas, phoneScale);
+        return canvas;
+    };
+    // Dessinée une fois : canvas libéré dès l'envoi à la carte graphique (mémoire des canvas limitée sur iPad) ;
+    // redessinée après une perte du contexte WebGL (ordinateur, voir CanvasMemory)
+    const texture = releaseAfterUpload(new CanvasTexture(paint()), { redraw: paint });
     texture.colorSpace = SRGBColorSpace;
     texture.anisotropy = anisotropy;
     if (repeat) {

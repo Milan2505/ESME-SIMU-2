@@ -479,7 +479,8 @@ function usePainted(material, key) {
     }
 }
 
-function paintTexture(kind, registration, color, size) {
+// Image d'origine et immatriculation (la couleur de livrée vient ensuite, voir recolor)
+function paintBase(kind, registration, size) {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = size;
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
@@ -488,14 +489,28 @@ function paintTexture(kind, registration, color, size) {
         const k = size / 2048;
         for (const area of REGISTRATION_AREAS[kind]) paintRegistration(ctx, registration, area.box.map((v) => v * k), area);
     }
-    const texture = new CanvasTexture(canvas);
+    return ctx;
+}
+
+function paintTexture(kind, registration, color, size) {
+    const ctx = paintBase(kind, registration, size);
+    // Même peinture d'un coup, après une perte du contexte WebGL (ordinateur : voir CanvasMemory)
+    const redraw = () => {
+        const again = paintBase(kind, registration, size);
+        if (color !== null && color !== undefined) {
+            const rows = recolorRows(again, color);
+            while (!rows.next().done) { /* tout d'un coup */ }
+        }
+        return again.canvas;
+    };
+    const texture = new CanvasTexture(ctx.canvas);
     texture.flipY = false;
     texture.colorSpace = SRGBColorSpace;
     texture.wrapS = texture.wrapT = RepeatWrapping;
     texture.anisotropy = 8;
     // Canvas libéré une fois la peinture finie et envoyée à la carte graphique (mémoire des canvas limitée sur iPad)
-    if (color !== null && color !== undefined) schedule(recolor(ctx, texture, color));
-    else releaseAfterUpload(texture);
+    if (color !== null && color !== undefined) schedule(recolor(ctx, texture, color, redraw));
+    else releaseAfterUpload(texture, { redraw });
     return texture;
 }
 
@@ -536,8 +551,26 @@ function paintRegistration(ctx, text, [x0, y0, x1, y1], { color, italic = false,
     ctx.restore();
 }
 
-// Bandes bleues de la livrée -> autre couleur (bords adoucis conservés), calculé en arrière-plan
-function* recolor(ctx, texture, color) {
+// Bandes bleues de la livrée -> autre couleur, calculé en arrière-plan ; puis canvas libéré une fois envoyé
+// Texture libérée en cours de route (livrée ou immatriculation changée avant la fin : usePainted) : travail arrêté, et
+// surtout pas confiée à CanvasMemory, qui la garderait en service avec son grand canvas (16 Mo en 2048). Écoute posée
+// dès la création, pas au début du travail : la texture peut être libérée avant que son tour vienne (file des travaux)
+function recolor(ctx, texture, color, redraw) {
+    let disposed = false;
+    const onDispose = () => { disposed = true; };
+    texture.addEventListener('dispose', onDispose);
+    return (function* () {
+        const rows = recolorRows(ctx, color);
+        while (!disposed && !rows.next().done) yield;
+        texture.removeEventListener('dispose', onDispose);
+        if (disposed) return;
+        texture.needsUpdate = true;
+        releaseAfterUpload(texture, { redraw });
+    })();
+}
+
+// Bandes bleues de la livrée -> autre couleur (bords adoucis conservés), par paquets de lignes
+function* recolorRows(ctx, color) {
     const size = ctx.canvas.width;
     const target = [(color >> 16) & 255, (color >> 8) & 255, color & 255];
     const shift = target.map((v, i) => v - NAVY[i]);
@@ -556,8 +589,6 @@ function* recolor(ctx, texture, color) {
         ctx.putImageData(image, 0, y0);
         yield;
     }
-    texture.needsUpdate = true;
-    releaseAfterUpload(texture);
 }
 
 // Travaux de fond : quelques millisecondes à la fois, entre deux images

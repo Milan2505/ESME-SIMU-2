@@ -69,7 +69,8 @@ vol, crash), `state` (vitesse, altitude, cap, moteur…), `controls`, `model`, `
 `simTime` (temps simulé en s depuis le chargement : base des attentes e2e), `setTimeScale(n)` (temps accéléré, 1 à 32, mode test seulement : pas supplémentaires de 0,1 s au plus avant
 chaque image, `simulateStep` ; attentes de la radio divisées d'autant, `js/TimeScale.js`), `memory()` (mémoire de l'instant, octets
 par poste : `MemoryInventory.js`), `memoryDetail(n)` (plus gros éléments), `memoryBudget` / `overBudget()` (budget iPhone),
-`contextEvents` (pertes et retours du contexte WebGL), `journal` (`Journal.js` ; en mémoire seulement en mode test),
+`contextEvents` (pertes et retours du contexte WebGL : perdu, rendu, restaure, echec), `failNextContextRestore()`,
+`releasedTextures()`, `textureSpread(nom)` (contenu d'une texture dessinée, relu dans la carte graphique), `journal` (`Journal.js` ; en mémoire seulement en mode test),
 `graphicsCaps()` (MSAA, demi-flottants, ombres, cube du ciel), `loadingDone`. Le changement de carte recharge la page en
 gardant `?test=1`. `window.esmeDebug` existe aussi, en tout mode, ainsi que `esmeFreezes()` (avec `journal` : session
 précédente, mémoire, plus gros éléments) et `esmeJournal()` (journal en texte, copié). Les tests e2e (`tests/e2e/vol.spec.js`) passent par les vrais
@@ -190,7 +191,10 @@ Appareils et physique (`js/`) :
   allocation WebGL, canvas 2D, son décodé ; `IPHONE_BUDGET`), `MemoryWatch.js` (crochets sur le navigateur, importé en
   premier par simulator.js), `Journal.js` (pur : journal persistant localStorage `esme-journal`, étape, mémoire, pertes
   de contexte, arrêt brutal détecté au démarrage suivant ; panneau P et `esmeFreezes()`), `CanvasMemory.js` (canvas rendus
-  après envoi, `releasedTextures` : rechargement propre au retour du contexte WebGL, `shrinkCanvas`). Sur `memoryLimited()`
+  après envoi, `shrinkCanvas` ; retour du contexte WebGL : sur ordinateur, chaque texture libérée se redessine (`redraw`,
+  `restoreReleased` ; sans redraw, elle garde son canvas) et le vol continue (`restoreContext` dans simulator.js :
+  restauration vérifiée, rechargement vers le menu seulement si elle échoue) ; sur `memoryLimited()`, rechargement
+  propre vers le menu, comme avant). Sur `memoryLimited()`
   seulement : voix de l'ordinateur par défaut et un seul modèle neuronal à la demande (`RadioVoices.setLowMemory`), sons à
   24 kHz (`AudioUnlock.js`), sons de la météo à la demande (`SoundEffects` `lazy`), ciel étoilé la nuit seulement, MSAA 2x,
   ombres 1024, cube du ciel 256 (`Graphics` options), vidéo du menu retirée ; iPhone (`memoryLimitedPhone`) : planches du tableau à

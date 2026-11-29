@@ -4,35 +4,107 @@
 // livrées : plus de 150 Mo de canvas) ne servent plus une fois envoyées à la carte graphique : leur canvas est
 // alors réduit à 1 x 1 pixel, ce qui rend sa mémoire. La texture reste intacte dans la carte graphique.
 // À ne pas utiliser pour une texture redessinée ensuite (needsUpdate) : elle serait renvoyée vide.
-// Perte du contexte WebGL : ces textures reviennent vides (leur canvas n'a plus d'image). releasedTextures() dit
-// combien sont encore en service : simulator.js recharge alors proprement la page au retour du contexte (journalisé),
-// au lieu de continuer avec un tableau de bord, un sol ou une livrée unis
-let liveReleased = 0;
+// Perte du contexte WebGL : le canvas d'une texture libérée n'a plus d'image, elle reviendrait unie.
+// - Ordinateur (keepForRestore, appelé par simulator.js) : chaque texture libérée sait se redessiner (redraw : fonction
+//   qui rend un canvas neuf, même dessin ; tableau de bord, sol des aérodromes, livrées, libérés comme avant le
+//   29/11/2026 : même mémoire) ; une texture sans redraw garde son canvas (Ville : comme avant le 29/11/2026). Au retour
+//   du contexte, restoreReleased les redessine et les renvoie à la carte graphique, puis libère de nouveau leur canvas :
+//   le vol continue.
+// - iPhone / iPad : toutes libérées, rien n'est redessiné (memoryLimited : rechargement propre vers le menu, journalisé,
+//   voir simulator.js). unrestorableTextures() dit combien de textures ne reviendraient pas
+const released = new Set();  // textures libérées encore en service
+const tracked = new Set();   // toutes les textures confiées ici, encore en service (paintedTextures : tests)
 const waiting = new Set();   // textures pas encore envoyées (leur canvas occupe encore la mémoire ; voir uploadWaiting)
 let eager = false;
+let keep = false;
 
-function releaseAfterUpload(texture) {
+// redraw (facultatif) : () => canvas neuf, même dessin que celui d'origine (retéléversé après une perte du contexte)
+function releaseAfterUpload(texture, { redraw = null } = {}) {
     const previous = texture.onUpdate;
-    if (eager) {
-        waiting.add(texture);
-        texture.addEventListener('dispose', () => waiting.delete(texture), { once: true });
-    }
+    if (redraw) texture.userData.redraw = redraw;
+    tracked.add(texture);
+    const forget = () => {
+        if (texture.userData.restoring) return;   // (dispose de restoreReleased : la texture reste en service)
+        texture.removeEventListener('dispose', forget);
+        tracked.delete(texture);
+        released.delete(texture);
+        waiting.delete(texture);
+    };
+    texture.addEventListener('dispose', forget);
+    if (eager) waiting.add(texture);
     texture.onUpdate = (t) => {
         previous?.(t);
         const canvas = texture.image;
         if (!canvas || texture.userData.canvasReleased) return;
         if (!(canvas instanceof HTMLCanvasElement || (typeof OffscreenCanvas !== 'undefined' && canvas instanceof OffscreenCanvas))) return;
-        texture.userData.canvasReleased = true;
         waiting.delete(texture);
+        // (ordinateur : sans moyen de la redessiner, la texture garde son canvas, pour revenir après une perte du contexte)
+        if (keep && !texture.userData.redraw) return;
+        texture.userData.canvasReleased = true;
         canvas.width = canvas.height = 1;
-        liveReleased++;
-        texture.addEventListener('dispose', () => { liveReleased--; }, { once: true });
+        released.add(texture);
     };
     return texture;
 }
 
+// Textures libérées encore en service
 function releasedTextures() {
-    return liveReleased;
+    return released.size;
+}
+
+// Textures libérées qu'on ne sait pas redessiner (iPhone / iPad : toutes) : leur retour exige un rechargement
+function unrestorableTextures() {
+    let count = 0;
+    for (const texture of released) if (!keep || !texture.userData.redraw) count++;
+    return count;
+}
+
+// Ordinateur : textures libérées redessinables, les autres gardées (voir plus haut). À appeler avant de créer ces textures
+function keepForRestore() {
+    keep = true;
+}
+
+// Après le retour du contexte WebGL (three.js a recréé son état) : chaque texture libérée est redessinée et renvoyée
+// tout de suite à la carte graphique, une à la fois (un seul grand canvas en mémoire), puis son canvas est de nouveau
+// libéré (onUpdate). Rend { redrawn, failed, error } : failed = textures non revenues (sans redraw, dessin vide, erreur
+// WebGL à l'envoi), error = la première raison
+function restoreReleased(renderer) {
+    let redrawn = 0, failed = 0, lastError = '';
+    for (const texture of [...released]) {
+        const redraw = keep ? texture.userData.redraw : null;
+        if (!redraw) { failed++; continue; }
+        try {
+            const canvas = redraw();
+            if (!canvas?.width) throw new Error('dessin vide');
+            released.delete(texture);
+            // Texture peut-être déjà renvoyée en 1 x 1 depuis le retour du contexte (une image dessinée avant ce
+            // rattrapage) : son stockage, de taille fixe (texStorage2D), refusait l'image entière (texture restée unie).
+            // Libérée de la carte graphique d'abord, recréée à la bonne taille
+            // (dispose prévient aussi l'état de three.js d'avant la perte, qui efface son objet WebGL du contexte perdu :
+            // INVALID_OPERATION sans effet, oubliée ici pour que la vérification de simulator.js ne lise que les vraies)
+            const gl = renderer.getContext();
+            texture.userData.restoring = true;
+            try { texture.dispose(); } finally { texture.userData.restoring = false; }
+            gl.getError();
+            texture.image = canvas;
+            texture.userData.canvasReleased = false;
+            texture.needsUpdate = true;
+            renderer.initTexture(texture);   // (envoi immédiat : onUpdate libère de nouveau le canvas)
+            const error = gl.getError();
+            if (error !== gl.NO_ERROR) throw new Error(`erreur WebGL 0x${error.toString(16)}`);
+            if (!texture.userData.canvasReleased) throw new Error('texture non envoyée');
+            redrawn++;
+        } catch (error) {
+            failed++;
+            lastError ||= `${texture.name || 'texture'} : ${error?.message ?? error}`;
+        }
+    }
+    return { redrawn, failed, error: lastError };
+}
+
+// Textures confiées ici, encore en service (tests : contenu relu après une perte du contexte)
+function paintedTextures() {
+    return [...tracked];
 }
 
 // Appareils à mémoire comptée (iPhone, iPad) : textures en attente envoyées tout de suite à la carte graphique, ce qui
@@ -101,4 +173,5 @@ async function capTextureSize(root, max) {
     return count;
 }
 
-export { releaseAfterUpload, releasedTextures, enableEagerUpload, uploadWaiting, shrinkCanvas, capTextureSize };
+export { releaseAfterUpload, releasedTextures, unrestorableTextures, keepForRestore, restoreReleased, paintedTextures,
+    enableEagerUpload, uploadWaiting, shrinkCanvas, capTextureSize };
