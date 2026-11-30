@@ -31,7 +31,7 @@ test('salon : null, nombre, chaîne, tableau ignorés sans erreur ; une vraie an
     assert.equal(m.lobby.get(OTHER)?.host, 'Alice');
 });
 
-test('partie : contenus qui ne sont pas des objets ignorés ; erreur d\'un écouteur retenue', () => {
+test('partie : contenus qui ne sont pas des objets ignorés sans erreur', () => {
     const m = create();
     m.code = 'ABC123';
     for (const payload of ['null', '7', '[]']) {
