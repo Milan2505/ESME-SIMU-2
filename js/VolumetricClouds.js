@@ -392,7 +392,11 @@ export class VolumetricCloudsPass extends Pass {
         }));
     }
 
-    // Bruit 3D construit à la première activation (32 ko)
+    // Bruit 3D construit à l'activation du réglage (32 ko ; voir Graphics.setCloudLevel)
+    prepare() {
+        this._ensureNoise();
+    }
+
     _ensureNoise() {
         if (this.noise) return;
         this.noise = new Data3DTexture(perlinWorley3D(NOISE_SIZE), NOISE_SIZE, NOISE_SIZE, NOISE_SIZE);
@@ -412,6 +416,10 @@ export class VolumetricCloudsPass extends Pass {
             this.map.image = { data, width: size, height: size };
         } else this.map.image.data = data;
         this.map.needsUpdate = true;
+        // Carte vide (aucun nuage : ciel clair) : rien à dessiner, la passe n'est pas faite (avant : marche, résolution et
+        // composition plein écran à chaque image pour rien)
+        this._empty = true;
+        for (let i = 0; i < data.length; i += 4) if (data[i] > 1) { this._empty = false; break; }
         const u = this.march.material.uniforms.uMap.value;
         u.x = radius;
         u.y = bottom;
@@ -446,6 +454,12 @@ export class VolumetricCloudsPass extends Pass {
     }
 
     render(renderer, writeBuffer, readBuffer) {
+        // (rien à composer : ciel sans nuages, ou vue d'ensemble du choix du départ ; l'image de la scène reste telle quelle)
+        if (this._empty || this.hidden) {
+            this._historyValid = false;
+            this.onOutput?.(null);
+            return;
+        }
         this._ensureNoise();
         const camera = this.camera, m = this.march.material.uniforms, r = this.resolve.material.uniforms;
         this._viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
@@ -471,6 +485,7 @@ export class VolumetricCloudsPass extends Pass {
         this._historyValid = true;
         // Composition sur l'image de la scène
         this.composite.material.uniforms.tClouds.value = this.targets[this._index].texture;
+        this.onOutput?.(this.targets[this._index].texture);
         const autoClear = renderer.autoClear;
         renderer.autoClear = false;   // (sinon la cible, l'image de la scène, est effacée avant la composition)
         renderer.setRenderTarget(readBuffer);

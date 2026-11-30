@@ -124,6 +124,8 @@ class FinalPass extends OutputPass {
             tAO: { value: null },
             uAO: { value: 0 },              // force de l'occlusion ambiante (0 : coupée)
             uAOTexel: { value: new Vector2(1, 1) },
+            tCloudsT: { value: null },      // nuages volumiques de cette image (alpha : ce qu'ils laissent voir de la scène)
+            uCloudsT: { value: 0 },         // 1 : nuages volumiques dessinés cette image
             tExposure: { value: null },
             uAutoExposure: { value: 0 },    // 0 : exposition fixe ; 1 : automatique (luminance adaptée, voir Lighting.js)
             tBloom: { value: bloomTexture },
@@ -137,6 +139,8 @@ class FinalPass extends OutputPass {
                 uniform sampler2D tAO;
                 uniform float uAO;
                 uniform vec2 uAOTexel;
+                uniform sampler2D tCloudsT;
+                uniform float uCloudsT;
                 uniform sampler2D tExposure;
                 uniform float uAutoExposure;
                 uniform sampler2D tBloom;
@@ -162,7 +166,10 @@ class FinalPass extends OutputPass {
                     float ao = sum / weight;
                     // (pixels très lumineux, au soleil : moins d'occlusion, elle n'assombrit que la lumière ambiante)
                     float bright = smoothstep(0.35, 1.2, dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722)));
-                    gl_FragColor.rgb *= mix(1.0, ao, uAO * (1.0 - 0.6 * bright));
+                    // (seulement sur ce que les nuages volumiques laissent voir : l'occlusion du décor caché derrière un
+                    // nuage ne doit pas assombrir le nuage ; avant le 30/11/2026, arêtes et creux y dessinaient des taches)
+                    float seen = uCloudsT > 0.0 ? clamp(texture2D( tCloudsT, vUv ).a, 0.0, 1.0) : 1.0;
+                    gl_FragColor.rgb *= mix(1.0, ao, uAO * (1.0 - 0.6 * bright) * seen);
                 }
                 // Exposition automatique : clé / luminance moyenne adaptée, bornée (cabine sombre, coucher de soleil)
                 if (uAutoExposure > 0.0) {
@@ -408,6 +415,11 @@ class Graphics {
         // clignotait ; image vide quand la cible lue n'avait pas été dessinée)
         this.final.needsSwap = false;
         this.final.uniforms.tAO.value = this.ao.texture;
+        // (nuages volumiques de l'image : l'occlusion ambiante ne s'applique qu'à ce qu'ils laissent voir)
+        this.clouds3d.onOutput = (texture) => {
+            this.final.uniforms.tCloudsT.value = texture;
+            this.final.uniforms.uCloudsT.value = texture ? 1 : 0;
+        };
         this.composer.addPass(this.final);
 
         // Lumière du ciel sur les matériaux (IBL, voir Lighting.js) : scene.environment aux niveaux léger et complet
@@ -483,9 +495,14 @@ class Graphics {
         this.clouds3d.depthTexture = need ? this._depthTexture : null;
     }
 
-    // Rendu des nuages (réglage) : vrai si les nuages volumiques sont dessinés (niveau complet, demi-flottants disponibles)
-    setCloudLevel(level) {
-        this.clouds3d.enabled = level === 'complet' && this.halfFloat;
+    // Rendu des nuages (réglage) : vrai si les nuages volumiques sont dessinés (niveau complet, demi-flottants disponibles,
+    // réglage « Nuages » pas à « Désactivés » : detail 0 ; avant le 30/11/2026, ils restaient dessinés, aussi coûteux)
+    setCloudLevel(level, detail = 1) {
+        this.clouds3d.enabled = level === 'complet' && this.halfFloat && detail > 0;
+        // (bruit 3D construit ici, pendant le chargement ou au changement de réglage : avant, à la première image
+        // dessinée, ~40 ms au menu principal)
+        if (this.clouds3d.enabled) this.clouds3d.prepare();
+        else this.clouds3d.onOutput?.(null);   // (passe coupée : plus de nuages pour l'occlusion ambiante)
         this.clouds3d.reset();
         this._updateDepth();
         return this.clouds3d.enabled;

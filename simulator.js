@@ -2308,11 +2308,30 @@ try {
     if (saved !== null) dayPercent = Math.min(100, Math.max(0, Number(saved) || 0));
 } catch { /* stockage indisponible : valeur par défaut */ }
 setDayCoverage(dayPercent);
-cloudCoverInput.addEventListener('input', () => {
+// (curseur glissé : au plus une nouvelle carte des nuages toutes les 200 ms, et la dernière au relâchement ; avant, à
+// chaque cran : carte recalculée (6 à 16 ms), renvoyée (1 Mo) et 12 700 bouffées retriées, plusieurs fois par image)
+let coverTimer = 0, coverPending = false;
+function applyCoverInput() {
+    coverTimer = 0;
+    if (!coverPending) return;
+    coverPending = false;
     setDayCoverage(Number(cloudCoverInput.value));
     try { localStorage.setItem('nuages-jour', cloudCoverInput.value); } catch { /* sans effet */ }
+    coverTimer = setTimeout(applyCoverInput, 200);
+}
+cloudCoverInput.addEventListener('input', () => {
+    document.getElementById('couverture-valeur').textContent = `${cloudCoverInput.value} %`;
+    coverPending = true;
+    if (!coverTimer) applyCoverInput();
 });
-cloudCoverInput.addEventListener('change', () => cloudCoverInput.blur()); // garde le clavier pour le pilotage
+cloudCoverInput.addEventListener('change', () => {
+    clearTimeout(coverTimer);
+    coverPending = true;
+    applyCoverInput();   // (position finale du curseur appliquée tout de suite)
+    clearTimeout(coverTimer);
+    coverTimer = 0;
+    cloudCoverInput.blur();   // garde le clavier pour le pilotage
+});
 
 setWeather('jour');
 
@@ -5763,8 +5782,9 @@ function applySettings(values) {
     graphics.setBloom(values.bloom);
     graphics.setAtmosphereLevel(values.sky ?? 'complet');
     graphics.setLightingLevel(values.lighting ?? 'complet');
-    clouds.setStyle(values.cloudRender ?? 'complet', graphics.setCloudLevel(values.cloudRender ?? 'complet'));
-    terrain.cloudShadowEnabled = (values.cloudRender ?? 'complet') !== 'coupe';
+    clouds.setStyle(values.cloudRender ?? 'complet', graphics.setCloudLevel(values.cloudRender ?? 'complet', values.clouds));
+    // (pas d'ombres de nuages sous un ciel sans nuages : réglage « Nuages » désactivé)
+    terrain.cloudShadowEnabled = (values.cloudRender ?? 'complet') !== 'coupe' && values.clouds > 0;
     dimInteriors();
     if (weather) updateFog();
     clouds.setDetail(values.clouds);
@@ -8104,6 +8124,8 @@ function drawFrame(time) {
         if (!menuContent.get(onlineMenu).hidden) updateOnlineList();
     }
     clouds.setSeeThrough( choosingSpawn && !inHangar ); // choix de l'aérodrome / du départ, vu d'en haut
+    // (nuages volumiques aussi : la caméra du choix du départ, ~625 m, est à hauteur des nuages ; ils cachaient le terrain)
+    graphics.clouds3d.hidden = choosingSpawn && !inHangar;
     clouds.update( camera );
     cloudLayer.update( delta, camera, weather.wind );
     for (const object of detailedObjects) {
