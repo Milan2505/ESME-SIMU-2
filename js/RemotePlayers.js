@@ -16,6 +16,7 @@ import { SmokeTrail } from './Damage.js';
 import { Shield } from './Shield.js';
 import { paintR44, setRotorProps, R44_LIVERIES, R44_LIGHT_LAYOUT } from './R44Model.js';
 import { VISIBLE } from './CloudField.js';
+import { markOverlay } from './Overlay.js';   // (dessinés après les nuages volumiques)
 
 const SMOOTHING = 8;            // lissage de l'orientation
 const POSITION_CORRECTION = 3;  // rapidité du recalage sur la position prédite
@@ -72,6 +73,7 @@ class Label {
         this.sprite.center.set(0.5, 0);    // ancrée par le bas (la pointe vise l'avion)
         this.sprite.scale.set(LABEL_HEIGHT * 512 / 168, LABEL_HEIGHT, 1);
         this.sprite.renderOrder = 10;
+        markOverlay(this.sprite);   // (devant les nuages volumiques : voir Overlay.js)
         this._text = '';
     }
 

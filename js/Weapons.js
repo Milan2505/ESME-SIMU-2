@@ -24,6 +24,7 @@ import {
 import { sharedAudioContext, audioOutput, loadSound } from './AudioUnlock.js';
 import { SmokeTrail, puffTexture } from './Damage.js';
 import { Billboards } from './Billboards.js';
+import { markOverlay } from './Overlay.js';   // (dessinés après les nuages volumiques)
 
 // Armement du F-15 :
 // - canon M61A1 Vulcan de 20 mm (comme le vrai F-15C : six tubes rotatifs dans l'emplanture de l'aile droite,
@@ -293,7 +294,7 @@ class Missile {
         this.target = target.clone();
         this.object = mesh.clone();
         this.object.userData.transient = true;   // (objet passager : voir countSceneObjects dans simulator.js)
-        this.flame = new Sprite(flameMaterial(glow, 0xffa040, 5));
+        this.flame = markOverlay(new Sprite(flameMaterial(glow, 0xffa040, 5)));
         this.flame.scale.setScalar(2.2);
         this.flame.position.set(0, 0, 1.4);
         this.object.add(this.flame);
@@ -419,7 +420,7 @@ class AAMissile {
         this.object = mesh.clone();
         this.object.userData.transient = true;   // (objet passager : voir countSceneObjects dans simulator.js)
         this.object.scale.setScalar(1.2);
-        this.flame = new Sprite(flameMaterial(glow, 0xffb060, 6));
+        this.flame = markOverlay(new Sprite(flameMaterial(glow, 0xffb060, 6)));
         this.flame.position.set(0, 0, 1.4);
         this.object.add(this.flame);
         scene.add(this.object);
@@ -935,13 +936,13 @@ class Weapons extends EventTarget {
         this.tracers.instanceMatrix.setUsage(DynamicDrawUsage);
         this.tracers.frustumCulled = false;
         this.tracers.count = 0;
-        this.group.add(this.tracers);
+        this.group.add(markOverlay(this.tracers));
 
         // Éclair de bouche du canon
         this.muzzleFlash = new Sprite(new SpriteMaterial({ map: glow, color: 0xffc070, blending: AdditiveBlending, transparent: true, depthWrite: false }));
         this.muzzleFlash.material.color.multiplyScalar(4);
         this.muzzleFlash.visible = false;
-        this.group.add(this.muzzleFlash);
+        this.group.add(markOverlay(this.muzzleFlash));
 
         // Croix rouge au sol (toujours dessinée par-dessus le relief, taille selon la distance)
         this.cross = new Mesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({
@@ -950,7 +951,7 @@ class Weapons extends EventTarget {
         this.cross.rotation.x = -Math.PI / 2;
         this.cross.renderOrder = 20;
         this.cross.visible = false;
-        this.group.add(this.cross);
+        this.group.add(markOverlay(this.cross));
 
         // Modèle du missile (cloné à chaque tir)
         const missile = new Group();
@@ -983,7 +984,7 @@ class Weapons extends EventTarget {
         // Flammes des deux missiles (matériaux partagés, voir flameMaterial) : dessinées dès le départ, de taille nulle
         // (aucun pixel), pour que leur shader soit compilé au préchauffage, dans les conditions réelles du dessin. Cachées
         // comme la copie ci-dessus, elles étaient préparées dans une variante différente : le premier AIM-9 reçu recompilait
-        for (const flame of [new Sprite(flameMaterial(glow, 0xffa040, 5)), new Sprite(flameMaterial(glow, 0xffb060, 6))]) {
+        for (const flame of [new Sprite(flameMaterial(glow, 0xffa040, 5)), new Sprite(flameMaterial(glow, 0xffb060, 6))].map(markOverlay)) {
             flame.scale.setScalar(1e-6);
             flame.frustumCulled = false;
             this.group.add(flame);

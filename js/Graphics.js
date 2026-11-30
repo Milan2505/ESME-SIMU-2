@@ -30,6 +30,46 @@ import { AtmosphereRenderer, SKY_DOME_SHADER, shareAtmosphere } from './Atmosphe
 import { sunTransmittance } from './SkyAtmosphere.js';
 import { SkyEnvironment, AutoExposurePass, AOPass } from './Lighting.js';
 import { VolumetricCloudsPass } from './VolumetricClouds.js';
+import { Pass } from 'three/addons/postprocessing/Pass.js';
+import { Object3D } from 'three';
+import { OVERLAY_LAYER, overlayRoots } from './Overlay.js';
+
+// Objets dessinés après les nuages volumiques (voir Overlay.js) : un seul rendu par image, sur une racine factice dont
+// les enfants sont les objets marqués (ils restent à leur place dans la scène : matrices déjà à jour, rien n'est
+// déplacé), sur la cible de la scène, sans effacement, avec sa profondeur. Brouillard et environnement de la scène.
+class OverlayPass extends Pass {
+    constructor(scene, camera) {
+        super();
+        this.scene = scene;
+        this.camera = camera;
+        this.needsSwap = false;
+        this._root = new Object3D();
+        this._root.matrixWorldAutoUpdate = false;   // (sinon three.js recalculerait les objets dans le repère de la racine)
+        this._root.layers.set(OVERLAY_LAYER);
+    }
+
+    render(renderer, writeBuffer, readBuffer) {
+        const shown = overlayRoots(this.scene);
+        if (!shown.length) return;
+        const root = this._root, camera = this.camera;
+        root.children = shown;
+        root.fog = this.scene.fog;
+        root.environment = this.scene.environment;
+        const mask = camera.layers.mask, autoClear = renderer.autoClear, shadows = renderer.shadowMap.autoUpdate;
+        camera.layers.set(OVERLAY_LAYER);
+        renderer.autoClear = false;
+        renderer.shadowMap.autoUpdate = false;
+        renderer.setRenderTarget(readBuffer);
+        try {
+            renderer.render(root, camera);
+        } finally {
+            camera.layers.mask = mask;
+            renderer.autoClear = autoClear;
+            renderer.shadowMap.autoUpdate = shadows;
+            root.children = [];
+        }
+    }
+}
 
 // Pixel aberrant de la scène (rendu HDR en demi-flottants) : un reflet extrême peut dépasser leur limite (infini), un
 // calcul dégénéré donner NaN. Le flou du halo l'étalait sur une grande zone, que la passe finale rendait noire : éclairs
@@ -391,6 +431,9 @@ class Graphics {
         // Nuages volumiques (rendu des nuages complet, voir VolumetricClouds.js) : composés sur l'image de la scène
         this.clouds3d = new VolumetricCloudsPass(camera);
         this.composer.addPass(this.clouds3d);
+        // Étiquettes, repères, halos, fumées : après les nuages (voir Overlay.js)
+        this.overlay = new OverlayPass(scene, camera);
+        this.composer.addPass(this.overlay);
         this._cloudSun = new Vector3();
         this._cloudTop = new Vector3();
         this._cloudBottom = new Vector3();
