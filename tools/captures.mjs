@@ -91,6 +91,8 @@ export async function startFlight(page, server, map, preset, overrides = {}, aut
 export async function shoot(page, name, view, file) {
     await page.evaluate(({ place, sun }) => {
         const d = window.esmeDebug, controls = d.controls;
+        // (graine fixe : mêmes nuages et même vent d'un lancement à l'autre, captures comparables)
+        d.newWind?.(20261130);   // (absent des versions d'avant le 30/11/2026)
         d.setWeather('jour');
         if (!place) return;
         let x, z, heading, ground;

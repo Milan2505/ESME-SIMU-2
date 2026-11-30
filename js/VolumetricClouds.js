@@ -270,7 +270,8 @@ const MARCH_SHADER = {
             gl_FragColor = vec4(min(light, vec3(64.0)), clamp(T, 0.0, 1.0));
             // (profondeur moyenne pondérée par la lumière reçue : dans un nuage, la lumière vient de plus loin que le
             // premier contact, à quelques mètres)
-            gHit = vec4(depthWeight > 0.02 ? depthSum / depthWeight : -1.0, 0.0, 0.0, 1.0);
+            // (g : objet proche, à moins de 300 m, dans ce texel : l'agrandissement soigne ses bords, voir COMPOSITE_SHADER)
+            gHit = vec4(depthWeight > 0.02 ? depthSum / depthWeight : -1.0, sceneDist < 300.0 ? 1.0 : 0.0, 0.0, 1.0);
         }`,
 };
 
@@ -295,15 +296,22 @@ const RESOLVE_SHADER = {
         void main() {
             vec4 current = texture2D(tCurrent, vUv);
             vec4 lo = current, hi = current, mean = vec4(0.0);
+            float count = 0.0;
+            // (voisins du même côté qu'un objet proche seulement, indicateur g de la seconde sortie : mêler les texels
+            // calculés sur l'avion et ceux du ciel voisin faisait un liseré clair autour de l'avion dans un nuage)
+            float near = texture2D(tHit, vUv).g;
             for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
-                vec4 s = texture2D(tCurrent, vUv + vec2(float(x), float(y)) * uTexel);
+                vec2 uv = vUv + vec2(float(x), float(y)) * uTexel;
+                if (abs(texture2D(tHit, uv).g - near) > 0.5) continue;
+                vec4 s = texture2D(tCurrent, uv);
                 lo = min(lo, s);
                 hi = max(hi, s);
                 mean += s;
+                count += 1.0;
             }
             // (moitié moyenne du voisinage : le décalage par pixel de la marche, en damier sur les bords minces, est lissé
             // dès la première image, avant que l'historique ne s'accumule)
-            current = mix(current, mean / 9.0, 0.5);
+            current = mix(current, mean / max(count, 1.0), 0.5);
             vec4 result = current;
             if (uBlend < 1.0) {
                 vec2 ndc = vUv * 2.0 - 1.0;
@@ -328,15 +336,48 @@ const COMPOSITE_SHADER = {
     vertexShader: VERTEX,
     fragmentShader: /* glsl */`
         uniform sampler2D tClouds;
+        uniform sampler2D tNear;    // seconde sortie de la marche : g = objet proche dans le texel
+        uniform sampler2D tDepth;
+        uniform float uHasDepth;
         uniform vec2 uTexel;
         varying vec2 vUv;
         ${SAFE}
         void main() {
-            // (image des nuages à demi-résolution : agrandie par un filtre en tente, quatre lectures bilinéaires décalées
-            // d'un demi-texel ; lue telle quelle, ses bords restaient en escalier, deux pixels par marche ou plus)
+            // Image des nuages à demi-résolution, agrandie par un filtre en tente : quatre lectures bilinéaires décalées
+            // (lue telle quelle, ses bords restaient en escalier, deux pixels par marche ou plus)
             vec2 o = uTexel * 0.75;
-            vec4 c = 0.25 * (texture2D(tClouds, vUv + vec2(-o.x, -o.y)) + texture2D(tClouds, vUv + vec2(o.x, -o.y))
-                + texture2D(tClouds, vUv + vec2(-o.x, o.y)) + texture2D(tClouds, vUv + vec2(o.x, o.y)));
+            vec4 a = texture2D(tClouds, vUv + vec2(-o.x, -o.y)), b = texture2D(tClouds, vUv + vec2(o.x, -o.y));
+            vec4 e = texture2D(tClouds, vUv + vec2(-o.x, o.y)), f = texture2D(tClouds, vUv + vec2(o.x, o.y));
+            vec4 c = 0.25 * (a + b + e + f);
+            // Bord d'un objet devant les nuages (opacité des nuages qui saute dans le voisinage) : texels voisins pondérés
+            // par l'accord de profondeur de la scène (chaque texel a été calculé jusqu'à la profondeur de la scène en son
+            // centre : un texel calculé sur l'avion ne déborde plus sur le ciel voisin ; avant le 30/11/2026, dans un
+            // nuage, liseré clair autour de l'avion). Seulement là : 3 ms par image de plus partout sur un GPU intégré
+            // (objet proche dans le voisinage : lecture bilinéaire de l'indicateur, non nulle si l'un des 2 × 2 texels l'a)
+            float spread = max(max(a.a, b.a), max(e.a, f.a)) - min(min(a.a, b.a), min(e.a, f.a));
+            if (uHasDepth > 0.5 && spread > 0.08 && texture2D(tNear, vUv).g > 0.0) {
+                vec2 cell = vUv / uTexel - 0.5;
+                vec2 base = floor(cell);
+                float d0 = texture2D(tDepth, vUv).r;
+                vec4 sum = vec4(0.0);
+                float weight = 0.0;
+                vec4 nearest = c;
+                float best = 1e9;
+                for (int j = -1; j <= 2; j++) for (int i = -1; i <= 2; i++) {
+                    vec2 t = base + vec2(float(i), float(j));
+                    vec2 k = max(vec2(0.0), 1.0 - abs(t - cell) / 1.5);
+                    float w = k.x * k.y;
+                    if (w <= 0.0) continue;
+                    vec2 uv = (t + 0.5) * uTexel;
+                    vec4 s = texture2D(tClouds, uv);
+                    float dd = abs(texture2D(tDepth, uv).r - d0);
+                    if (dd < best) { best = dd; nearest = s; }
+                    w *= exp(-dd * 3000.0);
+                    sum += s * w;
+                    weight += w;
+                }
+                c = weight > 1e-4 ? sum / weight : nearest;
+            }
             if (badFloat(c.r) || badFloat(c.g) || badFloat(c.b) || badFloat(c.a)) c = vec4(0.0, 0.0, 0.0, 1.0);
             gl_FragColor = vec4(clamp(c.rgb, 0.0, 64.0), clamp(c.a, 0.0, 1.0));
         }`,
@@ -385,7 +426,7 @@ export class VolumetricCloudsPass extends Pass {
         }));
         this.composite = new FullScreenQuad(new ShaderMaterial({
             ...COMPOSITE_SHADER,
-            uniforms: { tClouds: { value: null }, uTexel: { value: new Vector2(1, 1) } },
+            uniforms: { tClouds: { value: null }, tNear: { value: this.current.textures[1] }, tDepth: { value: null }, uHasDepth: { value: 0 }, uTexel: { value: new Vector2(1, 1) } },
             depthTest: false, depthWrite: false, transparent: true,
             blending: CustomBlending, blendSrc: OneFactor, blendDst: SrcAlphaFactor,
             blendSrcAlpha: OneFactor, blendDstAlpha: SrcAlphaFactor,
@@ -485,6 +526,12 @@ export class VolumetricCloudsPass extends Pass {
         this._historyValid = true;
         // Composition sur l'image de la scène
         this.composite.material.uniforms.tClouds.value = this.targets[this._index].texture;
+        // (profondeur lue seulement quand la cible est multi-échantillonnée : on dessine alors dans ses tampons à part, la
+        // texture de profondeur n'y est pas attachée ; sans multi-échantillonnage, la lire en y dessinant serait une boucle
+        // refusée par WebGL : agrandissement en tente seul)
+        const depth = this.depthTexture && readBuffer.samples > 0 ? this.depthTexture : null;
+        this.composite.material.uniforms.tDepth.value = depth;
+        this.composite.material.uniforms.uHasDepth.value = depth ? 1 : 0;
         this.onOutput?.(this.targets[this._index].texture);
         const autoClear = renderer.autoClear;
         renderer.autoClear = false;   // (sinon la cible, l'image de la scène, est effacée avant la composition)
