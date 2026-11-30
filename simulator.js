@@ -576,6 +576,12 @@ function syncPlaneModel() {
     if (model === controls.model) return;
     const old = controls.model;
     controls.useModel(model);
+    // Caractéristiques de l'appareil : le modèle simplifié a pu servir au F-15 entre-temps (réglage réaliste : F-15, puis
+    // Cessna sur le modèle réaliste, puis réglage passé à Simplifié : le Cessna volait avec le moteur, les volets et la
+    // vitesse de rotation du F-15 ; audit du 30/11/2026)
+    model.aircraft = aircraftType === 'f15' ? jetFlight : CESSNA_172;
+    model.rotateSpeed = model.aircraft.rotateSpeed;
+    model.flapLevel = Math.min(model.flapLevel, model.aircraft.flapLevels.length - 1);
     model.mass = old.mass;
     model.cgOffset = old.cgOffset;
     model.temperatureOffset = old.temperatureOffset;
@@ -2496,7 +2502,9 @@ function updateNavAudio(delta) {
 }
 
 function updateStallWarning(delta) {
-    const cessna = aircraftType === 'c172';
+    // (hors du vol : menu, hangar, choix du départ, physique figée ; l'avertisseur et le buffet gardaient l'état du moment
+    // où l'on avait quitté le vol et sonnaient au menu ; audit du 30/11/2026. Rejeu compris : il donne l'état rejoué)
+    const cessna = aircraftType === 'c172' && !choosingSpawn && !inMenu && !inHangar;
     alarme.classList.toggle('actif', cessna && controls.isStalled());
     // (buffet : modèle réaliste seulement, 0 au simplifié)
     stallWarning.update(cessna && controls.isNearStall(), cessna && !controls.isCrashed() ? controls.model.buffet ?? 0 : 0);
@@ -2579,8 +2587,16 @@ controls.addEventListener('crash', ({ reason }) => {
         shake = 1.2;
     }
     clearTimeout(crashTimer);
-    crashTimer = setTimeout(() => { if (!replay) controls.reset(); }, CRASH_RESET_DELAY);
+    // (seulement si l'on est encore devant l'épave : parti au hangar, au menu ou au choix du départ entre-temps, l'avion
+    // était téléporté au dernier départ, systèmes allumés, sous le hangar ou le menu ; audit du 30/11/2026)
+    crashTimer = setTimeout(() => { if (!replay && gamePhase() === 'crash') controls.reset(); }, CRASH_RESET_DELAY);
 });
+// Vol quitté après un accident (hangar, menu, choix du départ) : plus de retour automatique, bandeau et feu retirés
+function cancelCrashReturn() {
+    clearTimeout(crashTimer);
+    crashBanner.classList.remove('actif');
+    crashEffect.stop();
+}
 controls.addEventListener('reset', () => { if (!replay) endFlight('nouveau départ'); });
 
 // Brouillard de la météo, épaissi quand l'avion traverse un nuage ("jour blanc"), éclairé par les éclairs
@@ -3617,6 +3633,7 @@ document.getElementById('depart').addEventListener('click', (event) => {
 // pour prendre un autre avion, il fallait repasser par le menu principal (et quitter la partie multijoueur)
 function leaveFlightScreens() {
     endFlight('retour au hangar ou à l\'aérodrome', { propose: false });
+    cancelCrashReturn();
     if (initiation?.active) initiation.stop();   // (la leçon se fait sur le Cessna, au départ prévu)
     closeMenus();
     setMenuBar(false);
@@ -3657,6 +3674,7 @@ function selectAirport(field) {
 const airportPanel = document.getElementById('aerodrome-panneau');
 const airportList = document.getElementById('aerodrome-liste');
 function openAirportChoice() {
+    cancelCrashReturn();
     inHangar = false;
     hangarPanel.hidden = true;
     spawnDialog.hidden = true;
@@ -3797,6 +3815,7 @@ document.getElementById('hangar-partir').addEventListener('click', () => {
 const mainMenu = document.getElementById('menu-principal');
 function openMainMenu() {
     endFlight('retour au menu', { propose: false });
+    cancelCrashReturn();
     if (initiation?.active) initiation.stop();
     // Le menu ne garde rien du vol : fenêtre radio fermée, contrôleurs remis à zéro (émission coupée), journal vidé
     atc.reset();
@@ -5723,7 +5742,9 @@ try {
 // Avant, seulement « Bas » : sur téléphone, c'était déjà le réglage par défaut, rien ne changeait et la page refermait
 const lowerPreset = settings.preset === 'tresbas' ? null : settings.preset === 'bas' ? 'tresbas' : 'bas';
 if (crashedWhileLoading && lowerPreset) {
-    settings.applyPreset(lowerPreset);
+    // (choix du jeu pour protéger l'appareil, gardé d'une visite à l'autre : avec auto, le préréglage enregistré était
+    // remplacé au chargement suivant par celui de l'appareil, et la page se refaisait tuer une visite sur deux)
+    settings.applyPreset(lowerPreset, { auto: false });
     const notice = document.createElement('section');
     notice.className = 'mp-carte';
     const title = document.createElement('h2');
@@ -5765,8 +5786,9 @@ function applySettings(values) {
     graphics.setBloom(values.bloom);
     graphics.setAtmosphereLevel(values.sky ?? 'complet');
     graphics.setLightingLevel(values.lighting ?? 'complet');
-    clouds.setStyle(values.cloudRender ?? 'complet', graphics.setCloudLevel(values.cloudRender ?? 'complet'));
-    terrain.cloudShadowEnabled = (values.cloudRender ?? 'complet') !== 'coupe';
+    clouds.setStyle(values.cloudRender ?? 'complet', graphics.setCloudLevel(values.cloudRender ?? 'complet', values.clouds));
+    // (pas d'ombres de nuages sous un ciel sans nuages : réglage « Nuages » désactivé)
+    terrain.cloudShadowEnabled = (values.cloudRender ?? 'complet') !== 'coupe' && values.clouds > 0;
     dimInteriors();
     if (weather) updateFog();
     clouds.setDetail(values.clouds);
@@ -8527,7 +8549,7 @@ const debriefing = new Debriefing(document.getElementById('debriefing-dialog'), 
         const map = new MapView(canvas, {
             heightAt: (x, z) => terrain.heightAt(x, z),
             waterAt: (x, z) => { const lake = terrain.lakeAt(x, z); return Boolean(lake) && terrain.groundAt(x, z, lake) < lake.level; },
-            worldSize: 16000,
+            worldSize: mapView.worldSize,   // (Provence : 60 km, comme la carte du jeu, dont il partage le relief)
             shapes: city ? [{ kind: 'city', label: 'VILLE', x: city.center.x, z: city.center.z, radius: city.radius }, ...airport.mapShapes] : airport.mapShapes,
             runways: airport.allRunways, navaids: airport.vors, ndbs: airport.ndbs,
         });
