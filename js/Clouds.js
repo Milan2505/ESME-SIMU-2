@@ -109,7 +109,9 @@ const fragmentShader = /* glsl */`
 // champ de la partie (CloudField.js : graine partagée, jamais du réglage de qualité) ; le réglage ne choisit que la part
 // des bouffées dessinées
 class Clouds {
-    constructor({ seed = 1 } = {}) {
+    // baseOffset : altitude du terrain de référence de la carte (voir CloudField.createCloudField)
+    constructor({ seed = 1, baseOffset = 0 } = {}) {
+        this._fieldOptions = { baseOffset };
         // Les nuages couvrent toute la carte sans être plus nombreux : un carré de 2 × radius, répété comme un pavage ;
         // chaque nuage est dessiné dans la copie la plus proche de la caméra
         this.radius = FIELD.radius;
@@ -158,7 +160,7 @@ class Clouds {
     // Graine de la partie (la même pour tous ses joueurs) : nuages tirés à nouveau
     setSeed(seed) {
         if (this.field?.seed === seed) return;
-        this.field = createCloudField(seed);
+        this.field = createCloudField(seed, this._fieldOptions);
         this.clouds = this.field.clouds;
         this.puffs = this.field.puffs;
         const geometry = this.mesh.geometry, count = this.puffs.length;

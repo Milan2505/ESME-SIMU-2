@@ -467,7 +467,11 @@ if (PROVENCE) {
     }), { weight: 8 });
     provenceLoading.catch(() => {});
 }
-const clouds = new Clouds();
+// Altitudes des nuages comptées depuis le terrain de référence de la carte (0 m sur les cartes inventées, LFMA sur
+// Provence : 107 m). Avant le 30/11/2026, absolues : sur Provence, plafond sous le tour de piste (1 500 ft QNH), cumulus
+// dans les collines, pas de pluie sur le relief
+const CLOUD_DATUM = PROVENCE ? LFMA_ELEVATION : 0;
+const clouds = new Clouds({ baseOffset: CLOUD_DATUM });
 const cloudLayer = new CloudLayer();
 if (TEST_MODE) cloudLayer.clock = () => simClock;   // (mode test : dérive de la nappe sur le temps simulé)
 const nightSky = new NightSky();
@@ -2215,9 +2219,11 @@ function setWeather(name) {
     graphics.cloudOpacity = w.clouds.opacity ?? 1;
     updateCloudMap();
     atc.setWeather(name, w, metar);
-    cloudLayer.setWeather(w.overcast ?? null, w.clouds);
+    // (nappe et orage au-dessus du terrain de référence ; w.overcast reste en hauteur, celle que dit l'ATIS)
+    const overcast = w.overcast ? { ...w.overcast, base: w.overcast.base + CLOUD_DATUM, top: w.overcast.top + CLOUD_DATUM } : null;
+    cloudLayer.setWeather(overcast, w.clouds);
     nightSky.setVisibility(w.stars ?? 0, w.sky);
-    storm.setWeather({ rain: w.rain ?? 0, lightning: w.lightning ?? false, clouds: w.overcast ?? null });
+    storm.setWeather({ rain: w.rain ?? 0, lightning: w.lightning ?? false, clouds: overcast });
     cockpit.setNight(w.night);
     airport.setNight(w.night);
     city?.setNight(w.night);
