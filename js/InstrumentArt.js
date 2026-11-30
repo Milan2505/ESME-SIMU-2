@@ -446,11 +446,23 @@ function sideWord(ctx, word, side) {
     letters.forEach((ch, i) => text(ctx, ch, R + side * R * 0.86, R + (i - (letters.length - 1) / 2) * R * 0.15, R * 0.14));
 }
 
+// Jauges carburant : chiffres tous les 5 gal jusqu'à la capacité utilisable d'un réservoir (TANK_CAPACITY), à la fraction
+// que reçoit l'aiguille (réservoir plein = 1). Avant le 30/11/2026, cadran de 0 à 25 : réservoirs pleins lus à 25 gal,
+// toutes les lectures 25 % trop hautes, alors que le cadran annonce « 20 GAL USABLE EACH »
+const FUEL_LABELS = Array.from({ length: Math.floor(TANK_CAPACITY / 5) + 1 }, (_, i) => [i * 5 / TANK_CAPACITY, String(i * 5)]);
+
+// Compas magnétique : rose amortie qui suit le cap (°) ; écart pris par le plus court chemin, rose gardée dans [0, 360)
+// (sans cela, après deux tours à droite, l'écart calculé valait -350° : la rose refaisait un tour à l'envers)
+function followHeading(card, heading, k) {
+    const diff = ((((heading - card + 180) % 360) + 360) % 360) - 180;
+    return { card: (((card + diff * k) % 360) + 360) % 360, diff };
+}
+
 function drawFuel(ctx) {
     dialBack(ctx, R, R);
-    const labels = [[0, '0'], [0.2, '5'], [0.4, '10'], [0.6, '15'], [0.8, '20'], [1, '25']];
-    halfScale(ctx, -1, { labels, ticks: 6, red: 0 });
-    halfScale(ctx, 1, { labels, ticks: 6, red: 0 });
+    const labels = FUEL_LABELS;
+    halfScale(ctx, -1, { labels, ticks: labels.length, red: 0 });
+    halfScale(ctx, 1, { labels, ticks: labels.length, red: 0 });
     sideWord(ctx, 'LEFT', -1);
     sideWord(ctx, 'RIGHT', 1);
     text(ctx, 'FUEL', R, R * 0.26, R * 0.13);
@@ -1197,5 +1209,5 @@ function drawDisplays(ctx, d) {
 export {
     ATLAS_SIZE, CELLS, SPRITES, R as ATLAS_RADIUS, AI_PX_PER_R, PLATES, PLATE_SIZE, PLATE_HEIGHT, PLATE_SCALE, KAP_KEYS_X,
     KR87_KEYS_X, FACE, LABELS, DISPLAY, DISPLAY_SIZE,
-    asiAngle, vsiAngle, tachAngle, halfAngle, drawAtlas, drawPlates, drawFace, drawLabels, drawDisplays,
+    FUEL_LABELS, asiAngle, vsiAngle, tachAngle, halfAngle, followHeading, drawAtlas, drawPlates, drawFace, drawLabels, drawDisplays,
 };

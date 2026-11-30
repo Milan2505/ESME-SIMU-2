@@ -31,7 +31,8 @@ const drawn = (canvas) => shrinkCanvas(canvas, PLATE_SHRINK);
 import { XPDR_MODES, DAVTRON_TOP, DAVTRON_BOTTOM, formatCom, formatNav } from './Avionics.js';
 import {
     ATLAS_SIZE, CELLS, SPRITES, ATLAS_RADIUS, PLATES, PLATE_SIZE, PLATE_HEIGHT, PLATE_SCALE, KAP_KEYS_X, KR87_KEYS_X, FACE,
-    LABELS, DISPLAY, DISPLAY_SIZE, asiAngle, vsiAngle, tachAngle, halfAngle, drawAtlas, drawPlates, drawFace, drawLabels, drawDisplays
+    LABELS, DISPLAY, DISPLAY_SIZE, asiAngle, vsiAngle, tachAngle, halfAngle, followHeading, drawAtlas, drawPlates, drawFace, drawLabels,
+    drawDisplays,
 } from './InstrumentArt.js';
 
 // Tableau de bord du Cessna 172 en 3D, d'après le schéma de référence (Cessna 172, Cockpit Revolution) :
@@ -980,8 +981,8 @@ class Panel172 {
         gauge('oil', e.oilT, e.oilP);
         gauge('vac', e.vac, e.amp);
         // Compas : rose amortie (suit le cap avec un peu de retard et de balancement)
-        const diff = ((s.heading - this._compassHeading + 540) % 360) - 180;
-        this._compassHeading += diff * (1 - Math.exp(-1.6 * delta));
+        const { card, diff } = followHeading(this._compassHeading, s.heading, 1 - Math.exp(-1.6 * delta));
+        this._compassHeading = card;
         p.compassCard.rotation.y = -deg(this._compassHeading + Math.sin(performance.now() / 700) * Math.min(4, Math.abs(diff) * 0.3));
         // Radios
         const k = 1 - Math.exp(-14 * delta);
