@@ -53,6 +53,10 @@ export const VIEWS = {
     'nuages-dessus': { map: 'campagne', cabin: false, place: { cloud: 'dessus' }, cover: 60 },
     'nuages-cote': { map: 'campagne', cabin: false, place: { cloud: 'cote' }, cover: 60 },
     'nuages-coucher': { map: 'campagne', cabin: false, place: { runway: 2500, height: 200 }, sun: 5, cover: 60, pitch: 0.15 },
+    // Ciel très nuageux (curseur à 100 % : nuages épais, contraste et bandes du 30/11/2026)
+    'nuages-max-dessus': { map: 'campagne', cabin: false, place: { cloud: 'dessus' }, cover: 100 },
+    'nuages-max-cote': { map: 'campagne', cabin: false, place: { cloud: 'cote' }, cover: 100 },
+    'nuages-max-sous': { map: 'campagne', cabin: false, place: { runway: 2500, height: 150 }, cover: 100, pitch: 0.25 },
 };
 
 

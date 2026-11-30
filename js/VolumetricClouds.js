@@ -205,16 +205,20 @@ const MARCH_SHADER = {
                     vec3 p = uCamera + dir * t;
                     float d = cloudDensity(p, t < 4000.0);
                     if (!inside && d > 0.0) { inside = true; empty = 0; t = max(t - bigStep * 0.9, t0); continue; }
-                    float dt = inside ? clamp(t * 0.011, 4.0, 50.0) : bigStep;   // (4 m de près : pas de grain sous un nuage proche)
+                    // (4 m de près : pas de grain sous un nuage proche ; dans un nuage dense, pas plus de 0,3 d'épaisseur
+                    // optique par pas : nuages épais du ciel très nuageux sans tranches ni scintillement du décalage)
+                    float dt = inside ? min(clamp(t * 0.011, 4.0, 50.0), max(0.3 / max(0.045 * d, 1e-4), 3.0)) : bigStep;
                     if (inside && d <= 0.0 && ++empty > 8) inside = false;
                     if (d > 0.0) {
                         empty = 0;
                         if (hit < 0.0) hit = t;
-                        // Soleil à travers le nuage : 4 pas de 18 m à ~270 m (forme de base seulement)
-                        float od = 0.0, ls = 18.0, lt = 0.0;
+                        // Soleil à travers le nuage : 4 pas de 18 m à ~270 m (forme de base seulement), point lu au hasard
+                        // dans chaque pas (le même point fixe donnait des couches d'ombre à profondeur fixe sous le sommet,
+                        // visibles en bandes sur les flancs des nuages épais)
+                        float od = 0.0, ls = 18.0, lt = 0.0, lj = fract(ign * 1.61803 + uFrame * 0.38196);
                         for (int k = 0; k < 4; k++) {
                             lt += ls;
-                            od += cloudDensity(p + uAtmoSun * (lt - ls * 0.5), false) * ls;
+                            od += cloudDensity(p + uAtmoSun * (lt - ls * lj), false) * ls;
                             ls *= 1.8;
                         }
                         float sigma = 0.045 * d;
@@ -228,6 +232,9 @@ const MARCH_SHADER = {
                         vec3 ambient = mix(uSkyBottom, uSkyTop, smoothstep(0.0, 1.0, hfrac)) * mix(0.55, 1.0, hfrac);
                         // Base plus sombre : la lumière diffusée et celle du ciel n'atteignent qu'à peine le dessous
                         float baseShade = mix(0.35, 1.0, smoothstep(0.0, 0.3, hfrac));
+                        // Diffusion multiple des nuages épais (ciel très nuageux : 300 à 900 m d'épaisseur et plus) : un ordre
+                        // de plus, peu atténué ; flancs à l'ombre moins noirs, contraste ramené ; nuages minces inchangés
+                        multi += exp(-0.045 * od * 0.08) * 0.3 * smoothstep(300.0, 900.0, m.b * ${THICK_RANGE.toFixed(1)});
                         vec3 S = uSunColor * (beer * phase + multi * baseShade) * powder * 0.55 + ambient * baseShade;
                         float stepT = exp(-sigma * dt);
                         light += T * S * (1.0 - stepT);
