@@ -147,7 +147,8 @@ const AERIAL_GLSL = /* glsl */`
         float haze = uAtmoHaze.x * dist * atmoMean(cameraPosition.y, world.y, uAtmoHaze.y);
         vec3 ray = uAtmoRayleigh * dist * atmoMean(cameraPosition.y, world.y, 8000.0);
         T = exp(-(ray + vec3(haze)));
-        float edge = smoothstep(far * 0.77, far * 0.97, dist);
+        // (fondu dès 55 % de la limite de vue : brume claire par beau temps, le bord du décor se voyait d'en haut)
+        float edge = smoothstep(far * 0.55, far * 0.97, dist);
         T *= 1.0 - edge;
         vec3 horizon = atmoHorizon(d / dist);
         vec3 colorInf = mix(horizon, fogCol, uAtmoHaze.z);

@@ -107,6 +107,8 @@ const MARCH_SHADER = {
         uniform float uHasDepth;
         uniform vec3 fogColor;
         varying vec2 vUv;
+        // Seconde sortie (seconde cible) : profondeur moyenne des nuages vus (m ; -1 : aucun), pour la reprojection
+        layout(location = 1) out highp vec4 gHit;
         ${ATMO_GLSL}
         ${SAFE}
         vec2 skyUVc(vec3 dir, vec3 sun) {
@@ -150,7 +152,10 @@ const MARCH_SHADER = {
             // reste uniforme dans un nuage et la forme n'est plus que l'empreinte extrudée)
             // (sans détail : marche vers le soleil et nuages lointains, seconde octave remplacée par sa moyenne)
             float shape = texture(tNoise, ROT1 * p / 420.0).r * 0.65 + (detail ? texture(tNoise, ROT2 * p / 160.0 + 0.31).r : 0.5) * 0.35;
-            float d = clamp(remap(shape, 1.0 - coverage, 1.0, 0.0, 1.0), 0.0, 1.0);
+            // Tiers du bas rempli dans l'empreinte : dessous plein et plat (sinon le bruit y laissait des tiges qui pendaient
+            // sous le haut érodé, vues de côté)
+            float lowFill = (1.0 - smoothstep(0.0, 0.35, h)) * smoothstep(0.3, 0.8, cover);
+            float d = clamp(remap(shape, max(1.0 - coverage - 0.35 * lowFill, 0.0), 1.0, 0.0, 1.0), 0.0, 1.0);
             if (d <= 0.0) return 0.0;
             if (detail) {
                 // Bords : effilochés en bas (bruit fin), bourgeonnants en haut (bruit fin inversé)
@@ -183,7 +188,7 @@ const MARCH_SHADER = {
             }
             t1 = min(min(t1, sceneDist), ${MAX_DISTANCE.toFixed(1)});
             vec3 light = vec3(0.0);
-            float T = 1.0, hit = -1.0;
+            float T = 1.0, hit = -1.0, depthSum = 0.0, depthWeight = 0.0;
             if (t1 > t0) {
                 // Décalage de départ par pixel (bruit de gradient entrelacé, tourné à chaque image par le nombre d'or)
                 float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
@@ -226,6 +231,8 @@ const MARCH_SHADER = {
                         vec3 S = uSunColor * (beer * phase + multi * baseShade) * powder * 0.55 + ambient * baseShade;
                         float stepT = exp(-sigma * dt);
                         light += T * S * (1.0 - stepT);
+                        depthSum += T * (1.0 - stepT) * t;
+                        depthWeight += T * (1.0 - stepT);
                         T *= stepT;
                     }
                     t += dt;
@@ -247,15 +254,21 @@ const MARCH_SHADER = {
             }
             if (badFloat(light.r) || badFloat(light.g) || badFloat(light.b) || badFloat(T)) { light = vec3(0.0); T = 1.0; }
             gl_FragColor = vec4(min(light, vec3(64.0)), clamp(T, 0.0, 1.0));
+            // (profondeur moyenne pondérée par la lumière reçue : dans un nuage, la lumière vient de plus loin que le
+            // premier contact, à quelques mètres)
+            gHit = vec4(depthWeight > 0.02 ? depthSum / depthWeight : -1.0, 0.0, 0.0, 1.0);
         }`,
 };
 
-// Résolution temporelle : historique reprojeté (point à l'altitude moyenne des nuages), limité au voisinage 3 × 3 de
-// l'image courante (neighborhood clamping : pas de traînées quand la vue change), mélangé à 1/10
+// Résolution temporelle : historique reprojeté à la profondeur moyenne des nuages vus dans le pixel (marche ; sans
+// nuage, à l'altitude moyenne des nuages : avant, toujours là, d'où un historique faux de près, rejeté par la limite du
+// voisinage, et le grain du décalage de la marche visible sous un nuage proche), limité au voisinage 3 × 3 de l'image
+// courante (neighborhood clamping : pas de traînées quand la vue change), mélangé à 1/10
 const RESOLVE_SHADER = {
     vertexShader: VERTEX,
     fragmentShader: /* glsl */`
         uniform sampler2D tCurrent;
+        uniform sampler2D tHit;
         uniform sampler2D tHistory;
         uniform mat4 uInverseViewProjection;
         uniform mat4 uPreviousViewProjection;
@@ -267,12 +280,16 @@ const RESOLVE_SHADER = {
         ${SAFE}
         void main() {
             vec4 current = texture2D(tCurrent, vUv);
-            vec4 lo = current, hi = current;
+            vec4 lo = current, hi = current, mean = vec4(0.0);
             for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
                 vec4 s = texture2D(tCurrent, vUv + vec2(float(x), float(y)) * uTexel);
                 lo = min(lo, s);
                 hi = max(hi, s);
+                mean += s;
             }
+            // (moitié moyenne du voisinage : le décalage par pixel de la marche, en damier sur les bords minces, est lissé
+            // dès la première image, avant que l'historique ne s'accumule)
+            current = mix(current, mean / 9.0, 0.5);
             vec4 result = current;
             if (uBlend < 1.0) {
                 vec2 ndc = vUv * 2.0 - 1.0;
@@ -280,6 +297,8 @@ const RESOLVE_SHADER = {
                 vec3 dir = normalize(far.xyz / far.w - uCamera);
                 float t = abs(dir.y) > 1e-3 ? (uMidAltitude - uCamera.y) / dir.y : 4000.0;
                 if (t <= 0.0) t = 4000.0;
+                float hit = texture2D(tHit, vUv).r;
+                if (hit > 0.0) t = hit;
                 vec4 prev = uPreviousViewProjection * vec4(uCamera + dir * min(t, 9000.0), 1.0);
                 vec2 puv = prev.xy / prev.w * 0.5 + 0.5;
                 if (prev.w > 0.0 && puv.x > 0.0 && puv.y > 0.0 && puv.x < 1.0 && puv.y < 1.0) {
@@ -312,7 +331,8 @@ export class VolumetricCloudsPass extends Pass {
         this.enabled = false;
         this.depthTexture = null;
         const options = { type: HalfFloatType, format: RGBAFormat, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter, wrapS: ClampToEdgeWrapping, wrapT: ClampToEdgeWrapping };
-        this.current = new WebGLRenderTarget(1, 1, options);
+        // (deux textures : nuages, profondeur moyenne des nuages vus)
+        this.current = new WebGLRenderTarget(1, 1, { ...options, count: 2 });
         this.targets = [0, 1].map(() => new WebGLRenderTarget(1, 1, options));
         this._index = 0;
         this._historyValid = false;
@@ -338,7 +358,7 @@ export class VolumetricCloudsPass extends Pass {
         this.resolve = new FullScreenQuad(new ShaderMaterial({
             ...RESOLVE_SHADER,
             uniforms: {
-                tCurrent: { value: this.current.texture }, tHistory: { value: null },
+                tCurrent: { value: this.current.textures[0] }, tHit: { value: this.current.textures[1] }, tHistory: { value: null },
                 uInverseViewProjection: { value: new Matrix4() }, uPreviousViewProjection: { value: new Matrix4() },
                 uCamera: { value: new Vector3() }, uTexel: { value: new Vector2(1, 1) }, uMidAltitude: { value: 500 }, uBlend: { value: 1 },
             },

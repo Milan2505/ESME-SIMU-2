@@ -166,3 +166,23 @@ test('pickMetar : LFMA d\'abord, LFML en repli, sinon null', () => {
     assert.equal(pickMetar([{ id: 'LFMN', metar: '211100Z 09005KT CAVOK 17/08 Q1021' }]), null);
     assert.equal(parseMetar(pickMetar([lfml])).station, 'LFML');
 });
+
+// Visibilité météo du jeu (perspective aérienne, visibilité de jeu de CloudField.transmittance) : celle du bulletin
+// quand il la chiffre sous 10 km ; « 10 km ou plus » (9999, CAVOK) ne dit pas jusqu'où : celle de la base si elle est
+// plus grande (jour : 18 km), sinon 10 km
+test('metarToWeather : visibilité du jeu = visibilité du bulletin ; 9999 et CAVOK -> celle de la base, au moins 10 km', () => {
+    const vis = (text, base) => metarToWeather(parseMetar(text), base).weather.visibility;
+    assert.equal(vis('LFML 211100Z 27010KT 5000 BR SCT020 12/10 Q1015', JOUR), 5000);
+    assert.equal(vis('LFML 211100Z 27010KT 1500 BR BKN008 08/07 Q1015', JOUR), 1500);
+    assert.equal(vis('LFML 211100Z 27010KT 5000 BR SCT020 12/10 Q1015', { ...JOUR, visibility: 18000 }), 5000,
+        'visibilité chiffrée : celle du bulletin, même sous une base plus claire');
+    const clear = { ...JOUR, visibility: 18000 };
+    assert.equal(vis('LFML 211100Z 27010KT 9999 FEW040 14/07 Q1020', clear), 18000);
+    assert.equal(vis('LFML 211100Z VRB02KT CAVOK 14/07 Q1020', clear), 18000);
+    // Base sans visibilité, ou moins claire que 10 km : 10 km
+    assert.equal(vis('LFML 211100Z 27010KT 9999 FEW040 14/07 Q1020', JOUR), 10000);
+    assert.equal(vis('LFML 211100Z VRB02KT CAVOK 14/07 Q1020', { ...JOUR, visibility: 6000 }), 10000);
+    // La base n'est jamais modifiée
+    assert.equal(clear.visibility, 18000);
+    assert.equal(JOUR.visibility, undefined);
+});

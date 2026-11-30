@@ -2671,11 +2671,13 @@ function updateCloudMap() {
 // Visibilité de jeu (chantier « rendu réaliste », 29/11/2026) : la même pour tous les joueurs d'une partie, quel que soit
 // leur réglage de qualité. Brume de la météo : sa visibilité à la distance de vue « Lointaine » (6 km, celle des réglages
 // Moyen à Ultra) ; nuages de la partie (graine partagée) et nappe de la météo, dessinés ou non
+// Visibilité météo pour tout, décor et autres avions (étiquettes, combat Wardog) : 18 km par beau temps (4,8 km avant le
+// 30/11/2026), décision du 30/11/2026
 function gameVisibility() {
     return meteoVisibility();
 }
-// Visibilité météo (m) : celle de la météo (METAR compris), sinon celle du brouillard (brouillard, tempête : avant le
-// 30/11/2026, toutes les météos ; × 2 au-dessus de 1 km, la distance de vue « Lointaine »)
+// Visibilité météo (m) : celle de la météo (METAR compris), sinon celle du brouillard (brouillard, tempête ; × 2
+// au-dessus de 1 km, la distance de vue « Lointaine »)
 function meteoVisibility() {
     return weather.visibility ?? (weather.fogFar >= 1000 ? weather.fogFar * 2 : weather.fogFar);
 }

@@ -151,3 +151,35 @@ puce Intel : aucun n'apparaissait seul dans la sonde, mais tous pouvaient faire 
 **Test bloquant** : `tests/e2e/stabilite.spec.js` (dans `check:full`) : par préréglage (Campagne) et par carte (Provence,
 Ville, Mer en Bas, Moyen, Ultra), cible lue toujours la même, caméra fixe 10 s puis vol en ligne droite 10 s ; écart moyen
 entre images sous un seuil, aucune image isolée (A-B-A), aucun saut isolé.
+
+## Nuages volumiques, visibilité et lumière (30/11/2026, branche chantier/nuages)
+
+Diagnostic chiffré (modules purs, sans carte graphique) puis captures `docs/captures/avant-30-11` et `apres-30-11`
+(13 vues, Moyen et Ultra), jugées à l'aveugle : « après » meilleur sur toutes les vues.
+
+- **Nuages** (`CloudField.js`, `CloudMap.js`, `VolumetricClouds.js`) : largeurs de 300 m à 1,5 km (loi de puissance
+  tronquée, exposant 2 : médiane ~490 m, 12 % au-dessus de 1 km) sur un pavage de 11,2 km ; base commune par graine
+  (niveau de condensation, ±25 m) ; épaisseur selon la couverture (`grow` : 0,8 par beau temps à 1,8 en ciel instable) ;
+  mêmes nuages pour tous (graine). Rendu : bruit à l'échelle des nuages (la forme « cubique » venait d'un bruit de
+  900 m sur des nuages de 300 m : forme = empreinte extrudée), empreinte en dôme déformée par le bruit, base plate non
+  érodée, tiers du bas rempli, base assombrie ; de près : pas de 4 m, historique reprojeté à la profondeur moyenne des
+  nuages vus (seconde sortie de la marche) et moitié moyenne 3 × 3 (plus de voile granuleux).
+- **Visibilité** : `weather.visibility` (18 km par beau temps, celle du METAR sinon) pour la perspective aérienne et pour
+  le jeu (autres avions compris : décision du 30/11/2026). Avant : 4,8 km (brouillard × 2), la moitié du contraste perdue
+  à 1 km.
+- **Ciel** : aérosols du ciel physique (`atmosphere.mie` : 10, épaisseur optique 0,05 d'un jour clair ; 1,8 donnait un
+  horizon 6 à 8 fois plus lumineux que le zénith, contre 2,5 à 3 pour le ciel clair CIE).
+- **Exposition** : adaptation partielle, facteur 1,8 × (0,165 / moyenne)^0,2, borné de 1 à 3,6 (moyenne logarithmique
+  mesurée en jeu : 0,16 à 0,17 de jour, 0,033 au coucher, 0,12 en cabine). Pleine compensation : sol du coucher relevé au
+  niveau de midi sous un soleil orangé, voile jaune olive. Ambiance hémisphérique 0,55 -> 0,3, baissée et bleuie au
+  crépuscule (`Graphics.skyLightFactor`).
+- **Brume** : lumière diffusée par la brume selon sa fonction de phase (Henyey-Greenstein g = 0,75, plafonnée) au soleil
+  reçu par la caméra, plus le ciel ; l'air (Rayleigh) et le fondu du bord du décor (dès 55 % de la limite de vue) gardent
+  la couleur de l'horizon. Eau : reflet du ciel calculé dans la direction réfléchie. Ombres des nuages adoucies.
+- **Coût** (secteur, 10 avions distants, c172-campagne-exterieur, 20 s) : RTX Ultra 90,5 -> 91,9 i/s, Intel Moyen
+  62,6 -> 61,9 i/s : dans le bruit de mesure.
+- **Clignotement** : sonde `tools/stabilite.mjs` sur la carte graphique, Ultra et Moyen (RTX et Intel), Campagne et
+  Provence, au sol (sur la piste, à l'arrêt puis en roulage), en vol et en changeant de vue (variante `vues`) : aucune
+  image isolée qui saute (A-B-A) ; un seul saut par changement de vue (la coupure elle-même).
+- Reste : intérieur d'un nuage (trous de ciel à bord net, liseré autour de l'avion : composition à demi-résolution sans
+  tenir compte de la profondeur sur les bords).

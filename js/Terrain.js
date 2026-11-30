@@ -93,7 +93,8 @@ const CLOUD_SHADOW_GLSL = /* glsl */`
         if (uCloudShadow.w < 0.5 || uReliefSun.y <= 0.02 || p.y > uCloudShadow.y) return 1.0;
         vec3 q = p + uReliefSun * (uCloudShadow.y - p.y) / uReliefSun.y;
         vec4 m = texture2D(tCloudShadow, (q.xz + uCloudShadow.x) / (2.0 * uCloudShadow.x));
-        return 1.0 - uCloudShadow.z * smoothstep(0.02, 0.4, m.r * m.a);
+        // (rampe sur toute l'empreinte en dôme : ombre douce, pas d'ellipse à bord net)
+        return 1.0 - uCloudShadow.z * smoothstep(0.1, 0.9, m.r * m.a);
     }
 `;
 // Lumière directe du sol multipliée par l'ombre du relief et des nuages (RE_Direct de three.js redéfini pour ce seul
@@ -171,7 +172,7 @@ class Terrain {
         this._reliefShadow = { texture: { value: reliefTexture }, box: { value: new Vector4(0, 0, 1, 0) }, sun: { value: new Vector3(0, 1, 0) },
             center: new Vector3(), job: null };
         // Ombre des nuages (voir setCloudShadow) : carte des nuages, (rayon du pavage, altitude, force, active)
-        this._cloudShadow = { texture: { value: null }, box: { value: new Vector4(2800, 450, 0.75, 0) } };
+        this._cloudShadow = { texture: { value: null }, box: { value: new Vector4(2800, 450, 0.6, 0) } };
         this.cloudShadowEnabled = true;
         this.mesh = new Group();
         this.mesh.name = 'terrain';
@@ -739,6 +740,13 @@ class Terrain {
                     float fresnel = 0.03 + 0.97 * pow(1.0 - clamp(dot(waterNormal, waterView), 0.0, 1.0), 5.0);
                     #ifdef USE_FOG
                         vec3 waterSky = fogColor;
+                        // (atmosphère physique : ciel calculé dans la direction réfléchie ; la couleur fixe du brouillard,
+                        // plus claire que l'horizon une fois exposée, donnait une mer pâle, plus claire que le ciel)
+                        if (uAtmoMode > 0.5) {
+                            vec3 waterRefl = reflect(-waterView, waterNormal);
+                            waterRefl.y = max(waterRefl.y, 0.0105);
+                            waterSky = mix(texture2D(uAtmoSky, atmoSkyUV(normalize(waterRefl), uAtmoSun)).rgb * uAtmoHaze.w, fogColor, uAtmoHaze.z);
+                        }
                     #else
                         vec3 waterSky = vec3(0.62, 0.72, 0.8);
                     #endif
