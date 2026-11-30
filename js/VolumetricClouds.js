@@ -127,12 +127,14 @@ const MARCH_SHADER = {
             // Vide (la plupart des pas) : une seule lecture de la carte, avant tout bruit (la déformation ne fait que
             // rentrer le contour : l'empreinte de la carte est déjà agrandie de COVER_SCALE)
             if (texture2D(tMap, (p.xz + uMap.x) / (2.0 * uMap.x)).r <= 0.004) return 0.0;
-            // Empreinte déformée par un bruit horizontal (±90 m) : contours irréguliers, pas des ellipses ; le même bruit
-            // donne la hauteur des tourelles (deux lectures en tout, à plat : peu coûteuses le long des rayons)
-            vec3 flat2 = vec3(p.x, 0.0, p.z);
+            // Empreinte déformée par un bruit (±90 m) : contours irréguliers, pas des ellipses. Bruit lu aussi selon
+            // l'altitude (à 0,8 : avant le 30/11/2026, à plat, le contour était le même à toutes les hauteurs : flancs
+            // extrudés, vus de dessus en stries verticales, surtout pour les nuages épais du ciel très nuageux). Hauteur
+            // des tourelles : bruit à plat (une par colonne)
+            vec3 flat2 = vec3(p.x, 0.0, p.z), slanted = vec3(p.x, p.y * 0.8, p.z);
             float turret = texture(tNoise, ROT2 * flat2 / 380.0 + 0.4).r;
             // (centré sur la médiane du bruit étiré, ~0,4 : pas de décalage d'ensemble avec le nuage du jeu)
-            vec2 warp = vec2(turret, texture(tNoise, ROT1 * flat2 / 700.0 + 0.53).r) - 0.4;
+            vec2 warp = vec2(texture(tNoise, ROT2 * slanted / 380.0 + 0.4).r, texture(tNoise, ROT1 * slanted / 700.0 + 0.53).r) - 0.4;
             vec4 m = texture2D(tMap, (p.xz + warp * 120.0 + uMap.x) / (2.0 * uMap.x));
             if (m.r <= 0.004) return 0.0;
             float base = ${ALT_MIN.toFixed(1)} + m.g * ${ALT_RANGE.toFixed(1)};
@@ -191,7 +193,12 @@ const MARCH_SHADER = {
             float T = 1.0, hit = -1.0, depthSum = 0.0, depthWeight = 0.0;
             if (t1 > t0) {
                 // Décalage de départ par pixel (bruit de gradient entrelacé, tourné à chaque image par le nombre d'or)
-                float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+                // (hachage entier sans motif ; avant le 30/11/2026, bruit de gradient entrelacé (IGN) : ses lignes presque
+                // horizontales et ses alvéoles restaient visibles, en bandes et en nid d'abeille, dans les nuages épais)
+                uvec2 q = uvec2(gl_FragCoord.xy);
+                uint h = q.x * 1664525u + q.y * 1013904223u;
+                h ^= h >> 16; h *= 0x7feb352du; h ^= h >> 15; h *= 0x846ca68bu; h ^= h >> 16;
+                float ign = float(h) * (1.0 / 4294967296.0);
                 float jitter = fract(ign + uFrame * 0.61803399);
                 float bigStep = clamp((t1 - t0) / 48.0, 25.0, 140.0);
                 float t = t0 + bigStep * jitter;
@@ -321,10 +328,15 @@ const COMPOSITE_SHADER = {
     vertexShader: VERTEX,
     fragmentShader: /* glsl */`
         uniform sampler2D tClouds;
+        uniform vec2 uTexel;
         varying vec2 vUv;
         ${SAFE}
         void main() {
-            vec4 c = texture2D(tClouds, vUv);
+            // (image des nuages à demi-résolution : agrandie par un filtre en tente, quatre lectures bilinéaires décalées
+            // d'un demi-texel ; lue telle quelle, ses bords restaient en escalier, deux pixels par marche ou plus)
+            vec2 o = uTexel * 0.75;
+            vec4 c = 0.25 * (texture2D(tClouds, vUv + vec2(-o.x, -o.y)) + texture2D(tClouds, vUv + vec2(o.x, -o.y))
+                + texture2D(tClouds, vUv + vec2(-o.x, o.y)) + texture2D(tClouds, vUv + vec2(o.x, o.y)));
             if (badFloat(c.r) || badFloat(c.g) || badFloat(c.b) || badFloat(c.a)) c = vec4(0.0, 0.0, 0.0, 1.0);
             gl_FragColor = vec4(clamp(c.rgb, 0.0, 64.0), clamp(c.a, 0.0, 1.0));
         }`,
@@ -373,7 +385,7 @@ export class VolumetricCloudsPass extends Pass {
         }));
         this.composite = new FullScreenQuad(new ShaderMaterial({
             ...COMPOSITE_SHADER,
-            uniforms: { tClouds: { value: null } },
+            uniforms: { tClouds: { value: null }, uTexel: { value: new Vector2(1, 1) } },
             depthTest: false, depthWrite: false, transparent: true,
             blending: CustomBlending, blendSrc: OneFactor, blendDst: SrcAlphaFactor,
             blendSrcAlpha: OneFactor, blendDstAlpha: SrcAlphaFactor,
@@ -425,6 +437,7 @@ export class VolumetricCloudsPass extends Pass {
         const w = Math.max(1, Math.ceil(width / 2)), h = Math.max(1, Math.ceil(height / 2));
         for (const t of [this.current, ...this.targets]) t.setSize(w, h);
         this.resolve.material.uniforms.uTexel.value.set(1 / w, 1 / h);
+        this.composite.material.uniforms.uTexel.value.set(1 / w, 1 / h);
         this._historyValid = false;
     }
 
