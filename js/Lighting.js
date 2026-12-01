@@ -303,6 +303,38 @@ const AO_SHADER = {
         }`,
 };
 
+// Application de l'occlusion ambiante à une couleur (passe finale ; avec le lissage temporel, passe TAA : appliquée
+// avant le mélange avec l'historique, sinon calculée sur l'image décalée et posée sur l'image lissée, elle scintillait)
+// Demi-résolution : 5 lectures pondérées par l'écart de profondeur (bords nets). Uniformes : tAO, uAO (force), uAOTexel,
+// tCloudsT / uCloudsT (nuages volumiques de l'image : seulement sur ce qu'ils laissent voir)
+export const AO_APPLY_GLSL = /* glsl */`
+    uniform sampler2D tAO;
+    uniform float uAO;
+    uniform vec2 uAOTexel;
+    uniform sampler2D tCloudsT;
+    uniform float uCloudsT;
+    float aoFactor(vec3 color, vec2 uv) {
+        vec2 c = texture2D( tAO, uv ).rg;
+        float sum = c.r, weight = 1.0;
+        vec2 offsets[4];
+        offsets[0] = vec2(uAOTexel.x, 0.0); offsets[1] = vec2(-uAOTexel.x, 0.0);
+        offsets[2] = vec2(0.0, uAOTexel.y); offsets[3] = vec2(0.0, -uAOTexel.y);
+        for (int i = 0; i < 4; i++) {
+            vec2 s = texture2D( tAO, uv + offsets[i] * 1.5 ).rg;
+            // (écart relatif de distance : 5 % -> poids moitié)
+            float w = 1.0 / (1.0 + abs(s.g - c.g) / max(c.g, 0.002) * 20.0);
+            sum += s.r * w;
+            weight += w;
+        }
+        float ao = sum / weight;
+        // (pixels très lumineux, au soleil : moins d'occlusion, elle n'assombrit que la lumière ambiante)
+        float bright = smoothstep(0.35, 1.2, dot(color, vec3(0.2126, 0.7152, 0.0722)));
+        // (seulement sur ce que les nuages volumiques laissent voir : l'occlusion du décor caché derrière un
+        // nuage ne doit pas assombrir le nuage ; avant le 30/11/2026, arêtes et creux y dessinaient des taches)
+        float seen = uCloudsT > 0.0 ? clamp(texture2D( tCloudsT, uv ).a, 0.0, 1.0) : 1.0;
+        return mix(1.0, ao, uAO * (1.0 - 0.6 * bright) * seen);
+    }`;
+
 export class AOPass extends Pass {
     // halfFloat : cible en demi-flottants (distance du flou assez fine), sinon 8 bits
     constructor(camera, { halfFloat = false } = {}) {
