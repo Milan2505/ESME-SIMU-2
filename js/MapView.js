@@ -198,7 +198,7 @@ class MapView {
             // alignée sur les axes, d'énormes rectangles
             if (shape.corners) {
                 ctx.beginPath();
-                shape.corners.forEach(([x, z], i) => (i ? ctx.lineTo(toX(x), toY(z)) : ctx.moveTo(toX(x), toY(z))));
+                shape.corners.forEach(({ x, z }, i) => (i ? ctx.lineTo(toX(x), toY(z)) : ctx.moveTo(toX(x), toY(z))));   // (coins : { x, z })
                 ctx.closePath();
                 ctx.fill();
                 continue;
