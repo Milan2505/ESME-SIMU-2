@@ -2,7 +2,7 @@
 // mentions, critères démontrés par le moniteur, progression enregistrée (stockage simulé, écriture coupée en mode test)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { grade, within, loadProgress, saveProgress, recordAttempt, PROGRESS_KEY, PENALTY } from '../js/LessonGrade.js';
+import { grade, within, loadProgress, saveProgress, recordAttempt, recordMeasure, PROGRESS_KEY, PENALTY } from '../js/LessonGrade.js';
 
 const CRITERIA = [
     { key: 'bank', label: { fr: 'Inclinaison', en: 'Bank' }, limit: 5, compare: 'abs', unit: '°', source: 'FAA-S-ACS-6C, PA.V.A.S3, p. 36' },
@@ -105,4 +105,35 @@ test('progression : essais, meilleure note, dernière, réussite gardée ; écri
     assert.deepEqual(loadProgress(null), {});
     const fresh = recordAttempt({}, 'vor', { score: 55 }, date);
     assert.equal(fresh.vor.attempts, 1);
+});
+
+// Audit du 30/11/2026, bug 11 : après un seul Montrer, le critère restait « démontré » et les fautes suivantes de l'élève
+// ne comptaient plus (hauteur minimale éliminatoire comprise)
+test('mesures : un Montrer ne masque jamais une faute de l\'élève', () => {
+    const criteria = [{ key: 'minAgl', label: 'Hauteur', limit: 1500, compare: 'min', unit: 'ft', eliminatory: true, source: 'FAA-S-ACS-6C' }];
+    let r = recordMeasure(undefined, 3000, { compare: 'min', shown: true });   // moniteur aux commandes
+    assert.equal(r.demonstrated, true);
+    let g = grade({ criteria, results: { minAgl: r } });
+    assert.equal(g.details[0].demonstrated, true, 'seulement montré : non compté');
+    r = recordMeasure(r, 2800, { compare: 'min' });   // l'élève reprend les commandes
+    r = recordMeasure(r, 1200, { compare: 'min' });   // et descend sous 1 500 ft
+    r = recordMeasure(r, 900, { compare: 'min', shown: true });   // nouveau Montrer : ne compte pas pour l'élève
+    assert.equal(r.demonstrated, false);
+    assert.equal(r.value, 1200, 'pire valeur de l\'élève');
+    assert.equal(r.merged, 900, 'pire valeur des deux (conditions des étapes)');
+    g = grade({ criteria, results: { minAgl: r } });
+    assert.equal(g.details[0].ok, false);
+    assert.equal(g.passed, false);
+});
+
+// Audit du 30/11/2026, bug 53 : leçon entièrement montrée (Passer) -> 100/100 enregistré comme meilleure note
+test('leçon entièrement montrée : note 0, pas de meilleure note', () => {
+    const results = Object.fromEntries(CRITERIA.map((c) => [c.key, { value: 1, demonstrated: true }]));
+    const g = grade({ criteria: CRITERIA, results });
+    assert.equal(g.counted, 0);
+    assert.equal(g.score, 0);
+    assert.equal(g.passed, false);
+    const progress = recordAttempt({ virages45: { attempts: 1, best: 70, passed: false } }, 'virages45', g, new Date(0));
+    assert.equal(progress.virages45.best, 70);
+    assert.equal(progress.virages45.attempts, 2);
 });

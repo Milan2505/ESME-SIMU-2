@@ -19,7 +19,7 @@ import { PANEL_LAYOUT, panelPoint, panelLength } from './Panel172.js';
 import { isTablet } from './Device.js';
 import { lessonById } from './lessons/index.js';
 import { InstructorPilot } from './InstructorPilot.js';
-import { grade as gradeLesson, saveProgress } from './LessonGrade.js';
+import { grade as gradeLesson, saveProgress, recordMeasure } from './LessonGrade.js';
 import { markOverlay } from './Overlay.js';   // (dessinés après les nuages volumiques)
 
 // Mode Initiation : un moniteur accompagne l'élève de l'avion éteint au parking jusqu'à l'arrêt moteur après un tour de
@@ -1062,21 +1062,16 @@ class Initiation {
             // Pendant une démonstration du moniteur (Montrer, Passer), le critère est noté « démontré »
             measure: (key, value) => {
                 if (value === null || value === undefined || (typeof value === 'number' && !Number.isFinite(value))) return;
-                const compare = criterion(key)?.compare ?? 'max';
-                const before = this.results[key];
-                const shown = Boolean(this._demo?.shown);
-                let next = value;
-                if (before) {
-                    const b = before.value;
-                    if (compare === 'min') next = Math.min(b, value);
-                    else if (compare === 'abs') next = Math.abs(value) > Math.abs(b) ? value : b;
-                    else if (compare === 'bool') next = Boolean(b) && Boolean(value);
-                    else next = Math.max(b, value);
-                }
-                this.results[key] = { value: next, demonstrated: Boolean(before?.demonstrated) || shown };
+                // (pire valeur de l'élève et du moniteur gardées à part : LessonGrade.recordMeasure)
+                this.results[key] = recordMeasure(this.results[key], value,
+                    { compare: criterion(key)?.compare ?? 'max', shown: Boolean(this._demo?.shown) });
             },
-            set: (key, value) => { this.results[key] = { value, demonstrated: Boolean(this._demo?.shown) }; },
-            get: (key) => this.results[key]?.value,
+            set: (key, value) => {
+                const shown = Boolean(this._demo?.shown), before = this.results[key];
+                const student = shown ? before?.student ?? null : value, demo = shown ? value : before?.shown ?? null;
+                this.results[key] = { value: student ?? demo, demonstrated: student === null, student, shown: demo, merged: value };
+            },
+            get: (key) => this.results[key]?.merged ?? this.results[key]?.value,
             mark: (name) => { this._marks[name] = this._time; },
             since: (name) => (this._marks[name] === undefined ? Infinity : this._time - this._marks[name]),
             // Degrés tournés depuis track(nom) (+ = à droite), comptés à chaque image

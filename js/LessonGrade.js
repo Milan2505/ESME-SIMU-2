@@ -52,6 +52,24 @@ export function within(compare, value, limit) {
     }
 }
 
+// Mesure de la leçon (Initiation.js, tools.measure) : garde la pire valeur, séparément pour l'élève et pour le moniteur
+// (démonstration : Montrer, Passer). La note porte sur les mesures de l'élève ; le critère n'est « démontré » que sans
+// aucune mesure de l'élève. Avant le 01/12/2026, un seul Montrer marquait le critère « démontré » jusqu'à la fin : les
+// fautes suivantes de l'élève ne comptaient plus (règle éliminatoire comprise). merged : les deux (étapes, tools.get).
+// entry : valeur précédente de results[key] (ou undefined) ; rend la nouvelle
+export function worst(compare, before, value) {
+    if (before === null || before === undefined) return value;
+    if (compare === 'min') return Math.min(before, value);
+    if (compare === 'abs') return Math.abs(value) > Math.abs(before) ? value : before;
+    if (compare === 'bool') return Boolean(before) && Boolean(value);
+    return Math.max(before, value);
+}
+export function recordMeasure(entry, value, { compare = 'max', shown = false } = {}) {
+    const student = shown ? entry?.student ?? null : worst(compare, entry?.student, value);
+    const demo = shown ? worst(compare, entry?.shown, value) : entry?.shown ?? null;
+    return { value: student ?? demo, demonstrated: student === null, student, shown: demo, merged: worst(compare, entry?.merged, value) };
+}
+
 export function grade({ criteria = [], results = {}, deviations = [], lang = 'fr' } = {}) {
     const details = criteria.map((c) => {
         const { value, demonstrated } = reading(results[c.key]);
@@ -68,13 +86,15 @@ export function grade({ criteria = [], results = {}, deviations = [], lang = 'fr
     const kept = counted.reduce((s, d) => s + (d.ok ? d.weight : 0), 0);
     const penalties = deviations.map((d) => ({ kind: d.kind, severity: d.severity, message: d.message, t: d.t, points: PENALTY[d.severity] ?? 0 }))
         .filter((p) => p.points > 0);
-    const base = total > 0 ? 100 * kept / total : 100;
+    // (aucun critère compté, leçon entièrement montrée par le moniteur : 0, et pas une meilleure note ; avant le
+    // 01/12/2026, 100/100 enregistré comme meilleure note)
+    const base = total > 0 ? 100 * kept / total : 0;
     const score = Math.round(Math.max(0, Math.min(100, base - penalties.reduce((s, p) => s + p.points, 0))));
     const crashed = deviations.some((d) => d.kind === 'crash');
     const severe = deviations.some((d) => d.severity === 'severe');
     const passed = counted.length > 0 && counted.every((d) => d.ok) && !severe && !crashed;
     const key = passed ? (score >= 90 ? 'excellent' : 'passed') : score >= 50 && !crashed ? 'review' : 'failed';
-    return { score, passed, mentionKey: key, mention: MENTIONS[key][lang] ?? MENTIONS[key].fr, details, penalties, demonstrated: details.length - counted.length };
+    return { score, passed, mentionKey: key, mention: MENTIONS[key][lang] ?? MENTIONS[key].fr, details, penalties, demonstrated: details.length - counted.length, counted: counted.length };
 }
 
 // --- Progression -------------------------------------------------------------------------------------------------
@@ -99,7 +119,7 @@ export function recordAttempt(progress, id, result, date = new Date()) {
     const before = progress?.[id] ?? {};
     const entry = {
         attempts: (before.attempts ?? 0) + 1,
-        best: Math.max(before.best ?? 0, result.score ?? 0),
+        best: result.counted === 0 ? before.best ?? 0 : Math.max(before.best ?? 0, result.score ?? 0),
         last: result.score ?? 0,
         mention: result.mentionKey ?? null,
         passed: Boolean(before.passed) || Boolean(result.passed),
