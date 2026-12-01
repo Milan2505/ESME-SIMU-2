@@ -93,6 +93,24 @@ test('départ en vol : 25 m/s, rotor lancé, collectif de croisière ; moteur co
     assert.equal(model.crashed, false);
 });
 
+// Audit du 30/11/2026 : la route tenue par l'aide au pilotage (_track) survivait au redémarrage ; après la touche R ou
+// un crash, l'hélico virait seul de plus de 150° vers la route du vol précédent
+test('redémarrage en vol : la route tenue est la nouvelle, pas celle du vol précédent', () => {
+    const f = makeHeli(), { model, object } = f;
+    const route = () => Math.atan2(-model.velocity.x, -model.velocity.z) * 180 / Math.PI;
+    object.position.set(0, 300, 0);
+    object.quaternion.setFromAxisAngle({ x: 0, y: 1, z: 0 }, -72 * Math.PI / 180);
+    model.restart(false);
+    run(f, 20);
+    assert.ok(Math.abs(route() + 72) < 5, `premier vol : route ${route().toFixed(1)}°`);
+    object.position.set(0, 300, 0);
+    object.quaternion.setFromAxisAngle({ x: 0, y: 1, z: 0 }, 90 * Math.PI / 180);
+    model.restart(false);
+    run(f, 40);
+    assert.equal(model.crashed, false);
+    assert.ok(Math.abs(route() - 90) < 5, `après le redémarrage : route ${route().toFixed(1)}° (attendu 90°)`);
+});
+
 test('interface commune avec FlightModel : volets et train sans objet, collision = crash', () => {
     const { model } = makeHeli();
     assert.equal(model.setGear(false), false);

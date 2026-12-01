@@ -167,6 +167,10 @@ class HeliModel extends FlightModel {
 		this.disc.set( 0, 1, 0 ).applyQuaternion( this.object.quaternion );
 		this._trimPitch = this._trimRoll = this._trimYaw = 0;
 		this._heading = this._currentHeading();
+		// Route et hauteur tenues par l'aide au pilotage reprises au premier pas (avant le 01/12/2026, la route du vol
+		// précédent restait : virage de plus de 150° tout seul après la touche R ou un crash)
+		this._track = undefined;
+		this._hold = 0;
 		this.vortexRing = 0;
 		this.lowG = 0;
 		this.stalled = false;
