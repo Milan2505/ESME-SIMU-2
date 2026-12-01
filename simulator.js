@@ -131,7 +131,7 @@ import { buildF15Stores } from './js/F15Stores.js';
 import { HeliModel } from './js/HeliModel.js';
 import { RigidBodyModel } from './js/RigidBodyModel.js';
 import { timeScale as gameTimeScale } from './js/TimeScale.js';
-import { R44Systems } from './js/R44Systems.js';
+import { R44Systems, R44_RATIO } from './js/R44Systems.js';
 import { R44Sound } from './js/R44Sound.js';
 import { R44Cockpit, cloneR44, paintR44, R44_LIVERIES, R44_DEFAULT_LIVERY, isR44Livery, R44_LIGHT_LAYOUT, R44_SKID_HEIGHT } from './js/R44Model.js';
 
@@ -602,6 +602,8 @@ const recorder = new FlightRecorder();
 const flightStore = new FlightStore(TEST_MODE ? null : undefined);
 let flightClock = 0;          // s de temps de jeu depuis le début du vol enregistré
 let replay = null;            // rejeu en cours : { player (Replay), camera, from, flight, id }
+const replayRegime = { rpm: 0, rotor: 0, throttle: 0 };   // régime rejoué (F-15 : N2 % ; R44 : % rotor), pour le son
+const replayEngines = [{ n2: 0, ab: 0 }, { n2: 0, ab: 0 }];
 const radioSync = { freq: null, code: null };
 let gloveboxOpen = false;
 // Décor instancié, par type d'objet : { meshes, total, obstacles } (voir buildWorld)
@@ -4902,7 +4904,10 @@ var initiation = new Initiation({
     },
     // Leçon pilote automatique : en vol à 3 000 ft au-dessus d'ESME, cap de la piste en service, croisière ~100 kt, moteur
     // en marche, avionique et KAP 140 sous tension (le test au démarrage se fait en vol)
+    // (modèle réaliste imposé comme aux leçons du registre : le KAP 140 n'est alimenté qu'avec lui ; avant le 01/12/2026,
+    // avec le réglage « simplifié », la leçon restait bloquée à « Le KAP 140 sous tension »)
     startAirborne: () => {
+        lessonRealistic = true;
         multiplayer.leave();
         newWind(TEST_MODE ? 1 : Math.floor(Math.random() * 2 ** 32));
         atc.clearLog();
@@ -4929,6 +4934,7 @@ var initiation = new Initiation({
         setMenuBar(true);
     },
     // Leçons du registre (lot 6, js/lessons/index.js) : départ, fin, panne moteur, radionavigation, écarts, élève aux commandes
+    endAirborne: () => { lessonRealistic = false; },   // (modèle du réglage au prochain départ)
     startLesson: (setup) => startLessonSetup(setup),
     endLesson: () => endLessonSetup(),
     setEngineFailure: (on) => { lessonEngineFailed = Boolean(on); },
@@ -8169,6 +8175,9 @@ function drawFrame(time) {
     const jet = aircraftType === 'f15', heli = aircraftType === 'r44', cessna = aircraftType === 'c172';
     if (jet && !replay) updateJet(delta);
     if (heli && !replay) updateHeli(delta);
+    // R44 hors de son vol (autre appareil, rejeu) : son coupé ou celui du vol rejoué (avant le 01/12/2026, ses boucles
+    // gardaient leur dernier volume : moteur et rotor du R44 entendus pendant tout un rejeu, et après)
+    else replayHeliSound(heli);
     // Au départ (choix du spawn, touche R), le moteur qui tourne déjà monte en ~1 s au lieu d'arriver d'un coup :
     // ses graves, relevés, faisaient un "boum" comme un coup de tonnerre
     spawnFade = choosingSpawn ? 0 : Math.min(1, spawnFade + delta / 1.2);
@@ -8178,7 +8187,7 @@ function drawFrame(time) {
     engineSound.update(cessna ? systems.rpm : 0, cessna ? engineVolume : 0, { running: cessna && systems.running, cranking: cessna && systems.cranking, roughness: cessna ? systems.roughness : 0 });
     jetSound.setCabin(!chaseView);
     jetSound.update({
-        engines: jetSystems.engines, jfs: jet && jetSystems.jfsRunning, jfsLevel: jetSystems.jfs, speed: controls.getSpeed(),
+        engines: jet && replay ? replayJetEngines() : jetSystems.engines, jfs: jet && jetSystems.jfsRunning, jfsLevel: jetSystems.jfs, speed: controls.getSpeed(),
         aoaWarning: jet && controls.isNearStall() && !choosingSpawn,
         gearMoving: jet && controls.model.gearPosition > 0 && controls.model.gearPosition < 1,
     }, jet ? (controls.isCrashed() || choosingSpawn ? 0 : (chaseView ? 0.6 : 0.4) * spawnFade * spawnFade) : 0);   // (avant 1 / 0,7 : couvrait les alarmes)
@@ -8496,6 +8505,26 @@ function applySample(s) {
         systems.rpm = s.rpm ?? 0;
         systems.running = (s.rpm ?? 0) > 300;
     }
+    // F-15 (N2 %) et R44 (% rotor) : régime rejoué pour leur son (voir replaySound)
+    replayRegime.rpm = s.rpm ?? 0;
+    replayRegime.rotor = s.rotor ?? s.rpm ?? 0;
+    replayRegime.throttle = s.throttle ?? 0;
+}
+
+// Son de l'appareil rejoué (F-15, R44) : d'après le régime enregistré ; avant, celui des systèmes au lancement du rejeu
+function replayJetEngines() {
+    const ab = replayRegime.rpm > 97 ? Math.max(0, (replayRegime.throttle - JET_MIL) / (1 - JET_MIL)) : 0;
+    for (const e of replayEngines) Object.assign(e, { n2: replayRegime.rpm, ab });
+    return replayEngines;
+}
+function replayHeliSound(heli) {
+    const playing = heli && replay && !controls.isCrashed();
+    const rotorRpm = playing ? replayRegime.rotor / 100 * heliModel.aircraft.rotorRpm : 0;
+    r44Sound.setCabin(!chaseView);
+    r44Sound.update({
+        engineRpm: rotorRpm * R44_RATIO, running: rotorRpm > 0.6 * heliModel.aircraft.rotorRpm, cranking: false, rotorRpm,
+        load: playing ? 0.6 : 0, slap: 0, speed: playing ? controls.model.airspeed : 0, horn: false,
+    }, playing && !inMenu ? (chaseView ? 1 : 0.7) : 0);
 }
 
 function replayFrame(delta) {

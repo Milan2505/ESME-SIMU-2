@@ -14,6 +14,9 @@ test('leçon pilote automatique : KAP 140 engagé, cap et altitude, montée, dé
     await page.route('**/*', (route) => (new URL(route.request().url()).hostname === 'localhost' ? route.continue() : route.abort()));
     await page.goto('/?test=1&carte=campagne');
     await waitStarted(page);
+    // Réglage « Modèle de vol (Cessna) : simplifié » : la leçon impose quand même le modèle réaliste (le KAP 140 n'est
+    // alimenté qu'avec lui ; audit du 30/11/2026, bug 12 : leçon bloquée à « Le KAP 140 sous tension »)
+    await page.evaluate(() => window.__sim.settings.set('flightModel', 'simplifie'));
     await page.click('#mp-initiation');
     await page.click('#initiation-dialog [data-niveau="ap"]');
     // (chargement de la carte : pas de temps simulé, délai de chargement)
@@ -73,6 +76,9 @@ test('leçon pilote automatique : KAP 140 engagé, cap et altitude, montée, dé
     expect(result.state.autopilot.engaged, 'pilote automatique coupé à la fin').toBe(false);
     expect(result.state.loopErrors).toBe(0);
     expect(errors, 'erreurs console').toEqual([]);
+    // Leçon quittée : modèle du réglage rendu au départ suivant
+    await page.evaluate(() => window.__sim.initiation.stop());
+    expect(await page.evaluate(() => window.__sim.settings.values.flightModel)).toBe('simplifie');
     const endShot = testInfo.outputPath('lecon-pa-fin.png');
     await page.screenshot({ path: endShot });
     await testInfo.attach('lecon-pa-fin', { path: endShot, contentType: 'image/png' });

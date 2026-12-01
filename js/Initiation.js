@@ -327,6 +327,7 @@ class Initiation {
         this._demo = null;                     // le moniteur a les commandes : { index, auto, shown }
         this.results = {};
         this.grade = null;
+        this._crashed = false;
         this.highlighter = new Highlighter(this.cockpit);
         this.guide = new GroundGuide(this.scene, this.groundHeight);
         this.path = new FlightPath(this.scene, this.groundHeight);
@@ -393,7 +394,7 @@ class Initiation {
         if (this.def) {
             this.setEngineFailure?.(false);
             this.endLesson?.();   // modèle de vol, chargement et vent d'avant la leçon rendus
-        }
+        } else if (this.lesson === 'ap') this.endAirborne?.();
         this.voices.stopInstructor();
         this.voices.student = false;   // hors leçon : voix de pilote habituelle
         this.atc.pilotLabel = null;     // hors leçon : c'est le joueur qui parle (« VOUS »)
@@ -735,6 +736,30 @@ class Initiation {
         this.guide.update(this.aircraft.position, this._time);
         const step = this.step;
         if (!step) return;
+        // Tour de piste et leçon pilote automatique : un accident arrête l'étape en cours, et la leçon reprend du début
+        // une fois l'avion remis au départ (avant le 01/12/2026, elle restait sur son étape de vol, avion au parking :
+        // bloquée, ou « Posé ! freinez » au parking). (Leçons du registre : bilan tout de suite, plus bas)
+        if (!this.def) {
+            if (this.controls.isCrashed()) {
+                if (!this._crashed) {
+                    this._crashed = true;
+                    this._demo = null;
+                    this.voices.stopInstructor();
+                    this.highlighter.set([]);
+                    this.guide.clear();
+                    this.path.clear();
+                    this._setHtml([]);
+                    this._say(this._t('Accident. On reprend la leçon depuis le début.', 'Crash. We will start the lesson again from the beginning.'));
+                }
+                return;
+            }
+            if (this._crashed) {
+                const radioLang = this._radioLang;   // (langue de la radio d'avant la leçon, rendue à la fin)
+                this.start(this.lesson === 'ap' ? 'ap' : this.level, this.cameraGuide, this.lang);
+                this._radioLang = radioLang;
+                return;
+            }
+        }
         // Leçon du registre qui vient d'être placée : rien (consigne, enter, mesures, démonstration) pendant la première
         // seconde et les trois premières images. Les instruments (cap, vitesse, hauteur) sont calculés au pas de physique
         // (PlaneControls, 1/120 s) : avant le premier pas, ils datent d'avant la mise en place (cap d'avant, vitesse nulle)
