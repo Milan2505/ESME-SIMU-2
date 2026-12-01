@@ -31,6 +31,7 @@ const LOBBY_STALE = 7000;       // partie retirée de la liste sans annonce depu
 const MIN_INTERVAL = 150;       // au plus ~7 messages par seconde (ms)
 const HEARTBEAT = 1000;         // état renvoyé au moins chaque seconde, même onglet en arrière-plan (ms)
 const HELLO_REPEAT = 1500;      // en rejoignant, "bonjour" répété tant que personne n'a répondu (ms)
+const CONNECT_TIMEOUT = 15000;  // sans aucun relais connecté, multijoueur injoignable (ms ; mqtt : 6 s par essai)
 const JOIN_TIMEOUT = 15000;     // sans réponse d'aucun joueur, la partie n'existe pas (ms) ; avant 8 s : un créateur sur son
                                 // écran de chargement (page occupée plusieurs secondes) ne répondait pas à temps
 const STALE = 8000;             // un joueur silencieux depuis 8 s est retiré (ms)
@@ -471,6 +472,9 @@ class Multiplayer extends EventTarget {
         } catch {
             return;
         }
+        // (relais publics : null, un nombre ou un tableau faisaient lever une erreur qui remontait dans mqtt ; le relais ne
+        // traitait plus aucun paquet jusqu'à la reconnexion, plus de positions ni de salon : audit du 30/11/2026)
+        if (!data || typeof data !== 'object' || Array.isArray(data)) return;
         this._kind = 'salon';
         // Chaque annonce arrive par chaque relais : une copie en retard (relais plus lent) ne doit pas remettre dans la
         // liste une partie qui vient d'être retirée
@@ -513,11 +517,20 @@ class Multiplayer extends EventTarget {
         if (this._clients.some((client) => client.connected)) return Promise.resolve();
         this._connecting ??= new Promise((resolve, reject) => {
             let failures = 0;
+            // (aucun relais en CONNECT_TIMEOUT : échec, relais abandonnés ; l'appelant affiche « injoignable »)
+            const giveUp = setTimeout(() => {
+                if (this._clients.some((client) => client.connected)) return;
+                for (const client of this._clients) client.end(true);
+                this._clients = [];
+                this._connecting = null;
+                reject(new Error('Aucun relais joignable'));
+            }, CONNECT_TIMEOUT);
             for (const url of BROKERS) {
                 const client = mqtt.connect(url, { connectTimeout: 6000, reconnectPeriod: 3000, clean: true });
                 let everConnected = false;
                 client.on('connect', () => {
                     everConnected = true;
+                    clearTimeout(giveUp);
                     // (Re)connexion : abonnement à la partie en cours
                     if (this.code) client.subscribe(this._topic(this.code), { qos: 0 });
                     if (this._watchingLobby) client.subscribe(`${LOBBY_PREFIX}/+`, { qos: 0 });
@@ -530,6 +543,7 @@ class Multiplayer extends EventTarget {
                     client.end(true);
                     this._clients = this._clients.filter((c) => c !== client);
                     if (++failures === BROKERS.length) {
+                        clearTimeout(giveUp);
                         this._connecting = null;
                         reject(new Error('Aucun relais joignable'));
                     }
@@ -588,7 +602,11 @@ class Multiplayer extends EventTarget {
     _onMessage(topic, payload) {
         const start = performance.now();
         this._kind = null;
-        this._handleMessage(topic, payload);
+        try {
+            this._handleMessage(topic, payload);
+        } catch (error) {
+            console.warn('Multijoueur : message ignoré', error);   // (sinon mqtt cesse de lire ce relais)
+        }
         const kind = this._kind;
         const ms = performance.now() - start;
         if (ms >= SLOW_MESSAGE) {
@@ -607,6 +625,9 @@ class Multiplayer extends EventTarget {
         } catch {
             return;
         }
+        // (relais publics : null, un nombre ou un tableau faisaient lever une erreur qui remontait dans mqtt ; le relais ne
+        // traitait plus aucun paquet jusqu'à la reconnexion, plus de positions ni de salon : audit du 30/11/2026)
+        if (!data || typeof data !== 'object' || Array.isArray(data)) return;
         this._kind = MESSAGE_KINDS.find((k) => k in data) ?? 'état';
         const now = performance.now();
 

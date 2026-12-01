@@ -176,9 +176,14 @@ class RadioVoices extends EventTarget {
                 let cancelled = false;
                 return {
                     play: async () => {
+                        // (stop() coupe aussi la suite du message : avant, seul le morceau en cours s'arrêtait, et les
+                        // phrases suivantes de l'ATIS ou d'un long appel du pilote étaient dites après R ou la voix
+                        // coupée, par-dessus les nouveaux messages ; le moniteur a son propre arrêt)
+                        const generation = this._stopGeneration ?? 0;
+                        const stopped = () => cancelled || (role !== 'instructor' && (this._stopGeneration ?? 0) !== generation);
                         for (const audio of audios) {
                             const data = await audio.catch(() => null);   // morceau perdu : on passe au suivant, même voix
-                            if (cancelled) return;
+                            if (stopped()) return;
                             if (data) await this._play(data, role, audio === audios[audios.length - 1], rate);
                         }
                     },
@@ -547,6 +552,7 @@ class RadioVoices extends EventTarget {
 
     // Coupe la radio (nouveau départ, voix coupée) ; le moniteur continue de parler
     stop() {
+        this._stopGeneration = (this._stopGeneration ?? 0) + 1;   // (messages en cours : leur suite n'est pas dite)
         if (!this._instructorUtterance) window.speechSynthesis?.cancel();
         for (const finish of [...this._playing]) {
             if (finish.role === 'instructor') continue;

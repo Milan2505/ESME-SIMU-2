@@ -166,3 +166,38 @@ test('ALT : UP / DN déplacent l\'altitude tenue de 20 ft ; alerteur à 1 000 ft
     assert.equal(kap.display().alert, true);
     assert.ok(Number.isFinite(FT));
 });
+
+// APR et glide : écart du glide fourni comme le jeu le fournit (ILS.js : + = avion SOUS la pente, aiguille en haut ;
+// simulator.js, navReceiver). Audit du 30/11/2026 : le KAP 140 lisait le signe à l'envers et plongeait sous la pente
+test('APR : capture du glide par-dessous, puis suit la pente de 3° à ±0,3 point (écart au sens d\'ILS.js)', async () => {
+    const { ILS } = await import('../js/ILS.js');
+    const { Vector3 } = await import('three');
+    const b = autopilotBench({ altitudeFt: 1150, speedKt: 95 });
+    // Piste droit devant l'avion, seuil à 7,6 km, au niveau 0 : l'avion (350 m) est sous la pente (~420 m à cette distance)
+    const forward = new Vector3(0, 0, -1).applyQuaternion(b.f.object.quaternion).setY(0).normalize();
+    const threshold = b.f.object.position.clone().setY(0).addScaledVector(forward, 7600);
+    const runway = { name: '36', heading: attitude(b.f).heading, length: 1000, threshold, direction: forward.clone(),
+        left: new Vector3(forward.z, 0, -forward.x), aimPoint: threshold.clone().addScaledVector(forward, 300), ilsFrequency: '110.30' };
+    const ils = new ILS([runway], 1000);
+    b.nav = (x) => {
+        const s = ils.update(x.f.object.position);
+        return s.available ? { available: true, deviation: s.localizer, isIls: true, glide: s.distance > 0, glideslope: s.glideslope,
+            distance: s.distance, groundSpeed: x.f.model.airspeed } : { available: false };
+    };
+    b.bug = attitude(b.f).heading;
+    press(b, 'ap');
+    press(b, 'hdg');
+    press(b, 'alt');
+    b.run(1);
+    assert.ok(b.state.nav.glideslope > 0.5, `départ sous la pente : glide ${b.state.nav.glideslope}`);
+    press(b, 'apr');
+    assert.equal(b.kap.gsArm, true);
+    let capturedAt = null, worst = 0;
+    b.run(75, (x) => {
+        if (capturedAt === null && x.kap.vertical === 'GS') capturedAt = x.t;
+        if (capturedAt !== null && x.t > capturedAt + 15 && x.state.nav.available) worst = Math.max(worst, Math.abs(x.state.nav.glideslope));
+    });
+    assert.ok(capturedAt !== null && capturedAt > 5, `glide capturé en arrivant sur la pente (${capturedAt?.toFixed(1)} s)`);
+    assert.ok(!b.f.model.crashed, 'pas d\'accident');
+    assert.ok(worst < 0.3, `écart au glide après capture : ${worst.toFixed(2)} point (pleine échelle 1)`);
+});

@@ -197,3 +197,25 @@ test('Provence : pistes nommées 14/32 comme l\'AIP en vigueur (AMDT 10/26), dé
     // ESME : noms tirés du cap vrai, inchangés
     assert.deepEqual(new Airport(AIRPORTS.esme).runways.map((r) => r.name), ['36', '18']);
 });
+
+// Autres joueurs à LFMA (107 m, ~351 ft QNH) : leur altitude reçue est QNH. Audit du 30/11/2026 : comparée à 15 ft
+// (au sol) et 40 ft (sur la piste) comme à ESME (0 m), un avion arrêté au seuil était pris pour un avion en finale
+test('trafic à LFMA : un autre avion arrêté au seuil est au sol, sur la piste (pas en finale)', () => {
+    const { atc, airport } = makeAtc(lfmaAirportConfig());
+    const rw = airport.runways[0];
+    const elevationFt = airport.elevation / FT;
+    const other = { id: 'abcdefgh12', callsign: 'F-HABC', heading: rw.heading, crashed: false, offline: false,
+        position: { x: rw.threshold.x + rw.direction.x * 30, y: airport.elevation, z: rw.threshold.z + rw.direction.z * 30 },
+        altitude: elevationFt + 3 };
+    atc.traffic = [other];
+    const info = atc._trafficInfo();
+    assert.equal(info.onRunway, true, 'avion sur la piste');
+    assert.equal(info.onFinal, 0, 'pas en finale');
+    const seen = atc._others()[0];
+    assert.equal(seen.onGround, true, 'au sol');
+    // Le même avion à 800 ft au-dessus du terrain, dans l'axe à 2 km : en finale
+    other.position = { x: rw.threshold.x - rw.direction.x * 2000, y: airport.elevation + 800 * FT, z: rw.threshold.z - rw.direction.z * 2000 };
+    other.altitude = elevationFt + 800;
+    assert.equal(atc._trafficInfo().onFinal, 1, 'en finale');
+    assert.equal(atc._others()[0].onGround, false);
+});

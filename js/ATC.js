@@ -495,7 +495,8 @@ class ATC extends EventDispatcher {
             if (t.offline || t.crashed || !t.callsign) continue;
             const p = t.position;
             const zone = this.airport.zoneAt(p.x, p.z);
-            const onGround = t.altitude < 15;
+            const height = this._heightOf(t);
+            const onGround = height < 15;
             const o = {
                 id: t.id, callsign: t.callsign, position: p, altitude: t.altitude, onGround, zone,
                 stand: onGround ? this.airport.standAt(p.x, p.z) : null,
@@ -503,7 +504,7 @@ class ATC extends EventDispatcher {
                 distance: Math.hypot(p.x - cx, p.z - cz) / NM,
                 bearing: (Math.atan2(p.x - cx, -(p.z - cz)) * 180 / Math.PI + 360) % 360,
             };
-            Object.assign(o, this._geometry(p, t.heading, zone, onGround, !onGround, t.altitude));
+            Object.assign(o, this._geometry(p, t.heading, zone, onGround, !onGround, height));
             list.push(o);
         }
         return list;
@@ -672,17 +673,25 @@ class ATC extends EventDispatcher {
         return 'tower';
     }
 
+    // Hauteur (ft) d'un autre avion au-dessus de l'aérodrome : son altitude reçue est QNH (RemotePlayers.list) ; les seuils
+    // « au sol », « sur la piste », « en finale » sont des hauteurs (LFMA est à 107 m : avant le 30/11/2026, un avion arrêté
+    // au seuil y était pris pour un avion en finale)
+    _heightOf(t) {
+        return t.altitude - (this.airport.elevation ?? 0) / FT;
+    }
+
     // Autres joueurs : sur la piste, en finale (nombre devant nous)
     _trafficInfo() {
         let onRunway = false, onFinal = 0;
         for (const t of this.traffic) {
             if (t.offline || t.crashed) continue;
             const p = t.position;
-            if (this.airport.zoneAt(p.x, p.z) === 'runway' && t.altitude < 40) onRunway = true;
+            const height = this._heightOf(t);
+            if (this.airport.zoneAt(p.x, p.z) === 'runway' && height < 40) onRunway = true;
             for (const rw of this.airport.runways) {
                 const along = (p.x - rw.threshold.x) * rw.direction.x + (p.z - rw.threshold.z) * rw.direction.z;
                 const lateral = (p.x - rw.threshold.x) * rw.left.x + (p.z - rw.threshold.z) * rw.left.z;
-                if (t.altitude > 40 && t.altitude < 2000 && along > -5000 && along < 100 && Math.abs(lateral) < 600) {
+                if (height > 40 && height < 2000 && along > -5000 && along < 100 && Math.abs(lateral) < 600) {
                     onFinal++;
                     break;
                 }

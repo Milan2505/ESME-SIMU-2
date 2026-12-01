@@ -882,6 +882,11 @@ class Cockpit {
     }
 
     // night : 0 = jour, 0,5 = tempête, 1 = nuit
+    // Plafonnier (précompilation des shaders de nuit, voir simulator.js)
+    get cabinLight() {
+        return this._cabinLight;
+    }
+
     setNight(night) {
         this._night = night;
     }
@@ -977,7 +982,9 @@ class Cockpit {
         // n'existe que quand il fait sombre (de jour, elle n'éclairerait rien de visible et coûterait à chaque image)
         const dome = sys.domeLighting ?? 0;
         const cabinLit = dome > 0 && this._night > 0.3;
-        this._cabinLight.visible = cabinLit;
+        // (présente dès qu'il fait sombre, allumée ou non : nombre de lumières constant, pas de recompilation des
+        // shaders de toute la scène à chaque tour de la bague)
+        this._cabinLight.visible = this._night > 0.3;
         this._cabinLight.intensity = cabinLit ? CABIN_LIGHT_INTENSITY * dome : 0;
         this._domeBezel.rotation.y += (-(sys.domeLight ?? 0) * Math.PI * 1.5 - this._domeBezel.rotation.y) * k;
         // Verre : allumé (selon le réglage), ou translucide de jour (éclairé par la cabine), sombre la nuit lampe éteinte

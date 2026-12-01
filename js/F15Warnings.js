@@ -308,6 +308,9 @@ class F15Warnings {
             this._altArmed = false;
             if (this._speaking && !this._speaking.done) this._speaking.stop();
             this._speaking = null;
+            // (échéances oubliées aussi : la phrase coupée gardait « redite à la fin de la phrase » (Infinity) et n'était
+            // plus jamais redite tant que l'alarme durait, voyant FIRE ou PULL UP allumé ; audit du 30/11/2026)
+            this._next.clear();
             this._owsTone(null);
             return;
         }

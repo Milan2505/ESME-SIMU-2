@@ -261,9 +261,10 @@ class AircraftLights {
         this.night = night;
         this.landingLight = landingLight;
         this.beam.visible = this.taxiBeam.visible = landingLight;
-        // De nuit seulement, comme le phare (voir simulator.js) : le jour, elles ne se verraient pas
-        for (const light of this.tipLights) light.visible = landingLight;
-        if (this.beaconLight) this.beaconLight.visible = night >= 0.5 && (this.switches?.beacon ?? true);
+        // De nuit seulement, comme le phare (voir simulator.js) : le jour, elles ne se verraient pas. La nuit, toujours
+        // présentes (éteintes : intensité nulle, voir update) : un nombre de lumières qui change fait recompiler les
+        // shaders de toute la scène (à-coup de plusieurs secondes à chaque interrupteur)
+        this._setLightsPresent(night >= 0.5);
     }
 
     // Interrupteurs de la cabine : { nav, beacon, strobe, land }
@@ -272,8 +273,19 @@ class AircraftLights {
         this.landingLight = switches.land;
         this.beam.visible = switches.land && this.night >= 0.5;
         this.taxiBeam.visible = switches.taxi && this.night >= 0.5;
-        for (const light of this.tipLights) light.visible = this.night >= 0.5 && (switches.nav || switches.strobe);
-        if (this.beaconLight) this.beaconLight.visible = this.night >= 0.5 && switches.beacon;
+        this._setLightsPresent(this.night >= 0.5);
+    }
+
+    // Lumières réelles (bouts d'aile, anticollision) présentes ou non : seulement selon la nuit, jamais selon les
+    // interrupteurs (voir setNight)
+    _setLightsPresent(present) {
+        for (const light of this.tipLights) light.visible = present;
+        if (this.beaconLight) this.beaconLight.visible = present;
+    }
+
+    // Lumières réelles de l'avion (précompilation des shaders de nuit, voir simulator.js)
+    get castLights() {
+        return [...this.tipLights, this.beaconLight].filter(Boolean);
     }
 
     // Vue cabine : les feux restent sur l'aile (la même que vue de l'extérieur) ; faisceau un peu plus discret vu
@@ -354,7 +366,7 @@ class AircraftLights {
         }
         if (this.beaconLight?.visible) {
             // Pas en vue cabine : la lumière traverse le toit (pas d'ombres) et faisait des éclairs rouges sur le tableau
-            this.beaconLight.intensity = beacon && !this._cabin ? 6 : 0;
+            this.beaconLight.intensity = beacon && sw.beacon && !this._cabin ? 6 : 0;
         }
         for (const light of this.tipLights) {
             const flash = strobeOn && sw.strobe;

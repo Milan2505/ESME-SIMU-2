@@ -483,9 +483,10 @@ class Graphics {
         this.clouds3d.depthTexture = need ? this._depthTexture : null;
     }
 
-    // Rendu des nuages (réglage) : vrai si les nuages volumiques sont dessinés (niveau complet, demi-flottants disponibles)
-    setCloudLevel(level) {
-        this.clouds3d.enabled = level === 'complet' && this.halfFloat;
+    // Rendu des nuages (réglage) : vrai si les nuages volumiques sont dessinés (niveau complet, demi-flottants disponibles,
+    // réglage « Nuages » pas à « Désactivés » : detail 0 ; avant le 30/11/2026, ils restaient dessinés, aussi coûteux)
+    setCloudLevel(level, detail = 1) {
+        this.clouds3d.enabled = level === 'complet' && this.halfFloat && detail > 0;
         this.clouds3d.reset();
         this._updateDepth();
         return this.clouds3d.enabled;

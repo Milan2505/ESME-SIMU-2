@@ -86,8 +86,9 @@ class MapView {
 
     // Relief d'une autre carte (même terrain) réutilisé au lieu d'être recalculé (230 400 appels à heightAt) : la
     // carte du débriefing partage celle du jeu ; calculé une seule fois, par la première des deux qui dessine
+    // (même emprise seulement : le relief est une image de toute la carte, découpée selon worldSize)
     shareRelief(other) {
-        if (other && other !== this) this._reliefSource = other;
+        if (other && other !== this && other.worldSize === this.worldSize) this._reliefSource = other;
         return this;
     }
 

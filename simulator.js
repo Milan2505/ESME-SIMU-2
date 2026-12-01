@@ -576,6 +576,12 @@ function syncPlaneModel() {
     if (model === controls.model) return;
     const old = controls.model;
     controls.useModel(model);
+    // Caractéristiques de l'appareil : le modèle simplifié a pu servir au F-15 entre-temps (réglage réaliste : F-15, puis
+    // Cessna sur le modèle réaliste, puis réglage passé à Simplifié : le Cessna volait avec le moteur, les volets et la
+    // vitesse de rotation du F-15 ; audit du 30/11/2026)
+    model.aircraft = aircraftType === 'f15' ? jetFlight : CESSNA_172;
+    model.rotateSpeed = model.aircraft.rotateSpeed;
+    model.flapLevel = Math.min(model.flapLevel, model.aircraft.flapLevels.length - 1);
     model.mass = old.mass;
     model.cgOffset = old.cgOffset;
     model.temperatureOffset = old.temperatureOffset;
@@ -1109,8 +1115,12 @@ function applyLights() {
     if (aircraftType === 'f15' && controls.model.gearPosition < 0.99) lights.land = lights.taxi = false;
     const dark = (weather?.night ?? 0) >= 0.5;
     aircraftLights.setSwitches(lights);
-    landingLight.visible = lights.land && dark;
-    taxiLight.visible = lights.taxi && dark;
+    // De nuit, phares toujours présents, éteints par leur intensité : un nombre de lumières qui change fait recompiler
+    // les shaders de toute la scène (mesure du 30/11/2026 : 5 à 6 s d'image figée au premier passage à la nuit, puis à
+    // chaque interrupteur ou train rentré du F-15). (Phares du R44 compris : ils restaient à l'intensité 0)
+    landingLight.visible = taxiLight.visible = dark;
+    landingLight.intensity = lights.land ? LANDING_LIGHT : 0;
+    taxiLight.intensity = lights.taxi ? TAXI_LIGHT : 0;
 }
 for (const s of [cessnaSystems, jetSystems, heliSystems]) {
     s.addEventListener('change', () => { if (s === systems) applyLights(); });
@@ -2232,9 +2242,7 @@ function setWeather(name) {
     // Avion en route (moteur en marche) : de nuit, le pilote allume le phare (interrupteur LAND, modifiable en cabine).
     // Avion éteint au parking : on ne touche à rien, c'est au pilote de tout allumer
     if (systems.running) systems.switches.land = w.night >= 0.5;
-    systems.dispatchEvent(new Event('change'));
-    for (const light of [cessnaLandingLight, jetLandingLight]) light.intensity = LANDING_LIGHT;
-    for (const light of [cessnaTaxiLight, jetTaxiLight]) light.intensity = TAXI_LIGHT;
+    systems.dispatchEvent(new Event('change'));   // (phares : voir applyLights)
 
     for (const button of [...meteoButtons.children, ...(document.getElementById('mp-meteo')?.children ?? [])]) {
         button.classList.toggle('actif', button.dataset.meteo === name);
@@ -2494,7 +2502,9 @@ function updateNavAudio(delta) {
 }
 
 function updateStallWarning(delta) {
-    const cessna = aircraftType === 'c172';
+    // (hors du vol : menu, hangar, choix du départ, physique figée ; l'avertisseur et le buffet gardaient l'état du moment
+    // où l'on avait quitté le vol et sonnaient au menu ; audit du 30/11/2026. Rejeu compris : il donne l'état rejoué)
+    const cessna = aircraftType === 'c172' && !choosingSpawn && !inMenu && !inHangar;
     alarme.classList.toggle('actif', cessna && controls.isStalled());
     // (buffet : modèle réaliste seulement, 0 au simplifié)
     stallWarning.update(cessna && controls.isNearStall(), cessna && !controls.isCrashed() ? controls.model.buffet ?? 0 : 0);
@@ -2577,8 +2587,16 @@ controls.addEventListener('crash', ({ reason }) => {
         shake = 1.2;
     }
     clearTimeout(crashTimer);
-    crashTimer = setTimeout(() => { if (!replay) controls.reset(); }, CRASH_RESET_DELAY);
+    // (seulement si l'on est encore devant l'épave : parti au hangar, au menu ou au choix du départ entre-temps, l'avion
+    // était téléporté au dernier départ, systèmes allumés, sous le hangar ou le menu ; audit du 30/11/2026)
+    crashTimer = setTimeout(() => { if (!replay && gamePhase() === 'crash') controls.reset(); }, CRASH_RESET_DELAY);
 });
+// Vol quitté après un accident (hangar, menu, choix du départ) : plus de retour automatique, bandeau et feu retirés
+function cancelCrashReturn() {
+    clearTimeout(crashTimer);
+    crashBanner.classList.remove('actif');
+    crashEffect.stop();
+}
 controls.addEventListener('reset', () => { if (!replay) endFlight('nouveau départ'); });
 
 // Brouillard de la météo, épaissi quand l'avion traverse un nuage ("jour blanc"), éclairé par les éclairs
@@ -3615,6 +3633,7 @@ document.getElementById('depart').addEventListener('click', (event) => {
 // pour prendre un autre avion, il fallait repasser par le menu principal (et quitter la partie multijoueur)
 function leaveFlightScreens() {
     endFlight('retour au hangar ou à l\'aérodrome', { propose: false });
+    cancelCrashReturn();
     if (initiation?.active) initiation.stop();   // (la leçon se fait sur le Cessna, au départ prévu)
     closeMenus();
     setMenuBar(false);
@@ -3655,6 +3674,7 @@ function selectAirport(field) {
 const airportPanel = document.getElementById('aerodrome-panneau');
 const airportList = document.getElementById('aerodrome-liste');
 function openAirportChoice() {
+    cancelCrashReturn();
     inHangar = false;
     hangarPanel.hidden = true;
     spawnDialog.hidden = true;
@@ -3795,6 +3815,7 @@ document.getElementById('hangar-partir').addEventListener('click', () => {
 const mainMenu = document.getElementById('menu-principal');
 function openMainMenu() {
     endFlight('retour au menu', { propose: false });
+    cancelCrashReturn();
     if (initiation?.active) initiation.stop();
     // Le menu ne garde rien du vol : fenêtre radio fermée, contrôleurs remis à zéro (émission coupée), journal vidé
     atc.reset();
@@ -5721,7 +5742,9 @@ try {
 // Avant, seulement « Bas » : sur téléphone, c'était déjà le réglage par défaut, rien ne changeait et la page refermait
 const lowerPreset = settings.preset === 'tresbas' ? null : settings.preset === 'bas' ? 'tresbas' : 'bas';
 if (crashedWhileLoading && lowerPreset) {
-    settings.applyPreset(lowerPreset);
+    // (choix du jeu pour protéger l'appareil, gardé d'une visite à l'autre : avec auto, le préréglage enregistré était
+    // remplacé au chargement suivant par celui de l'appareil, et la page se refaisait tuer une visite sur deux)
+    settings.applyPreset(lowerPreset, { auto: false });
     const notice = document.createElement('section');
     notice.className = 'mp-carte';
     const title = document.createElement('h2');
@@ -5763,8 +5786,9 @@ function applySettings(values) {
     graphics.setBloom(values.bloom);
     graphics.setAtmosphereLevel(values.sky ?? 'complet');
     graphics.setLightingLevel(values.lighting ?? 'complet');
-    clouds.setStyle(values.cloudRender ?? 'complet', graphics.setCloudLevel(values.cloudRender ?? 'complet'));
-    terrain.cloudShadowEnabled = (values.cloudRender ?? 'complet') !== 'coupe';
+    clouds.setStyle(values.cloudRender ?? 'complet', graphics.setCloudLevel(values.cloudRender ?? 'complet', values.clouds));
+    // (pas d'ombres de nuages sous un ciel sans nuages : réglage « Nuages » désactivé)
+    terrain.cloudShadowEnabled = (values.cloudRender ?? 'complet') !== 'coupe' && values.clouds > 0;
     dimInteriors();
     if (weather) updateFog();
     clouds.setDetail(values.clouds);
@@ -6030,7 +6054,7 @@ if (previousFreeze?.partie && previousFreeze.score) {
 // Accès de diagnostic depuis la console (F12) : scène, moteur de rendu, caméra
 // (armes, dégâts et cibles : créés plus bas dans le fichier, lus seulement à l'usage)
 // (chaseView, toggleView : vue extérieure ou cabine, pour tools/mesure-vol.mjs)
-window.esmeDebug = { scene, renderer, camera, controls, multiplayer, remotePlayers, airport, terrain, graphics, city, clouds, setWeather: (name) => setWeather(name), menuWarm: () => warmLog.slice(), menuCover: () => ({ ...menuCover }),
+window.esmeDebug = { nightLights: () => nightLightsState(), scene, renderer, camera, controls, multiplayer, remotePlayers, airport, terrain, graphics, city, clouds, setWeather: (name) => setWeather(name), menuWarm: () => warmLog.slice(), menuCover: () => ({ ...menuCover }),
     chaseView: () => chaseView, toggleView: () => toggleView(),
     get weapons() { return weapons; }, get damage() { return damage; }, cibles: () => lastCombatTargets.map((t) => t.name) };
 // Journal des sessions (voir Journal.js) : session précédente (sa fin : propre, rechargement, arrêt brutal), session
@@ -7579,6 +7603,65 @@ function compileScene() {
     return Promise.race([compiling, new Promise((resolve) => setTimeout(resolve, 20000))]);
 }
 
+// Lumières de nuit de l'avion piloté compilées d'avance, en arrière-plan, pendant un vol de jour. Sinon, la première
+// nuit de la partie (météo Nuit, orage, météo réelle) figeait le jeu 5 à 6 s : tous les matériaux recompilés pour le
+// nouveau nombre de lumières, la première image attendait la fin (mesure du 30/11/2026, RTX, Ultra et Moyen : 6,7 s).
+// Les lumières ne sont montrées que le temps de lancer la compilation (la liste des shaders est faite tout de suite) :
+// l'image continue avec les shaders du jour ; la nuit venue, ceux de la nuit sont prêts. Par petites parts : 2 nouveaux
+// programmes par image au plus (tous d'un coup : ~70 programmes, 0,1 s ici et 0,65 s dans le processus graphique du
+// navigateur, qui les traduit avant de dessiner l'image suivante). Une fois par appareil (autre nombre de lumières) et par
+// visite. (Objet passé à renderer.compile : seulement ses traverse / traverseVisible, ceux d'un maillage à la fois ; les
+// lumières viennent de la scène, three.js 0.174 : WebGLRenderer.compile)
+const nightLightsCompiled = new Set();
+let nightLightsDue = 0, nightQueue = null;
+const NIGHT_PROGRAMS_PER_FRAME = 2;
+function precompileNightLights(now) {
+    if (shaderWarmup || (weather?.night ?? 0) >= 0.3) return;
+    if (nightQueue && nightQueue.type !== aircraftType) {
+        nightLightsCompiled.delete(nightQueue.type);   // (appareil changé en route : refait plus tard)
+        nightQueue = null;
+    }
+    if (!nightQueue) {
+        if (nightLightsCompiled.has(aircraftType)) return;
+        if (!nightLightsDue) nightLightsDue = now + 3000;   // (pas pendant les premières images de la partie)
+        if (now < nightLightsDue) return;
+        nightLightsDue = 0;
+        nightLightsCompiled.add(aircraftType);
+        // Un maillage par combinaison matériau / sorte d'objet (le reste donne les mêmes programmes)
+        const seen = new Set();
+        nightQueue = [];
+        nightQueue.type = aircraftType;
+        scene.traverse((object) => {
+            if (!(object.isMesh || object.isPoints || object.isLine || object.isSprite) || !object.material) return;
+            const key = `${[object.material].flat().map((m) => m.uuid).join()}|${object.isInstancedMesh}|${object.isSkinnedMesh}|${object.isBatchedMesh}|${!!object.geometry?.morphAttributes?.position}`;
+            if (seen.has(key)) return;
+            seen.add(key);
+            nightQueue.push(object);
+        });
+    }
+    const lights = [landingLight, taxiLight, ...aircraftLights.castLights];
+    if (cockpit.cabinLight) lights.push(cockpit.cabinLight);
+    const shown = lights.filter((light) => !light.visible);
+    for (const light of shown) light.visible = true;
+    const previous = renderer.getRenderTarget();
+    renderer.setRenderTarget(graphics.composer.renderTarget1);   // (variante de la cible du post-traitement, voir compileScene)
+    const programs = renderer.info.programs.length, start = performance.now();
+    try {
+        while (nightQueue.length && renderer.info.programs.length - programs < NIGHT_PROGRAMS_PER_FRAME && performance.now() - start < 4) {
+            const object = nightQueue.pop();
+            if (object.parent) renderer.compile({ traverse: (visit) => visit(object), traverseVisible: () => {} }, camera, scene);
+        }
+    } catch (error) {
+        console.error('Précompilation de nuit :', error);
+        nightQueue.length = 0;
+    } finally {
+        renderer.setRenderTarget(previous);
+        for (const light of shown) light.visible = false;
+    }
+    if (!nightQueue.length) nightQueue = null;
+}
+const nightLightsState = () => ({ compiled: [...nightLightsCompiled], pending: nightQueue?.length ?? 0 });
+
 // Textures envoyées à la carte graphique maintenant (sinon : à la première image qui les montre, 200 ms d'à-coup)
 function uploadTextures() {
     const seen = new Set();
@@ -8171,6 +8254,7 @@ function drawFrame(time) {
     }
     lap('ombres, alarmes, tactile');
     checkNewShaders(performance.now());
+    if (gamePhase() === 'vol' && !replay) precompileNightLights(performance.now());
     // Compilation en arrière-plan : le dessin l'attend au plus MAX_RENDER_PAUSE ms (avant : jusqu'à 8 s, et sans fin si
     // three.js ne signalait jamais la fin, par exemple après une erreur dans un shader)
     // (en vol seulement ; au menu, au hangar et au choix du départ, l'image attend la fin de la compilation comme avant :
@@ -8465,7 +8549,7 @@ const debriefing = new Debriefing(document.getElementById('debriefing-dialog'), 
         const map = new MapView(canvas, {
             heightAt: (x, z) => terrain.heightAt(x, z),
             waterAt: (x, z) => { const lake = terrain.lakeAt(x, z); return Boolean(lake) && terrain.groundAt(x, z, lake) < lake.level; },
-            worldSize: 16000,
+            worldSize: mapView.worldSize,   // (Provence : 60 km, comme la carte du jeu, dont il partage le relief)
             shapes: city ? [{ kind: 'city', label: 'VILLE', x: city.center.x, z: city.center.z, radius: city.radius }, ...airport.mapShapes] : airport.mapShapes,
             runways: airport.allRunways, navaids: airport.vors, ndbs: airport.ndbs,
         });

@@ -189,7 +189,8 @@ export class KAP140 extends EventTarget {
 
     // Un pas : dt (s) ; s : { powered, heading (° du conservateur), bug (°), altitude (ft lus), vs (ft/min), bank (rad,
     // + = gauche), pitch (rad), ias (m/s), tas (m/s), onGround, nav: { available, deviation (pleine échelle ±1, + = route
-    // à droite), isIls, glide: bool, glideslope (+ = au-dessus de la pente, pleine échelle ±1), groundSpeed (m/s) } ,
+    // à droite), isIls, glide: bool, glideslope (convention d'ILS.js : + = avion SOUS la pente, aiguille en haut ; pleine échelle
+    // ±1), groundSpeed (m/s) } ,
     // trimFree (bool : trim encore loin de sa butée dans le sens voulu), manualTrim (trim manuel actionné) }.
     // Rend la sortie des servos { pitch, roll, trim (-1, 0, 1) } ou null (désengagé)
     update(dt, s) {
@@ -268,8 +269,11 @@ export class KAP140 extends EventTarget {
     // --- Tangage : VS, ALT (et capture), GS ; servo de tangage, puis trim automatique qui le décharge ---
     _vertical(dt, s) {
         const nav = s.nav ?? {};
+        // Hauteur par rapport à la pente (+ = au-dessus) : l'aiguille d'ILS.js monte quand l'avion est dessous (avant le
+        // 30/11/2026, lue à l'envers : capture tout de suite, puis descente qui l'éloignait de la pente)
+        const above = -(nav.glideslope ?? 0);
         // Glide armé : capture quand l'avion arrive sur la pente (par-dessous) ; ALT se désengage
-        if (this.gsArm && this.lateral === 'APR' && nav.glide && nav.glideslope > -0.15) {
+        if (this.gsArm && this.lateral === 'APR' && nav.glide && above > -0.15) {
             this.gsArm = false;
             this.vertical = 'GS';
             this.altArm = false;
@@ -289,7 +293,7 @@ export class KAP140 extends EventTarget {
         if (this.vertical === 'ALT') vsCommand = clamp((this.altTarget - s.altitude) * 4, -700, 700);
         else if (this.vertical === 'GS') {
             const descent = (nav.groundSpeed ?? s.tas) / KT * 101.27 * Math.tan(3 * DEG);   // ft/min sur 3°
-            vsCommand = -descent - clamp(nav.glideslope ?? 0, -1, 1) * 400;
+            vsCommand = -descent - clamp(above, -1, 1) * 400;
         } else vsCommand = this.vsTarget;
         // Servo (+ = cabrer) : PI sur l'erreur de VS (ft/min) ; vitesse limitée ; en dessous de ~70 KIAS, on protège
         // contre la montée qui mène au décrochage (le guide le signale p. 58 : la limite basse d'emploi est 70 KIAS)
