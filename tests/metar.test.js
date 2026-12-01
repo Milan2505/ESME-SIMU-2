@@ -131,7 +131,7 @@ test('metarToWeather, rafales et orage : turbulence, pluie, éclairs, variation 
     assert.equal(gusty.weather.wind, 0.5);
     assert.equal(gusty.metar.gust, 28);
     assert.equal(gusty.metar.wind, 270);
-    assert.equal(gusty.metar.variation, 30);
+    assert.equal(gusty.metar.variation, 60, '240V300 : 60° (amplitude totale, comme Wind.variation)');
     assert.deepEqual(gusty.metar.clouds, ['peu nombreux à 4000 pieds', 'few clouds 4000 feet']);
     assert.equal(gusty.weather.clouds.coverage, 0.25);
 
@@ -142,7 +142,7 @@ test('metarToWeather, rafales et orage : turbulence, pluie, éclairs, variation 
     assert.equal(storm.weather.fogFar, 1500);
     assert.ok(near(storm.weather.overcast.base, 4500 * 0.3048));
     assert.equal(storm.weather.overcast.scale, 1, 'base « jour » : pas d\'échelle de plafond, 1');
-    assert.equal(storm.metar.variation, 35);
+    assert.equal(storm.metar.variation, 70);
     assert.deepEqual(storm.metar.vis, ['6 km, orage avec forte pluie', '6 kilometres, heavy thunderstorm with rain']);
     assert.deepEqual(storm.metar.clouds, ['peu nombreux à 3000 pieds, cumulonimbus, fragmentés à 4500 pieds',
         'few clouds 3000 feet, cumulonimbus, broken 4500 feet']);
@@ -150,7 +150,7 @@ test('metarToWeather, rafales et orage : turbulence, pluie, éclairs, variation 
     // VRB avec secteur : direction moyenne du secteur (sens horaire, à travers le nord)
     const vrb = metarToWeather(parseMetar('LFML 211130Z VRB05KT 330V030 9999 SCT030 12/08 Q1012'), JOUR).metar;
     assert.equal(vrb.wind, 0);
-    assert.equal(vrb.variation, 30);
+    assert.equal(vrb.variation, 60);
     assert.throws(() => metarToWeather(parseMetar('LFML 211130Z 27005KT 9999 12/08 Q1012')));
 });
 
@@ -185,4 +185,12 @@ test('metarToWeather : visibilité du jeu = visibilité du bulletin ; 9999 et CA
     // La base n'est jamais modifiée
     assert.equal(clear.visibility, 18000);
     assert.equal(JOUR.visibility, undefined);
+});
+
+// Audit du 30/11/2026, bug 52 : METAR sans température (groupe absent ou « ///// ») : « Température null » à l'ATIS,
+// 0 °C dans le modèle de vol
+test('metarToWeather sans température ni point de rosée : valeurs par défaut (15 °C, 10 °C)', () => {
+    const { metar } = metarToWeather(parseMetar('LFML 211130Z 27005KT 9999 FEW040 Q1012'), JOUR);
+    assert.equal(metar.temp, 15);
+    assert.equal(metar.dew, 10);
 });

@@ -154,7 +154,7 @@ class HeliModel extends FlightModel {
 		super.restart( onGround );
 		this._resetDynamics();
 		this.groundLoad = onGround ? 1 : 0;
-		this._contact = onGround ? 4 : 0;
+		this._contact = 0;   // (avant le 01/12/2026 : 4 posé, d'où un faux décollage puis un faux toucher à chaque remise au sol)
 		if ( ! onGround ) {
 			// Départ en vol : 25 m/s, rotor à son régime, collectif de croisière
 			this.spinUp();

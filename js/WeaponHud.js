@@ -389,8 +389,10 @@ class WeaponHud {
         camera.updateMatrixWorld();
         _view.copy(target.group.position).applyMatrix4(camera.matrixWorldInverse);   // repère de la caméra (devant : z < 0)
         let dx, dy, inside = false;
-        if (_view.z < 0) {
-            const p = this._project(target.group.position, camera);
+        // (cible presque dans le plan de la caméra : _project rend null, traitée comme hors champ ; avant le 01/12/2026,
+        // TypeError)
+        const p = _view.z < 0 ? this._project(target.group.position, camera) : null;
+        if (p) {
             dx = p.x - cx;
             dy = p.y - cy;
             inside = Math.hypot(dx, dy) <= R;

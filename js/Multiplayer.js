@@ -78,9 +78,13 @@ const mapFrom = (code) => (code === 'mer' || code === 'ville' || code === 'prove
 function cleanState(state) {
     const p = numbers(state?.p, 3), q = numbers(state?.q, 4), v = numbers(state?.v, 3);
     if (!p || !q || !v) return null;
+    // Orientation : quaternion unitaire (avant le 01/12/2026, rangé tel quel : avion déformé, collision faussée)
+    const norm = Math.hypot(...q);
+    if (!(norm > 0.5 && norm < 1.5)) return null;
+
     return {
         name: String(state.name ?? 'Pilote').slice(0, 20),
-        p, q, v,
+        p, q: q.map((x) => x / norm), v,
         t: Math.min(1, Math.max(0, Number(state.t) || 0)),
         // Régime du moteur (tr/min) ; absent (ancienne version du jeu) : null, déduit des gaz
         rpm: Number.isFinite(state.r) ? Math.min(3000, Math.max(0, state.r)) : null,
@@ -126,7 +130,7 @@ function cleanState(state) {
 // état de la capture des terrains publié par un seul joueur, l'arbitre (voir Multiplayer.referee)
 const TEAMS = { b: 'bleu', r: 'rouge' };
 const TEAM_MAX = 6;
-const teamFrom = (code) => TEAMS[code] ?? null;
+const teamFrom = (code) => (Object.hasOwn(TEAMS, code) ? TEAMS[code] : null);   // (pas '__proto__', 'constructor'…)
 const teamCode = (team) => (team === 'bleu' ? 'b' : team === 'rouge' ? 'r' : undefined);
 // Capture : { fields: [{ owner, progress (0 -> 1), attacker }], points: { bleu, rouge }, winner, round } ; null si invalide
 function captureFrom(value) {
@@ -326,10 +330,14 @@ class Multiplayer extends EventTarget {
                 const p = object.position;
                 const target = [p.x - this._lastPosition.x, p.y - this._lastPosition.y, p.z - this._lastPosition.z].map((d) => d / dt);
                 const k = Math.min(1, dt * 5);
-                this._velocity = this._velocity.map((v, i) => v + (target[i] - v) * k);
+                // Téléportation (touche R, retour après un crash, nouveau départ) : vitesse remise à zéro (avant le
+                // 01/12/2026, lissée : les autres joueurs voyaient l'avion filer sur des kilomètres)
+                const jumped = Math.hypot(...target) > 1000 || spawns !== this._lastSpawns;
+                this._velocity = jumped ? [0, 0, 0] : this._velocity.map((v, i) => v + (target[i] - v) * k);
             }
         }
         this._lastPosition = { x: object.position.x, y: object.position.y, z: object.position.z, time: now };
+        this._lastSpawns = spawns;
 
         this._state = {
             name: this.name,

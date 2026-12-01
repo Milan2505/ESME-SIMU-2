@@ -7604,7 +7604,9 @@ function updateCombat(frameDelta) {
             else if (threat.state === 'off') threat = { state: 'search', name: player.name };
         }
     }
-    weapons.threat = threat.state;
+    // (alerte radar et conseil « ← : LEURRES » seulement sur le F-15, le seul équipé : avant le 01/12/2026, le Cessna et le
+    // R44 l'entendaient sans rien afficher)
+    weapons.threat = aircraftType === 'f15' ? threat.state : 'off';
     weapons.threatName = threat.name;   // (RWR : nouvelle menace, « new guy »)
     camera.updateMatrixWorld();
     // Mode missile : la croix rouge suit la souris au sol (au centre de l'écran sans souris)

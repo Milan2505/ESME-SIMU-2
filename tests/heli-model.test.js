@@ -123,3 +123,16 @@ test('interface commune avec FlightModel : volets et train sans objet, collision
     assert.equal(model.crashed, true);
     assert.equal(reason, 'Collision avec un autre appareil');
 });
+
+// Audit du 30/11/2026, bug 42 : à chaque remise au sol, faux décollage puis faux toucher (_contact = 4 au redémarrage)
+test('remise au sol : ni décollage ni toucher fantôme', () => {
+    const f = makeHeli(), { model } = f;
+    const events = [];
+    model.addEventListener('liftoff', () => events.push('liftoff'));
+    model.addEventListener('touchdown', () => events.push('touchdown'));
+    model.placeOnGround();
+    model.restart(true);
+    run(f, 2);
+    assert.deepEqual(events, []);
+    assert.equal(model.onGround, true);
+});

@@ -175,12 +175,16 @@ function metarToWeather(parsed, base, options = {}) {
     const wind = parsed.wind ?? { dir: 0, knots: 0, gust: null, variable: null };
     const variable = wind.variable ? variationOf(wind.variable) : null;
     const direction = wind.dir ?? (variable ? variable.mean : 0);
-    const variation = variable ? variable.half : wind.dir === null ? 180 : 10;
+    // (amplitude totale du secteur, comme Wind.variation : avant le 01/12/2026, la moitié, et l'ATIS n'annonçait jamais
+    // le secteur variable)
+    const variation = variable ? 2 * variable.half : wind.dir === null ? 180 : 10;
     const metar = {
         wind: direction, knots: wind.knots, variation,
         vis: visibilityText(parsed.visibility, parsed.weather),
         clouds: cloudsText(parsed),
-        temp: parsed.temp, dew: parsed.dew,
+        // (METAR sans température ni point de rosée : 15 °C, atmosphère type, et 5 °C d'écart, valeurs par défaut du jeu ;
+        // avant le 01/12/2026, « Température null » à l'ATIS et 0 °C pour le modèle de vol)
+        temp: parsed.temp ?? 15, dew: parsed.dew ?? (parsed.temp ?? 15) - 5,
         qnh: parsed.qnh, real: true, raw: parsed.raw ?? null, station: parsed.station,
     };
     if (wind.gust !== null) metar.gust = wind.gust;

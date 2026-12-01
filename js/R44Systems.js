@@ -73,6 +73,11 @@ class R44Systems extends EventTarget {
         this.running = false;
         this.engineSpeed = 0;
         this._starter = false;
+        // Moteur froid (avant le 01/12/2026, huile et culasse restaient aux températures de croisière au parking)
+        this.oilTemp = 15;
+        this.cht = 15;
+        this._load = 0;
+        this._governorIntegral = 0;
         this._changed();
     }
 

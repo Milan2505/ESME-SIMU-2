@@ -245,6 +245,10 @@ class ATC extends EventDispatcher {
         this._squawkTime = 0;
         this._qnhGiven = false;
         this._handoffAtHolding = false;
+        // (arrivée par l'Approche, touch-and-go : oubliés en fin de contact ; avant le 01/12/2026, gardés d'un vol à
+        // l'autre : à la sortie de zone, l'Approche proposait un message d'arrivée)
+        this._inboundViaApproach = false;
+        this._touchAndGo = false;
         this.warned = {};
     }
 
@@ -1576,20 +1580,30 @@ class ATC extends EventDispatcher {
         if (this.freq !== station || !this.contacted.has(station) || !this.radioOk) return;
         const gen = this._gen;
         const reply = { message: this._t(fr, en), readback: rbFr ? this._t(rbFr, rbEn) : null };
-        this._queue(async () => {
-            while (this._frequencyBusy() && gen === this._gen) await wait(500);   // pas pendant l'échange d'un autre
+        this._queueWhenFree(async () => {
             const clip = this._prepare(station, reply.message);
             await wait(400);
             await this._controller(reply, gen, clip);
         });
     }
 
+    // Message spontané : attend la fréquence libre (échange d'un autre joueur) AVANT d'entrer dans la file. Avant le
+    // 01/12/2026, il attendait dans la file, devant la lecture du message distant qui seule libère la fréquence :
+    // radio figée jusqu'à l'échéance (60 s)
+    _queueWhenFree(task) {
+        const gen = this._gen;
+        const run = async () => {
+            while (this._frequencyBusy() && gen === this._gen) await wait(500);
+            if (gen === this._gen) this._queue(task);
+        };
+        run();
+    }
+
     // Message spontané complet (avec collationnement éventuel et choix "trafic en vue / recherchons")
     _sayReply(station, reply) {
         if (this.freq !== station || !this.contacted.has(station) || !this.radioOk) return;
         const gen = this._gen;
-        this._queue(async () => {
-            while (this._frequencyBusy() && gen === this._gen) await wait(500);
+        this._queueWhenFree(async () => {
             const clip = this._prepare(station, reply.message);
             await wait(400);
             await this._controller(reply, gen, clip);
