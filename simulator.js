@@ -144,7 +144,8 @@ import { R44Cockpit, cloneR44, paintR44, R44_LIVERIES, R44_DEFAULT_LIVERY, isR44
 // exposés dans window.__sim (voir CLAUDE.md)
 const TEST_MODE = new URLSearchParams(location.search).get('test') === '1';
 // Toujours la dernière version publiée, malgré le cache de 10 min de GitHub Pages (voir sw.js)
-if ('serviceWorker' in navigator && !TEST_MODE) navigator.serviceWorker.register('sw.js').catch((error) => console.warn(error));
+// (?v= : version du jeu, lue par sw.js : copies de asset/ revérifiées une fois après chaque mise à jour)
+if ('serviceWorker' in navigator && !TEST_MODE) navigator.serviceWorker.register(`sw.js?v=${VERSION}`).catch((error) => console.warn(error));
 
 const CAM_FOV = 60, COCKPIT_FOV = 62, CAM_NEAR = 0.1, CAM_FAR = 3000;
 const COLOR_GROUND = 0x219313, COLOR_LIGHT = 0xfdfefe;
@@ -1419,8 +1420,13 @@ function savedJetLivery() {
 // première demande. L'avion repart du hangar, éteint (voir openHangar)
 async function setAircraftType(type) {
     type = type === 'f15' || type === 'r44' ? type : 'c172';
+    // Le dernier appareil demandé l'emporte : un F-15 ou un R44 encore en chargement (dernier appareil de la session
+    // précédente, repris au lancement) ne remplace plus le Cessna choisi entre-temps (avant le 01/12/2026, une leçon
+    // lancée pendant ce chargement se déroulait en F-15)
+    const request = setAircraftType.requests = (setAircraftType.requests ?? 0) + 1;
     if (type === 'f15') await setupJet();
     if (type === 'r44') await setupHeli();
+    if (request !== setAircraftType.requests) return;
     const jet = type === 'f15', heli = type === 'r44', cessna = type === 'c172';
     const changed = type !== aircraftType;
     aircraftType = type;
@@ -2510,8 +2516,10 @@ controls.addEventListener('reset', updateFlapsButton);
 updateFlapsButton();
 
 // Bouton de réinitialisation (équivalent à la touche R)
+// (touche R et bouton : en vol ou après un crash seulement, voir PlaneControls.canReset)
+controls.canReset = () => ['vol', 'crash'].includes(gamePhase());
 document.getElementById('reset').addEventListener('click', (event) => {
-    controls.reset();
+    if (controls.canReset()) controls.reset();
     event.currentTarget.blur(); // garde le clavier pour le pilotage
 });
 
@@ -2699,7 +2707,8 @@ function updateFog() {
     const aircraftAbove = cloudLayer.heightAboveTop(aircraft.position);
     const aboveLayer = aircraftAbove === null ? 0 : THREE.MathUtils.smoothstep(aircraftAbove, -ABOVE_CLOUDS_BLEND, ABOVE_CLOUDS_BLEND);
     controls.turbulence = weather.turbulence * (1 - aboveLayer) * atmosphereEffects.turbulence;
-    const density = Math.max(clouds.densityAt(camera.position), cloudLayer.densityAt(camera.position));
+    // (vue d'ensemble du choix du départ : nappe sans « jour blanc » pour la caméra ; ses données restent celles de la partie)
+    const density = Math.max(clouds.densityAt(camera.position), cloudLayer.seeThrough ? 0 : cloudLayer.densityAt(camera.position));
     // Au-dessus de la couche nuageuse : ciel bleu, vue dégagée et plein soleil, dès la sortie du dessus réel de la nappe
     // (bosses et creux compris : avant, l'altitude moyenne du sommet laissait l'avion sous un ciel d'orage, hors du
     // nuage, entre les surfaces)
@@ -2766,8 +2775,15 @@ function updateCloudMap() {
 // Moyen à Ultra) ; nuages de la partie (graine partagée) et nappe de la météo, dessinés ou non
 // Visibilité météo pour tout, décor et autres avions (étiquettes, combat Wardog) : 18 km par beau temps (4,8 km avant le
 // 30/11/2026), décision du 30/11/2026
-function gameVisibility() {
-    return meteoVisibility();
+// Les deux points au-dessus de la nappe de la météo : la brume est dessous, vue dégagée comme à l'image (updateFog : au
+// moins 5,6 km). Avant le 01/12/2026, brume du sol même là : un joueur à 500 m au-dessus d'une nappe d'orage, sous un
+// ciel dégagé, était caché (étiquette, combat)
+const ABOVE_LAYER_VISIBILITY = 2800 * FOG_REACH;
+function gameVisibility(from = null, to = null) {
+    const base = meteoVisibility();
+    if (!from || !to || !cloudLayer.config) return base;
+    const a = cloudLayer.heightAboveTop(from), b = cloudLayer.heightAboveTop(to);
+    return a !== null && b !== null && a > 0 && b > 0 ? Math.max(base, ABOVE_LAYER_VISIBILITY) : base;
 }
 // Visibilité météo (m) : celle de la météo (METAR compris), sinon celle du brouillard (brouillard, tempête ; × 2
 // au-dessus de 1 km, la distance de vue « Lointaine »)
@@ -2778,7 +2794,7 @@ const _layerPoint = new THREE.Vector3();
 const layerDensity = (x, y, z) => cloudLayer.densityAt(_layerPoint.set(x, y, z));
 // Transmittance de la ligne de visée de from à to (1 : rien entre les deux ; sous CloudField.VISIBLE : caché)
 function sightTransmittance(from, to) {
-    return transmittance(clouds.field, weather.clouds?.coverage ?? 0, from, to, { visibility: gameVisibility(), extra: cloudLayer.config ? layerDensity : null });
+    return transmittance(clouds.field, weather.clouds?.coverage ?? 0, from, to, { visibility: gameVisibility(from, to), extra: cloudLayer.config ? layerDensity : null });
 }
 remotePlayers.sightFrom = (target) => sightTransmittance(aircraft.position, target);   // (depuis l'avion, pas la caméra : même résultat en vue cabine ou extérieure)
 
@@ -5190,7 +5206,8 @@ initiationDialog.addEventListener('click', (event) => {
         try { localStorage.setItem('initiation-langue', lang); } catch { /* stockage indisponible */ }
         const id = button.dataset.niveau;
         const level = id === 'ap' ? 'ap' : /^\d+$/.test(id) ? Number(id) : id, cameraGuide = $('initiation-camera').checked;
-        if (aircraftType !== 'c172') setAircraftType('c172');   // la leçon se fait sur le Cessna
+        // La leçon se fait sur le Cessna, même si un autre appareil est encore en chargement (voir setAircraftType)
+        setAircraftType('c172');
         enterGame(() => {
             initiation.start(level, cameraGuide, lang);
             view.focus();
@@ -6163,7 +6180,7 @@ if (previousFreeze?.partie && previousFreeze.score) {
 // Accès de diagnostic depuis la console (F12) : scène, moteur de rendu, caméra
 // (armes, dégâts et cibles : créés plus bas dans le fichier, lus seulement à l'usage)
 // (chaseView, toggleView : vue extérieure ou cabine, pour tools/mesure-vol.mjs)
-window.esmeDebug = { nightLights: () => nightLightsState(), newWind: (seed) => newWind(seed), scene, renderer, camera, controls, multiplayer, remotePlayers, airport, terrain, graphics, city, clouds, setWeather: (name) => setWeather(name), menuWarm: () => warmLog.slice(), menuCover: () => ({ ...menuCover }),
+window.esmeDebug = { nightLights: () => nightLightsState(), newWind: (seed) => newWind(seed), scene, renderer, camera, controls, multiplayer, remotePlayers, airport, terrain, graphics, city, clouds, cloudLayer, setWeather: (name) => setWeather(name), menuWarm: () => warmLog.slice(), menuCover: () => ({ ...menuCover }),
     chaseView: () => chaseView, toggleView: () => toggleView(),
     get weapons() { return weapons; }, get damage() { return damage; }, cibles: () => lastCombatTargets.map((t) => t.name) };
 // Journal des sessions (voir Journal.js) : session précédente (sa fin : propre, rechargement, arrêt brutal), session
@@ -8262,7 +8279,9 @@ function drawFrame(time) {
     }
     updateHeadTarget( delta );
     // (mode test : la leçon et la radio avancent au même pas que la physique, 0,1 s au plus, même sous forte charge)
-    const lessonDelta = TEST_MODE ? Math.min(delta, 0.1) : delta;
+    // (0,1 s au plus, comme la physique, dans tous les modes : avant le 01/12/2026, hors mode test, téléphone verrouillé
+    // 30 s pendant une leçon, l'étape « stable 5 s » passait sans voler et la note était faussée)
+    const lessonDelta = Math.min(delta, 0.1);
     // Une erreur de la leçon ne doit jamais figer le simulateur (radio, caméra et rendu viennent après)
     try { initiation.update( lessonDelta ); }
     catch (error) { if (!initiationErrorShown) { initiationErrorShown = true; console.error('Initiation :', error); } }
@@ -8346,6 +8365,7 @@ function drawFrame(time) {
     clouds.setSeeThrough( choosingSpawn && !inHangar ); // choix de l'aérodrome / du départ, vu d'en haut
     // (nuages volumiques aussi : la caméra du choix du départ, ~625 m, est à hauteur des nuages ; ils cachaient le terrain)
     graphics.clouds3d.hidden = choosingSpawn && !inHangar;
+    cloudLayer.setSeeThrough(choosingSpawn && !inHangar);
     clouds.update( camera );
     cloudLayer.update( delta, camera, weather.wind );
     for (const object of detailedObjects) {

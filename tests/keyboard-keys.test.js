@@ -19,3 +19,20 @@ test('Maj et Ctrl gauches : la réduction des gaz dure tant que l\'une des deux 
     controls._onKeyEvent(key('ControlLeft'), 0);
     assert.equal(controls.accel, 0);
 });
+
+// Audit du 01/12/2026 : R au menu, au hangar ou au choix du départ remettait l'avion sur la piste (feux allumés, derrière
+// le menu). Le jeu dit quand R est permise (canReset : en vol ou après un crash)
+test('touche R : seulement quand le jeu la permet', async () => {
+    globalThis.window = { addEventListener() {}, removeEventListener() {} };
+    const { PlaneControls } = await import('../js/PlaneControls.js');
+    const controls = new PlaneControls(new Object3D());
+    let resets = 0;
+    controls.reset = () => { resets++; };
+    controls.canReset = () => false;   // menu, hangar, choix du départ, chargement
+    controls._onKeyEvent(key('KeyR'), 1);
+    controls._onKeyEvent(key('KeyR'), 0);
+    assert.equal(resets, 0);
+    controls.canReset = () => true;    // en vol
+    controls._onKeyEvent(key('KeyR'), 1);
+    assert.equal(resets, 1);
+});

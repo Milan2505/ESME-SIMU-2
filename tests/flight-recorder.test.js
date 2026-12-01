@@ -73,3 +73,19 @@ test('carnet : les 20 derniers vols, du plus récent au plus ancien, résumés',
     assert.equal(list[0].aircraft, 'c172');
     assert.ok(list[0].duration >= 9.9);
 });
+
+// Audit du 01/12/2026 : fichier retouché à la main, cellule non numérique : NaN, avion invisible pendant le rejeu
+test('CSV retouché : cellule non numérique lue comme absente (null), jamais NaN', () => {
+    const csv = toCsv(fakeFlight()).split('\n');
+    const header = csv.findIndex((l) => l.startsWith('t,'));
+    const keys = csv[header].split(',');
+    const cells = csv[header + 5].split(',');
+    cells[keys.indexOf('x')] = 'abc';
+    cells[keys.indexOf('y')] = 'NaN';
+    csv[header + 5] = cells.join(',');
+    const back = fromCsv(csv.join('\n'));
+    const s = back.samples[4];
+    assert.equal(s.x, null);
+    assert.equal(s.y, null);
+    for (const sample of back.samples) for (const [k, v] of Object.entries(sample)) assert.ok(typeof v !== 'number' || Number.isFinite(v), `${k} : ${v}`);
+});

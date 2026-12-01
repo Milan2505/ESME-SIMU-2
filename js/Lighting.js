@@ -111,7 +111,10 @@ export class SkyEnvironment {
 
     // Ciel à mettre dans l'IBL : physical (table de l'atmosphère) ou dégradé top / horizon ; ground : lumière renvoyée
     // par le sol (unités de la scène). Recalcul seulement si quelque chose a changé de plus de 2 %
-    set({ physical, top, horizon, ground }) {
+    // altitude : de la caméra (m) ; la table du ciel lue par l'IBL en dépend (ciel plus sombre et plus bleu en altitude).
+    // Avant le 01/12/2026, absente de la clé : IBL figée à l'altitude du dernier changement de météo (calculée à 12 km,
+    // gardée jusqu'au sol). Par paliers : 4 par doublement de la hauteur au-dessus de 300 m
+    set({ physical, top, horizon, ground, altitude = 0 }) {
         const u = this.material.uniforms;
         u.uPhysical.value = physical ? 1 : 0;
         u.uTop.value.copy(top);
@@ -119,7 +122,8 @@ export class SkyEnvironment {
         u.uGround.value.copy(ground);
         const q = (c) => [c.r, c.g, c.b].map((x) => Math.round(Math.log2(Math.max(1e-4, x)) * 35)).join(',');
         const sun = atmoSun(_sun), w = atmoSkyScale();
-        const key = [physical, q(top), q(horizon), q(ground), sun.toArray().map((x) => x.toFixed(3)).join(','), w.toFixed(3)].join('|');
+        const band = physical ? Math.round(Math.log2(1 + Math.max(0, altitude) / 300) * 4) : 0;
+        const key = [physical, q(top), q(horizon), q(ground), sun.toArray().map((x) => x.toFixed(3)).join(','), w.toFixed(3), band].join('|');
         if (key !== this._key) {
             this._key = key;
             this._dirty = true;

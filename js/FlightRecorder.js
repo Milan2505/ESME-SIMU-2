@@ -173,7 +173,9 @@ export function fromCsv(text) {
         header.forEach((key, i) => {
             if (!FIELDS.includes(key)) return;
             const v = cells[i] ?? '';
-            row[key] = TEXT.has(key) ? v : v === '' ? null : Number(v);
+            // (cellule non numérique d'un fichier retouché : null, comme une valeur absente ; avant le 01/12/2026, NaN, avion
+            // invisible et caméra perdue pendant le rejeu)
+            row[key] = TEXT.has(key) ? v : v === '' || !Number.isFinite(Number(v)) ? null : Number(v);
         });
         if (Number.isFinite(row.t)) samples.push(row);
     }

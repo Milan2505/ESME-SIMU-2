@@ -270,7 +270,9 @@ class PlaneControls extends Controls {
 		if ( this.enabled === false ) return;
 
 		if ( event.code === 'KeyR' ) {
-			if ( value ) this.reset();
+			// (en vol seulement : canReset donné par le jeu ; avant le 01/12/2026, R au menu, au hangar ou au choix du départ
+			// remettait l'avion sur la piste, feux allumés, derrière le menu)
+			if ( value && this.canReset?.() !== false ) this.reset();
 			return;
 		}
 		// Volets : G sort un cran, T rentre un cran

@@ -1656,7 +1656,7 @@ class ATC extends EventDispatcher {
         if (freq !== this.freq || !this.radioOk) return;
         const gen = this._gen;
         this._hold = { id, name, until: performance.now() + 60000 };
-        const clip = this.voice ? this.voices.prepare(speech, from === 'pilot' ? 'otherPilot' : freq, { lang, seed: id }) : null;
+        const clip = this.voice ? this.voices.prepare(speech, from === 'pilot' ? 'otherPilot' : freq, { lang, seed: id, remote: true }) : null;
         clip?.catch(() => {});
         this._changed();
         this._queue(async () => {

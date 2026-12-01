@@ -152,7 +152,9 @@ class RadioVoices extends EventTarget {
     // (pas de voix de l'ordinateur pour un seul message) ; la voix de l'ordinateur ne sert que si les voix réalistes
     // sont abandonnées pour toute la session, ou choisies dans les réglages
     // ids : liste où noter les numéros des calculs demandés (cancelRequests les annule, même pas encore commencés)
-    async prepare(text, role, { lang = this.lang, seed = '', ids = null } = {}) {
+    // remote : message d'un autre joueur (multijoueur) ; son échec ne compte pas pour abandonner la voix réaliste (avant le
+    // 01/12/2026, trois messages vides ou illisibles d'un autre joueur la coupaient pour toute la session)
+    async prepare(text, role, { lang = this.lang, seed = '', ids = null, remote = false } = {}) {
         const language = this._cast[lang] ? lang : this.lang;
         if (this.mode === 'silent') return this._silent(text);
         const spoken = language === 'fr' ? text.replace(/\b(Alpha|Charlie|Echo|Foxtrot|Hotel|India|Juliett|Mike|November|Quebec|Romeo|Sierra|Uniform|Whiskey|X-ray|Yankee|Zulu)\b/g, (w) => PHONETIC_FR[w]) : text;
@@ -193,6 +195,10 @@ class RadioVoices extends EventTarget {
                     },
                 };
             } catch (error) {
+                if (remote) {
+                    console.warn('Voix réaliste : message d\'un autre joueur perdu', error);
+                    return { play: () => wait(300), cancel: () => {} };
+                }
                 this._failed(error);
                 if (this.status.state !== 'error') return { play: () => wait(300), cancel: () => {} };   // message perdu, voix inchangée
             }

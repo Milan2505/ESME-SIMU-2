@@ -61,15 +61,22 @@ function freeze(page, place) {
     }, place);
 }
 
-// Pixels RGBA d'une capture PNG, décodée dans la page
-const pixelsOf = (page, png) => page.evaluate(async (data) => {
-    const img = await new Promise((done) => { const i = new Image(); i.onload = () => done(i); i.src = `data:image/png;base64,${data}`; });
-    const c = document.createElement('canvas');
-    c.width = img.width; c.height = img.height;
-    const g = c.getContext('2d');
-    g.drawImage(img, 0, 0);
-    return { width: img.width, height: img.height, data: Array.from(g.getImageData(0, 0, img.width, img.height).data) };
-}, png.toString('base64'));
+// Pixels RGBA d'une capture PNG, décodée dans la page, rendus en base64 (pas en tableau JSON : des millions de nombres,
+// plusieurs minutes par image quand les simulateurs tournent en parallèle)
+const pixelsOf = async (page, png) => {
+    const { width, height, raw } = await page.evaluate(async (data) => {
+        const img = await new Promise((done) => { const i = new Image(); i.onload = () => done(i); i.src = `data:image/png;base64,${data}`; });
+        const c = document.createElement('canvas');
+        c.width = img.width; c.height = img.height;
+        const g = c.getContext('2d');
+        g.drawImage(img, 0, 0);
+        const bytes = g.getImageData(0, 0, img.width, img.height).data;
+        let text = '';
+        for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+        return { width: img.width, height: img.height, raw: btoa(text) };
+    }, png.toString('base64'));
+    return { width, height, data: Buffer.from(raw, 'base64') };
+};
 
 for (const preset of PRESETS) {
     test(`sol visible à 3, 6 et 12 km en « ${preset} »`, async ({ page }) => {
@@ -132,3 +139,62 @@ for (const preset of ['tresbas', 'bas', 'ultra']) {
         expect(errors).toEqual([]);
     });
 }
+
+// Visibilité de jeu au-dessus de la nappe (tempête : nappe de 240 à 330 m, brume de 450 m au sol) : ciel dégagé à
+// l'image, donc deux avions à 500 m l'un de l'autre au-dessus se voient (étiquettes, combat). Avant le 01/12/2026 :
+// brume du sol même là-haut, 0,013 (caché). Sous la nappe, à 1 km : toujours caché
+test('tempête : au-dessus de la nappe, deux avions à 500 m se voient ; dessous, la brume les cache', async ({ page }) => {
+    await page.route('**/*', (route) => (new URL(route.request().url()).hostname === 'localhost' ? route.continue() : route.abort()));
+    await page.goto('/?test=1&carte=campagne');
+    await waitStarted(page);
+    await page.evaluate(() => { window.__sim.setCloudClock(1234); window.__sim.setWeather('tempete'); });
+    await frames(page, 3);
+    const result = await page.evaluate(() => {
+        const s = window.__sim;
+        // Une colonne où la nappe est pleine, près de l'origine, et son dessus
+        for (let x = 0; x < 4000; x += 100) {
+            let top = null, full = false;
+            for (let h = 100; h < 1000; h += 5) {
+                const d = s.cloudDensity({ x, y: h, z: 0 });
+                if (d > 0.9) full = true;
+                if (d > 0.05) top = h;
+            }
+            if (!full) continue;
+            const y = top + 300;
+            return { top, above: s.visibility({ x, y, z: 0 }, { x: x + 500, y, z: 0 }), below: s.visibility({ x, y: 120, z: 0 }, { x: x + 1000, y: 120, z: 0 }) };
+        }
+        return { top: null };
+    });
+    expect(result.top, 'nappe trouvée').not.toBeNull();
+    expect(result.above, 'au-dessus de la nappe : visibles').toBeGreaterThan(0.3);
+    expect(result.below, 'sous la nappe, à 1 km : cachés').toBeLessThan(0.02);
+});
+
+// Choix du départ (vue d'ensemble, caméra à ~600 m) sous une nappe : pas de « jour blanc » ni de nappe devant
+// l'aérodrome (avant le 01/12/2026 : nappe à 86 % entre la caméra et le sol, écran blanc avec une nappe réelle à
+// l'altitude de la caméra)
+test('choix du départ sous une nappe : pas de jour blanc, nappe cachée', async ({ page }) => {
+    await page.route('**/*', (route) => (new URL(route.request().url()).hostname === 'localhost' ? route.continue() : route.abort()));
+    await page.goto('/?test=1&carte=campagne');
+    await waitStarted(page);
+    // Nappe réelle à l'altitude de la caméra du choix du départ (OVC020 : 610 à 690 m)
+    await page.evaluate(() => { window.__sim.setCloudClock(1234); window.__sim.setMetar('LFML 011200Z 18008KT 9999 OVC020 12/08 Q1015'); });
+    await page.click('#mp-vol-libre');
+    await page.click('#carte-liste button[data-carte="campagne"]');
+    await page.click('#carte-continuer');
+    await waitPhase(page, 'aerodrome');
+    await page.click('#aerodrome-liste button');
+    await waitPhase(page, 'hangar');
+    await page.click('#hangar-partir');
+    await waitPhase(page, 'depart');
+    await frames(page, 10);
+    const view = await page.evaluate(() => {
+        const s = window.__sim, cam = window.esmeDebug.camera.position;
+        return { density: s.cloudDensity({ x: cam.x, y: cam.y, z: cam.z }), fogFar: window.esmeDebug.scene.fog.far, camY: cam.y,
+            layerShown: window.esmeDebug.cloudLayer.mesh.visible };
+    });
+    // (données de la partie inchangées : la caméra est bien dans la nappe, mais elle n'en voit ni le blanc ni la nappe)
+    expect(view.density, `caméra dans la nappe (${view.camY.toFixed(0)} m)`).toBeGreaterThan(0.5);
+    expect(view.fogFar, 'pas de jour blanc : brouillard de la scène, pas celui d\'un nuage (30 m)').toBeGreaterThan(500);
+    expect(view.layerShown, 'nappe cachée').toBe(false);
+});

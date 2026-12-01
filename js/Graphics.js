@@ -32,7 +32,6 @@ import { sunTransmittance } from './SkyAtmosphere.js';
 import { SkyEnvironment, AutoExposurePass, AOPass } from './Lighting.js';
 import { VolumetricCloudsPass } from './VolumetricClouds.js';
 import { Pass } from 'three/addons/postprocessing/Pass.js';
-import { Object3D } from 'three';
 import { OVERLAY_LAYER, overlayRoots } from './Overlay.js';
 
 // Objets dessinés après les nuages volumiques (voir Overlay.js) : un seul rendu par image, sur une racine factice dont
@@ -44,7 +43,10 @@ class OverlayPass extends Pass {
         this.scene = scene;
         this.camera = camera;
         this.needsSwap = false;
-        this._root = new Object3D();
+        // (une Scene, pas un Object3D : three.js remplaçait la racine par une scène vide, sans brouillard ni environnement ;
+        // fumées, feux et halos restaient nets à travers le brouillard, audit du 01/12/2026)
+        this._root = new Scene();
+        this._root.background = null;
         this._root.matrixWorldAutoUpdate = false;   // (sinon three.js recalculerait les objets dans le repère de la racine)
         this._root.layers.set(OVERLAY_LAYER);
     }
@@ -602,7 +604,8 @@ class Graphics {
         const direct = (this._weatherSun ?? sun.intensity) * Math.max(0, this.sunDirection.y);
         this._envGround.setRGB(0.2, 0.22, 0.16).multiplyScalar((direct + ambient * 0.5) / Math.PI);
         if (sun.visible) this._envGround.multiply(sun.color).lerp(_tmpColor.setRGB(0.2, 0.22, 0.16).multiplyScalar((direct + ambient * 0.5) / Math.PI), 0.5);
-        this.environment.set({ physical: this.physicalSky, top: this._envTop, horizon: this._envHorizon, ground: this._envGround });
+        this.environment.set({ physical: this.physicalSky, top: this._envTop, horizon: this._envHorizon, ground: this._envGround,
+            altitude: this.atmosphere.cameraH });
     }
 
     setBloom(enabled) {

@@ -5,13 +5,21 @@
 // Sauf les fichiers lourds du dossier asset/ (modèles, textures, sons), qui changent rarement : servis tout de suite
 // depuis le cache du navigateur, et remis à jour en arrière-plan pour la fois suivante. Sur un portable en Wi-Fi, le
 // chargement n'attend plus un aller-retour avec le serveur pour chacun d'eux.
+// Exception (audit du 01/12/2026) : la première fois qu'un fichier de asset/ est demandé après une mise à jour du jeu, il
+// est revérifié avant d'être servi (copie du cache marquée de la version qui l'a rangée ; VERSION : ?v= de
+// l'enregistrement, voir simulator.js). Avant, un modèle modifié dans le même commit que le code était servi dans son
+// ancienne version au premier lancement : élément en échec à l'écran de chargement, ou exception.
 // Bibliothèques du CDN (three.js, générateur d'arbres ez-tree, mqtt) : leur adresse porte leur version (three@0.174.0),
 // leur contenu ne change jamais. Gardées dans le cache du site après la première visite : la partie suivante ne les
 // retélécharge pas (Safari, sur iPad, vide vite son cache ordinaire)
 // Rien n'est mis en cache d'avance : les données de la carte « Provence » (data/provence/, ~9 Mo) ne sont demandées que
 // sur cette carte, et revérifiées comme le reste du site (hors de asset/)
+// Rangement dans le cache en échec (quota dépassé, stockage refusé) : la réponse du serveur est servie quand même (avant
+// le 01/12/2026, three.js ou mqtt arrivaient en erreur et le jeu ne démarrait plus tant que le quota restait plein)
 const ASSET_CACHE = 'esme-assets-v1';
 const CDN_CACHE = 'esme-cdn-v1';
+const VERSION = new URL(self.location.href).searchParams.get('v') ?? '0';
+const VERSION_HEADER = 'x-esme-version';
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
@@ -36,19 +44,33 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(fresh.catch(() => fetch(request)));
 });
 
-// Réponse du cache s'il y en a une (la version du serveur la remplace en arrière-plan), sinon celle du serveur
+// Rangement dans le cache, sans jamais faire échouer la réponse ; asset/ : copie marquée de la version du jeu
+async function store(cache, request, response, stamp = false) {
+    try {
+        let copy = response.clone();
+        if (stamp) {
+            const headers = new Headers(copy.headers);
+            headers.set(VERSION_HEADER, VERSION);
+            copy = new Response(await copy.blob(), { status: copy.status, statusText: copy.statusText, headers });
+        }
+        await cache.put(request, copy);
+    } catch { /* quota dépassé, stockage refusé : servi sans être gardé */ }
+}
+
+// Réponse du cache s'il y en a une rangée par cette version du jeu (la version du serveur la remplace en arrière-plan) ;
+// rangée par une version précédente : revérifiée d'abord (repli sur elle hors ligne) ; sinon celle du serveur
 async function cachedThenRefreshed(event, request) {
     const cache = await caches.open(ASSET_CACHE);
     const cached = await cache.match(request);
     const refresh = fetch(request, { cache: 'no-cache' }).then(async (response) => {
-        if (response.ok && response.status === 200) await cache.put(request, response.clone());
+        if (response.ok && response.status === 200) await store(cache, request, response, true);
         return response;
     });
-    if (cached) {
+    if (cached && cached.headers.get(VERSION_HEADER) === VERSION) {
         event.waitUntil(refresh.catch(() => {}));
         return cached;
     }
-    return refresh.catch(() => fetch(request));
+    return refresh.catch(() => cached ?? fetch(request));
 }
 
 // Bibliothèque versionnée du CDN : depuis le cache s'il l'a, sinon téléchargée et gardée
@@ -57,6 +79,6 @@ async function cdnCached(request) {
     const cached = await cache.match(request);
     if (cached) return cached;
     const response = await fetch(request);
-    if (response.ok && response.status === 200) await cache.put(request, response.clone());
+    if (response.ok && response.status === 200) await store(cache, request, response);
     return response;
 }

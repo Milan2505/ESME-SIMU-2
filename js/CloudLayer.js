@@ -287,6 +287,15 @@ class CloudLayer {
         this._apply();
     }
 
+    // Vue d'ensemble du choix de l'aérodrome et du départ : nappe cachée et sans « jour blanc », comme les bouffées
+    // (Clouds.setSeeThrough) et les nuages volumiques. Avant le 01/12/2026, la nappe cachait l'aérodrome, et une nappe
+    // réelle à l'altitude de la caméra donnait un écran blanc
+    setSeeThrough(enabled) {
+        if (this.seeThrough === enabled) return;
+        this.seeThrough = enabled;
+        this._apply();
+    }
+
     // Éclair : flash (0 -> 1) et position (x, z) de l'impact
     setFlash(flash, x = 0, z = 0) {
         for (const plane of [this.top, this.bottom]) {
@@ -353,7 +362,7 @@ class CloudLayer {
     }
 
     _apply() {
-        this.mesh.visible = Boolean(this.config) && this.enabled;
+        this.mesh.visible = Boolean(this.config) && this.enabled && !this.seeThrough;
     }
 }
 
