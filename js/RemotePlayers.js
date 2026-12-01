@@ -14,7 +14,7 @@ import { AircraftLights } from './AircraftLights.js';
 import { cloneF15, lowDetailF15, paintF15, animateF15, inletSchedule, moveInlets, INLET_MAX, F15_LIVERIES, F15_LIGHT_LAYOUT } from './F15Model.js';
 import { SmokeTrail } from './Damage.js';
 import { Shield } from './Shield.js';
-import { paintR44, setRotorProps, R44_LIVERIES, R44_LIGHT_LAYOUT } from './R44Model.js';
+import { paintR44, releaseR44, setRotorProps, R44_LIVERIES, R44_LIGHT_LAYOUT } from './R44Model.js';
 import { VISIBLE } from './CloudField.js';
 import { markOverlay } from './Overlay.js';   // (dessinés après les nuages volumiques)
 
@@ -436,6 +436,7 @@ class RemotePlayers extends EventTarget {
     // joueur qui partait et revenait (page cachée plus de 8 s, coupure réseau, changement d'avion) en laissait un peu
     _release(plane) {
         if (plane.type === 'c172') releaseAircraft(plane.model);   // (textures peintes à son immatriculation)
+        if (plane.type === 'r44') releaseR44(plane.model);        // (livrée plus portée : libérée)
         const templates = plane.type === 'f15' ? [this.jetTemplate, this.jetLowTemplate] : plane.type === 'r44' ? [this.heliTemplate] : [this.template];
         this._shared ??= new WeakMap();
         const shared = new Set();

@@ -65,6 +65,8 @@ import { DevicesWindow } from './js/DevicesWindow.js';
 import { isTablet, isPhone, isStandalone, isIOS, memoryLimited, memoryLimitedPhone } from './js/Device.js';
 import { track, task, progress, decodedImage, LoadingScreen, summary as loadingSummary } from './js/Loading.js';
 import { Journal, describe } from './js/Journal.js';
+import { LoadMark } from './js/LoadMark.js';
+import { allowReload, resetReloads, MAX_RELOADS } from './js/ReloadGuard.js';
 import { inventoryMB, formatInventory, overBudget, IPHONE_BUDGET } from './js/MemoryInventory.js';
 import { releasedTextures, enableEagerUpload, keepForRestore, restoreReleased, paintedTextures, uploadWaiting, capTextureSize } from './js/CanvasMemory.js';
 import { frameBudget } from './js/FrameBudget.js';
@@ -1191,9 +1193,9 @@ let jetModel = null, jetLoading = null;
 function setupJet() {
     if (jetModel) return Promise.resolve();
     if (!jetLoading) {
-        markHeavyLoad(true);   // (F-15 : ~11 Mo de modèles et cockpit, voir LOAD_MARK)
+        markHeavyLoad('f15', true);   // (F-15 : ~11 Mo de modèles et cockpit, voir LOAD_MARK)
         setTimeout(() => {
-            jetLoading?.finally(() => setTimeout(() => markHeavyLoad(false), 3000)).catch(() => {});
+            jetLoading?.finally(() => setTimeout(() => markHeavyLoad('f15', false), 3000)).catch(() => {});
         }, 0);
     }
     jetLoading ??= Promise.all([loadF15(), jetCockpit.load()]).then(async ([{ model }]) => {
@@ -3468,9 +3470,9 @@ controls.addEventListener('reset', runwayFlaps);
 // et le chargement du F-15 étaient couverts
 let spawnMarkTimer = 0;
 function spawnAt(spawn) {
-    markHeavyLoad(true);
+    markHeavyLoad('depart', true);
     clearTimeout(spawnMarkTimer);
-    spawnMarkTimer = setTimeout(() => { if (!jetLoading || jetModel) markHeavyLoad(false); }, 15000);
+    spawnMarkTimer = setTimeout(() => markHeavyLoad('depart', false), 15000);   // (F-15 : sa propre raison, voir setupJet)
     watchNewShaders();
     currentSpawn = spawn;
     aircraft.position.set(spawn.x, 0, spawn.z);
@@ -5827,20 +5829,17 @@ if (TEST_MODE) {   // (mode test : qualité « Bas », rapide sans carte graphiq
 
 // Page morte pendant un chargement lourd (partie, F-15) : sur téléphone et tablette, Safari ferme la page sans prévenir
 // quand elle dépasse sa mémoire. Le chargement est marqué dans le stockage du navigateur pendant qu'il dure ; marque
-// encore là à l'ouverture suivante = la page est morte en chargeant : qualité ramenée à « Bas » et joueur prévenu
-const LOAD_MARK = 'esme-chargement-en-cours';
-function markHeavyLoad(on) {
-    try {
-        if (on) localStorage.setItem(LOAD_MARK, String(Date.now()));
-        else localStorage.removeItem(LOAD_MARK);
-    } catch { /* stockage indisponible */ }
+// encore là à l'ouverture suivante = la page est morte en chargeant : qualité ramenée à « Bas » et joueur prévenu.
+// Une raison par chargement (partie, départ, F-15), marque effacée quand la page est quittée normalement (rechargement
+// voulu par le jeu compris) : voir LoadMark.js
+const pageStorage = () => localStorage;
+// (marque créée au premier appel : setupJet peut venir avant cette ligne)
+function markHeavyLoad(reason, on) {
+    (markHeavyLoad.mark ??= new LoadMark(pageStorage)).set(reason, on);
 }
-let crashedWhileLoading = false;
-try {
-    const mark = Number(localStorage.getItem(LOAD_MARK));
-    crashedWhileLoading = mark > 0 && Date.now() - mark < 20 * 60 * 1000;
-    localStorage.removeItem(LOAD_MARK);
-} catch { /* stockage indisponible */ }
+addEventListener('pagehide', () => { markHeavyLoad.mark?.left(); });
+addEventListener('pageshow', (event) => { if (event.persisted) markHeavyLoad.mark?.resumed(); });
+const crashedWhileLoading = LoadMark.takeCrash(pageStorage) !== null;
 // Page fermée pendant un chargement ou un départ : un cran plus bas (Bas, puis Très bas : décor d'origine, sans nuages).
 // Avant, seulement « Bas » : sur téléphone, c'était déjà le réglage par défaut, rien ne changeait et la page refermait
 const lowerPreset = settings.preset === 'tresbas' ? null : settings.preset === 'bas' ? 'tresbas' : 'bas';
@@ -6218,6 +6217,8 @@ setInterval(() => {
 // console (voir TEST_MODE et CLAUDE.md)
 window.__sim = {
     test: TEST_MODE, version: VERSION, map: MAP,
+    // Rechargement automatique demandé (mode test seulement : compté, jamais fait ; message au-delà de ReloadGuard.MAX_RELOADS)
+    recoverFromFreeze: TEST_MODE ? (reason) => recoverFromFreeze(reason) : undefined,
     // Préréglage de qualité en cours (mode test : « Bas », ou celui de ?qualite=) ; visibilité de jeu entre deux points
     // (sightTransmittance) ; nuages de la partie (CloudField.js : graine, nuages) ; densité des nuages au point
     get preset() { return settings.preset; },
@@ -6314,6 +6315,39 @@ window.__sim = {
 // même, ce qui libère toute la mémoire (le « vidage » le plus complet), et propose de revenir dans la partie en cours
 // (lien d'invitation, un clic). Le rapport d'à-coups d'avant est gardé : esmeFreezes().avantRechargement
 // (Un blocage du code lui-même empêche tout contrôle : seul le navigateur peut alors arrêter la page)
+// Trop de rechargements automatiques : le jeu ne recharge plus seul, le joueur choisit (recharger, ou recharger en
+// qualité « Très bas »)
+function showReloadLimit(reason) {
+    if (document.getElementById('rechargement-limite')) return;
+    const box = document.createElement('section');
+    box.id = 'rechargement-limite';
+    box.setAttribute('role', 'alertdialog');
+    box.style.cssText = 'position:fixed;inset:0;z-index:100000;display:flex;flex-direction:column;align-items:center;justify-content:center;'
+        + 'gap:12px;padding:16px;background:rgba(8,16,28,0.92);color:#fff;font:16px/1.4 system-ui,sans-serif;text-align:center';
+    const title = document.createElement('h2');
+    title.textContent = 'Le jeu a dû redémarrer plusieurs fois';
+    const text = document.createElement('p');
+    text.style.maxWidth = '32em';
+    text.textContent = `${MAX_RELOADS} redémarrages automatiques en quelques minutes (${reason}). Pour ne pas tourner en rond, `
+        + 'le jeu ne redémarre plus tout seul. Une qualité graphique plus basse demande moins à l\'appareil.';
+    const buttons = document.createElement('div');
+    buttons.style.cssText = 'display:flex;gap:12px;flex-wrap:wrap;justify-content:center';
+    const reload = (lower) => () => {
+        resetReloads(() => sessionStorage);
+        if (lower) settings.applyPreset('tresbas', { auto: false });
+        location.reload();
+    };
+    for (const [label, lower] of [['Recharger en qualité « Très bas »', true], ['Recharger', false]]) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = label;
+        button.style.cssText = 'font:inherit;padding:10px 16px;border-radius:8px;border:0;cursor:pointer';
+        button.addEventListener('click', reload(lower));
+        buttons.append(button);
+    }
+    box.append(title, text, buttons);
+    document.body.append(box);
+}
 const FREEZE_STALL = 8000;
 let lastLoopAt = performance.now(), lastWatch = performance.now(), stalledChecks = 0, recovering = false;
 // timed : déclenché par un délai (image qui tarde, contexte pas encore rendu) ; en mode test, sous la charge des tests en
@@ -6330,6 +6364,12 @@ function recoverFromFreeze(reason, { timed = false } = {}) {
     console.warn('Jeu figé, rechargement automatique :', reason);
     journal.memory(inventoryMB(currentMemory()), { write: false });
     journal.event('rechargement', reason);
+    // Au plus MAX_RELOADS rechargements automatiques en quelques minutes, puis un message (ReloadGuard.js) ; recovering
+    // reste vrai : plus d'autre essai
+    if (!allowReload(() => sessionStorage)) {
+        showReloadLimit(reason);
+        return;
+    }
     // Mode test : pas de rechargement (il ferait quitter le mode test : l'adresse rechargée n'a plus ?test=1)
     if (TEST_MODE) { recovering = false; lastLoopAt = performance.now(); return; }
     journalReloading = true;
@@ -7977,7 +8017,7 @@ async function enterGame(start) {
         start();
         return;
     }
-    markHeavyLoad(true);   // (page fermée d'ici la fin : qualité réduite à la prochaine ouverture, voir LOAD_MARK)
+    markHeavyLoad('partie', true);   // (page fermée d'ici la fin : qualité réduite à la prochaine ouverture, voir LOAD_MARK)
     try {
         await loadingScreen.open(async () => {
             if (worldWarm) return;
@@ -7988,7 +8028,7 @@ async function enterGame(start) {
             await drawStartFrames();
         });
     } finally {
-        markHeavyLoad(false);
+        markHeavyLoad('partie', false);
     }
     clock.getDelta();              // (pas de saut du temps après l'attente)
     graphics.holdResolution();     // ni de baisse de résolution : les i/s de l'attente ne comptent pas

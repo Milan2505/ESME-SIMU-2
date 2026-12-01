@@ -82,27 +82,58 @@ const R44_LIGHT_LAYOUT = {
 
 let animData = null;
 const textureLoader = new TextureLoader();
-const liveryCache = new Map();
+const liveryCache = new Map();   // livrée -> texture
+const liveryUsers = new Map();   // livrée -> nombre d'hélicoptères qui la portent
+const liveryOf = new WeakMap();  // hélicoptère -> livrée portée (pas dans userData : copié par clone, compté une seule fois)
 
-function liveryTexture(id) {
-    const entry = R44_LIVERIES[isR44Livery(id) ? id : R44_DEFAULT_LIVERY];
-    if (!liveryCache.has(entry.file)) {
-        const texture = textureLoader.load(`${URL}liveries/${LOW_MEMORY ? 'mobile/' : ''}${entry.file}.jpg`);
+function liveryTexture(livery) {
+    if (!liveryCache.has(livery)) {
+        const texture = textureLoader.load(`${URL}liveries/${LOW_MEMORY ? 'mobile/' : ''}${R44_LIVERIES[livery].file}.jpg`);
         texture.flipY = false;                 // (coordonnées de texture du glTF)
         texture.colorSpace = SRGBColorSpace;
         texture.anisotropy = 4;
-        liveryCache.set(entry.file, texture);
+        liveryCache.set(livery, texture);
     }
-    return liveryCache.get(entry.file);
+    return liveryCache.get(livery);
 }
+// Livrée portée par un hélicoptère de plus (delta 1) ou de moins (-1) ; plus portée par aucun : texture rendue à la carte
+// graphique (sauf celle d'origine). Avant le 01/12/2026, chaque livrée vue restait chargée toute la session (~22 Mo
+// chacune sur ordinateur, ~5,6 Mo sur iPhone : parcourir les livrées au hangar faisait grossir la mémoire sans fin)
+function useLivery(livery, delta) {
+    const users = (liveryUsers.get(livery) ?? 0) + delta;
+    if (users > 0 || livery === R44_DEFAULT_LIVERY) {
+        liveryUsers.set(livery, Math.max(0, users));
+        return;
+    }
+    liveryUsers.delete(livery);
+    liveryCache.get(livery)?.dispose();
+    liveryCache.delete(livery);
+}
+// Hélicoptère retiré (autre joueur parti) : sa livrée n'est plus portée par lui
+function releaseR44(model) {
+    const livery = liveryOf.get(model);
+    if (!livery) return;
+    liveryOf.delete(model);
+    useLivery(livery, -1);
+}
+// Livrées chargées en ce moment (tests)
+const loadedR44Liveries = () => [...liveryCache.keys()];
 
+const LIVERY_MATERIAL = /texture(_png)?$|texture\.png$/i;   // (matériaux qui portent la livrée)
 // Peinture : la texture du fuselage (matériaux « …texture.png » du modèle FlightGear) remplacée par celle de la livrée
 function paintR44(model, id) {
-    const map = liveryTexture(id);
+    const livery = isR44Livery(id) ? id : R44_DEFAULT_LIVERY;
+    const previous = liveryOf.get(model);
+    if (previous !== livery) {
+        liveryOf.set(model, livery);
+        useLivery(livery, 1);
+        if (previous) useLivery(previous, -1);
+    }
+    const map = liveryTexture(livery);
     model.traverse((mesh) => {
         if (!mesh.isMesh) return;
         for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
-            if (!/texture(_png)?$|texture\.png$/i.test(material.name)) continue;
+            if (!LIVERY_MATERIAL.test(material.name)) continue;
             if (material.map !== map) {
                 material.map = map;
                 material.needsUpdate = true;
@@ -299,6 +330,13 @@ function armAngles(ik, value) {
 // Copie de l'extérieur pour les autres joueurs : son propre animateur (rotors, cône, portes)
 function cloneR44(template) {
     const group = template.clone(true);
+    // Matériaux de la livrée propres à la copie (les autres restent partagés avec le modèle d'origine). Avant le
+    // 01/12/2026, partagés : la dernière livrée peinte passait sur tous les R44 qui en venaient
+    group.traverse((mesh) => {
+        if (!mesh.isMesh) return;
+        const own = (m) => (LIVERY_MATERIAL.test(m.name) ? m.clone() : m);
+        mesh.material = Array.isArray(mesh.material) ? mesh.material.map(own) : own(mesh.material);
+    });
     const animator = new FGAnimator(animData, [group]);
     hideBladesWhenBlurred(animator, group);
     animator.assign(STATIC_PROPS);
@@ -540,6 +578,6 @@ class R44Cockpit {
 }
 
 export {
-    R44Cockpit, loadR44, cloneR44, paintR44, setRotorProps, registrationGlyphs, R44_LIVERIES, R44_DEFAULT_LIVERY, isR44Livery,
+    R44Cockpit, loadR44, cloneR44, paintR44, releaseR44, loadedR44Liveries, setRotorProps, registrationGlyphs, R44_LIVERIES, R44_DEFAULT_LIVERY, isR44Livery,
     R44_LIGHT_LAYOUT, R44_SKID_HEIGHT, R44_EYE, FT,
 };
