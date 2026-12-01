@@ -59,6 +59,24 @@ const ISLAND = [
 const PARK = { x: 23, z: 118 };      // avion présenté au « hangar » (pont arrière, à tribord), nez vers bâbord
 const MODEL_URL = isTablet() ? 'asset/carrier/truman-mobile.glb' : 'asset/carrier/truman.glb';
 let modelLoading = null;   // (un seul chargement pour les deux navires : chacun en prend une copie)
+// Modèle du navire, téléchargé une fois ; oublié s'il échoue, pour qu'un nouvel essai (écran de chargement) le
+// retélécharge (comme loadBuilding dans Airport.js)
+function loadModel() {
+    modelLoading ??= new GLTFLoader().loadAsync(MODEL_URL).then((gltf) => {
+        gltf.scene.traverse((child) => {
+            if (!child.isMesh) return;
+            child.receiveShadow = true;
+            child.castShadow = !child.material.transparent;
+            child.material.side = DoubleSide;   // (faces du modèle FlightGear pas toutes orientées)
+        });
+        shuttleParts = extractShuttles(gltf.scene);   // (avant les copies : géométrie du pont partagée)
+        return gltf.scene;
+    }, (error) => {
+        modelLoading = null;
+        throw error;
+    });
+    return modelLoading;
+}
 // Navette de chaque catapulte : toutes les pièces autour de son départ (m le long de l'axe : en arrière, en avant ; de
 // côté ; au-dessus et au-dessous du pont), d'un seul tenant : rampe sous la roulette, corps gris et ses rails, de
 // 3,4 m derrière à 1,4 m devant, enfoncés jusqu'à 12 cm dans la fente. Avant, seul ce qui dépassait du pont était pris :
@@ -276,17 +294,12 @@ class Carrier extends Airport {
         group.add(model);
         // Modèle chargé en arrière-plan (écran de chargement : « Aérodromes ») ; copie pour chaque navire (géométrie et
         // textures partagées)
-        modelLoading ??= track('aerodromes', 'Porte-avions (USS Truman)', () => new GLTFLoader().loadAsync(MODEL_URL).then((gltf) => {
-            gltf.scene.traverse((child) => {
-                if (!child.isMesh) return;
-                child.receiveShadow = true;
-                child.castShadow = !child.material.transparent;
-                child.material.side = DoubleSide;   // (faces du modèle FlightGear pas toutes orientées)
-            });
-            shuttleParts = extractShuttles(gltf.scene);   // (avant les copies : géométrie du pont partagée)
-            return gltf.scene;
-        }), { weight: 4 });
-        modelLoading.then((scene) => {
+        // (chaque navire inscrit son placement comme travail : « Réessayer » après un échec du téléchargement retélécharge
+        // ET pose le modèle ; avant le 01/12/2026, seul le téléchargement était refait et les navires restaient invisibles)
+        let placed = false;
+        track('aerodromes', `Porte-avions (${this.config.aerodrome?.name ?? this.config.id})`, () => loadModel().then((scene) => {
+            if (placed) return;
+            placed = true;
             model.add(scene.clone());
             model.updateMatrixWorld(true);
             shuttleParts.forEach((parts, i) => {
@@ -300,7 +313,7 @@ class Carrier extends Airport {
                 this._shuttles[i].group = shuttle;
                 this._placeShuttle(i);
             });
-        }, () => {});
+        }), { weight: 2 }).catch(() => {});
 
         // Bande à la couleur de l'équipe, autour de l'îlot (les deux navires sont le même modèle)
         const island = ISLAND[0];
