@@ -66,6 +66,11 @@ export const ATMO_GLSL = /* glsl */`
     #define uAtmoRayleigh uAtmo[1].yzw
     #define uAtmoSun uAtmo[2].xyz
     #define uAtmoSunE uAtmo[3].xyz
+    // Table du ciel lue (8 bits : stockée en racine carrée, plus fine dans les tons sombres ; 1 : demi-flottants)
+    vec3 atmoSkyTexel(vec2 uv) {
+        vec3 s = texture2D(uAtmoSky, uv).rgb;
+        return uAtmo[3].w > 0.5 ? s * s : s;
+    }
 `;
 // Direction du soleil et échelle du ciel (lues par Lighting.js)
 export const atmoSun = (out) => out.set(A[8], A[9], A[10]);
@@ -138,7 +143,7 @@ const AERIAL_GLSL = /* glsl */`
         flat_.y = max(dir.y * 0.5, 0.0105);
         vec2 uv = atmoSkyUV(normalize(flat_), uAtmoSun);
         uv.x = max(uv.x, 0.2);   // (au moins 36° du soleil : pas tout le lobe de Mie vers l'avant sur le relief)
-        return texture2D(uAtmoSky, uv).rgb * uAtmoHaze.w;
+        return atmoSkyTexel(uv) * uAtmoHaze.w;
     }
     // Transmittance et lumière diffusée de l'œil au point world ; far : limite de vue de la caméra (bord du décor fondu)
     void atmoAerial(vec3 world, float far, vec3 fogCol, out vec3 T, out vec3 L) {
@@ -159,7 +164,7 @@ const AERIAL_GLSL = /* glsl */`
         vec3 Tray = exp(-ray);
         float mu = dot(d / dist, uAtmoSun);
         float phase = min(0.4375 / (12.566371 * pow(1.5625 - 1.5 * mu, 1.5)), 0.4);   // (plafond : halo doré, pas de voile qui couvre le relief)
-        vec3 zenith = texture2D(uAtmoSky, atmoSkyUV(vec3(0.0, 1.0, 0.0), uAtmoSun)).rgb * uAtmoHaze.w;
+        vec3 zenith = atmoSkyTexel(atmoSkyUV(vec3(0.0, 1.0, 0.0), uAtmoSun)) * uAtmoHaze.w;
         vec3 hazeLight = 0.9 * (uAtmoSunE * (phase + 0.012 * max(uAtmoSun.y, 0.0)) + zenith * 0.5);
         hazeLight = mix(hazeLight, fogCol, uAtmoHaze.z);
         L = (1.0 - Tray) * colorInf + Tray * (1.0 - exp(-haze)) * hazeLight;
@@ -215,6 +220,7 @@ const SKY_VIEW_SHADER = {
         uSun: { value: new Vector3(0, 1, 0) },
         uMie: { value: 1 },             // turbidité : multiplie les aérosols
         uSteps: { value: 28 },
+        uSqrt: { value: 0 },            // 1 : table en 8 bits, stockée en racine carrée
     },
     vertexShader: /* glsl */`
         varying vec2 vUv;
@@ -225,6 +231,7 @@ const SKY_VIEW_SHADER = {
         uniform vec3 uSun;
         uniform float uMie;
         uniform float uSteps;
+        uniform float uSqrt;
         varying vec2 vUv;
         ${PLANET_GLSL}
         const vec3 RAYLEIGH = vec3(${EARTH.rayleigh.map((b) => (b * 1000).toFixed(6)).join(', ')});
@@ -279,7 +286,9 @@ const SKY_VIEW_SHADER = {
                 float sunMu = dot(normalize(p), sun);
                 L += exp(-depth) * ${EARTH.groundAlbedo.toFixed(2)} / ATMO_PI * max(sunMu, 0.0) * transmittance(ATMO_RG, sunMu);
             }
-            gl_FragColor = vec4(L, 1.0);
+            // (8 bits, sans demi-flottants : racine carrée, relue au carré par atmoSkyTexel ; avant le 01/12/2026, valeurs
+            // brutes, ciel en paliers)
+            gl_FragColor = vec4(uSqrt > 0.5 ? sqrt(max(L, 0.0)) : L, 1.0);
         }`,
 };
 
@@ -301,7 +310,7 @@ export const SKY_DOME_SHADER = {
             vec3 dir = normalize(vDirection);
             // (sous l'horizon : trous du relief lointain, bord du décor ; couleur de l'horizon, comme l'ancien ciel)
             vec3 lookup = dir.y < 0.0105 ? normalize(vec3(dir.x, 0.0105 * length(dir.xz), dir.z)) : dir;
-            vec3 color = texture2D(uAtmoSky, atmoSkyUV(lookup, uAtmoSun)).rgb * uAtmoHaze.w;
+            vec3 color = atmoSkyTexel(atmoSkyUV(lookup, uAtmoSun)) * uAtmoHaze.w;
             float c = dot(dir, uAtmoSun);
             // Disque du soleil : rayon apparent 0,37° (le vrai : 0,27°, trop petit à l'écran), bord lissé sur 1,5 pixel,
             // assombri vers le bord. Radiance bornée : quelques pixels très intenses faisaient un carré dans le halo
@@ -321,10 +330,11 @@ const toHalf = (data) => {
 };
 
 export class AtmosphereRenderer {
-    // halfFloat : textures de rendu en demi-flottants possibles (sinon 8 bits : ciel stocké divisé par SKY_8BIT_SCALE)
+    // halfFloat : textures de rendu en demi-flottants possibles (sinon 8 bits : ciel stocké en racine carrée)
     constructor(renderer, { halfFloat = true } = {}) {
         this.renderer = renderer;
         this.halfFloat = halfFloat;
+        A[15] = halfFloat ? 0 : 1;
         this.level = 'coupe';
         this.turbidity = 1;
         this.cameraH = 0;
@@ -334,6 +344,7 @@ export class AtmosphereRenderer {
         this.sunDisk = new Vector3();
         this.camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
         this.material = new ShaderMaterial({ ...SKY_VIEW_SHADER, uniforms: UniformsUtils.clone(SKY_VIEW_SHADER.uniforms), depthTest: false, depthWrite: false });
+        this.material.uniforms.uSqrt.value = halfFloat ? 0 : 1;
         this.quad = new Mesh(new PlaneGeometry(2, 2), this.material);
         this.quad.frustumCulled = false;
         this.target = null;
@@ -372,6 +383,7 @@ export class AtmosphereRenderer {
         texture.minFilter = texture.magFilter = this.halfFloat ? LinearFilter : texture.minFilter;
         texture.wrapS = texture.wrapT = ClampToEdgeWrapping;
         texture.needsUpdate = true;
+        this.transmittance?.dispose();   // (table d'avant libérée : avant le 01/12/2026, une fuite par changement de turbidité)
         this.transmittance = texture;
         this.material.uniforms.tTransmittance.value = texture;
     }

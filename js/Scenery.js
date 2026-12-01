@@ -282,7 +282,7 @@ class Scenery {
         // Rochers et fleurs : tirage à part (les arbres restent à leur place)
         const nature = new Nature(this.group, { terrain: this.terrain, renderer: this.renderer, rnd: random(4242),
             free: (x, z, margin) => this._free(x, z, villages, margin), grass: (x, z, slope) => this._grass(x, z, slope),
-            regions: this.regions });
+            regions: this.regions, real: Boolean(this._cover) });
         await nature.build(frameBudget);
         this.nature = nature;
         await breathe();

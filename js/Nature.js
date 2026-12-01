@@ -207,9 +207,11 @@ function flowerMaterial(time) {
 
 class Nature {
     // group : groupe du décor réaliste ; terrain : { heightAt } ; rnd : tirage à graine fixe ; free(x, z, marge) : place
-    // libre (zone décorée, hors aérodrome, axe des pistes, lacs, villages) ; grass(x, z, pente) : pré assez plat
-    constructor(group, { terrain, renderer, rnd, free, grass, regions }) {
-        Object.assign(this, { group, terrain, renderer, rnd, free, grass, regions });
+    // libre (zone décorée, hors aérodrome, axe des pistes, lacs, villages) ; grass(x, z, pente) : pré assez plat ;
+    // real : relief réel (carte Provence) : éboulis seulement sur les pentes, pas de blocs dans la plaine (avant le
+    // 01/12/2026, le test « sous 45 m » ne valait que pour le relief procédural : rochers semés partout, champs, routes, Aix)
+    constructor(group, { terrain, renderer, rnd, free, grass, regions, real = false }) {
+        Object.assign(this, { group, terrain, renderer, rnd, free, grass, regions, real });
         this.density = 1;
         this.time = { value: 0 };
     }
@@ -247,7 +249,7 @@ class Nature {
                 await pause();
                 const x = region.x + (rnd() * 2 - 1) * 2700, z = region.z + (rnd() * 2 - 1) * 2700;
                 const slope = this._slope(x, z);
-                if (slope < 0.1 && this.terrain.heightAt(x, z) < 45) continue;
+                if (slope < 0.1 && (this.real || this.terrain.heightAt(x, z) < 45)) continue;
                 const n = 3 + Math.floor(rnd() * 7);
                 for (let i = 0; i < n; i++) {
                     const a = rnd() * Math.PI * 2, d = rnd() * 30;
@@ -255,8 +257,8 @@ class Nature {
                 }
                 k++;
             }
-            // Plaine : blocs isolés au bord des prés, avec quelques cailloux autour
-            for (let k = 0, tries = 0; k < 160 && tries < 4000; tries++) {
+            // Plaine : blocs isolés au bord des prés, avec quelques cailloux autour (pas sur le relief réel)
+            for (let k = 0, tries = 0; k < (this.real ? 0 : 160) && tries < 4000; tries++) {
                 await pause();
                 const a = rnd() * Math.PI * 2, d = 200 + rnd() * 2300;
                 const x = region.x + Math.cos(a) * d, z = region.z + Math.sin(a) * d;

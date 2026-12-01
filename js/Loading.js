@@ -157,13 +157,15 @@ function summary() {
         count: items.length, doneCount: items.length - pending.length };
 }
 
-// Nouvel essai de ce qui a échoué (et de ce qui ne progresse plus)
+// Nouvel essai de ce qui a échoué ; ce qui ne progresse plus (encore en cours) reçoit seulement plus de temps : le
+// relancer faisait le travail en double (avant le 01/12/2026 : routes de Provence, tour ou aérogare posées deux fois)
 function retryFailed() {
     const { failed, stalled } = summary();
-    for (const item of [...failed, ...stalled]) {
+    for (const item of failed) {
         if (item.retry) watch(item, item.retry()).catch(() => {});
         else item.since = performance.now();   // rien à relancer : on lui laisse encore du temps
     }
+    for (const item of stalled) item.since = performance.now();
     notify();
 }
 

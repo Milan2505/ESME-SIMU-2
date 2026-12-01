@@ -123,6 +123,9 @@ class GroundGuide {
         this.material = new MeshBasicMaterial({ color: 0xffd23c, transparent: true, opacity: 0.8, toneMapped: false, depthWrite: false });
         this.beamMaterial = new MeshBasicMaterial({ color: 0xffd23c, transparent: true, opacity: 0.18, toneMapped: false, depthWrite: false,
             side: DoubleSide, blending: AdditiveBlending });
+        // (géométries partagées par toutes les balises : avant le 01/12/2026, recréées à chaque pose et jamais libérées)
+        this.ringGeometry = new TorusGeometry(4, 0.35, 8, 40);
+        this.beamGeometry = new CylinderGeometry(0.6, 0.6, 18, 12, 1, true);
         this.points = [];
     }
 
@@ -131,9 +134,9 @@ class GroundGuide {
         this.points = points.map(([x, z]) => {
             const marker = new Group();
             marker.position.set(x, this.groundHeight(x, z) + 0.25, z);
-            const ring = new Mesh(new TorusGeometry(4, 0.35, 8, 40), this.material);
+            const ring = new Mesh(this.ringGeometry, this.material);
             ring.rotation.x = Math.PI / 2;
-            const beam = new Mesh(new CylinderGeometry(0.6, 0.6, 18, 12, 1, true), this.beamMaterial);
+            const beam = new Mesh(this.beamGeometry, this.beamMaterial);
             beam.position.y = 9;
             marker.add(ring, beam);
             this.group.add(marker);
@@ -541,9 +544,12 @@ class Initiation {
         if (!text) return;
         this.ui.text.textContent = text;
         this._state.speaking = true;
-        const token = this._state;
+        // (jeton par phrase : une phrase interrompue ne remet plus « le moniteur parle » à faux pendant la suivante,
+        // avant le 01/12/2026)
+        const state = this._state, token = {};
+        this._sayToken = token;
         this.voices.speakInstructor(text).finally(() => {
-            if (token === this._state) token.speaking = false;
+            if (state === this._state && this._sayToken === token) state.speaking = false;
         });
     }
 
@@ -552,6 +558,8 @@ class Initiation {
         if (!step || !this._state.spoken) return;
         const c = this._context();
         this._say(typeof step.say === 'function' ? step.say(c, this) : step.say);
+        // (caméra déplacée seulement avec le guidage de la caméra : avant le 01/12/2026, aussi décoché)
+        if (!this.cameraGuide) return;
         const where = this._where();
         if (where && step.camera !== 'pilot') this.focusCabin(where.center, where.radius);
         if (step.camera === 'none') this._state.glanceUntil = this._time + GLANCE;

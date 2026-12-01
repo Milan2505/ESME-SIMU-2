@@ -190,6 +190,15 @@ class MapView {
                 continue;
             }
             ctx.fillStyle = shape.kind === 'runway' ? '#3a3d42' : '#6b6e73';
+            // Aérodrome tourné hors des quarts de tour (LFMA) : polygone des quatre coins ; avant le 01/12/2026, sa boîte
+            // alignée sur les axes, d'énormes rectangles
+            if (shape.corners) {
+                ctx.beginPath();
+                shape.corners.forEach(([x, z], i) => (i ? ctx.lineTo(toX(x), toY(z)) : ctx.moveTo(toX(x), toY(z))));
+                ctx.closePath();
+                ctx.fill();
+                continue;
+            }
             ctx.fillRect(toX(shape.minX), toY(shape.minZ), (shape.maxX - shape.minX) * scale, (shape.maxZ - shape.minZ) * scale);
         }
         ctx.fillStyle = 'white';

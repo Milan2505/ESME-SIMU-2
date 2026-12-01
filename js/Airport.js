@@ -1610,6 +1610,9 @@ class AirportNetwork extends EventTarget {
         this.group.updateMatrixWorld(true);
         for (const a of this.list) for (const hangar of a._hangars ?? []) this.group.attach(hangar.lights[3]);
         for (const a of this.list) a.setLightsEnabled(a === this.current);
+        // Grain d'enrobé : cache vidé une fois les aérodromes construits (~14 Mo d'ImageData gardés jusqu'à la fin de la
+        // session avant le 01/12/2026 ; recalculé s'il resservait)
+        speckles.clear();
         return this.group;
     }
 

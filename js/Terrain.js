@@ -247,6 +247,10 @@ class Terrain {
             t.mesh.visible = false;
         }
         this._pending = true;
+        // Ombre du relief lointain refaite sur le vrai relief (avant le 01/12/2026, calculée sur le sol plat d'avant son
+        // arrivée et jamais refaite)
+        this._reliefShadow.job = null;
+        this._reliefShadow.box.value.w = 0;
     }
 
     // Finesse du maillage (réglage "Détail du sol", segments pour 6000 m) ; les collisions utilisent heightAt
@@ -745,7 +749,7 @@ class Terrain {
                         if (uAtmoMode > 0.5) {
                             vec3 waterRefl = reflect(-waterView, waterNormal);
                             waterRefl.y = max(waterRefl.y, 0.0105);
-                            waterSky = mix(texture2D(uAtmoSky, atmoSkyUV(normalize(waterRefl), uAtmoSun)).rgb * uAtmoHaze.w, fogColor, uAtmoHaze.z);
+                            waterSky = mix(atmoSkyTexel(atmoSkyUV(normalize(waterRefl), uAtmoSun)) * uAtmoHaze.w, fogColor, uAtmoHaze.z);
                         }
                     #else
                         vec3 waterSky = vec3(0.62, 0.72, 0.8);

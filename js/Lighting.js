@@ -67,9 +67,9 @@ const ENV_SHADER = {
             vec3 dir = normalize(vDirection);
             vec3 up = dir.y < 0.0105 ? normalize(vec3(dir.x, 0.0105 * length(dir.xz), dir.z)) : dir;
             vec3 sky = uPhysical > 0.5
-                ? texture2D(uAtmoSky, skyUV(up, uAtmoSun)).rgb * uAtmoHaze.w
+                ? atmoSkyTexel(skyUV(up, uAtmoSun)) * uAtmoHaze.w
                 : mix(uHorizon, uTop, sqrt(clamp(dir.y, 0.0, 1.0)));
-            vec3 horizon = uPhysical > 0.5 ? texture2D(uAtmoSky, skyUV(normalize(vec3(dir.x, 0.0105, dir.z)), uAtmoSun)).rgb * uAtmoHaze.w : uHorizon;
+            vec3 horizon = uPhysical > 0.5 ? atmoSkyTexel(skyUV(normalize(vec3(dir.x, 0.0105, dir.z)), uAtmoSun)) * uAtmoHaze.w : uHorizon;
             vec3 color = dir.y >= 0.0 ? sky : mix(horizon, uGround, smoothstep(0.0, 0.12, -dir.y));
             gl_FragColor = vec4(color, 1.0);
         }`,
@@ -270,9 +270,13 @@ const AO_SHADER = {
             float depth = texture2D(tDepth, vUv).r;
             if (depth >= 0.99999) { gl_FragColor = vec4(1.0); return; }
             vec3 p = viewPos(vUv);
+            // (g : distance linéaire sur 400 m, portée de l'occlusion, pour le flou qui respecte les bords (FinalPass de
+            // Graphics.js) ; avant le 01/12/2026, la profondeur non linéaire du tampon sur 8 bits : flou inopérant
+            // au-delà de ~25 m)
+            float lin = clamp(-p.z / 400.0, 0.0, 1.0);
             vec3 n = cross(dFdx(p), dFdy(p));
             float ln = length(n);
-            if (!(ln > 1e-12)) { gl_FragColor = vec4(1.0, depth, 0.0, 1.0); return; }
+            if (!(ln > 1e-12)) { gl_FragColor = vec4(1.0, lin, 0.0, 1.0); return; }
             n /= ln;
             float dist = -p.z;
             float radius = 1.5;
@@ -291,18 +295,19 @@ const AO_SHADER = {
             }
             float ao = 1.0 - occ / 8.0 * 1.6;
             ao = mix(1.0, clamp(ao, 0.0, 1.0), 1.0 - smoothstep(250.0, 400.0, dist));
-            gl_FragColor = vec4(ao, depth, 0.0, 1.0);
+            gl_FragColor = vec4(ao, lin, 0.0, 1.0);
         }`,
 };
 
 export class AOPass extends Pass {
-    constructor(camera) {
+    // halfFloat : cible en demi-flottants (distance du flou assez fine), sinon 8 bits
+    constructor(camera, { halfFloat = false } = {}) {
         super();
         this.camera = camera;
         this.needsSwap = false;
         this.enabled = false;
         this.depthTexture = null;   // profondeur de la scène (Graphics : cible du rendu)
-        this.target = new WebGLRenderTarget(1, 1, { type: UnsignedByteType, format: RGBAFormat, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter });
+        this.target = new WebGLRenderTarget(1, 1, { type: halfFloat ? HalfFloatType : UnsignedByteType, format: RGBAFormat, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter });
         this.quad = new FullScreenQuad(new ShaderMaterial({
             ...AO_SHADER,
             uniforms: { tDepth: { value: null }, uProjection: { value: camera.projectionMatrix }, uInverseProjection: { value: camera.projectionMatrixInverse }, uResolution: { value: new Vector2(1, 1) } },

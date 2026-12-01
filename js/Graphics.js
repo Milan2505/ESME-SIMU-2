@@ -199,7 +199,8 @@ class FinalPass extends OutputPass {
                     offsets[2] = vec2(0.0, uAOTexel.y); offsets[3] = vec2(0.0, -uAOTexel.y);
                     for (int i = 0; i < 4; i++) {
                         vec2 s = texture2D( tAO, vUv + offsets[i] * 1.5 ).rg;
-                        float w = 1.0 / (1.0 + abs(s.g - c.g) * 4000.0);
+                        // (écart relatif de distance : 5 % -> poids moitié)
+                        float w = 1.0 / (1.0 + abs(s.g - c.g) / max(c.g, 0.002) * 20.0);
                         sum += s.r * w;
                         weight += w;
                     }
@@ -426,7 +427,7 @@ class Graphics {
         this.composer.addPass(new RenderPass(scene, camera));
         // Occlusion ambiante (éclairage complet) : lit la profondeur de la scène (DepthTexture de la cible, attachée
         // seulement à ce niveau, voir setLightingLevel)
-        this.ao = new AOPass(camera);
+        this.ao = new AOPass(camera, { halfFloat: this.halfFloat });
         this.composer.addPass(this.ao);
         // Nuages volumiques (rendu des nuages complet, voir VolumetricClouds.js) : composés sur l'image de la scène
         this.clouds3d = new VolumetricCloudsPass(camera);

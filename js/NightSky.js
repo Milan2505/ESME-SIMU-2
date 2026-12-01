@@ -17,6 +17,9 @@ const vertexShader = /* glsl */`
     void main() {
         vDirection = position; // sphère centrée sur la caméra : la position donne la direction
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        // Au fond, comme les autres dômes (SkyDomeShader de Graphics.js) : avant le 01/12/2026, la sphère (2,4 km) passait
+        // devant le relief et les feux plus lointains
+        gl_Position.z = gl_Position.w * 0.9999995;
     }
 `;
 
