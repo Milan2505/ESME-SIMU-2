@@ -56,6 +56,7 @@ class PlaneControls extends Controls {
 			brake: 0,
 			trimDown: 0, trimUp: 0,
 		};
+		this._held = {};   // touches enfoncées (event.code -> 0 / 1)
 		this.accel = 0;
 		// Commandes tactiles (tablette, voir TouchControls.js) : manche analogique (-1 -> 1), freins et trim tenus ;
 		// elles s'ajoutent au clavier
@@ -281,7 +282,10 @@ class PlaneControls extends Controls {
 		const action = _KEYS[ event.code ];
 		if ( action === undefined ) return;
 		event.preventDefault(); // évite le défilement de la page avec Espace
-		this._moveState[ action ] = value;
+		// (une action peut avoir deux touches, Maj et Ctrl gauches : tenue tant que l'une l'est ; avant le 01/12/2026,
+		// relâcher l'une coupait la réduction des gaz)
+		this._held[ event.code ] = value;
+		this._moveState[ action ] = Object.keys( _KEYS ).some( ( code ) => _KEYS[ code ] === action && this._held[ code ] ) ? 1 : 0;
 		this._updateVectors();
 	}
 
@@ -430,6 +434,7 @@ function onKeyUp( event ) {
 // Relâche toutes les touches si la fenêtre perd le focus
 function onBlur() {
 	for ( const key in this._moveState ) this._moveState[ key ] = 0;
+	this._held = {};
 	this._updateVectors();
 }
 

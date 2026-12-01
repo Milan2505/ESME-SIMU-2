@@ -158,7 +158,8 @@ class WeightBalance {
     // dialog : la fenêtre ; onApply(load, result) : appelé à la fermeture
     // runwayLength : longueur de la piste de l'aérodrome (m), valeur par défaut de « Piste disponible »
     // weather() : { elevation (ft), qnh (hPa), temperature (°C) } de la météo du jeu, reprise à chaque ouverture
-    constructor(dialog, onApply, { runwayLength = DEFAULT_PERF.runway, weather = null } = {}) {
+    // aerodrome : nom court de l'aérodrome de la carte (bouton de « Piste disponible »)
+    constructor(dialog, onApply, { runwayLength = DEFAULT_PERF.runway, weather = null, aerodrome = 'ESME' } = {}) {
         this.runwayLength = runwayLength;
         this.weather = weather;
         this.dialog = dialog;
@@ -169,6 +170,15 @@ class WeightBalance {
         this.load.perf = { ...DEFAULT_PERF, runway: runwayLength, ...this.load.perf };
         // Ancienne valeur par défaut (piste de 700 m, avant son allongement) : remplacée par la piste actuelle
         if (this.load.perf.runway === 700) this.load.perf.runway = runwayLength;
+        // Piste d'un autre aérodrome (autre carte) : celle de cette carte (avant le 01/12/2026, la longueur d'ESME restait
+        // sur Provence). runwayFor : aérodrome de la valeur gardée
+        if (this.load.perf.runwayFor !== aerodrome) {
+            if (this.load.perf.runwayFor !== undefined || aerodrome !== 'ESME') this.load.perf.runway = runwayLength;
+            this.load.perf.runwayFor = aerodrome;
+        }
+        const runwayButton = dialog.querySelector('#mc-piste-esme');
+        runwayButton.textContent = aerodrome;
+        runwayButton.title = `Longueur de la piste de l'aérodrome ${aerodrome}`;
         this._clamp();
         // « Afficher plus » : bilan carburant et performances
         this.more = dialog.querySelector('.mc-plus');
@@ -232,7 +242,7 @@ class WeightBalance {
         dialog.querySelector('#mc-plein').addEventListener('click', () => this._fuel(LIMITS.tankLitres));
         dialog.querySelector('#mc-moitie').addEventListener('click', () => this._fuel(LIMITS.tankLitres / 2));
         dialog.querySelector('#mc-defaut').addEventListener('click', () => {
-            this.load = { ...DEFAULT_LOAD, plan: { ...DEFAULT_PLAN }, perf: { ...DEFAULT_PERF, runway: this.runwayLength } };
+            this.load = { ...DEFAULT_LOAD, plan: { ...DEFAULT_PLAN }, perf: { ...DEFAULT_PERF, runway: this.runwayLength, runwayFor: this.load.perf.runwayFor } };
             this._render();
         });
         dialog.querySelector('#mc-fermer').addEventListener('click', () => dialog.close());
@@ -332,7 +342,8 @@ class WeightBalance {
         set('#mc-centrage', `${r.takeoff.cg.toFixed(3)} m`);
         set('#mc-carburant', `${Math.round(fuel)} L · ${(fuel / GALLON).toFixed(1)} gal`);
         const hours = Math.max(0, fuel / l.plan.burn - l.plan.finalReserve / 60);
-        set('#mc-autonomie', `${Math.floor(hours)} h ${String(Math.round((hours % 1) * 60)).padStart(2, '0')} (réserve finale de ${l.plan.finalReserve} min déduite)`);
+        const enduranceMin = Math.round(hours * 60);   // (arrondi d'abord à la minute : plus de « 1 h 60 »)
+        set('#mc-autonomie', `${Math.floor(enduranceMin / 60)} h ${String(enduranceMin % 60).padStart(2, '0')} (réserve finale de ${l.plan.finalReserve} min déduite)`);
         set('#mc-conso', `Autonomie (${l.plan.burn} L/h)`);
         const status = this.dialog.querySelector('#mc-statut');
         status.classList.toggle('erreur', r.problems.length > 0);
@@ -348,7 +359,8 @@ class WeightBalance {
     _renderMore(editing, r) {
         if (this.more.hidden) return;
         const l = this.load, d = this.dialog;
-        const hm = (minutes) => `${Math.floor(minutes / 60)} h ${String(Math.round(minutes % 60)).padStart(2, '0')}`;
+        // (arrondi d'abord à la minute : avant le 01/12/2026, « 1 h 60 » pour 119,6 min)
+        const hm = (minutes) => { const m = Math.round(minutes); return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`; };
         for (const box of d.querySelectorAll('[data-duree]')) {
             const key = box.dataset.duree, [hours, minutes] = box.querySelectorAll('input');
             if (editing === `plan-${key}` && box.contains(document.activeElement)) continue;

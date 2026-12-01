@@ -1657,6 +1657,11 @@ function updateHeadTarget(delta) {
 window.addEventListener('keydown', (event) => {
     if (isTypingTarget(event.target)) return;
     if (event.code === 'Tab') {
+        // Hors du pilotage (menu, hangar, fenêtre ouverte, bouton ou champ choisi au clavier) : navigation normale du
+        // navigateur (avant le 01/12/2026, toujours interceptée : menus inaccessibles au clavier)
+        const element = event.target instanceof Element ? event.target : null;
+        if (inMenu || inHangar || choosingSpawn || document.querySelector('dialog[open]')
+            || (element && element !== view && element !== document.body && element.closest('button, select, input, a, [tabindex]'))) return;
         // Caméra suivante (Maj : précédente) ; depuis la vue extérieure : place du pilote
         event.preventDefault();
         if (event.repeat) return;
@@ -5033,7 +5038,7 @@ function startLessonSetup(setup = {}) {
     }
     if (setup.load === 'utility') {
         lessonSaved.loadChanged = true;
-        applyLoad(utilityLoad());
+        applyLoad(utilityLoad(), { refuel: true });
     }
     const place = setup.place ?? 'air';
     const spawn = place === 'stand' ? airport.spawns.find((sp) => sp.id === 'stand4') ?? airport.spawns.find((sp) => sp.cold)
@@ -5089,7 +5094,7 @@ function endLessonSetup() {
     // même si l'élève quitte la leçon avant sa fin
     for (const model of [planeModel, realisticModel]) model.assists.stallProtection = Boolean(settings.values.stallProtection);
     if (!lessonSaved) return;
-    if (lessonSaved.loadChanged) applyLoad(lessonSaved.load);
+    if (lessonSaved.loadChanged) applyLoad(lessonSaved.load, { refuel: true });
     wind.set(lessonSaved.wind ?? {});
     lessonSaved = null;
 }
@@ -5221,13 +5226,17 @@ updateOnlineList();
 // restant, à chaque image : l'avion s'allège et son centrage avance en vol
 const CG_REFERENCE = 1.0;   // m : centrage pour lequel le modèle de vol est réglé (cgOffset = 0)
 const weightBalance = new WeightBalance(document.getElementById('masse-dialog'), (load) => applyLoad(load), { runwayLength: airport.runwayLength,
+    aerodrome: airport.main.aerodrome?.name ?? 'ESME',
     // Météo du jeu : terrain sous l'avion, QNH de la partie, température du METAR
     weather: () => ({ elevation: terrain.heightAt(aircraft.position.x, aircraft.position.z) / 0.3048, qnh: wind.qnh, temperature: atc.metar?.temp ?? 15 }) });
 let currentLoad = { ...weightBalance.load };
-function applyLoad(load) {
+// (réservoirs remplis seulement si le carburant choisi a changé, ou avion posé moteur arrêté : avant le 01/12/2026,
+// fermer la fenêtre en vol refaisait le plein)
+function applyLoad(load, { refuel = false } = {}) {
+    const fuelChanged = load.fuelLeft !== currentLoad.fuelLeft || load.fuelRight !== currentLoad.fuelRight;
     currentLoad = { ...load };
     cessnaSystems.fuelLoad = [load.fuelLeft / WB_GALLON, load.fuelRight / WB_GALLON];
-    cessnaSystems.fuel = [...cessnaSystems.fuelLoad];
+    if (refuel || fuelChanged || (controls.isOnGround() && !cessnaSystems.running)) cessnaSystems.fuel = [...cessnaSystems.fuelLoad];
     cessnaSystems.dispatchEvent(new Event('change'));
     updateLoad();
 }
@@ -5237,7 +5246,7 @@ function updateLoad() {
     controls.model.mass = loaded.mass;   // (propriété de l'instance : l'objet CESSNA_172 partagé n'est pas touché)
     controls.model.cgOffset = loaded.cg - CG_REFERENCE;
 }
-applyLoad(weightBalance.load);
+applyLoad(weightBalance.load, { refuel: true });
 document.getElementById('mp-masse').addEventListener('click', () => weightBalance.open());
 // Aussi dans la barre de menus (Échap), pendant le vol
 document.getElementById('masse-bouton').addEventListener('click', (event) => {
