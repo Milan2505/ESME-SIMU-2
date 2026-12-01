@@ -28,8 +28,9 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { AtmosphereRenderer, SKY_DOME_SHADER, shareAtmosphere } from './AtmosphereRenderer.js';
 import { sunTransmittance } from './SkyAtmosphere.js';
-import { SkyEnvironment, AutoExposurePass, AOPass } from './Lighting.js';
+import { SkyEnvironment, AutoExposurePass, AOPass, AO_APPLY_GLSL } from './Lighting.js';
 import { VolumetricCloudsPass } from './VolumetricClouds.js';
+import { TemporalAAPass } from './TemporalAA.js';
 import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { Object3D } from 'three';
 import { OVERLAY_LAYER, overlayRoots } from './Overlay.js';
@@ -176,11 +177,7 @@ class FinalPass extends OutputPass {
         });
         this.material.fragmentShader = this.material.fragmentShader
             .replace('uniform sampler2D tDiffuse;', /* glsl */`uniform sampler2D tDiffuse;
-                uniform sampler2D tAO;
-                uniform float uAO;
-                uniform vec2 uAOTexel;
-                uniform sampler2D tCloudsT;
-                uniform float uCloudsT;
+                ${AO_APPLY_GLSL}
                 uniform sampler2D tExposure;
                 uniform float uAutoExposure;
                 uniform sampler2D tBloom;
@@ -190,27 +187,8 @@ class FinalPass extends OutputPass {
                 uniform float uAlarm;`)
             .replace('gl_FragColor = texture2D( tDiffuse, vUv );', /* glsl */`gl_FragColor = texture2D( tDiffuse, vUv );
                 gl_FragColor.rgb = ${sanitize('gl_FragColor.rgb')};
-                // Occlusion ambiante (demi-résolution) : 5 lectures pondérées par l'écart de profondeur (bords nets)
-                if (uAO > 0.0) {
-                    vec2 c = texture2D( tAO, vUv ).rg;
-                    float sum = c.r, weight = 1.0;
-                    vec2 offsets[4];
-                    offsets[0] = vec2(uAOTexel.x, 0.0); offsets[1] = vec2(-uAOTexel.x, 0.0);
-                    offsets[2] = vec2(0.0, uAOTexel.y); offsets[3] = vec2(0.0, -uAOTexel.y);
-                    for (int i = 0; i < 4; i++) {
-                        vec2 s = texture2D( tAO, vUv + offsets[i] * 1.5 ).rg;
-                        float w = 1.0 / (1.0 + abs(s.g - c.g) * 4000.0);
-                        sum += s.r * w;
-                        weight += w;
-                    }
-                    float ao = sum / weight;
-                    // (pixels très lumineux, au soleil : moins d'occlusion, elle n'assombrit que la lumière ambiante)
-                    float bright = smoothstep(0.35, 1.2, dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722)));
-                    // (seulement sur ce que les nuages volumiques laissent voir : l'occlusion du décor caché derrière un
-                    // nuage ne doit pas assombrir le nuage ; avant le 30/11/2026, arêtes et creux y dessinaient des taches)
-                    float seen = uCloudsT > 0.0 ? clamp(texture2D( tCloudsT, vUv ).a, 0.0, 1.0) : 1.0;
-                    gl_FragColor.rgb *= mix(1.0, ao, uAO * (1.0 - 0.6 * bright) * seen);
-                }
+                // Occlusion ambiante (Lighting.js, AO_APPLY_GLSL) ; avec le lissage temporel, appliquée par la passe TAA
+                if (uAO > 0.0) gl_FragColor.rgb *= aoFactor(gl_FragColor.rgb, vUv);
                 // Exposition automatique : clé / luminance moyenne adaptée, bornée (cabine sombre, coucher de soleil)
                 if (uAutoExposure > 0.0) {
                     float adapted = exp(texture2D( tExposure, vec2(0.5) ).r);
@@ -309,6 +287,71 @@ function patchDetailShadow() {
     return true;
 }
 
+// Ombres douces (01/12/2026) : le filtre « PCF soft » de three.js (3 × 3 texels, pénombre d'un texel partout, bords en
+// escalier sur la carte large) remplacé par un PCSS (Fernando, NVIDIA 2005) :
+//  1. recherche des bloqueurs (8 points d'un disque de Vogel) dans un rayon de PCSS_MAX_RADIUS mètres (au moins 1,5 et
+//     au plus PCSS_MAX_TEXELS texels de la carte) : profondeur moyenne de ce qui fait ombre ; aucun bloqueur : éclairé,
+//     sans rien de plus (la plupart des pixels : 8 lectures, 17 avant) ;
+//  2. pénombre = (receveur - bloqueur) × diamètre apparent du soleil (0,53°) : nette au pied d'un objet, de plus en
+//     plus floue en s'en éloignant (ombre d'un arbre, d'un hangar, de l'avion en vol sur le sol) ; rayon du filtre =
+//     moitié de cette largeur, au moins 1,5 texel, au plus le rayon de recherche ;
+//  3. filtre de ce rayon, 12 points d'un disque de Vogel.
+// Rotation des disques : par pixel (bruit de gradient entrelacé), plus un hachage du point lu dans la carte au 1/8 de
+// texel : avec le lissage temporel, la caméra décalée d'une fraction de pixel lit un autre point à chaque image, la
+// rotation change et le TAA fait la moyenne du grain (sinon, motif fixe à l'écran, gardé tel quel par l'historique).
+// Pente du receveur : une surface inclinée vue de la lumière n'est pas un bloqueur pour elle-même (tolérance de
+// profondeur proportionnelle à l'écart du point lu : pente jusqu'à 1,5, sinon acné sur les flancs et les toits).
+// shadowRadius (uniforme de three.js, inutilisé par ce filtre) porte l'échelle de chaque carte : rayon de la pénombre
+// (UV) par unité de profondeur, D × profondeur de la carte / (4 × demi-côté), voir _setShadowSize ; d'où aussi le
+// demi-côté de la carte (mètres par UV)
+const SUN_DIAMETER = 0.00925;   // rad, diamètre apparent moyen du soleil (0,53°)
+const SHADOW_DEPTH = SUN_DISTANCE * 2 - 1;   // m, profondeur des caméras d'ombre (near 1, far 2 × SUN_DISTANCE)
+const PCSS_MAX_RADIUS = 0.25;   // m : pénombre de 0,5 m au plus (bord d'un objet ~54 m au-dessus du sol)
+const PCSS_MAX_TEXELS = 24;     // au plus 24 texels (8 lectures de recherche : pas plus clairsemées)
+const PCSS = /* glsl */`
+			vec2 texelSize = vec2( 1.0 ) / shadowMapSize;
+			float scale = max( shadowRadius, 1e-7 );
+			// (UV par mètre = 1 / (2 × demi-côté) = 2 × shadowRadius / (D × profondeur))
+			float uvPerMeter = 2.0 * scale / ${(SUN_DIAMETER * SHADOW_DEPTH).toFixed(6)};
+			float searchR = clamp( ${PCSS_MAX_RADIUS.toFixed(3)} * uvPerMeter, 1.5 * texelSize.x, ${PCSS_MAX_TEXELS.toFixed(1)} * texelSize.x );
+			// (pente tolérée : profondeur par unité d'UV = 1,5 × 2 × demi-côté / profondeur = 1,5 × D / (2 × shadowRadius))
+			float slope = 1.5 * ${SUN_DIAMETER} / ( 2.0 * scale );
+			vec2 phase = fract( shadowCoord.xy * shadowMapSize * 8.0 );
+			float turn = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) )
+				+ fract( sin( dot( phase, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ) );
+			float angle = 6.2831853 * turn;
+			mat2 spin = mat2( cos( angle ), sin( angle ), - sin( angle ), cos( angle ) );
+			float blockers = 0.0, blockerDepth = 0.0;
+			for ( int k = 0; k < 8; k ++ ) {
+				float r = sqrt( ( float( k ) + 0.5 ) / 8.0 ), a = float( k ) * 2.39996323;
+				vec2 o = spin * vec2( cos( a ), sin( a ) ) * r * searchR;
+				float d = unpackRGBAToDepth( texture2D( shadowMap, shadowCoord.xy + o ) );
+				if ( d < shadowCoord.z - slope * length( o ) ) { blockers += 1.0; blockerDepth += d; }
+			}
+			if ( blockers > 0.0 ) {
+				blockerDepth /= blockers;
+				float penumbra = clamp( ( shadowCoord.z - blockerDepth ) * scale, 1.5 * texelSize.x, searchR );
+				float lit = 0.0;
+				for ( int k = 0; k < 12; k ++ ) {
+					float r = sqrt( ( float( k ) + 0.5 ) / 12.0 ), a = float( k ) * 2.39996323;
+					vec2 o = spin * vec2( cos( a ), sin( a ) ) * r * penumbra;
+					lit += texture2DCompare( shadowMap, shadowCoord.xy + o, shadowCoord.z - slope * length( o ) );
+				}
+				shadow = lit / 12.0;
+			}
+`;
+const PCF_SOFT_START = '#elif defined( SHADOWMAP_TYPE_PCF_SOFT )', PCF_SOFT_END = '#elif defined( SHADOWMAP_TYPE_VSM )';
+let softShadowPatched = false;
+export function patchSoftShadow() {
+    if (softShadowPatched) return true;
+    const chunk = ShaderChunk.shadowmap_pars_fragment;
+    const start = chunk.indexOf(PCF_SOFT_START), end = chunk.indexOf(PCF_SOFT_END, start);
+    if (start < 0 || end < 0 || !chunk.includes('unpackRGBAToDepth')) return false;   // autre version de three.js : filtre d'origine
+    ShaderChunk.shadowmap_pars_fragment = chunk.slice(0, start + PCF_SOFT_START.length) + PCSS + chunk.slice(end);
+    softShadowPatched = true;
+    return true;
+}
+
 // Brume en altitude (niveau « coupé » de l'atmosphère) et perspective aérienne (léger, complet) : morceaux de shader du
 // brouillard remplacés par AtmosphereRenderer.js (brouillard d'origine inchangé au niveau coupé)
 
@@ -331,8 +374,8 @@ const HIGH_FPS = 0.9;           // au-dessus de 90 % pendant plusieurs secondes 
 // Ciel atmosphérique, ombres portées et post-traitement
 class Graphics {
     // options (appareils à mémoire comptée, voir memoryLimited dans Device.js) : maxSamples (MSAA au plus), maxShadowSize
-    // (carte d'ombres au plus), skyCubeSize (côté de la cubemap du ciel). Sans options : comme avant, partout
-    constructor(renderer, scene, camera, sunLight, { maxSamples = 4, maxShadowSize = Infinity, skyCubeSize = SKY_CUBE_SIZE } = {}) {
+    // (carte d'ombres au plus), skyCubeSize (côté de la cubemap du ciel), temporalAA (lissage temporel permis). Sans options : comme avant, partout
+    constructor(renderer, scene, camera, sunLight, { maxSamples = 4, maxShadowSize = Infinity, skyCubeSize = SKY_CUBE_SIZE, temporalAA = true } = {}) {
         Object.assign(this, { renderer, scene, camera, sunLight });
         // Capacités réelles de la carte graphique : MSAA plafonné à MAX_SAMPLES (0 en WebGL 1), textures de rendu en
         // demi-flottants seulement si elles sont dessinables (EXT_color_buffer_float ou _half_float), sinon 8 bits par
@@ -341,6 +384,9 @@ class Graphics {
         const capabilities = renderer.capabilities ?? {};
         this.maxSamples = Math.max(0, Math.min(maxSamples, capabilities.isWebGL2 === false ? 0 : capabilities.maxSamples ?? 4));
         this.maxShadowSize = maxShadowSize;
+        // (lissage temporel : pas sur les appareils à mémoire comptée, iPhone et iPad : deux images pleine résolution en
+        // demi-flottants de plus, ~50 Mo sur un iPad, et la profondeur gardée)
+        this.allowTemporalAA = temporalAA;
         const extensions = renderer.extensions;
         this.halfFloat = !extensions || extensions.has('EXT_color_buffer_float') || extensions.has('EXT_color_buffer_half_float');
         const hdrType = this.halfFloat ? HalfFloatType : UnsignedByteType;
@@ -352,6 +398,8 @@ class Graphics {
         // Ombres filtrées avec interpolation : bords sans escaliers, même là où le soleil frappe en rasant (garnitures
         // de la cabine : chaque texel s'y étire sur plusieurs centimètres)
         renderer.shadowMap.type = PCFSoftShadowMap;
+        // (filtre remplacé par les ombres douces à pénombre, voir PCSS)
+        this.softShadows = patchSoftShadow();
 
         // Ombres : les zones couvertes suivent l'avion ; carte fine : lumière sans éclairage, seulement pour son ombre
         this.detailLight = patchDetailShadow() ? new DirectionalLight(0xffffff, 0) : null;
@@ -434,6 +482,11 @@ class Graphics {
         // Étiquettes, repères, halos, fumées : après les nuages (voir Overlay.js)
         this.overlay = new OverlayPass(scene, camera);
         this.composer.addPass(this.overlay);
+        // Lissage temporel (réglage « Lissage temporel », voir TemporalAA.js) : après les nuages et les effets
+        // transparents ; halo, exposition et passe finale lisent son résultat
+        this.taa = new TemporalAAPass(camera, { halfFloat: this.halfFloat });
+        this.taa.composer = this.composer;
+        this.composer.addPass(this.taa);
         this._cloudSun = new Vector3();
         this._cloudTop = new Vector3();
         this._cloudBottom = new Vector3();
@@ -458,10 +511,13 @@ class Graphics {
         // clignotait ; image vide quand la cible lue n'avait pas été dessinée)
         this.final.needsSwap = false;
         this.final.uniforms.tAO.value = this.ao.texture;
+        this.taa.quad.material.uniforms.tAO.value = this.ao.texture;
         // (nuages volumiques de l'image : l'occlusion ambiante ne s'applique qu'à ce qu'ils laissent voir)
         this.clouds3d.onOutput = (texture) => {
-            this.final.uniforms.tCloudsT.value = texture;
-            this.final.uniforms.uCloudsT.value = texture ? 1 : 0;
+            for (const u of [this.final.uniforms, this.taa.quad.material.uniforms]) {
+                u.tCloudsT.value = texture;
+                u.uCloudsT.value = texture ? 1 : 0;
+            }
         };
         this.composer.addPass(this.final);
 
@@ -500,6 +556,30 @@ class Graphics {
         target.dispose(); // recréée à la prochaine image avec le nouvel échantillonnage
     }
 
+    // Lissage temporel (TAA) : WebGL 2 seulement (lecture des bits des flottants dans le shader), avec les demi-flottants
+    // (historique en 8 bits : image linéaire en bandes dans les sombres, petits écarts jamais rattrapés), pas sur les
+    // appareils à mémoire comptée (allowTemporalAA)
+    setTemporalAA(enabled) {
+        enabled = Boolean(enabled) && this.allowTemporalAA && this.halfFloat && this.renderer.capabilities?.isWebGL2 !== false;
+        if (enabled !== this.taa.enabled) this.taa.reset();
+        this.taa.enabled = enabled;
+        this._updateDepth();
+        this._updateAO();
+    }
+
+    // Occlusion ambiante appliquée par la passe TAA quand elle est active (avant le mélange), sinon par la passe finale
+    _updateAO() {
+        const strength = this.ao.enabled ? 0.75 : 0;
+        this.final.uniforms.uAO.value = this.taa.enabled ? 0 : strength;
+        this.taa.quad.material.uniforms.uAO.value = this.taa.enabled ? strength : 0;
+    }
+
+    // Saut de l'image (changement de vue, départ) : historiques temporels repris de zéro
+    resetTemporal() {
+        this.taa.reset();
+        this.clouds3d.reset();
+    }
+
     // Niveau de l'éclairage (réglage « Éclairage ») : 'coupe', 'leger' ou 'complet' (Lighting.js)
     setLightingLevel(level) {
         if (!['coupe', 'leger', 'complet'].includes(level)) level = 'coupe';
@@ -507,8 +587,8 @@ class Graphics {
         this.environment.setLevel(level);
         const ao = level === 'complet';
         this.ao.enabled = ao;
-        this.final.uniforms.uAO.value = ao ? 0.75 : 0;
         this._updateDepth();
+        this._updateAO();
         const auto = level !== 'coupe' && this.halfFloat;
         // (repart de la luminance de l'image seulement quand elle s'active ; avant, à chaque application des réglages,
         // préréglage automatique compris, elle sautait d'un coup à la nouvelle valeur)
@@ -528,7 +608,7 @@ class Graphics {
     // Profondeur de la scène (texture de la cible du rendu) : seulement si l'occlusion ambiante ou les nuages volumiques
     // la lisent (sinon, ni sa mémoire ni sa copie après le multi-échantillonnage)
     _updateDepth() {
-        const need = this.ao.enabled || this.clouds3d.enabled;
+        const need = this.ao.enabled || this.clouds3d.enabled || this.taa.enabled;
         const target = this.composer.renderTarget1;
         if (Boolean(target.depthTexture) !== need) {
             target.depthTexture = need ? this._depthTexture : null;
@@ -536,6 +616,7 @@ class Graphics {
         }
         this.ao.depthTexture = this.ao.enabled ? this._depthTexture : null;
         this.clouds3d.depthTexture = need ? this._depthTexture : null;
+        this.taa.depthTexture = this.taa.enabled ? this._depthTexture : null;
     }
 
     // Rendu des nuages (réglage) : vrai si les nuages volumiques sont dessinés (niveau complet, demi-flottants disponibles,
@@ -777,6 +858,8 @@ class Graphics {
         Object.assign(camera, { left: -size, right: size, top: size, bottom: -size });
         camera.updateProjectionMatrix();
         light.shadow.normalBias = NORMAL_BIAS_TEXELS * (2 * size) / light.shadow.mapSize.x;
+        // Ombres douces : rayon de la pénombre (UV) par unité de profondeur de la carte (voir PCSS)
+        light.shadow.radius = ((camera.far - camera.near) * SUN_DIAMETER) / (4 * size);
     }
 
     // Zone d'ombres d'une lumière autour de center, calée sur la grille des texels de sa carte (dans le plan face au
@@ -822,8 +905,18 @@ class Graphics {
             this.final.uniforms.tExposure.value = this.exposure.texture;
             const target = this.ao.target;
             this.final.uniforms.uAOTexel.value.set(1 / target.width, 1 / target.height);
+            this.taa.quad.material.uniforms.uAOTexel.value.set(1 / target.width, 1 / target.height);
         }
-        this.composer.render();
+        // (caméra décalée d'une fraction de pixel pendant le dessin, lissage temporel ; la passe TAA fait lire son
+        // résultat par la suite des passes : cible de la scène remise en place ensuite)
+        const sceneTarget = this.composer.readBuffer;
+        this.taa.jitterCamera();
+        try {
+            this.composer.render();
+        } finally {
+            this.taa.restoreCamera();
+            this.composer.readBuffer = sceneTarget;
+        }
     }
 
     // Programmes du post-traitement (halo, passe finale) lancés d'avance, sans rien dessiner : chacun pour la cible où il
@@ -850,6 +943,7 @@ class Graphics {
         jobs.push([this.final.material, this.final.renderToScreen ? null : this.composer.writeBuffer]);
         if (this.ao.enabled) jobs.push([this.ao.quad.material, this.ao.target]);
         if (this.clouds3d.enabled) jobs.push([this.clouds3d.march.material, this.clouds3d.targets[0]], [this.clouds3d.composite.material, this.composer.renderTarget1]);
+        if (this.taa.enabled) jobs.push([this.taa.quad.material, this.taa.targets[0]]);
         if (this.exposure.enabled) jobs.push([this.exposure.lumQuad.material, this.exposure.lum], [this.exposure.adaptQuad.material, this.exposure.adapted[0]]);
         try {
             for (const [material, target] of jobs) {

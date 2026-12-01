@@ -13,6 +13,10 @@ const OPTIONS = {
                   choices: [['auto', 'Automatique'], [0.5, '50 %'], [0.75, '75 %'], [1, '100 %'], [1.5, '150 %'], [2, '200 % (écran HD)']] },
     antialias:  { label: 'Anticrénelage', hint: 'Lisse les bords en escalier',
                   choices: [[0, 'Désactivé'], [2, 'MSAA 2x'], [4, 'MSAA 4x']] },
+    // Lissage temporel (TemporalAA.js, 01/12/2026) : ce que le MSAA ne lisse pas (feuillages, reflets fins, lignes au loin,
+    // bords des ombres, grain des nuages)
+    taa:        { label: 'Lissage temporel (TAA)', hint: "Mêle chaque image aux précédentes, décalées d'une fraction de pixel : feuillages, reflets, lignes au loin, bords des ombres et grain des nuages ne scintillent plus. Image un peu plus douce",
+                  choices: [[false, 'Désactivé'], [true, 'Activé']] },
     shadows:    { label: 'Ombres', hint: 'Finesse des ombres de l\'avion et du décor',
                   choices: [[0, 'Désactivées'], [1024, 'Basses'], [2048, 'Moyennes'], [4096, 'Hautes']] },
     clouds:     { label: 'Nuages', hint: 'Très coûteux en brouillard et en tempête',
@@ -74,11 +78,11 @@ const FLIGHT_DEFAULTS = { flightModel: 'realiste', controlRamp: 0.5, atmosphere:
 const PRESETS = {
     // Très bas : pour les téléphones qui ferment la page (mémoire dépassée) : décor d'origine (pas de forêts ni de villages
     // générés, le plus gros poste de mémoire du décor), pas de nuages
-    tresbas: { label: 'Très bas', fps: 30, resolution: 'auto', antialias: 0, shadows: 0, clouds: 0, cloudLayer: false, terrain: 128, visibility: 3000, decor: 0.25, decorStyle: 'classique', bloom: false, sky: 'coupe', lighting: 'coupe', cloudRender: 'coupe' },
-    bas:   { label: 'Bas',   fps: 30, resolution: 'auto', antialias: 0, shadows: 0,    clouds: 0.5, cloudLayer: false, terrain: 128, visibility: 3000, decor: 0.25, decorStyle: 'realiste', bloom: false, sky: 'leger', lighting: 'leger', cloudRender: 'leger' },
-    moyen: { label: 'Moyen', fps: 60, resolution: 'auto', antialias: 2, shadows: 1024, clouds: 0.5, cloudLayer: true,  terrain: 256, visibility: 6000, decor: 0.5,  decorStyle: 'realiste', bloom: true, sky: 'complet', lighting: 'complet', cloudRender: 'complet' },
-    haut:  { label: 'Haut',  fps: 60, resolution: 'auto', antialias: 4, shadows: 2048, clouds: 1,   cloudLayer: true,  terrain: 384, visibility: 6000, decor: 1,    decorStyle: 'realiste', bloom: true, sky: 'complet', lighting: 'complet', cloudRender: 'complet' },
-    ultra: { label: 'Ultra', fps: 0,  resolution: 'auto', antialias: 4, shadows: 4096, clouds: 1,   cloudLayer: true,  terrain: 512, visibility: 6000, decor: 1,    decorStyle: 'realiste', bloom: true, sky: 'complet', lighting: 'complet', cloudRender: 'complet' },
+    tresbas: { label: 'Très bas', fps: 30, resolution: 'auto', antialias: 0, taa: false, shadows: 0, clouds: 0, cloudLayer: false, terrain: 128, visibility: 3000, decor: 0.25, decorStyle: 'classique', bloom: false, sky: 'coupe', lighting: 'coupe', cloudRender: 'coupe' },
+    bas:   { label: 'Bas',   fps: 30, resolution: 'auto', antialias: 0, taa: false, shadows: 0,    clouds: 0.5, cloudLayer: false, terrain: 128, visibility: 3000, decor: 0.25, decorStyle: 'realiste', bloom: false, sky: 'leger', lighting: 'leger', cloudRender: 'leger' },
+    moyen: { label: 'Moyen', fps: 60, resolution: 'auto', antialias: 2, taa: true, shadows: 1024, clouds: 0.5, cloudLayer: true,  terrain: 256, visibility: 6000, decor: 0.5,  decorStyle: 'realiste', bloom: true, sky: 'complet', lighting: 'complet', cloudRender: 'complet' },
+    haut:  { label: 'Haut',  fps: 60, resolution: 'auto', antialias: 4, taa: true, shadows: 2048, clouds: 1,   cloudLayer: true,  terrain: 384, visibility: 6000, decor: 1,    decorStyle: 'realiste', bloom: true, sky: 'complet', lighting: 'complet', cloudRender: 'complet' },
+    ultra: { label: 'Ultra', fps: 0,  resolution: 'auto', antialias: 4, taa: true, shadows: 4096, clouds: 1,   cloudLayer: true,  terrain: 512, visibility: 6000, decor: 1,    decorStyle: 'realiste', bloom: true, sky: 'complet', lighting: 'complet', cloudRender: 'complet' },
 };
 const DEFAULT_PRESET = 'haut';
 const CUSTOM = 'perso';

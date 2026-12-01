@@ -290,7 +290,8 @@ view.addEventListener('webglcontextrestored', () => {
         // Textures calculées une seule fois (ciel, imposteurs d'arbres) : revenues vides, on les redessine (sinon ciel
         // noir). À l'image suivante : three.js a fini de recréer son état
         requestAnimationFrame(() => {
-            try { graphics.redrawSky(); scenery.redrawImpostors(); } catch { /* ciel uni à défaut */ }
+            // (historiques temporels revenus vides, noirs : repris de zéro)
+            try { graphics.resetTemporal(); graphics.redrawSky(); scenery.redrawImpostors(); } catch { /* ciel uni à défaut */ }
         });
         return;
     }
@@ -315,6 +316,8 @@ function restoreContext() {
         if (error !== gl.NO_ERROR && !problem) problem = `erreur WebGL 0x${error.toString(16)} (${step})`;
     };
     try {
+        // (historiques du lissage temporel et des nuages revenus vides, noirs : repris de zéro)
+        graphics.resetTemporal();
         graphics.redrawSky();
         glError('ciel');
         scenery.redrawImpostors();
@@ -507,7 +510,7 @@ const sunLight = new THREE.DirectionalLight(COLOR_LIGHT);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5)); // au-delà : très coûteux, gain à peine visible (+ MSAA)
 // iPhone / iPad (mémoire comptée, voir Device.js) : MSAA 2x au plus, ombres en 1024 au plus, ciel en cubemap de 256 (3 Mo
 // au lieu de 12 : dégradé sans détail fin), même si un préréglage plus haut reste enregistré sur l'appareil
-const graphics = new Graphics(renderer, scene, camera, sunLight, memoryLimited() ? { maxSamples: 2, maxShadowSize: 1024, skyCubeSize: 256 } : {});
+const graphics = new Graphics(renderer, scene, camera, sunLight, memoryLimited() ? { maxSamples: 2, maxShadowSize: 1024, skyCubeSize: 256, temporalAA: false } : {});
 graphics.hemiLight = hemiLight;
 // Téléphone : au plus ~0,9 million de pixels calculés par image en résolution automatique (2,1 millions ailleurs). Sur un
 // écran très dense (3 pixels physiques par pixel CSS), il en calculait autant qu'un ordinateur en Full HD : ~40 Mo de
@@ -549,6 +552,8 @@ const loader = new Utils3dLoader();
 // Les commandes pilotent l'avion ; la caméra le suit (cabine ou vue extérieure)
 const aircraft = new THREE.Group();
 const controls = new PlaneControls( aircraft );
+// (lissage temporel : la cabine et l'avion vu de l'extérieur bougent avec lui, pas avec le décor)
+graphics.taa.anchor = aircraft;
 // Systèmes de l'avion (électricité, moteur, carburant, feux) commandés depuis la cabine
 const cessnaSystems = new Systems();
 const jetSystems = new JetSystems();
@@ -1504,6 +1509,8 @@ function updateView() {
     camera.fov = chaseView ? CAM_FOV : COCKPIT_FOV;
     camera.updateProjectionMatrix();
     viewButton.textContent = chaseView ? 'Vue cabine' : 'Vue extérieure';
+    // (image entièrement nouvelle : historiques du lissage temporel et des nuages repris de zéro, sans fantômes)
+    graphics.resetTemporal();
 }
 
 function toggleView() {
@@ -5784,6 +5791,7 @@ function applySettings(values) {
     graphics.targetFps = values.fps || 60;
     graphics.setResolution(values.resolution);
     graphics.setAntialias(values.antialias);
+    graphics.setTemporalAA(values.taa);
     graphics.setShadows(values.shadows);
     graphics.setBloom(values.bloom);
     graphics.setAtmosphereLevel(values.sky ?? 'complet');

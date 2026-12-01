@@ -7,7 +7,7 @@
 //  - Lumière : soleil à travers le nuage (6 pas vers lui, loi de Beer et terme de diffusion multiple), diffusion de
 //    Henyey-Greenstein à deux lobes (vers l'avant : bords lumineux, « silver lining » ; vers l'arrière), effet « poudre »
 //    des bords tournés vers l'observateur, ciel au-dessus et sol en dessous (base assombrie), perspective aérienne.
-//  - Bruit de la marche : décalage par pixel (bruit de gradient entrelacé) qui tourne d'une image à l'autre ; passe de
+//  - Bruit de la marche : décalage par pixel (bruit bleu 64 × 64, BlueNoise.js) qui tourne d'une image à l'autre ; passe de
 //    résolution : historique reprojeté, limité aux valeurs du voisinage 3 × 3 de l'image courante (pas de traînées), et
 //    mélangé à 1/10. Composition sur l'image de la scène : couleur des nuages + scène × transmittance.
 import {
@@ -15,6 +15,7 @@ import {
     CustomBlending,
     Data3DTexture,
     DataTexture,
+    NearestFilter,
     HalfFloatType,
     LinearFilter,
     Matrix4,
@@ -33,8 +34,10 @@ import {
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { ATMO_UNIFORMS, ATMO_GLSL } from './AtmosphereRenderer.js';
 import { ALT_MIN, ALT_RANGE, THICK_RANGE } from './CloudMap.js';
+import { blueNoise } from './BlueNoise.js';
 
 const NOISE_SIZE = 32;
+const BLUE_SIZE = 64;      // côté du tableau de bruit bleu (décalage de la marche, voir BlueNoise.js)
 const STEPS = 96;          // pas de la marche au plus (grands dans le vide, petits dans le nuage)
 // m : au-delà, plus de nuages (visibilité météo la plus grande, 18 km) ; fondus dans la brume avant. Avant le 30/11/2026,
 // 9 km : vus à plat sous un ciel très nuageux, les nuages s'arrêtaient sur une ligne droite au-dessus de l'horizon
@@ -99,6 +102,7 @@ const MARCH_SHADER = {
         uniform sampler2D tDepth;
         uniform sampler2D tMap;
         uniform sampler3D tNoise;
+        uniform sampler2D tBlue;    // bruit bleu (rangs de 0 à 1), répété sur l'écran
         uniform mat4 uInverseViewProjection;
         uniform vec3 uCamera;
         uniform vec4 uMap;          // rayon du pavage, bas et haut de la tranche, opacité générale
@@ -194,13 +198,15 @@ const MARCH_SHADER = {
             vec3 light = vec3(0.0);
             float T = 1.0, hit = -1.0, depthSum = 0.0, depthWeight = 0.0;
             if (t1 > t0) {
-                // Décalage de départ par pixel (bruit de gradient entrelacé, tourné à chaque image par le nombre d'or)
-                // (hachage entier sans motif ; avant le 30/11/2026, bruit de gradient entrelacé (IGN) : ses lignes presque
-                // horizontales et ses alvéoles restaient visibles, en bandes et en nid d'abeille, dans les nuages épais)
-                uvec2 q = uvec2(gl_FragCoord.xy);
-                uint h = q.x * 1664525u + q.y * 1013904223u;
-                h ^= h >> 16; h *= 0x7feb352du; h ^= h >> 15; h *= 0x846ca68bu; h ^= h >> 16;
-                float ign = float(h) * (1.0 / 4294967296.0);
+                // Décalage de départ par pixel : bruit bleu, tourné à chaque image par le nombre d'or (bruit bleu dans
+                // l'espace et dans le temps). Avant le 01/12/2026, hachage entier (bruit blanc) : sans motif, mais son erreur
+                // tombait aussi dans les basses fréquences, en grain et scintillement que ni la moyenne du voisinage ni
+                // l'historique n'effaçaient (dans un nuage surtout) ; avant le 30/11/2026, bruit de gradient entrelacé
+                // (IGN) : lignes presque horizontales et alvéoles visibles, en bandes et en nid d'abeille
+                ivec2 q = ivec2(gl_FragCoord.xy);
+                float ign = texelFetch(tBlue, q & ${BLUE_SIZE - 1}, 0).r;
+                // (point lu vers le soleil : même tableau, décalé d'un demi-côté, autre rotation : sans lien avec le départ)
+                float ign2 = texelFetch(tBlue, (q + ${BLUE_SIZE / 2}) & ${BLUE_SIZE - 1}, 0).r;
                 float jitter = fract(ign + uFrame * 0.61803399);
                 float bigStep = clamp((t1 - t0) / 48.0, 25.0, 140.0);
                 float t = t0 + bigStep * jitter;
@@ -225,7 +231,7 @@ const MARCH_SHADER = {
                         // Soleil à travers le nuage : 4 pas de 18 m à ~270 m (forme de base seulement), point lu au hasard
                         // dans chaque pas (le même point fixe donnait des couches d'ombre à profondeur fixe sous le sommet,
                         // visibles en bandes sur les flancs des nuages épais)
-                        float od = 0.0, ls = 18.0, lt = 0.0, lj = fract(ign * 1.61803 + uFrame * 0.38196);
+                        float od = 0.0, ls = 18.0, lt = 0.0, lj = fract(ign2 + uFrame * 0.75487767);
                         for (int k = 0; k < 4; k++) {
                             lt += ls;
                             od += cloudDensity(p + uAtmoSun * (lt - ls * lj), false) * ls;
@@ -409,10 +415,11 @@ export class VolumetricCloudsPass extends Pass {
         this.map.wrapS = this.map.wrapT = RepeatWrapping;
         this.map.minFilter = this.map.magFilter = LinearFilter;
         this.noise = null;
+        this.blue = null;
         this.march = new FullScreenQuad(new ShaderMaterial({
             ...MARCH_SHADER,
             uniforms: {
-                tDepth: { value: null }, tMap: { value: this.map }, tNoise: { value: null },
+                tDepth: { value: null }, tMap: { value: this.map }, tNoise: { value: null }, tBlue: { value: null },
                 uInverseViewProjection: { value: new Matrix4() }, uCamera: { value: new Vector3() },
                 uMap: { value: new Vector4(2800, 150, 1300, 1) },
                 uSunColor: { value: new Vector3(1, 1, 1) }, uSkyTop: { value: new Vector3(0.3, 0.4, 0.6) }, uSkyBottom: { value: new Vector3(0.15, 0.15, 0.15) },
@@ -440,7 +447,7 @@ export class VolumetricCloudsPass extends Pass {
         }));
     }
 
-    // Bruit 3D construit à l'activation du réglage (32 ko ; voir Graphics.setCloudLevel)
+    // Bruit 3D et bruit bleu construits à l'activation du réglage (32 ko et 4 ko ; voir Graphics.setCloudLevel)
     prepare() {
         this._ensureNoise();
     }
@@ -455,6 +462,12 @@ export class VolumetricCloudsPass extends Pass {
         this.noise.unpackAlignment = 1;
         this.noise.needsUpdate = true;
         this.march.material.uniforms.tNoise.value = this.noise;
+        this.blue = new DataTexture(blueNoise(BLUE_SIZE), BLUE_SIZE, BLUE_SIZE, RedFormat, UnsignedByteType);
+        this.blue.minFilter = this.blue.magFilter = NearestFilter;
+        this.blue.wrapS = this.blue.wrapT = RepeatWrapping;
+        this.blue.unpackAlignment = 1;
+        this.blue.needsUpdate = true;
+        this.march.material.uniforms.tBlue.value = this.blue;
     }
 
     // Carte de couverture (CloudMap.rasterizeClouds) et tranche d'altitude
@@ -553,6 +566,7 @@ export class VolumetricCloudsPass extends Pass {
         for (const t of [this.current, ...this.targets]) t.dispose();
         this.map.dispose();
         this.noise?.dispose();
+        this.blue?.dispose();
         this.march.dispose();
         this.resolve.dispose();
         this.composite.dispose();
