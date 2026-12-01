@@ -169,7 +169,9 @@ function variationOf([from, to]) {
 
 // Objet lu (parseMetar) -> { weather, metar }. base : préréglage de WEATHERS (simulator.js) servant de départ (copié,
 // jamais modifié), en général WEATHERS.jour ou WEATHERS.nuageux. options.overcastScale : échelle du plafond continu
-// (celle du préréglage 'nuageux' ; à défaut celle de la base, sinon 1)
+// (celle du préréglage 'nuageux' ; à défaut celle de la base, sinon 1). options.overcastLook / options.stormLook :
+// ambiance sous un plafond continu (préréglage 'nuageux') et sous un plafond orageux (préréglage 'tempete') : ciel,
+// soleil, lumière du ciel, couleurs des nuages ; sans eux, celle de la base
 function metarToWeather(parsed, base, options = {}) {
     if (!parsed || !base) throw new Error('metarToWeather : METAR lu et préréglage de base obligatoires');
     const wind = parsed.wind ?? { dir: 0, knots: 0, gust: null, variable: null };
@@ -217,6 +219,15 @@ function metarToWeather(parsed, base, options = {}) {
     // Temps présent
     const has = (re) => parsed.weather.some((code) => re.test(code));
     const storm = has(/TS/);
+    // Ambiance sous un plafond continu : ciel gris, soleil voilé (ombres douces), nuages gris ; plus sombre sous un orage.
+    // Avant le 01/12/2026 : celle de la base (jour) quel que soit le plafond, ciel bleu, plein soleil et ombre dure sous
+    // un OVC003, pluie sous un ciel bleu
+    const look = ceiling ? (storm ? options.stormLook ?? options.overcastLook : options.overcastLook) : null;
+    if (look) {
+        delete weather.atmosphere;
+        for (const key of ['sky', 'hemi', 'sun', 'night']) if (look[key] !== undefined) weather[key] = look[key];
+        weather.clouds = { ...structuredClone(look.clouds ?? {}), coverage: weather.clouds.coverage };
+    }
     if (has(/RA|DZ|SH/)) weather.rain = 1; else delete weather.rain;
     if (storm) weather.lightning = true; else delete weather.lightning;
     weather.turbulence = clamp(Math.max(0, (wind.gust ?? wind.knots) - 10) / 30 + (storm ? 0.6 : 0));

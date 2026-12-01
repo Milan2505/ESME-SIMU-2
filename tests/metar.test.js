@@ -194,3 +194,32 @@ test('metarToWeather sans température ni point de rosée : valeurs par défaut 
     assert.equal(metar.temp, 15);
     assert.equal(metar.dew, 10);
 });
+
+// Audit du 01/12/2026 : sous un plafond continu réel (BKN / OVC sous 6 000 ft), l'ambiance restait celle d'un beau jour
+// (ciel physique bleu, plein soleil, ombre dure, pluie sous un ciel bleu). Préréglage 'tempete' recopié de simulator.js
+const TEMPETE = { label: 'Tempête', sky: 0x3b4444, fogNear: 40, fogFar: 450, hemi: 0.4, sun: 0.2, turbulence: 1,
+    night: 0.5, wind: 1, rain: 1, lightning: true, clouds: { coverage: 1, light: 0x7f8c8d, dark: 0x2c3e50, opacity: 1, brightness: 1.2 },
+    overcast: { base: 240, top: 330, coverage: 0.95, scale: 700 } };
+const LOOKS = { overcastLook: NUAGEUX, stormLook: TEMPETE };
+test('metarToWeather, plafond continu : ciel gris et soleil voilé ; orage sous plafond : ambiance de tempête', () => {
+    const overcast = metarToWeather(parseMetar('LFML 011200Z 00000KT 2000 BR OVC003 08/07 Q1020'), JOUR, LOOKS).weather;
+    assert.equal('atmosphere' in overcast, false, 'pas de ciel physique bleu sous un OVC003');
+    assert.equal(overcast.sun, NUAGEUX.sun);
+    assert.equal(overcast.hemi, NUAGEUX.hemi);
+    assert.equal(overcast.sky, NUAGEUX.sky);
+    assert.equal(overcast.clouds.dark, NUAGEUX.clouds.dark);
+    assert.equal(overcast.clouds.coverage, 2.5);
+    const storm = metarToWeather(parseMetar('LFML 011200Z 24020G35KT 3000 +TSRA BKN015CB OVC040 17/15 Q1005'), JOUR, LOOKS).weather;
+    assert.equal('atmosphere' in storm, false);
+    assert.equal(storm.sun, TEMPETE.sun);
+    assert.equal(storm.sky, TEMPETE.sky);
+    assert.equal(storm.rain, 1);
+    // Sans plafond continu (CAVOK, nuages épars, couche haute) : ambiance de la base, ciel physique compris
+    for (const raw of ['LFML 011200Z 32010KT CAVOK 18/08 Q1018', 'LFML 011200Z 27012KT 9999 FEW040 SCT080 20/10 Q1015',
+        'LFML 011200Z 18008KT 9999 BKN080 18/10 Q1018', 'LFML 011200Z 24015KT 9999 TS FEW040CB 25/15 Q1010']) {
+        const w = metarToWeather(parseMetar(raw), JOUR, LOOKS).weather;
+        assert.deepEqual(w.atmosphere, JOUR.atmosphere, raw);
+        assert.equal(w.sun, JOUR.sun, raw);
+    }
+    assert.equal(NUAGEUX.clouds.coverage, 1, 'le préréglage n\'est pas modifié');
+});

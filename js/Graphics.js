@@ -18,6 +18,7 @@ import {
     UnsignedByteType,
     Vector2,
     Vector3,
+    Vector4,
     WebGLCubeRenderTarget,
     WebGLRenderTarget
 } from 'three';
@@ -258,9 +259,10 @@ const SkyDomeShader = {
     `,
     fragmentShader: /* glsl */`
         uniform samplerCube tSky;
+        uniform vec4 uSkyFog;           // dans un nuage : couleur du brouillard, part (voir Graphics.setSkyFog)
         varying vec3 vDirection;
         void main() {
-            gl_FragColor = vec4(textureCube(tSky, vDirection).rgb, 1.0);
+            gl_FragColor = vec4(mix(textureCube(tSky, vDirection).rgb, uSkyFog.rgb, uSkyFog.a), 1.0);
         }
     `,
 };
@@ -335,6 +337,7 @@ class Graphics {
     // (carte d'ombres au plus), skyCubeSize (côté de la cubemap du ciel). Sans options : comme avant, partout
     constructor(renderer, scene, camera, sunLight, { maxSamples = 4, maxShadowSize = Infinity, skyCubeSize = SKY_CUBE_SIZE } = {}) {
         Object.assign(this, { renderer, scene, camera, sunLight });
+        this._skyFog = { value: new Vector4(0, 0, 0, 0) };   // (voir setSkyFog : uniforme commun aux deux dômes du ciel)
         // Capacités réelles de la carte graphique : MSAA plafonné à MAX_SAMPLES (0 en WebGL 1), textures de rendu en
         // demi-flottants seulement si elles sont dessinables (EXT_color_buffer_float ou _half_float), sinon 8 bits par
         // canal (image moins riche dans les hautes lumières, mais affichée). Là où tout existe (ordinateurs, iPhone
@@ -386,7 +389,7 @@ class Graphics {
         this.skyCamera = new CubeCamera(1, 5000, skyTarget);
         this.skyDome = new Mesh(new SphereGeometry(2000, 32, 16), new ShaderMaterial({
             ...SkyDomeShader,
-            uniforms: { tSky: { value: skyTarget.texture } },
+            uniforms: { tSky: { value: skyTarget.texture }, uSkyFog: this._skyFog },
             side: BackSide,
             depthWrite: false,
         }));
@@ -399,7 +402,7 @@ class Graphics {
         this.atmosphere = new AtmosphereRenderer(renderer, { halfFloat: this.halfFloat });
         this.atmoDome = new Mesh(new SphereGeometry(2000, 32, 16), new ShaderMaterial({
             ...SKY_DOME_SHADER,
-            uniforms: shareAtmosphere({ uSunDisk: { value: this.atmosphere.sunDisk } }),
+            uniforms: shareAtmosphere({ uSunDisk: { value: this.atmosphere.sunDisk }, uSkyFog: this._skyFog }),
             side: BackSide,
             depthWrite: false,
         }));
@@ -708,6 +711,17 @@ class Graphics {
         this.atmosphere.sunColor(_sunT);
         const ref = this._sunRef;
         return out.setRGB(_sunT.x / ref, _sunT.y / ref, _sunT.z / ref);
+    }
+
+    // Ciel vu de l'intérieur d'un nuage : fondu dans la couleur du brouillard (amount : densité du nuage à la caméra, 0 à 1).
+    // Avant le 01/12/2026, le dôme du ciel restait bleu au-dessus de l'horizon dans un nuage, sans nuages volumiques (Bas)
+    setSkyFog(color, amount) {
+        this._skyFog.value.set(color.r, color.g, color.b, amount);
+    }
+
+    // Portée horizontale du décor (m) : fondu de son bord (perspective aérienne, brouillard d'origine)
+    setReach(reach) {
+        this.atmosphere.setReach(reach);
     }
 
     // Brume de la météo pour la perspective aérienne : visibilité (m), part de la couleur du brouillard (0 : ciel)

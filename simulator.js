@@ -2192,7 +2192,8 @@ function weatherMetar(name) {
 function applyRealMetar(text) {
     const parsed = parseMetar(text);
     if (!parsed) return false;
-    const { weather: w, metar } = metarToWeather(parsed, WEATHER_BASE, { overcastScale: WEATHERS.nuageux.overcast.scale });
+    const { weather: w, metar } = metarToWeather(parsed, WEATHER_BASE, { overcastScale: WEATHERS.nuageux.overcast.scale,
+        overcastLook: WEATHERS.nuageux, stormLook: WEATHERS.tempete });
     for (const key of Object.keys(WEATHERS.reel)) delete WEATHERS.reel[key];
     Object.assign(WEATHERS.reel, w);
     realMetar = metar;
@@ -2659,6 +2660,24 @@ const _sunColor = new THREE.Color(), _white = new THREE.Color(COLOR_LIGHT);
 // Distance de vue (réglage) : 3 km = brume d'origine de chaque météo. Plus loin, la brume des météos dégagées (jour,
 // nuageux, nuit : fogFar ≥ 1 km) recule d'autant ; brouillard et tempête restent bouchés
 let viewDistance = 3000;
+// Limite de la caméra et portée du décor selon la hauteur de la caméra au-dessus du sol (01/12/2026 ; avant : limite fixe à
+// la distance de vue, 3 km en Bas, 6 km de Moyen à Ultra, et bord du décor fondu à 55 % de cette limite : au-dessus, plus
+// de sol du tout, F-15 compris). Portée horizontale : la distance de vue, plus une fois et demie la hauteur (8 km au plus
+// comptés) ; limite de la caméra : la distance jusqu'au sol à cette portée. Rend la distance de dessin du décor
+const REACH_PER_HEIGHT = 1.5, REACH_HEIGHT_MAX = 8000, CAMERA_FAR_MAX = 20000;
+function updateViewReach() {
+    const ground = terrain.heightAt(camera.position.x, camera.position.z);
+    const height = Math.max(0, camera.position.y - ground);
+    const extra = Math.min(height, REACH_HEIGHT_MAX) * REACH_PER_HEIGHT;
+    const reach = viewDistance + extra;
+    graphics.setReach(reach);
+    const far = Math.min(CAMERA_FAR_MAX, Math.hypot(reach, height) + 200);
+    if (Math.abs(far - camera.far) > camera.far * 0.01) {
+        camera.far = far;
+        camera.updateProjectionMatrix();
+    }
+    return Math.max(scene.fog?.far ?? 3000, 2400, viewDistance) + 600 + extra;
+}
 const FOG_REACH = 2;   // brume des météos dégagées : visibilité d'origine × 2 (celle de la distance de vue « Lointaine »)
 function updateFog() {
     // Brume de la météo : la même quel que soit le réglage « Distance de vue » (jeu identique pour tous les joueurs, voir
@@ -2684,7 +2703,10 @@ function updateFog() {
     cloudFogColor.set(weather.clouds.light);
     scene.fog.color.set(weather.atmosphere?.fog ?? weather.sky).lerp(ABOVE_CLOUDS_FOG, above)
         .lerp(cloudFogColor, density).lerp(flashColor, flash * 0.6);
-    scene.background.set(weather.sky).lerp(ABOVE_CLOUDS_SKY, above).lerp(flashColor, flash * 0.6);
+    // (dans un nuage : ciel fondu dans le brouillard, comme le décor ; avant le 01/12/2026, ciel bleu au-dessus de
+    // l'horizon en « jour blanc » sans nuages volumiques, réglage Bas)
+    scene.background.set(weather.sky).lerp(ABOVE_CLOUDS_SKY, above).lerp(cloudFogColor, density).lerp(flashColor, flash * 0.6);
+    graphics.setSkyFog(scene.fog.color, density);
     scene.fog.near = THREE.MathUtils.lerp(THREE.MathUtils.lerp(weather.fogNear * fogScale, 600 * reach, above), 0, density);
     scene.fog.far = THREE.MathUtils.lerp(THREE.MathUtils.lerp(weather.fogFar * fogScale, 2800 * reach, above), 30, density);
     // (ciel physique : lumière du ciel qui baisse avec le soleil, Graphics.skyLightFactor ; au coucher, sinon, le sol
@@ -5877,8 +5899,7 @@ function applySettings(values) {
     terrain.setDetail(values.terrain);
     // Distance de vue : limite de la caméra ; la brume de beau temps s'éloigne d'autant (voir updateFog)
     viewDistance = values.visibility ?? 3000;
-    camera.far = viewDistance;
-    camera.updateProjectionMatrix();
+    updateViewReach();
     decorDensity = values.decor;
     decorStyle = values.decorStyle ?? 'realiste';
     applyDecorDensity();
@@ -7813,7 +7834,7 @@ function prepareForDisplay(object) {
 function updateWarmView() {
     aircraft.updateMatrixWorld();
     camera.updateMatrixWorld();
-    const drawRange = Math.max(scene.fog?.far ?? 3000, 2400) + 600;
+    const drawRange = updateViewReach();
     pilotEyeWorld.copy(cockpit.eye).multiplyScalar(CABIN_SCALE).add(COCKPIT_POSITION).applyMatrix4(aircraft.matrixWorld);
     terrain.update(camera.position, drawRange, true);
     roads?.update(camera.position, drawRange);
@@ -8288,7 +8309,7 @@ function drawFrame(time) {
     // PAPI : couleur vue de l'œil du pilote, même en vue extérieure
     pilotEyeWorld.copy(cockpit.eye).multiplyScalar(CABIN_SCALE).add(COCKPIT_POSITION).applyMatrix4(aircraft.matrixWorld);
     // Dessin limité à ce qui est visible : dalles du terrain et aérodromes au-delà du brouillard cachés
-    const drawRange = Math.max(scene.fog?.far ?? 3000, 2400) + 600;
+    const drawRange = updateViewReach();
     // (menu : aucune dalle construite dans l'image, elles le sont en arrière-plan ; voir Terrain.update)
     terrain.update( camera.position, drawRange, false, inMenu ? 0 : undefined );
     // Ombre du relief lointain (éclairage complet, ombres actives, soleil levé ; voir Terrain.updateReliefShadow)

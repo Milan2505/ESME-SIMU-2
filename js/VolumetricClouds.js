@@ -107,6 +107,7 @@ const MARCH_SHADER = {
         uniform vec3 uSkyBottom;
         uniform float uFrame;       // numéro d'image (décalage de la marche)
         uniform float uHasDepth;
+        uniform float uSkyDistance;     // au-delà : ciel (dôme du ciel au fond, ou rien de dessiné)
         uniform vec3 fogColor;
         varying vec2 vUv;
         // Seconde sortie (seconde cible) : profondeur moyenne des nuages vus (m ; -1 : aucun), pour la reprojection
@@ -179,10 +180,11 @@ const MARCH_SHADER = {
             float sceneDist = 1e9;
             if (uHasDepth > 0.5) {
                 float z = texture2D(tDepth, vUv).r;
-                if (z < 0.99999) {
-                    vec4 w = uInverseViewProjection * vec4(ndc, z * 2.0 - 1.0, 1.0);
-                    sceneDist = length(w.xyz / w.w - uCamera);
-                }
+                // (ciel : distance au-delà de 0,93 × limite de la caméra ; avant le 01/12/2026, profondeur ≥ 0,99999, atteinte
+                // dès 2,3 à 3,75 km : relief au-delà pris pour du ciel, nuages derrière une crête dessinés devant elle)
+                vec4 w = uInverseViewProjection * vec4(ndc, z * 2.0 - 1.0, 1.0);
+                float dz = length(w.xyz / w.w - uCamera);
+                if (z < 1.0 && dz < uSkyDistance) sceneDist = dz;
             }
             float t0, t1;
             if (abs(dir.y) < 1e-4) { t0 = uCamera.y > uMap.y && uCamera.y < uMap.z ? 0.0 : 1e9; t1 = ${MAX_DISTANCE.toFixed(1)}; }
@@ -349,6 +351,7 @@ const COMPOSITE_SHADER = {
         uniform vec3 uCamera;
         uniform sampler2D tDepth;
         uniform float uHasDepth;
+        uniform float uSkyDistance;     // au-delà : ciel (dôme du ciel au fond, ou rien de dessiné)
         uniform vec2 uTexel;
         varying vec2 vUv;
         ${SAFE}
@@ -362,10 +365,9 @@ const COMPOSITE_SHADER = {
             float d0 = 60.0;
             if (uHasDepth > 0.5) {
                 float z = texture2D(tDepth, vUv).r;
-                if (z < 0.99999) {
-                    vec4 w = uInverseViewProjection * vec4(vUv * 2.0 - 1.0, z * 2.0 - 1.0, 1.0);
-                    d0 = min(length(w.xyz / w.w - uCamera) * 0.001, 60.0);
-                }
+                vec4 w = uInverseViewProjection * vec4(vUv * 2.0 - 1.0, z * 2.0 - 1.0, 1.0);
+                float dz = length(w.xyz / w.w - uCamera);
+                if (z < 1.0 && dz < uSkyDistance) d0 = min(dz * 0.001, 60.0);   // (ciel : voir la marche)
             }
             vec4 rel = abs(dist - d0) / max(vec4(d0), max(dist, vec4(0.05)));
             vec4 c;
@@ -416,7 +418,7 @@ export class VolumetricCloudsPass extends Pass {
                 uInverseViewProjection: { value: new Matrix4() }, uCamera: { value: new Vector3() },
                 uMap: { value: new Vector4(2800, 150, 1300, 1) },
                 uSunColor: { value: new Vector3(1, 1, 1) }, uSkyTop: { value: new Vector3(0.3, 0.4, 0.6) }, uSkyBottom: { value: new Vector3(0.15, 0.15, 0.15) },
-                uFrame: { value: 0 }, uHasDepth: { value: 0 }, fogColor: { value: new Vector3() },
+                uFrame: { value: 0 }, uHasDepth: { value: 0 }, uSkyDistance: { value: 1e9 }, fogColor: { value: new Vector3() },
                 uAtmo: ATMO_UNIFORMS.uAtmo, uAtmoSky: ATMO_UNIFORMS.uAtmoSky,
             },
             depthTest: false, depthWrite: false,
@@ -432,7 +434,7 @@ export class VolumetricCloudsPass extends Pass {
         }));
         this.composite = new FullScreenQuad(new ShaderMaterial({
             ...COMPOSITE_SHADER,
-            uniforms: { tClouds: { value: null }, tHit: { value: this.current.textures[1] }, tDepth: { value: null }, uHasDepth: { value: 0 }, uTexel: { value: new Vector2(1, 1) },
+            uniforms: { tClouds: { value: null }, tHit: { value: this.current.textures[1] }, tDepth: { value: null }, uHasDepth: { value: 0 }, uSkyDistance: { value: 1e9 }, uTexel: { value: new Vector2(1, 1) },
                 uInverseViewProjection: { value: new Matrix4() }, uCamera: { value: new Vector3() } },
             depthTest: false, depthWrite: false, transparent: true,
             blending: CustomBlending, blendSrc: OneFactor, blendDst: SrcAlphaFactor,
@@ -515,6 +517,7 @@ export class VolumetricCloudsPass extends Pass {
         m.uCamera.value.setFromMatrixPosition(camera.matrixWorld);
         m.tDepth.value = this.depthTexture;
         m.uHasDepth.value = this.depthTexture ? 1 : 0;
+        m.uSkyDistance.value = camera.far * 0.93;   // (dôme du ciel : 0,95 × limite à 20 km, voir son shader)
         this._frame = (this._frame + 1) % 1024;
         m.uFrame.value = this._frame;
         renderer.setRenderTarget(this.current);
@@ -539,6 +542,7 @@ export class VolumetricCloudsPass extends Pass {
         const depth = this.depthTexture && readBuffer.samples > 0 ? this.depthTexture : null;
         this.composite.material.uniforms.tDepth.value = depth;
         this.composite.material.uniforms.uHasDepth.value = depth ? 1 : 0;
+        this.composite.material.uniforms.uSkyDistance.value = m.uSkyDistance.value;
         this.composite.material.uniforms.uInverseViewProjection.value.copy(m.uInverseViewProjection.value);
         this.composite.material.uniforms.uCamera.value.copy(m.uCamera.value);
         this.onOutput?.(this.targets[this._index].texture);

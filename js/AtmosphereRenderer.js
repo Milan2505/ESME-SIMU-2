@@ -50,7 +50,7 @@ const SKY_ALTITUDE_STEP = 2;        // table du ciel redessinée quand la camér
 //  0 : mode (0 coupé, 1 léger par sommet, 2 complet par pixel), extinction de la brume au sol (1/m), sa hauteur d'échelle
 //      (m), part de la couleur du brouillard de la météo (nuages, ciel couvert, nuit : 1) ;
 //  1 : échelle du ciel (éclairement du soleil hors atmosphère, unités de la scène), diffusion de Rayleigh au sol (1/m, R V B) ;
-//  2 : direction du soleil ;
+//  2 : direction du soleil, portée horizontale du décor (m : bord du décor fondu, voir setReach ; 0 : limite de la caméra) ;
 //  3 : éclairement du soleil reçu à l'altitude de la caméra (unités de la scène, R V B : lumière que diffuse la brume)
 export const ATMO_UNIFORMS = {
     uAtmo: { value: new Matrix4().set(0, 1, 0, 0, 0, EARTH.rayleigh[0], 1, 0, HAZE_HEIGHT, EARTH.rayleigh[1], 0, 0, 1, EARTH.rayleigh[2], 0, 0) },
@@ -124,6 +124,13 @@ const SKY_UV_GLSL = /* glsl */`
         float v = 0.5 + 0.5 * sign(elev) * sqrt(abs(elev) / 1.5707963);
         return vec2(u, v);
     }
+    // Sous l'horizon, part du sol lointain vu à travers l'air (table du ciel) plutôt que la couleur de l'horizon : en
+    // altitude seulement, plus bas que l'abaissement de l'horizon (sqrt(2h / R)). Avant le 01/12/2026 : couleur de
+    // l'horizon dans toute la moitié basse, voile uniforme bleuté au-dessus de 4 km au lieu du sol
+    float atmoGroundPart(float dirY) {
+        float dip = -sqrt(2.0 * max(cameraPosition.y, 0.0) / 6.36e6);
+        return smoothstep(dip - 0.005, dip - 0.06, dirY) * smoothstep(300.0, 1500.0, cameraPosition.y);
+    }
 `;
 
 // Morceaux de shader du brouillard : niveau coupé (brouillard d'origine en altitude, voir l'historique de Graphics.js) ou
@@ -152,11 +159,17 @@ const AERIAL_GLSL = /* glsl */`
         float haze = uAtmoHaze.x * dist * atmoMean(cameraPosition.y, world.y, uAtmoHaze.y);
         vec3 ray = uAtmoRayleigh * dist * atmoMean(cameraPosition.y, world.y, 8000.0);
         T = exp(-(ray + vec3(haze)));
-        // (fondu dès 55 % de la limite de vue : brume claire par beau temps, le bord du décor se voyait d'en haut)
-        float edge = smoothstep(far * 0.55, far * 0.97, dist);
+        // (fondu dès 55 % de la portée du décor : brume claire par beau temps, le bord du décor se voyait d'en haut).
+        // Distance horizontale, portée donnée par le jeu (setReach) : avant le 01/12/2026, distance à l'œil comparée à la
+        // limite fixe de la caméra ; au-dessus de 3 km (Bas) ou 6 km (Moyen et plus), plus de sol du tout
+        float reach = uAtmo[2].w > 0.0 ? uAtmo[2].w : far;
+        float edge = smoothstep(reach * 0.55, reach * 0.97, length(d.xz));
         T *= 1.0 - edge;
         vec3 horizon = atmoHorizon(d / dist);
         vec3 colorInf = mix(horizon, fogCol, uAtmoHaze.z);
+        // (bord du décor : fondu dans le fond tel que le dôme du ciel le montre, sol lointain compris)
+        vec3 below = mix(atmoSkyTexel(atmoSkyUV(d / dist, uAtmoSun)) * uAtmoHaze.w, fogCol, uAtmoHaze.z);
+        vec3 colorEdge = mix(colorInf, below, atmoGroundPart(d.y / dist));
         // Lumière diffusée : air (Rayleigh) à la couleur du ciel de l'horizon ; brume (aérosols, albédo 0,9) à sa propre
         // lumière : soleil reçu × fonction de phase (Henyey-Greenstein, g = 0,75 : dorée vers le soleil, terne à l'opposé)
         // + ciel (zénith, ×2 pour la diffusion multiple) + sol. Avant : couleur de l'horizon partout, même sur le relief
@@ -168,7 +181,7 @@ const AERIAL_GLSL = /* glsl */`
         vec3 hazeLight = 0.9 * (uAtmoSunE * (phase + 0.012 * max(uAtmoSun.y, 0.0)) + zenith * 0.5);
         hazeLight = mix(hazeLight, fogCol, uAtmoHaze.z);
         L = (1.0 - Tray) * colorInf + Tray * (1.0 - exp(-haze)) * hazeLight;
-        L = mix(L, colorInf, edge);
+        L = mix(L, colorEdge, edge);
     }
 `;
 
@@ -202,7 +215,8 @@ function patchFog() {
 			float fogH0 = max( cameraPosition.y, 0.0 ) / ${FOG_SCALE_HEIGHT}.0, fogH1 = max( vFogWorldY, 0.0 ) / ${FOG_SCALE_HEIGHT}.0;
 			float fogAir = abs( fogH1 - fogH0 ) < 0.01 ? exp( - fogH0 ) : ( exp( - fogH0 ) - exp( - fogH1 ) ) / ( fogH1 - fogH0 );
 			fogAir = mix( 1.0, fogAir, smoothstep( 400.0, 900.0, fogFar ) );
-			fogFactor = max( smoothstep( fogNear, fogFar, vFogDepth * fogAir ), smoothstep( vFogCameraFar * 0.77, vFogCameraFar * 0.97, vFogDepth ) );
+			float fogReach = uAtmo[ 2 ].w > 0.0 ? uAtmo[ 2 ].w : vFogCameraFar;
+			fogFactor = max( smoothstep( fogNear, fogFar, vFogDepth * fogAir ), smoothstep( fogReach * 0.77, fogReach * 0.97, length( vAtmoWorld.xz - cameraPosition.xz ) ) );
 		} else {
 			vec3 atmoT = vAtmoT, atmoL = vAtmoL;
 			if ( uAtmoMode > 1.5 ) atmoAerial( vAtmoWorld, vFogCameraFar, fogColor, atmoT, atmoL );
@@ -304,13 +318,16 @@ export const SKY_DOME_SHADER = {
     fragmentShader: /* glsl */`
         ${ATMO_GLSL}
         uniform vec3 uSunDisk;          // radiance du disque du soleil, transmittance comprise (unités de la scène)
+        uniform vec4 uSkyFog;           // dans un nuage : couleur du brouillard, part (Graphics.setSkyFog)
         varying vec3 vDirection;
         ${SKY_UV_GLSL}
         void main() {
             vec3 dir = normalize(vDirection);
             // (sous l'horizon : trous du relief lointain, bord du décor ; couleur de l'horizon, comme l'ancien ciel)
             vec3 lookup = dir.y < 0.0105 ? normalize(vec3(dir.x, 0.0105 * length(dir.xz), dir.z)) : dir;
-            vec3 color = atmoSkyTexel(atmoSkyUV(lookup, uAtmoSun)) * uAtmoHaze.w;
+            vec3 color = atmoSkyTexel(atmoSkyUV(lookup, uAtmoSun));
+            if (dir.y < 0.0105) color = mix(color, atmoSkyTexel(atmoSkyUV(dir, uAtmoSun)), atmoGroundPart(dir.y));
+            color *= uAtmoHaze.w;
             float c = dot(dir, uAtmoSun);
             // Disque du soleil : rayon apparent 0,37° (le vrai : 0,27°, trop petit à l'écran), bord lissé sur 1,5 pixel,
             // assombri vers le bord. Radiance bornée : quelques pixels très intenses faisaient un carré dans le halo
@@ -319,7 +336,7 @@ export const SKY_DOME_SHADER = {
             float aa = max(fwidth(angle) * 1.5, 1e-5);
             float disk = smoothstep(radius + aa, radius - aa, angle);
             if (disk > 0.0) color += uSunDisk * disk * (0.55 + 0.45 * sqrt(max(0.0, 1.0 - angle * angle / (radius * radius))));
-            gl_FragColor = vec4(color, 1.0);
+            gl_FragColor = vec4(mix(color, uSkyFog.rgb, uSkyFog.a), 1.0);
         }`,
 };
 
@@ -410,6 +427,11 @@ export class AtmosphereRenderer {
         const elevation = Math.asin(Math.max(-1, Math.min(1, this.sun.y))) * 180 / Math.PI;
         const t = sunTransmittance(height, elevation, this.turbidity);
         return out.set(t[0], t[1], t[2]);
+    }
+
+    // Portée horizontale du décor (m) : son bord se fond dans la couleur de l'horizon (atmoAerial, brouillard d'origine)
+    setReach(reach) {
+        A[11] = reach;
     }
 
     // Brume de la météo : visibilité (m, extinction de Koschmieder), part de la couleur du brouillard (0 : couleur du ciel)
