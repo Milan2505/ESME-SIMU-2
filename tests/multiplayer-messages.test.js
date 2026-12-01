@@ -79,3 +79,71 @@ test('téléportation : vitesse envoyée remise à zéro', () => {
         performance.now = realNow;
     }
 });
+
+// Audit du 01/12/2026 : joueur malveillant sur un relais public (n'importe qui peut publier sur le sujet d'une partie)
+const CODE = 'ABC234';
+const state = (extra = {}) => ({ name: 'Bob', p: [0, 500, 0], q: [0, 0, 0, 1], v: [50, 0, 0], ...extra });
+const idOf = (i) => `id${String(i).padStart(8, '0')}`;
+function inGame({ host = false } = {}) {
+    const m = create();
+    m.code = CODE;
+    m._joined = true;
+    m.isHost = host;
+    m.map = 'campagne';
+    return m;
+}
+const send = (m, id, data) => m._onMessage(`esme-fs/v2/${CODE}/${id}`, bytes(typeof data === 'string' ? data : JSON.stringify(data)));
+
+test('positions et vitesses hors bornes refusées (plus de NaN chez les autres joueurs)', () => {
+    const m = inGame();
+    send(m, OTHER, state({ p: [1.7e308, 0, 0], v: [1.7e308, 0, 0] }));
+    send(m, OTHER, state({ v: [0, 0, 5000] }));
+    assert.equal(m.players.size, 0);
+    send(m, OTHER, state());
+    assert.equal(m.players.size, 1);
+});
+
+test('créateur usurpé : ni fermeture de la partie, ni rechargement sur une autre carte une fois dedans', () => {
+    const m = inGame();
+    const events = [];
+    for (const type of ['closed', 'map']) m.addEventListener(type, () => events.push(type));
+    send(m, OTHER, state({ o: 1, n: 1 }));                 // vrai créateur, entendu le premier
+    send(m, 'mechant0001', state({ o: 1, cr: 'mer', n: 1 }));
+    send(m, 'mechant0001', { close: true, n: 2 });
+    assert.equal(m.code, CODE, 'toujours dans la partie');
+    assert.equal(m.players.get('mechant0001').owner, false, 'pas reconnu créateur');
+    assert.deepEqual(events, []);
+    // Le vrai créateur ferme : accepté
+    send(m, OTHER, { close: true, n: 2 });
+    assert.deepEqual(events, ['closed']);
+    // Nous sommes le créateur : personne d'autre ne ferme
+    const host = inGame({ host: true });
+    send(host, 'mechant0001', state({ o: 1, n: 1 }));
+    send(host, 'mechant0001', { close: true, n: 2 });
+    assert.equal(host.code, CODE);
+});
+
+test('plafond de joueurs, débit par joueur, taille des messages, radio vide', () => {
+    const m = inGame();
+    for (let i = 0; i < 200; i++) send(m, idOf(i), state());
+    assert.equal(m.players.size, 16, 'pas plus de MAX_PLAYERS avions');
+    // Un joueur qui inonde : la plupart de ses messages sont ignorés
+    const flood = inGame();
+    let missiles = 0;
+    flood.addEventListener('missile', () => missiles++);
+    send(flood, OTHER, state({ n: 1 }));
+    for (let i = 0; i < 500; i++) send(flood, OTHER, { n: i + 2, missile: { p: [0, 100, 0], v: [0, 0, 300], t: [0, 0, 3000] } });
+    assert.ok(missiles <= 8, `missiles acceptés : ${missiles}`);
+    // Message trop gros : ignoré
+    const big = inGame();
+    send(big, OTHER, JSON.stringify(state({ name: 'x'.repeat(10000) })));
+    assert.equal(big.players.size, 0);
+    // Radio sans texte lisible : ignorée
+    const radio = inGame();
+    let atc = 0;
+    radio.addEventListener('atc', () => atc++);
+    send(radio, OTHER, state({ n: 1 }));
+    for (const s of ['', '   ', '...', '1234']) send(radio, OTHER, { atc: { f: 'tower', w: 'pilot', t: 'x', s, l: 'fr' } });
+    send(radio, OTHER, { atc: { f: 'tower', w: 'pilot', t: 'x', s: 'Aix Tour, bonjour', l: 'fr' } });
+    assert.equal(atc, 1);
+});

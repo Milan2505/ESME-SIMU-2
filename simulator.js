@@ -516,7 +516,15 @@ graphics.hemiLight = hemiLight;
 // tampons d'image en mémoire graphique, pour une image à peine plus fine sur un si petit écran
 if (isPhone()) graphics.pixelBudget = 0.9e6;
 const multiplayer = new Multiplayer();
-multiplayer.offline = TEST_MODE;   // (mode test : aucune connexion aux relais)
+multiplayer.offline = TEST_MODE;   // (mode test : aucune connexion aux relais publics)
+// Mode test, ?relais=ws://localhost:port : un relais local seulement (tests multijoueur, tests/e2e/relais-local.js)
+if (TEST_MODE) {
+    const relay = new URLSearchParams(location.search).get('relais');
+    if (relay && /^ws:\/\/(localhost|127\.0\.0\.1):\d+\/?$/.test(relay)) {
+        multiplayer.offline = false;
+        multiplayer.brokers = [relay];
+    }
+}
 multiplayer.map = MAP;
 // Porte-avions : règles d'appontage et de catapultage (solo : choix du menu principal ; en partie : celles du créateur)
 let soloCarrierRules = 'arcade';

@@ -449,6 +449,8 @@ function* repaintJob(model) {
     model.userData.repaintQueued = false;
     const { registration, liveryColor, textureSize } = model.userData;
     const own = ownMaterials.get(model);
+    // (avion retiré avant que sa peinture ne passe : rien à faire ; avant le 01/12/2026, erreur dans la file des travaux)
+    if (!own) return;
     const meshes = [];
     model.traverse((child) => { if (child.isMesh && BASE_IMAGES[child.material.userData.kind]) meshes.push(child); });
     for (const child of meshes) {
@@ -468,6 +470,15 @@ function* repaintJob(model) {
         if (!painted.has(key)) {
             painted.set(key, { texture: paintTexture(kind, text, liveryColor, size), users: new Set() });
             yield;
+            // (avion retiré pendant la peinture : texture toute neuve rendue si personne d'autre ne la porte)
+            if (ownMaterials.get(model) !== own) {
+                const entry = painted.get(key);
+                if (entry && entry.users.size === 0) {
+                    painted.delete(key);
+                    entry.texture.dispose();
+                }
+                return;
+            }
         }
         usePainted(child.material, key);
     }
@@ -636,7 +647,16 @@ async function runJobs() {
     while (jobs.length) {
         await frameBudget.nextSlice();
         do {
-            if (jobs[0].next().done) jobs.shift();
+            // (travail en erreur : retiré, les suivants continuent ; avant le 01/12/2026, la file restait bloquée et plus
+            // aucun avion n'était repeint de la session)
+            let done;
+            try {
+                done = jobs[0].next().done;
+            } catch (error) {
+                console.error('Peinture d\'un avion :', error);
+                done = true;
+            }
+            if (done) jobs.shift();
         } while (jobs.length && !frameBudget.overBudget());
     }
     jobsRunning = false;

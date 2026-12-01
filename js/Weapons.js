@@ -116,6 +116,9 @@ function decoyChance(distance, aspect, afterburner) {
 }
 const WEAPON_ORDER = ['gun', 'aa', 'missile'];
 const MAX_BULLETS = 500;
+// Missiles des autres joueurs en vol chez nous, au plus (chacun : maillage et traînée de fumée de 20 à 120 s). Audit du
+// 01/12/2026 : sans plafond, une pluie de messages « missile » d'un joueur malveillant figeait la page
+const MAX_REMOTE_MISSILES = 16;
 const UNLIMITED = true;              // munitions illimitées (obus et missiles ne s'épuisent pas)
 // Rythme du combat (munitions illimitées) : le canon chauffe, le missile se recharge
 const HEAT_TIME = 4;                  // s de tir continu jusqu'à la surchauffe (~400 obus)
@@ -1243,6 +1246,7 @@ class Weapons extends EventTarget {
 
     // Missile air-air tiré par un autre joueur (refait chez nous, sur la même cible)
     addRemoteAA(data, ownerId, ownerName, listener) {
+        if (this.aaInFlight.filter((m) => !m.own && !m.exploded).length >= MAX_REMOTE_MISSILES) return;
         const missile = this._launchAA({ ...data, ownerId, ownerName, own: false });
         const distance = listener ? missile.position.distanceTo(listener) : 0;
         this.sounds.whoosh(MathUtils.clamp(80 / Math.max(1, distance), 0, 0.8));
@@ -1257,6 +1261,7 @@ class Weapons extends EventTarget {
 
     // Missile tiré par un autre joueur (même trajectoire que chez lui)
     addRemoteMissile(data, ownerId, ownerName, listener) {
+        if (this.inFlight.filter((m) => !m.own && !m.exploded).length >= MAX_REMOTE_MISSILES) return;
         const missile = this._launch({ ...data, ownerId, ownerName, own: false });
         const distance = listener ? missile.position.distanceTo(listener) : 0;
         this.sounds.whoosh(MathUtils.clamp(80 / Math.max(1, distance), 0, 0.8));

@@ -26,6 +26,7 @@ const TOPIC_PREFIX = 'esme-fs/v2';  // sujets : esme-fs/v2/<CODE>/<id joueur>
 // affiche ces annonces (« Parties en cours ») ; pour rejoindre, il faut toujours taper le code
 const LOBBY_PREFIX = `${TOPIC_PREFIX}/salon`;   // sujets : esme-fs/v2/salon/<id du créateur>
 const LOBBY_EVERY = 2000;       // annonce renvoyée toutes les 2 s (ms)
+const LOBBY_MAX = 50;           // parties listées au plus
 const LOBBY_STALE = 7000;       // partie retirée de la liste sans annonce depuis 7 s (ms)
 
 const MIN_INTERVAL = 150;       // au plus ~7 messages par seconde (ms)
@@ -43,6 +44,14 @@ const MAX_VOICE = 4000;         // taille max d'un paquet de voix (caractères b
 const MAX_CHAT = 200;           // taille max d'un message du tchat (caractères)
 const MESSAGE_KINDS = ['hello', 'leave', 'close', 'voice', 'chat', 'hit', 'missile', 'aam', 'flr', 'kill', 'atc'];
 const SLOW_MESSAGE = 30;        // ms : message lent à traiter, noté (voir slowMessages)
+// Messages d'autres joueurs sur des relais publics : n'importe qui peut publier sur le sujet d'une partie (audit du
+// 01/12/2026). Taille, débit par joueur et bornes des valeurs, au-delà de ce qu'envoie le jeu
+const MAX_PAYLOAD = 8192;       // octets (paquet de voix : 4 000 caractères et l'enveloppe)
+const RATE = 60, BURST = 120;   // messages par seconde et par joueur (le jeu : ~10, reçus en triple : un par relais)
+const WEAPON_RATE = 3, WEAPON_BURST = 6;   // missiles et leurres par seconde et par joueur (le jeu : 1 à 2 au plus)
+const POSITION_MAX = 200000;    // m : |x|, |y|, |z| (cartes de quelques dizaines de km, F-15 à 20 km d'altitude)
+const SPEED_MAX = 1500;         // m/s : |vx|, |vy|, |vz| (F-15 : Mach 2,5 ; missiles : ~1 000 m/s)
+const SEEN_MAX = 256;           // numéros de message gardés (joueurs partis compris) au plus
 
 function randomString(chars, length) {
     return Array.from({ length }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
@@ -52,8 +61,19 @@ function round(value) {
     return Math.round(value * 1000) / 1000;
 }
 
-function numbers(value, length) {
-    return Array.isArray(value) && value.length === length && value.every(Number.isFinite) ? value : null;
+// Tableau de length nombres finis, chacun au plus max en valeur absolue ; sinon null
+function numbers(value, length, max = Infinity) {
+    return Array.isArray(value) && value.length === length && value.every((x) => Number.isFinite(x) && Math.abs(x) <= max) ? value : null;
+}
+// Débit : seau à jetons (rate par seconde, au plus burst d'avance) ; false : message de trop
+function takeToken(buckets, id, rate, burst, now) {
+    const bucket = buckets.get(id) ?? { tokens: burst, at: now };
+    bucket.tokens = Math.min(burst, bucket.tokens + (now - bucket.at) / 1000 * rate);
+    bucket.at = now;
+    buckets.set(id, bucket);
+    if (bucket.tokens < 1) return false;
+    bucket.tokens -= 1;
+    return true;
 }
 
 // N'accepte que des champs attendus, avec des valeurs valides (les messages viennent d'un relais public)
@@ -76,7 +96,9 @@ function jetState(j) {
 const mapFrom = (code) => (code === 'mer' || code === 'ville' || code === 'provence' ? code : 'campagne');
 
 function cleanState(state) {
-    const p = numbers(state?.p, 3), q = numbers(state?.q, 4), v = numbers(state?.v, 3);
+    // (position et vitesse bornées : avant le 01/12/2026, 1e308 passait, la prédiction débordait en Infinity puis NaN,
+    // une exception à chaque image dans RemotePlayers, les autres joueurs figés)
+    const p = numbers(state?.p, 3, POSITION_MAX), q = numbers(state?.q, 4), v = numbers(state?.v, 3, SPEED_MAX);
     if (!p || !q || !v) return null;
     // Orientation : quaternion unitaire (avant le 01/12/2026, rangé tel quel : avion déformé, collision faussée)
     const norm = Math.hypot(...q);
@@ -172,6 +194,9 @@ class Multiplayer extends EventTarget {
         this._counting = false;
         this._seq = 0;                // numéro de nos messages (pour ignorer les doublons chez les autres)
         this._lastSeq = new Map();    // id joueur -> dernier numéro de message reçu
+        this._rates = new Map();      // id joueur -> seau de débit de ses messages (voir takeToken)
+        this._weaponRates = new Map(); // id joueur -> seau de débit de ses missiles et leurres
+        this._ownerId = null;         // créateur reconnu de la partie (voir _handleMessage)
         this._lastSend = 0;
         this._lastReply = 0;
         this._lastPosition = null;
@@ -189,6 +214,7 @@ class Multiplayer extends EventTarget {
         this.map = 'campagne';        // carte chargée par la page (celle de la partie : voir l'événement 'map')
         this.carrierRules = 'arcade'; // porte-avions : 'arcade' (catapulte et brins automatiques) ou 'realiste'
         this.offline = false;         // true : aucune connexion aux relais (mode test, voir simulator.js)
+        this.brokers = BROKERS;       // relais utilisés (mode test : relais local, ?relais=, voir simulator.js)
         this.capture = null;          // Wardog, arbitre : état de la capture à publier (voir captureFrom), fourni par simulator.js
         this.lobby = new Map();       // parties annoncées au salon : id du créateur -> { host, players, names, seenAt }
         this._lobbySeq = new Map();   // id du créateur -> numéro de sa dernière annonce reçue (copies en retard ignorées)
@@ -307,6 +333,9 @@ class Multiplayer extends EventTarget {
         this._joined = false;
         this.players.clear();
         this._lastSeq.clear();
+        this._rates.clear();
+        this._weaponRates.clear();
+        this._ownerId = null;
         this.score = { kills: 0, deaths: 0 };
         this.mode = 'libre';
         this.troll = false;
@@ -507,6 +536,9 @@ class Multiplayer extends EventTarget {
             seenAt: performance.now(),
         };
         const before = this.lobby.get(id);
+        // (au plus LOBBY_MAX parties listées, numéros d'annonce bornés : des annonces sous mille identifiants inventés)
+        if (!before && this.lobby.size >= LOBBY_MAX) return;
+        if (this._lobbySeq.size > SEEN_MAX) for (const old of this._lobbySeq.keys()) if (!this.lobby.has(old)) this._lobbySeq.delete(old);
         this.lobby.set(id, entry);
         if (!before || JSON.stringify({ ...before, seenAt: 0 }) !== JSON.stringify({ ...entry, seenAt: 0 })) this._emitLobby();
     }
@@ -533,7 +565,7 @@ class Multiplayer extends EventTarget {
                 this._connecting = null;
                 reject(new Error('Aucun relais joignable'));
             }, CONNECT_TIMEOUT);
-            for (const url of BROKERS) {
+            for (const url of this.brokers) {
                 const client = mqtt.connect(url, { connectTimeout: 6000, reconnectPeriod: 3000, clean: true });
                 let everConnected = false;
                 client.on('connect', () => {
@@ -550,7 +582,7 @@ class Multiplayer extends EventTarget {
                     if (everConnected) return;
                     client.end(true);
                     this._clients = this._clients.filter((c) => c !== client);
-                    if (++failures === BROKERS.length) {
+                    if (++failures === this.brokers.length) {
                         clearTimeout(giveUp);
                         this._connecting = null;
                         reject(new Error('Aucun relais joignable'));
@@ -603,6 +635,10 @@ class Multiplayer extends EventTarget {
             }
         }
         if (changed) this._emitPlayers();
+        // Débits des joueurs silencieux oubliés (identifiants inventés : la liste ne grossit pas sans fin)
+        for (const rates of [this._rates, this._weaponRates]) {
+            for (const [id, bucket] of rates) if (now - bucket.at > STALE) rates.delete(id);
+        }
     }
 
     // Message reçu : traité, et noté s'il a pris plus de SLOW_MESSAGE ms (ce qu'il a déclenché compris : arrivée d'un
@@ -624,9 +660,11 @@ class Multiplayer extends EventTarget {
     }
 
     _handleMessage(topic, payload) {
+        if (!payload || payload.length > MAX_PAYLOAD) return;
         const [, , code, id] = topic.split('/');
         if (code === 'salon') return this._onLobby(id, payload);
         if (code !== this.code || !ID_PATTERN.test(id)) return;
+        if (id !== this.id && !takeToken(this._rates, id, RATE, BURST, performance.now())) return;
         let data;
         try {
             data = JSON.parse(payload.toString());
@@ -643,6 +681,13 @@ class Multiplayer extends EventTarget {
         if (Number.isFinite(data.n)) {
             if (data.n <= (this._lastSeq.get(id) ?? 0)) return;
             this._lastSeq.set(id, data.n);
+            // (borné : des messages sous mille identifiants inventés faisaient grossir la liste sans fin)
+            if (this._lastSeq.size > SEEN_MAX) {
+                for (const old of this._lastSeq.keys()) {
+                    if (this._lastSeq.size <= SEEN_MAX / 2) break;
+                    if (!this.players.has(old)) this._lastSeq.delete(old);
+                }
+            }
         }
 
         // Notre propre message, renvoyé par le relais : mesure du délai
@@ -651,8 +696,10 @@ class Multiplayer extends EventTarget {
             return;
         }
         // Le créateur ferme la partie : tout le monde la quitte
+        // (le créateur reconnu seulement : le premier entendu qui se dit créateur, jamais un autre tant qu'il est là, ni
+        // personne si c'est nous ; avant le 01/12/2026, n'importe qui pouvait se dire créateur et fermer la partie)
         if (data.close) {
-            if (!this.players.get(id)?.owner) return;
+            if (this.isHost || id !== this._ownerId || !this.players.get(id)?.owner) return;
             const closed = this.code;
             this.leave();
             this._status(`La partie ${closed} a été fermée par son créateur`, true);
@@ -699,8 +746,8 @@ class Multiplayer extends EventTarget {
         // Combat : missile air-sol tiré par un joueur
         if (data.missile && typeof data.missile === 'object') {
             const player = this.players.get(id);
-            const from = numbers(data.missile.p, 3), velocity = numbers(data.missile.v, 3), target = numbers(data.missile.t, 3);
-            if (player && from && velocity && target) {
+            const from = numbers(data.missile.p, 3, POSITION_MAX), velocity = numbers(data.missile.v, 3, SPEED_MAX), target = numbers(data.missile.t, 3, POSITION_MAX);
+            if (player && from && velocity && target && this._weaponAllowed(id)) {
                 this.dispatchEvent(new CustomEvent('missile', { detail: { id, name: player.name, from, velocity, target } }));
             }
             return;
@@ -708,19 +755,19 @@ class Multiplayer extends EventTarget {
         // Combat : missile air-air tiré par un joueur (cible : un joueur, peut-être nous)
         if (data.aam && typeof data.aam === 'object') {
             const player = this.players.get(id);
-            const from = numbers(data.aam.p, 3), velocity = numbers(data.aam.v, 3);
+            const from = numbers(data.aam.p, 3, POSITION_MAX), velocity = numbers(data.aam.v, 3, SPEED_MAX);
             const targetId = typeof data.aam.t === 'string' && ID_PATTERN.test(data.aam.t) ? data.aam.t : null;
             const missileId = typeof data.aam.i === 'string' && data.aam.i.length <= 48 ? data.aam.i : null;
-            if (player && from && velocity && targetId) {
+            if (player && from && velocity && targetId && this._weaponAllowed(id)) {
                 this.dispatchEvent(new CustomEvent('aamissile', { detail: { id, name: player.name, from, velocity, targetId, missileId, atMe: targetId === this.id } }));
             }
             return;
         }
         // Combat : leurres d'un joueur
         if (data.flr && typeof data.flr === 'object') {
-            const position = numbers(data.flr.p, 3), velocity = numbers(data.flr.v, 3);
+            const position = numbers(data.flr.p, 3, POSITION_MAX), velocity = numbers(data.flr.v, 3, SPEED_MAX);
             const decoyed = Array.isArray(data.flr.d) ? data.flr.d.filter((x) => typeof x === 'string' && x.length <= 48).slice(0, 8) : [];
-            if (this.players.has(id) && position && velocity) this.dispatchEvent(new CustomEvent('flares', { detail: { id, position, velocity, decoyed } }));
+            if (this.players.has(id) && position && velocity && this._weaponAllowed(id)) this.dispatchEvent(new CustomEvent('flares', { detail: { id, position, velocity, decoyed } }));
             return;
         }
         // Combat : un joueur a été abattu
@@ -738,8 +785,9 @@ class Multiplayer extends EventTarget {
         if (data.atc && typeof data.atc === 'object') {
             const a = data.atc;
             const text = (v, max) => typeof v === 'string' && v.length <= max;
+            // (texte à dire non vide : des messages vides ou illisibles coupaient les voix réalistes pour la session)
             if (this.players.has(id) && ['ground', 'tower', 'approach', 'info'].includes(a.f) && ['pilot', 'atc'].includes(a.w)
-                && text(a.t, 400) && text(a.s, 600) && (a.l === 'fr' || a.l === 'en')) {
+                && text(a.t, 400) && text(a.s, 600) && /\p{L}/u.test(a.s) && (a.l === 'fr' || a.l === 'en')) {
                 this.dispatchEvent(new CustomEvent('atc', { detail: { id, freq: a.f, from: a.w, text: a.t, speech: a.s, lang: a.l, reply: a.r === true } }));
             }
             return;
@@ -748,6 +796,16 @@ class Multiplayer extends EventTarget {
         if (!state) return;
 
         const previous = this.players.get(id);
+        // Partie pleine : pas de nouvel avion (avant le 01/12/2026, MAX_PLAYERS n'était vérifié qu'en rejoignant : des
+        // états sous 200 identifiants inventés faisaient 200 avions complets, page figée, tuée sur iPhone)
+        if (!previous && this.players.size >= MAX_PLAYERS) return;
+        // Créateur : le premier entendu qui se dit créateur ; un autre qui le dit aussi pendant qu'il est là, ou alors que
+        // c'est nous, ne l'est pas (fermeture de la partie, mode, carte : voir plus bas)
+        if (state.owner) {
+            const current = this._ownerId;
+            if (this.isHost || (current && current !== id && this.players.has(current))) state.owner = false;
+            else this._ownerId = id;
+        }
         this.players.set(id, { ...state, age: 0, receivedAt: now });
         // Mode de la partie : celui du créateur (les joueurs arrivés en cours de partie l'apprennent ainsi). Créateur absent
         // (parti, ou pas encore entendu) : celui d'un joueur qui se sait en Wardog. Avant, seul le créateur comptait : en
@@ -760,7 +818,9 @@ class Multiplayer extends EventTarget {
         // simulator.js recharge la page sur la bonne carte et revient dans la partie (une seule demande par partie)
         if ((state.owner || !ownerHere) && !this.isHost) {
             this.carrierRules = state.carrierRules;
-            if (state.map !== this.map && this._mapAsked !== this.code) {
+            // (en rejoignant seulement : une fois dans la partie, aucun message ne fait plus recharger la page ; avant le
+            // 01/12/2026, un état « créateur » sur une autre carte la rechargeait en plein vol)
+            if (state.map !== this.map && this._mapAsked !== this.code && !this._joined) {
                 this._mapAsked = this.code;
                 this.dispatchEvent(new CustomEvent('map', { detail: { map: state.map, code: this.code } }));
             }
@@ -789,6 +849,11 @@ class Multiplayer extends EventTarget {
                 else this._confirmJoin();
             }, 800);
         }
+    }
+
+    // Missile ou leurre d'un joueur : au plus WEAPON_RATE par seconde (au-delà, ignoré : pas de pluie de missiles)
+    _weaponAllowed(id) {
+        return takeToken(this._weaponRates, id, WEAPON_RATE, WEAPON_BURST, performance.now());
     }
 
     _confirmJoin() {

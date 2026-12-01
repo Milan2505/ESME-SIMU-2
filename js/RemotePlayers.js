@@ -278,6 +278,9 @@ class RemotePlayers extends EventTarget {
             if (offline) this._velocity.set(0, 0, 0);
             this._targetPosition.fromArray(state.p).addScaledVector(this._velocity, state.crashed ? 0 : age);
             this._targetQuaternion.fromArray(state.q);
+            // (filet : jamais de position non finie, qui ferait lever le son et les étiquettes à chaque image ; les états reçus
+            // sont déjà bornés, voir Multiplayer.cleanState)
+            if (!Number.isFinite(this._targetPosition.x + this._targetPosition.y + this._targetPosition.z)) continue;
 
             const group = plane.group;
             const snap = Math.max(SNAP_DISTANCE, this._velocity.length() * SNAP_TIME);
