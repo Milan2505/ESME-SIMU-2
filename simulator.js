@@ -1332,6 +1332,17 @@ function updateJet(delta) {
         inlet: jetInlet.inlet, ramp4: jetInlet.ramp4, hook: jetHook,
     }, delta);
 }
+// F-15 rejoué : train, gouvernes, aérofrein et tuyères d'après l'échantillon (avant le 01/12/2026, figé dans son état du
+// lancement du rejeu : train rentré pendant tout le rejeu, au sol compris)
+function animateReplayJet(delta) {
+    const model = controls.model, inputs = controls.getInputs(), engines = replayJetEngines();
+    animateF15(jetModel, {
+        pitch: inputs.pitch, roll: inputs.roll, yaw: inputs.yaw, flaps: controls.getFlaps(), speedbrake: model.speedbrake ?? 0,
+        canopy: 0, gear: model.gearPosition, steer: 0, wheelSpeed: controls.getSpeed(), onGround: controls.isOnGround(),
+        n2: engines.map((e) => e.n2), ab: engines.map((e) => e.ab), time: clock.elapsedTime,
+        inlet: jetInlet.inlet, ramp4: jetInlet.ramp4, hook: jetHook,
+    }, delta);
+}
 const jetInlet = { inlet: INLET_MAX, ramp4: INLET_MAX };   // position des entrées d'air (degrés), voir inletSchedule
 let jetHook = 0;   // crosse d'appontage (0 rentrée -> 1 sortie)
 
@@ -3231,10 +3242,11 @@ multiplayer.addEventListener('closed', ({ detail }) => {
 });
 
 document.getElementById('multi-copier').addEventListener('click', async (event) => {
+    const button = event.currentTarget;   // (lu avant l'attente : currentTarget vaut null après)
     try {
         await navigator.clipboard.writeText(multiplayer.link);
-        event.currentTarget.textContent = 'Lien copié ✓';
-        setTimeout(() => { event.target.textContent = 'Copier le lien'; }, 2000);
+        button.textContent = 'Lien copié ✓';
+        setTimeout(() => { button.textContent = 'Copier le lien'; }, 2000);
     } catch {
         multiLien.select(); // copie manuelle (Ctrl+C) si le presse-papiers est refusé
     }
@@ -3385,7 +3397,8 @@ function applySpawnState() {
     // Radios réglées sur l'aérodrome de départ : COM 2 sur son Info, NAV 1 et 2 sur son VOR, ILS en attente sur la NAV 1
     avionics.com2.active = parseFrequency(airport.aerodrome.frequencies.info);
     avionics.nav1.active = avionics.nav2.active = parseFrequency(airport.vor.frequency);
-    avionics.nav1.standby = parseFrequency(airport.current.ilsFrequency);
+    // (aérodrome sans ILS, LFMA : attente laissée telle quelle ; avant le 01/12/2026, réglée à 0,00)
+    if (airport.current.ilsFrequency) avionics.nav1.standby = parseFrequency(airport.current.ilsFrequency);
     radioSync.freq = atc.freq;
     radioSync.code = avionics.xpdr.code = atc.transponder;
     if (currentSpawn.cold) {
@@ -3454,17 +3467,28 @@ function placeInFlight({ altitudeFt, speedKt = 100, headingDeg = 0 }) {
     const ground = terrain.heightAt(aircraft.position.x, aircraft.position.z);
     aircraft.position.y = Math.max(altitudeFt * 0.3048, ground + 150);
     aircraft.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -headingDeg * Math.PI / 180);
-    const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(aircraft.quaternion);
-    const tas = casToTas(speedKt * 0.514444, aircraft.position.y);
     model.restart(false);
+    model.throttle = 0.7;
+    cruiseState({ speedKt });
+    avionics.baro = Math.round(wind.qnh);
+}
+// Vitesse, volets et trim de croisière du départ en vol, repris après chaque remise au départ (controls.reset : choix du
+// départ, touche R, après un crash), qui remet le modèle à zéro ; avant le 01/12/2026, ils étaient aussitôt écrasés
+// (vitesse de départ en vol du modèle, trim nul). F-15 : jamais sous sa vitesse de départ en vol (100 kt : décroché)
+function cruiseState({ speedKt = 100 }) {
+    const model = controls.model;
+    const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(aircraft.quaternion);
+    const tas = Math.max(casToTas(speedKt * 0.514444, aircraft.position.y), aircraftType === 'f15' ? model.aircraft.airStartSpeed ?? 0 : 0);
     model.velocity.copy(forward).multiplyScalar(tas);
     model.airspeed = tas;
-    model.throttle = 0.7;
+    if (aircraftType === 'r44') return;
     model.setFlapLevel(0);
     model.flaps = 0;
     model.trim = THREE.MathUtils.degToRad(14);
-    avionics.baro = Math.round(wind.qnh);
 }
+controls.addEventListener('reset', () => {
+    if (currentSpawn?.air && !controls.model.onGround && !replay) cruiseState(currentSpawn.air);
+});
 
 function openSpawnDialog() {
     endFlight('changement de départ');
@@ -3749,6 +3773,7 @@ let viewBeforeHangar = null;
 let hangarCanopyTimer = 0;
 function openHangar() {
     const hangar = airport.hangars[0];   // (aérodrome choisi)
+    const entering = !inHangar;   // (changement d'avion au hangar : rouvert sans en sortir)
     inHangar = choosingSpawn = true;
     airportPanel.hidden = true;
     hangarPanel.hidden = false;
@@ -3771,7 +3796,8 @@ function openHangar() {
         }, 1200);
     }
     // Vue extérieure (en vue cabine, la carrosserie est masquée)
-    viewBeforeHangar = chaseView;
+    // (vue d'avant le hangar gardée quand on change d'avion au hangar ; avant le 01/12/2026, oubliée)
+    if (entering) viewBeforeHangar = chaseView;
     if (!chaseView) {
         chaseView = true;
         updateView();
@@ -3815,7 +3841,10 @@ for (const button of aircraftButtons) {
         const type = button.dataset.avion;
         if (type === aircraftType) return;
         const label = button.textContent;
-        for (const b of aircraftButtons) b.disabled = true;
+        // (boutons du hangar, Partir compris, grisés pendant le chargement : avant le 01/12/2026, partir pendant le
+        // chargement du F-15 ou du R44 faisait changer l'appareil en plein vol à la fin du chargement)
+        const hangarButtons = [...hangarPanel.querySelectorAll('button:not([disabled])')];
+        for (const b of hangarButtons) b.disabled = true;
         if ((type === 'f15' && !jetModel) || (type === 'r44' && !heliCockpit.ready)) button.textContent = 'Chargement…';
         try {
             await setAircraftType(type);
@@ -3825,7 +3854,7 @@ for (const button of aircraftButtons) {
             showRadioMessage(`${type === 'r44' ? 'R44' : 'F-15'} : chargement impossible (vérifiez la connexion), réessayez`);
         } finally {
             button.textContent = label;
-            for (const b of aircraftButtons) b.disabled = false;
+            for (const b of hangarButtons) b.disabled = false;
             updateAircraftChoice();   // (Wardog : Cessna toujours grisé)
             button.blur();
         }
@@ -5337,7 +5366,7 @@ atc.addEventListener('transmit', ({ from, on }) => {
 // Chaque aérodrome a son VOR et son ILS (fréquences : voir AIRPORTS dans Airport.js) ; l'ADF pointe la balise NDB
 // de l'aérodrome le plus proche
 const vorByKhz = new Map(airport.vors.map((station) => [parseFrequency(station.frequency), station]));
-const ilsByKhz = new Map(airport.list.map((a) => [parseFrequency(a.ilsFrequency), a.ilsFrequency]));
+const ilsByKhz = new Map(airport.list.filter((a) => a.ilsFrequency).map((a) => [parseFrequency(a.ilsFrequency), a.ilsFrequency]));
 const nearestAirport = () => airport.nearest(aircraft.position.x, aircraft.position.z);
 const nearestIlsKhz = () => parseFrequency(nearestAirport().ilsFrequency);
 const dmeTrack = { distance: null, kt: 0 };
@@ -5379,7 +5408,9 @@ function updateDme(delta) {
     }
     if (dmeTrack.distance !== null) {
         const kt = Math.abs(nav1.distance - dmeTrack.distance) / delta * 3600 / 1852;
-        dmeTrack.kt += (kt - dmeTrack.kt) * (1 - Math.exp(-delta / 2));
+        // (téléportation : touche R, départ de leçon ; avant le 01/12/2026, 999 kt affichés plusieurs secondes)
+        if (kt > 1000) dmeTrack.kt = 0;
+        else dmeTrack.kt += (kt - dmeTrack.kt) * (1 - Math.exp(-delta / 2));
     }
     dmeTrack.distance = nav1.distance;
 }
@@ -5462,6 +5493,11 @@ let ilsTimer = 0;
 
 // ILS : affiché sur la NAV 1 (fréquence 110.30) ; touche I et bouton en vue extérieure : y passer ou en revenir
 function toggleIls() {
+    // (aérodrome sans ILS, LFMA : la NAV 1 n'est pas réglée sur 0,00)
+    if (!nearestAirport().ilsFrequency) {
+        showViewLabel('Pas d’ILS sur cet aérodrome');
+        return;
+    }
     avionics.toggleNav1(nearestIlsKhz());
     ilsTimer = 0;
     updateIls();
@@ -6926,8 +6962,9 @@ function updateShield(delta) {
     ownShield.update(shieldLeft(), clock.elapsedTime, chaseView);   // (en cabine : seulement le bandeau du HUD)
 }
 
-// En vol, prêt au combat (leurres) ; armes : en plus, hors bouclier
-const combatReady = () => aircraftType === 'f15' && !choosingSpawn && !inHangar && !inMenu && !controls.isCrashed()
+// En vol, prêt au combat (leurres) ; armes : en plus, hors bouclier. Jamais pendant un rejeu (avant le 01/12/2026, le F-15
+// tirait pendant le rejeu, et les flèches du rejeu affichaient « Armes : seulement sur le F-15 » en Cessna)
+const combatReady = () => aircraftType === 'f15' && !replay && !choosingSpawn && !inHangar && !inMenu && !controls.isCrashed()
     && !controls.isOnGround();
 const weaponsArmed = () => combatReady() && shieldLeft() === 0;
 function weaponsBlocked() {
@@ -6935,7 +6972,7 @@ function weaponsBlocked() {
     const left = shieldLeft();
     return left > 0 ? `Armes bloquées encore ${Math.ceil(left)} s après le décollage (bouclier)` : 'Armes indisponibles';
 }
-const inFlightScreen = () => !choosingSpawn && !inHangar && !inMenu && !document.querySelector('dialog[open]');
+const inFlightScreen = () => !replay && !choosingSpawn && !inHangar && !inMenu && !document.querySelector('dialog[open]');
 function screenNdc(event) {
     const r = view.getBoundingClientRect();
     return { x: (event.clientX - r.left) / r.width * 2 - 1, y: -((event.clientY - r.top) / r.height) * 2 + 1 };
@@ -8174,6 +8211,7 @@ function drawFrame(time) {
     // Systèmes : à chaque pas fixe de la physique, voir controls.afterTick ; leviers pris en compte au pas suivant)
     const jet = aircraftType === 'f15', heli = aircraftType === 'r44', cessna = aircraftType === 'c172';
     if (jet && !replay) updateJet(delta);
+    else if (jet && jetModel) animateReplayJet(delta);
     if (heli && !replay) updateHeli(delta);
     // R44 hors de son vol (autre appareil, rejeu) : son coupé ou celui du vol rejoué (avant le 01/12/2026, ses boucles
     // gardaient leur dernier volume : moteur et rotor du R44 entendus pendant tout un rejeu, et après)
@@ -8432,9 +8470,14 @@ async function startReplay(flight, t = 0, id = null) {
         return false;
     }
     document.querySelector('dialog[open]')?.close();
-    const fromMenu = inMenu;
+    // (nouveau rejeu lancé pendant un rejeu : retour et vue de celui d'avant gardés ; avant le 01/12/2026, la sortie ne
+    // ramenait plus au menu ni à la vue d'avant)
+    const fromMenu = replay ? replay.from === 'menu' : inMenu;
+    const chaseBefore = replay ? replay.chaseBefore : chaseView;
     const begin = async () => {
         endFlight('rejeu', { propose: false });
+        mouseFiring = false;   // (détente relâchée : le canon ne tire pas pendant le rejeu)
+        if (weapons) Object.assign(weapons, { trigger: false, gunKey: false });
         if (initiation?.active) initiation.stop();
         if (['c172', 'f15', 'r44'].includes(flight.meta?.aircraft) && flight.meta.aircraft !== aircraftType) await setAircraftType(flight.meta.aircraft);
         if (inMenu) closeMainMenu();
@@ -8449,14 +8492,14 @@ async function startReplay(flight, t = 0, id = null) {
         controls.model.restart(false);
         controls.enabled = false;
         aircraft.visible = true;
-        replay = { player: new Replay(flight, t), camera: chaseView ? 'exterieure' : 'cabine', from: fromMenu ? 'menu' : 'vol', flight, id, chaseBefore: chaseView };
+        replay = { player: new Replay(flight, t), camera: chaseView ? 'exterieure' : 'cabine', from: fromMenu ? 'menu' : 'vol', flight, id, chaseBefore };
         simulatorElement.classList.add('rejeu');
         setMenuBar(false);
         if (replayBar) replayBar.hidden = false;
         updateReplayBar(true);
         updateCamera(0, true);
     };
-    if (fromMenu) await enterGame(begin);
+    if (inMenu) await enterGame(begin);
     else await begin();
     return true;
 }
@@ -8493,6 +8536,8 @@ function applySample(s) {
     // RigidBodyModel ; après les volets, dont dépend le seuil de l'avertisseur)
     m.stallCues?.(m.alpha);
     if ('speedbrake' in m && s.speedbrake !== null) m.speedbrake = s.speedbrake;
+    // F-15 : train rejoué (avant le 01/12/2026, affiché rentré pendant tout le rejeu, au sol compris)
+    if (m.aircraft.gearTime && s.gear !== null && s.gear !== undefined) { m.gearDown = s.gear >= 0.5; m.gearPosition = s.gear >= 0.5 ? 1 : 0; }
     const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(aircraft.quaternion).setY(0);
     if (forward.lengthSq() > 1e-6) forward.normalize();
     m.velocity.copy(forward).multiplyScalar((s.gs ?? 0) * REC_KT).setY((s.vs ?? 0) * REC_FT / 60);

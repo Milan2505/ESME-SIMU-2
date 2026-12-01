@@ -129,6 +129,13 @@ test('Provence · décollage de LFMA en piste 32', async ({ page }, testInfo) =>
 test('Provence · 2 min de vol au-dessus de la Sainte-Victoire', async ({ page }, testInfo) => {
     const { errors } = await openProvence(page);
     await depart(page, 'Sainte-Victoire');
+    // Vitesse (100 kt indiqués) et trim de croisière du départ en vol, gardés après la remise au départ (audit du
+    // 30/11/2026, bugs 24 et 37 : écrasés par controls.reset, trim nul)
+    // (vitesse vraie : l'indiquée n'est calculée qu'au premier pas de la physique ; 100 kt indiqués à 4 500 ft ≈ 107 kt vrais)
+    const placed = await page.evaluate(() => ({ tas: window.__sim.model.airspeed / 0.514444, trim: window.__sim.model.trim * 180 / Math.PI }));
+    expect(placed.tas).toBeGreaterThan(100);
+    expect(placed.tas).toBeLessThan(115);
+    expect(placed.trim).toBeCloseTo(14, 0);
     await page.evaluate(() => window.__sim.setTimeScale(4));
     const start = await state(page);
     expect(start.onGround, 'départ en vol').toBe(false);
