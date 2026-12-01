@@ -20,6 +20,7 @@ import { isTablet } from './Device.js';
 import { lessonById } from './lessons/index.js';
 import { InstructorPilot } from './InstructorPilot.js';
 import { grade as gradeLesson, saveProgress } from './LessonGrade.js';
+import { markOverlay } from './Overlay.js';   // (dessinés après les nuages volumiques)
 
 // Mode Initiation : un moniteur accompagne l'élève de l'avion éteint au parking jusqu'à l'arrêt moteur après un tour de
 // piste. À chaque étape, il dit quoi faire et pourquoi (voix + texte), la commande ou l'instrument concerné clignote et
@@ -99,7 +100,7 @@ class Highlighter {
             sprite.position.copy(where.center);
             sprite.userData.radius = where.radius;
             sprite.renderOrder = 999;
-            this.cockpit.group.add(sprite);
+            this.cockpit.group.add(markOverlay(sprite));
             this.sprites.push(sprite);
             this.targets.push({ target, ...where });
         }
@@ -117,7 +118,7 @@ class GroundGuide {
     constructor(scene, groundHeight) {
         this.scene = scene;
         this.groundHeight = groundHeight;
-        this.group = new Group();
+        this.group = markOverlay(new Group());   // (repères devant les nuages volumiques : voir Overlay.js)
         scene.add(this.group);
         this.material = new MeshBasicMaterial({ color: 0xffd23c, transparent: true, opacity: 0.8, toneMapped: false, depthWrite: false });
         this.beamMaterial = new MeshBasicMaterial({ color: 0xffd23c, transparent: true, opacity: 0.18, toneMapped: false, depthWrite: false,
@@ -220,7 +221,7 @@ const TURN_LEAD = 4;           // s : la consigne de virage est dite ce temps av
 class FlightPath {
     constructor(scene, groundHeight) {
         this.groundHeight = groundHeight;
-        this.group = new Group();
+        this.group = markOverlay(new Group());   // (cadres devant les nuages volumiques : voir Overlay.js)
         scene.add(this.group);
         this.material = new MeshBasicMaterial({ color: 0xffd23c, transparent: true, opacity: 0.75, toneMapped: false, depthWrite: false, side: DoubleSide });
         this.farMaterial = new MeshBasicMaterial({ color: 0xffd23c, transparent: true, opacity: 0.3, toneMapped: false, depthWrite: false, side: DoubleSide });

@@ -53,6 +53,10 @@ export const VIEWS = {
     'nuages-dessus': { map: 'campagne', cabin: false, place: { cloud: 'dessus' }, cover: 60 },
     'nuages-cote': { map: 'campagne', cabin: false, place: { cloud: 'cote' }, cover: 60 },
     'nuages-coucher': { map: 'campagne', cabin: false, place: { runway: 2500, height: 200 }, sun: 5, cover: 60, pitch: 0.15 },
+    // Ciel très nuageux (curseur à 100 % : nuages épais, contraste et bandes du 30/11/2026)
+    'nuages-max-dessus': { map: 'campagne', cabin: false, place: { cloud: 'dessus' }, cover: 100 },
+    'nuages-max-cote': { map: 'campagne', cabin: false, place: { cloud: 'cote' }, cover: 100 },
+    'nuages-max-sous': { map: 'campagne', cabin: false, place: { runway: 2500, height: 150 }, cover: 100, pitch: 0.25 },
 };
 
 
@@ -87,6 +91,8 @@ export async function startFlight(page, server, map, preset, overrides = {}, aut
 export async function shoot(page, name, view, file) {
     await page.evaluate(({ place, sun }) => {
         const d = window.esmeDebug, controls = d.controls;
+        // (graine fixe : mêmes nuages et même vent d'un lancement à l'autre, captures comparables)
+        d.newWind?.(20261130);   // (absent des versions d'avant le 30/11/2026)
         d.setWeather('jour');
         if (!place) return;
         let x, z, heading, ground;

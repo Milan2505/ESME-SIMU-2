@@ -127,3 +127,13 @@ test('densité : le haut d\'un nuage suit l\'épaisseur de la couverture, la bas
     assert.ok(bottom(0.3) !== null && Math.abs(bottom(0.3) - base) <= 1, `base ${bottom(0.3)} au lieu de ${base}`);
     assert.equal(bottom(4), bottom(0.3));
 });
+
+// Carte Provence (audit du 30/11/2026) : bases comptées depuis le terrain de référence (LFMA, 107 m)
+test('décalage des bases : même champ, bases relevées de baseOffset', () => {
+    const plain = createCloudField(7), raised = createCloudField(7, { baseOffset: 107 });
+    assert.equal(plain.clouds.length, raised.clouds.length);
+    for (let i = 0; i < plain.clouds.length; i += 9) {
+        assert.ok(Math.abs(raised.clouds[i].y - plain.clouds[i].y - 107) < 1e-9);
+        assert.equal(raised.clouds[i].x, plain.clouds[i].x);
+    }
+});

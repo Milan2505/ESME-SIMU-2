@@ -467,7 +467,11 @@ if (PROVENCE) {
     }), { weight: 8 });
     provenceLoading.catch(() => {});
 }
-const clouds = new Clouds();
+// Altitudes des nuages comptées depuis le terrain de référence de la carte (0 m sur les cartes inventées, LFMA sur
+// Provence : 107 m). Avant le 30/11/2026, absolues : sur Provence, plafond sous le tour de piste (1 500 ft QNH), cumulus
+// dans les collines, pas de pluie sur le relief
+const CLOUD_DATUM = PROVENCE ? LFMA_ELEVATION : 0;
+const clouds = new Clouds({ baseOffset: CLOUD_DATUM });
 const cloudLayer = new CloudLayer();
 if (TEST_MODE) cloudLayer.clock = () => simClock;   // (mode test : dérive de la nappe sur le temps simulé)
 const nightSky = new NightSky();
@@ -2225,9 +2229,11 @@ function setWeather(name) {
     graphics.cloudOpacity = w.clouds.opacity ?? 1;
     updateCloudMap();
     atc.setWeather(name, w, metar);
-    cloudLayer.setWeather(w.overcast ?? null, w.clouds);
+    // (nappe et orage au-dessus du terrain de référence ; w.overcast reste en hauteur, celle que dit l'ATIS)
+    const overcast = w.overcast ? { ...w.overcast, base: w.overcast.base + CLOUD_DATUM, top: w.overcast.top + CLOUD_DATUM } : null;
+    cloudLayer.setWeather(overcast, w.clouds);
     nightSky.setVisibility(w.stars ?? 0, w.sky);
-    storm.setWeather({ rain: w.rain ?? 0, lightning: w.lightning ?? false, clouds: w.overcast ?? null });
+    storm.setWeather({ rain: w.rain ?? 0, lightning: w.lightning ?? false, clouds: overcast });
     cockpit.setNight(w.night);
     airport.setNight(w.night);
     city?.setNight(w.night);
@@ -2316,11 +2322,30 @@ try {
     if (saved !== null) dayPercent = Math.min(100, Math.max(0, Number(saved) || 0));
 } catch { /* stockage indisponible : valeur par défaut */ }
 setDayCoverage(dayPercent);
-cloudCoverInput.addEventListener('input', () => {
+// (curseur glissé : au plus une nouvelle carte des nuages toutes les 200 ms, et la dernière au relâchement ; avant, à
+// chaque cran : carte recalculée (6 à 16 ms), renvoyée (1 Mo) et 12 700 bouffées retriées, plusieurs fois par image)
+let coverTimer = 0, coverPending = false;
+function applyCoverInput() {
+    coverTimer = 0;
+    if (!coverPending) return;
+    coverPending = false;
     setDayCoverage(Number(cloudCoverInput.value));
     try { localStorage.setItem('nuages-jour', cloudCoverInput.value); } catch { /* sans effet */ }
+    coverTimer = setTimeout(applyCoverInput, 200);
+}
+cloudCoverInput.addEventListener('input', () => {
+    document.getElementById('couverture-valeur').textContent = `${cloudCoverInput.value} %`;
+    coverPending = true;
+    if (!coverTimer) applyCoverInput();
 });
-cloudCoverInput.addEventListener('change', () => cloudCoverInput.blur()); // garde le clavier pour le pilotage
+cloudCoverInput.addEventListener('change', () => {
+    clearTimeout(coverTimer);
+    coverPending = true;
+    applyCoverInput();   // (position finale du curseur appliquée tout de suite)
+    clearTimeout(coverTimer);
+    coverTimer = 0;
+    cloudCoverInput.blur();   // garde le clavier pour le pilotage
+});
 
 setWeather('jour');
 
@@ -6054,7 +6079,7 @@ if (previousFreeze?.partie && previousFreeze.score) {
 // Accès de diagnostic depuis la console (F12) : scène, moteur de rendu, caméra
 // (armes, dégâts et cibles : créés plus bas dans le fichier, lus seulement à l'usage)
 // (chaseView, toggleView : vue extérieure ou cabine, pour tools/mesure-vol.mjs)
-window.esmeDebug = { nightLights: () => nightLightsState(), scene, renderer, camera, controls, multiplayer, remotePlayers, airport, terrain, graphics, city, clouds, setWeather: (name) => setWeather(name), menuWarm: () => warmLog.slice(), menuCover: () => ({ ...menuCover }),
+window.esmeDebug = { nightLights: () => nightLightsState(), newWind: (seed) => newWind(seed), scene, renderer, camera, controls, multiplayer, remotePlayers, airport, terrain, graphics, city, clouds, setWeather: (name) => setWeather(name), menuWarm: () => warmLog.slice(), menuCover: () => ({ ...menuCover }),
     chaseView: () => chaseView, toggleView: () => toggleView(),
     get weapons() { return weapons; }, get damage() { return damage; }, cibles: () => lastCombatTargets.map((t) => t.name) };
 // Journal des sessions (voir Journal.js) : session précédente (sa fin : propre, rechargement, arrêt brutal), session
@@ -8187,6 +8212,8 @@ function drawFrame(time) {
         if (!menuContent.get(onlineMenu).hidden) updateOnlineList();
     }
     clouds.setSeeThrough( choosingSpawn && !inHangar ); // choix de l'aérodrome / du départ, vu d'en haut
+    // (nuages volumiques aussi : la caméra du choix du départ, ~625 m, est à hauteur des nuages ; ils cachaient le terrain)
+    graphics.clouds3d.hidden = choosingSpawn && !inHangar;
     clouds.update( camera );
     cloudLayer.update( delta, camera, weather.wind );
     for (const object of detailedObjects) {

@@ -43,7 +43,9 @@ export function createCloudField(seed, options = {}) {
     const random = seededRandom(seed);
     const between = (min, max) => min + random() * (max - min);
     const clouds = [], puffs = [];
-    const base0 = between(o.minBase, o.maxBase);
+    // (baseOffset : altitude du terrain de référence de la carte, ajoutée aux bases : LFMA est à 107 m sur la carte
+    // Provence ; sans elle, bases à 300 à 550 m d'altitude, à peine 200 m au-dessus du terrain, sous le tour de piste)
+    const base0 = between(o.minBase, o.maxBase) + (o.baseOffset ?? 0);
     for (let i = 0; i < o.count * o.maxCoverage; i++) {
         // Largeur : loi de puissance tronquée (inverse de la fonction de répartition), exposant 2
         const u = random();

@@ -23,16 +23,25 @@ const SNAP = SIZE / SEGMENTS;   // le maillage suit la caméra d'une maille enti
                                 // points du relief, qui ne glisse pas (avec des mailles inégales, il glissait : taches
                                 // sombres qui bougeaient sur la nappe)
 const OCTAVES = 5;
-const DRIFT_PERIOD = 3600;  // la dérive repart de zéro toutes les heures (s) : coordonnées du bruit bornées
+// La dérive repart de zéro une fois par jour (s, minuit UTC) : coordonnées du bruit bornées (au plus ~520 km : précision du
+// GPU ~0,06 m). Avant le 30/11/2026, toutes les heures : la nappe sautait de 12 à 22 km d'un coup, à chaque heure pile
+const DRIFT_PERIOD = 86400;
 
 const noiseGLSL = /* glsl */`
     uniform float uCoverage;
     uniform float uScale;
     uniform vec2 uDrift;
+    // Hachage entier des nœuds du réseau, identique au bit près à celui du jeu (hash ci-dessous, en JavaScript) : la nappe
+    // dessinée et celle que le jeu calcule (jour blanc, dessus, dessous, turbulence) sont la même. (Avant le 30/11/2026,
+    // hachage en virgule flottante qui amplifiait ~8 800 fois l'arrondi : 14 m d'écart médian sur le dessus de la nappe)
     float hash(vec2 p) {
-        p = fract(p * vec2(123.34, 456.21));
-        p += dot(p, p + 45.32);
-        return fract(p.x * p.y);
+        uvec2 q = uvec2(ivec2(p));
+        uint h = (q.x * 1597334677u) ^ (q.y * 3812015801u);
+        h *= 0x9e3779b9u;
+        h ^= h >> 16;
+        h *= 0x7feb352du;
+        h ^= h >> 15;
+        return float(h >> 8) * (1.0 / 16777216.0);
     }
     float noise(vec2 p) {
         vec2 i = floor(p), f = fract(p);
@@ -173,16 +182,15 @@ const fragmentShader = /* glsl */`
     }
 `;
 
-// Même bruit qu'en GLSL (approché), pour savoir si la caméra est dans le nuage
-function fract(x) {
-    return x - Math.floor(x);
-}
+// Même bruit qu'en GLSL, pour savoir si la caméra est dans le nuage
+// (même hachage entier que le GLSL : x et y sont des nœuds entiers du réseau)
 function hash(x, y) {
-    let px = fract(x * 123.34), py = fract(y * 456.21);
-    const d = px * (px + 45.32) + py * (py + 45.32);
-    px += d;
-    py += d;
-    return fract(px * py);
+    let h = Math.imul(x | 0, 1597334677) ^ Math.imul(y | 0, 3812015801 | 0);
+    h = Math.imul(h, 0x9e3779b9 | 0);
+    h ^= h >>> 16;
+    h = Math.imul(h, 0x7feb352d);
+    h ^= h >>> 15;
+    return (h >>> 8) / 16777216;
 }
 function noise(x, y) {
     const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy;
@@ -349,4 +357,4 @@ class CloudLayer {
     }
 }
 
-export { CloudLayer };
+export { CloudLayer, hash as layerHash, DRIFT_PERIOD };

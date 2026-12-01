@@ -36,7 +36,9 @@ import { ALT_MIN, ALT_RANGE, THICK_RANGE } from './CloudMap.js';
 
 const NOISE_SIZE = 32;
 const STEPS = 96;          // pas de la marche au plus (grands dans le vide, petits dans le nuage)
-const MAX_DISTANCE = 9000; // m : au-delà, nuages fondus dans la brume (limite de vue)
+// m : au-delà, plus de nuages (visibilité météo la plus grande, 18 km) ; fondus dans la brume avant. Avant le 30/11/2026,
+// 9 km : vus à plat sous un ciel très nuageux, les nuages s'arrêtaient sur une ligne droite au-dessus de l'horizon
+const MAX_DISTANCE = 18000;
 
 // Bruit de Perlin-Worley 3D périodique (NOISE_SIZE³) : bruit de valeur remonté par trois octaves de Worley inversé
 function perlinWorley3D(n) {
@@ -127,12 +129,14 @@ const MARCH_SHADER = {
             // Vide (la plupart des pas) : une seule lecture de la carte, avant tout bruit (la déformation ne fait que
             // rentrer le contour : l'empreinte de la carte est déjà agrandie de COVER_SCALE)
             if (texture2D(tMap, (p.xz + uMap.x) / (2.0 * uMap.x)).r <= 0.004) return 0.0;
-            // Empreinte déformée par un bruit horizontal (±90 m) : contours irréguliers, pas des ellipses ; le même bruit
-            // donne la hauteur des tourelles (deux lectures en tout, à plat : peu coûteuses le long des rayons)
-            vec3 flat2 = vec3(p.x, 0.0, p.z);
+            // Empreinte déformée par un bruit (±90 m) : contours irréguliers, pas des ellipses. Bruit lu aussi selon
+            // l'altitude (à 0,8 : avant le 30/11/2026, à plat, le contour était le même à toutes les hauteurs : flancs
+            // extrudés, vus de dessus en stries verticales, surtout pour les nuages épais du ciel très nuageux). Hauteur
+            // des tourelles : bruit à plat (une par colonne)
+            vec3 flat2 = vec3(p.x, 0.0, p.z), slanted = vec3(p.x, p.y * 0.8, p.z);
             float turret = texture(tNoise, ROT2 * flat2 / 380.0 + 0.4).r;
             // (centré sur la médiane du bruit étiré, ~0,4 : pas de décalage d'ensemble avec le nuage du jeu)
-            vec2 warp = vec2(turret, texture(tNoise, ROT1 * flat2 / 700.0 + 0.53).r) - 0.4;
+            vec2 warp = vec2(texture(tNoise, ROT2 * slanted / 380.0 + 0.4).r, texture(tNoise, ROT1 * slanted / 700.0 + 0.53).r) - 0.4;
             vec4 m = texture2D(tMap, (p.xz + warp * 120.0 + uMap.x) / (2.0 * uMap.x));
             if (m.r <= 0.004) return 0.0;
             float base = ${ALT_MIN.toFixed(1)} + m.g * ${ALT_RANGE.toFixed(1)};
@@ -191,7 +195,12 @@ const MARCH_SHADER = {
             float T = 1.0, hit = -1.0, depthSum = 0.0, depthWeight = 0.0;
             if (t1 > t0) {
                 // Décalage de départ par pixel (bruit de gradient entrelacé, tourné à chaque image par le nombre d'or)
-                float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+                // (hachage entier sans motif ; avant le 30/11/2026, bruit de gradient entrelacé (IGN) : ses lignes presque
+                // horizontales et ses alvéoles restaient visibles, en bandes et en nid d'abeille, dans les nuages épais)
+                uvec2 q = uvec2(gl_FragCoord.xy);
+                uint h = q.x * 1664525u + q.y * 1013904223u;
+                h ^= h >> 16; h *= 0x7feb352du; h ^= h >> 15; h *= 0x846ca68bu; h ^= h >> 16;
+                float ign = float(h) * (1.0 / 4294967296.0);
                 float jitter = fract(ign + uFrame * 0.61803399);
                 float bigStep = clamp((t1 - t0) / 48.0, 25.0, 140.0);
                 float t = t0 + bigStep * jitter;
@@ -205,16 +214,21 @@ const MARCH_SHADER = {
                     vec3 p = uCamera + dir * t;
                     float d = cloudDensity(p, t < 4000.0);
                     if (!inside && d > 0.0) { inside = true; empty = 0; t = max(t - bigStep * 0.9, t0); continue; }
-                    float dt = inside ? clamp(t * 0.011, 4.0, 50.0) : bigStep;   // (4 m de près : pas de grain sous un nuage proche)
+                    // (4 m de près : pas de grain sous un nuage proche ; dans un nuage dense, pas plus de 0,3 d'épaisseur
+                    // optique par pas : nuages épais du ciel très nuageux sans tranches ni scintillement du décalage)
+                    // (au loin, pas qui grandissent avec la distance : 18 km traversés dans le budget de pas)
+                    float dt = inside ? min(clamp(t * 0.011, 4.0, 200.0), max(0.3 / max(0.045 * d, 1e-4), 3.0)) : max(bigStep, t * 0.025);
                     if (inside && d <= 0.0 && ++empty > 8) inside = false;
                     if (d > 0.0) {
                         empty = 0;
                         if (hit < 0.0) hit = t;
-                        // Soleil à travers le nuage : 4 pas de 18 m à ~270 m (forme de base seulement)
-                        float od = 0.0, ls = 18.0, lt = 0.0;
+                        // Soleil à travers le nuage : 4 pas de 18 m à ~270 m (forme de base seulement), point lu au hasard
+                        // dans chaque pas (le même point fixe donnait des couches d'ombre à profondeur fixe sous le sommet,
+                        // visibles en bandes sur les flancs des nuages épais)
+                        float od = 0.0, ls = 18.0, lt = 0.0, lj = fract(ign * 1.61803 + uFrame * 0.38196);
                         for (int k = 0; k < 4; k++) {
                             lt += ls;
-                            od += cloudDensity(p + uAtmoSun * (lt - ls * 0.5), false) * ls;
+                            od += cloudDensity(p + uAtmoSun * (lt - ls * lj), false) * ls;
                             ls *= 1.8;
                         }
                         float sigma = 0.045 * d;
@@ -227,8 +241,13 @@ const MARCH_SHADER = {
                         // Ciel au-dessus, sol en dessous : base plus sombre
                         vec3 ambient = mix(uSkyBottom, uSkyTop, smoothstep(0.0, 1.0, hfrac)) * mix(0.55, 1.0, hfrac);
                         // Base plus sombre : la lumière diffusée et celle du ciel n'atteignent qu'à peine le dessous
-                        float baseShade = mix(0.35, 1.0, smoothstep(0.0, 0.3, hfrac));
-                        vec3 S = uSunColor * (beer * phase + multi * baseShade) * powder * 0.55 + ambient * baseShade;
+                        // (0,55 au plus bas, et la diffusion multiple, qui éclaire les dessous, n'est plus assombrie : avant le
+                        // 30/11/2026, 0,35 sur les deux, dessous presque noirs sous un soleil haut)
+                        float baseShade = mix(0.55, 1.0, smoothstep(0.0, 0.3, hfrac));
+                        // Diffusion multiple des nuages épais (ciel très nuageux : 300 à 900 m d'épaisseur et plus) : un ordre
+                        // de plus, peu atténué ; flancs à l'ombre moins noirs, contraste ramené ; nuages minces inchangés
+                        multi += exp(-0.045 * od * 0.08) * 0.3 * smoothstep(300.0, 900.0, m.b * ${THICK_RANGE.toFixed(1)});
+                        vec3 S = uSunColor * (beer * phase + multi) * powder * 0.55 + ambient * baseShade;
                         float stepT = exp(-sigma * dt);
                         light += T * S * (1.0 - stepT);
                         depthSum += T * (1.0 - stepT) * t;
@@ -247,16 +266,19 @@ const MARCH_SHADER = {
                     vec3 sky = texture2D(uAtmoSky, skyUVc(flatDir, uAtmoSun)).rgb * uAtmoHaze.w;
                     vec3 fogC = mix(sky, fogColor, uAtmoHaze.z);
                     light = light * Tap + (1.0 - T) * (1.0 - Tap) * fogC;
-                    float edge = smoothstep(${(MAX_DISTANCE * 0.7).toFixed(1)}, ${MAX_DISTANCE.toFixed(1)}, hit);
-                    light *= 1.0 - edge;
-                    T = mix(T, 1.0, edge);
+                    // (au bout de la portée : couleur de la brume, opacité gardée ; ils ne s'effacent plus en laissant le
+                    // ciel clair derrière eux)
+                    float edge = smoothstep(${(MAX_DISTANCE * 0.8).toFixed(1)}, ${MAX_DISTANCE.toFixed(1)}, hit);
+                    light = mix(light, (1.0 - T) * fogC, edge);
                 }
             }
             if (badFloat(light.r) || badFloat(light.g) || badFloat(light.b) || badFloat(T)) { light = vec3(0.0); T = 1.0; }
             gl_FragColor = vec4(min(light, vec3(64.0)), clamp(T, 0.0, 1.0));
             // (profondeur moyenne pondérée par la lumière reçue : dans un nuage, la lumière vient de plus loin que le
             // premier contact, à quelques mètres)
-            gHit = vec4(depthWeight > 0.02 ? depthSum / depthWeight : -1.0, 0.0, 0.0, 1.0);
+            // (g : distance de la scène en km au centre du texel, bornée à 60 (demi-flottants) : la résolution et
+            // l'agrandissement ne mêlent que des texels de même profondeur, voir RESOLVE_SHADER et COMPOSITE_SHADER)
+            gHit = vec4(depthWeight > 0.02 ? depthSum / depthWeight : -1.0, min(sceneDist * 0.001, 60.0), 0.0, 1.0);
         }`,
 };
 
@@ -281,15 +303,23 @@ const RESOLVE_SHADER = {
         void main() {
             vec4 current = texture2D(tCurrent, vUv);
             vec4 lo = current, hi = current, mean = vec4(0.0);
+            float count = 0.0;
+            // (voisins de même profondeur de scène seulement, g de la seconde sortie : mêler les texels calculés sur l'avion
+            // ou une crête et ceux du ciel voisin faisait un liseré clair autour de l'avion, un halo le long des crêtes)
+            float dist = texture2D(tHit, vUv).g;
             for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
-                vec4 s = texture2D(tCurrent, vUv + vec2(float(x), float(y)) * uTexel);
+                vec2 uv = vUv + vec2(float(x), float(y)) * uTexel;
+                float ds = texture2D(tHit, uv).g;
+                if (abs(ds - dist) > 0.1 * max(min(ds, dist), 0.05)) continue;
+                vec4 s = texture2D(tCurrent, uv);
                 lo = min(lo, s);
                 hi = max(hi, s);
                 mean += s;
+                count += 1.0;
             }
             // (moitié moyenne du voisinage : le décalage par pixel de la marche, en damier sur les bords minces, est lissé
             // dès la première image, avant que l'historique ne s'accumule)
-            current = mix(current, mean / 9.0, 0.5);
+            current = mix(current, mean / max(count, 1.0), 0.25);   // (25 % : moins de flou empilé)
             vec4 result = current;
             if (uBlend < 1.0) {
                 vec2 ndc = vUv * 2.0 - 1.0;
@@ -314,10 +344,46 @@ const COMPOSITE_SHADER = {
     vertexShader: VERTEX,
     fragmentShader: /* glsl */`
         uniform sampler2D tClouds;
+        uniform sampler2D tHit;     // seconde sortie de la marche : g = distance de la scène (km) au centre du texel
+        uniform mat4 uInverseViewProjection;
+        uniform vec3 uCamera;
+        uniform sampler2D tDepth;
+        uniform float uHasDepth;
+        uniform vec2 uTexel;
         varying vec2 vUv;
         ${SAFE}
         void main() {
-            vec4 c = texture2D(tClouds, vUv);
+            // Image des nuages à demi-résolution, agrandie. Quatre texels voisins et la distance de la scène en leur centre
+            // (seconde sortie de la marche) ; distance du pixel lue dans la profondeur pleine résolution.
+            vec2 cell = vUv / uTexel - 0.5;
+            vec2 base = floor(cell), fr = cell - base;
+            vec2 uv00 = (base + 0.5) * uTexel, uv10 = uv00 + vec2(uTexel.x, 0.0), uv01 = uv00 + vec2(0.0, uTexel.y), uv11 = uv00 + uTexel;
+            vec4 dist = vec4(texture2D(tHit, uv00).g, texture2D(tHit, uv10).g, texture2D(tHit, uv01).g, texture2D(tHit, uv11).g);
+            float d0 = 60.0;
+            if (uHasDepth > 0.5) {
+                float z = texture2D(tDepth, vUv).r;
+                if (z < 0.99999) {
+                    vec4 w = uInverseViewProjection * vec4(vUv * 2.0 - 1.0, z * 2.0 - 1.0, 1.0);
+                    d0 = min(length(w.xyz / w.w - uCamera) * 0.001, 60.0);
+                }
+            }
+            vec4 rel = abs(dist - d0) / max(vec4(d0), max(dist, vec4(0.05)));
+            vec4 c;
+            if (uHasDepth > 0.5 && max(max(rel.x, rel.y), max(rel.z, rel.w)) > 0.1) {
+                // Bord d'un objet ou d'une crête devant les nuages : poids bilinéaires × accord de profondeur ; un texel
+                // calculé sur l'avion ou le relief ne déborde plus sur le ciel voisin (avant le 30/11/2026 : liseré clair
+                // autour de l'avion dans un nuage, halo laiteux le long des crêtes)
+                vec4 wb = vec4((1.0 - fr.x) * (1.0 - fr.y), fr.x * (1.0 - fr.y), (1.0 - fr.x) * fr.y, fr.x * fr.y);
+                vec4 w = wb * exp(-rel * 30.0) + 1e-6;
+                c = (texture2D(tClouds, uv00) * w.x + texture2D(tClouds, uv10) * w.y + texture2D(tClouds, uv01) * w.z
+                    + texture2D(tClouds, uv11) * w.w) / (w.x + w.y + w.z + w.w);
+            } else {
+                // Ailleurs : filtre en tente, quatre lectures bilinéaires décalées d'un demi-texel (lue telle quelle, l'image
+                // gardait des bords en escalier ; à 0,75 texel, trop floue)
+                vec2 o = uTexel * 0.5;
+                c = 0.25 * (texture2D(tClouds, vUv + vec2(-o.x, -o.y)) + texture2D(tClouds, vUv + vec2(o.x, -o.y))
+                    + texture2D(tClouds, vUv + vec2(-o.x, o.y)) + texture2D(tClouds, vUv + vec2(o.x, o.y)));
+            }
             if (badFloat(c.r) || badFloat(c.g) || badFloat(c.b) || badFloat(c.a)) c = vec4(0.0, 0.0, 0.0, 1.0);
             gl_FragColor = vec4(clamp(c.rgb, 0.0, 64.0), clamp(c.a, 0.0, 1.0));
         }`,
@@ -366,14 +432,19 @@ export class VolumetricCloudsPass extends Pass {
         }));
         this.composite = new FullScreenQuad(new ShaderMaterial({
             ...COMPOSITE_SHADER,
-            uniforms: { tClouds: { value: null } },
+            uniforms: { tClouds: { value: null }, tHit: { value: this.current.textures[1] }, tDepth: { value: null }, uHasDepth: { value: 0 }, uTexel: { value: new Vector2(1, 1) },
+                uInverseViewProjection: { value: new Matrix4() }, uCamera: { value: new Vector3() } },
             depthTest: false, depthWrite: false, transparent: true,
             blending: CustomBlending, blendSrc: OneFactor, blendDst: SrcAlphaFactor,
             blendSrcAlpha: OneFactor, blendDstAlpha: SrcAlphaFactor,
         }));
     }
 
-    // Bruit 3D construit à la première activation (32 ko)
+    // Bruit 3D construit à l'activation du réglage (32 ko ; voir Graphics.setCloudLevel)
+    prepare() {
+        this._ensureNoise();
+    }
+
     _ensureNoise() {
         if (this.noise) return;
         this.noise = new Data3DTexture(perlinWorley3D(NOISE_SIZE), NOISE_SIZE, NOISE_SIZE, NOISE_SIZE);
@@ -393,6 +464,10 @@ export class VolumetricCloudsPass extends Pass {
             this.map.image = { data, width: size, height: size };
         } else this.map.image.data = data;
         this.map.needsUpdate = true;
+        // Carte vide (aucun nuage : ciel clair) : rien à dessiner, la passe n'est pas faite (avant : marche, résolution et
+        // composition plein écran à chaque image pour rien)
+        this._empty = true;
+        for (let i = 0; i < data.length; i += 4) if (data[i] > 1) { this._empty = false; break; }
         const u = this.march.material.uniforms.uMap.value;
         u.x = radius;
         u.y = bottom;
@@ -418,6 +493,7 @@ export class VolumetricCloudsPass extends Pass {
         const w = Math.max(1, Math.ceil(width / 2)), h = Math.max(1, Math.ceil(height / 2));
         for (const t of [this.current, ...this.targets]) t.setSize(w, h);
         this.resolve.material.uniforms.uTexel.value.set(1 / w, 1 / h);
+        this.composite.material.uniforms.uTexel.value.set(1 / w, 1 / h);
         this._historyValid = false;
     }
 
@@ -426,6 +502,12 @@ export class VolumetricCloudsPass extends Pass {
     }
 
     render(renderer, writeBuffer, readBuffer) {
+        // (rien à composer : ciel sans nuages, ou vue d'ensemble du choix du départ ; l'image de la scène reste telle quelle)
+        if (this._empty || this.hidden) {
+            this._historyValid = false;
+            this.onOutput?.(null);
+            return;
+        }
         this._ensureNoise();
         const camera = this.camera, m = this.march.material.uniforms, r = this.resolve.material.uniforms;
         this._viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
@@ -451,6 +533,15 @@ export class VolumetricCloudsPass extends Pass {
         this._historyValid = true;
         // Composition sur l'image de la scène
         this.composite.material.uniforms.tClouds.value = this.targets[this._index].texture;
+        // (profondeur lue seulement quand la cible est multi-échantillonnée : on dessine alors dans ses tampons à part, la
+        // texture de profondeur n'y est pas attachée ; sans multi-échantillonnage, la lire en y dessinant serait une boucle
+        // refusée par WebGL : agrandissement en tente seul)
+        const depth = this.depthTexture && readBuffer.samples > 0 ? this.depthTexture : null;
+        this.composite.material.uniforms.tDepth.value = depth;
+        this.composite.material.uniforms.uHasDepth.value = depth ? 1 : 0;
+        this.composite.material.uniforms.uInverseViewProjection.value.copy(m.uInverseViewProjection.value);
+        this.composite.material.uniforms.uCamera.value.copy(m.uCamera.value);
+        this.onOutput?.(this.targets[this._index].texture);
         const autoClear = renderer.autoClear;
         renderer.autoClear = false;   // (sinon la cible, l'image de la scène, est effacée avant la composition)
         renderer.setRenderTarget(readBuffer);

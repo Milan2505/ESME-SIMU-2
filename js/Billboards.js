@@ -11,6 +11,7 @@ import {
     UniformsUtils,
     Vector3
 } from 'three';
+import { markOverlay } from './Overlay.js';   // (dessinés après les nuages volumiques)
 
 // Particules (bouffées de fumée, flammes, éclairs, leurres) dessinées toutes ensemble : un seul appel de dessin pour un
 // lot entier, au lieu d'un Sprite (et d'un matériau) par particule. Avant, une traînée de missile de 220 bouffées
@@ -77,6 +78,7 @@ class Billboards extends Mesh {
         });
         material.uniforms.map.value = map;
         super(geometry, material);
+        markOverlay(this);   // (fumées, feux, éclairs : après les nuages volumiques, voir Overlay.js)
         this.frustumCulled = false;
         this.capacity = capacity;
         this._count = 0;

@@ -109,7 +109,9 @@ const fragmentShader = /* glsl */`
 // champ de la partie (CloudField.js : graine partagée, jamais du réglage de qualité) ; le réglage ne choisit que la part
 // des bouffées dessinées
 class Clouds {
-    constructor({ seed = 1 } = {}) {
+    // baseOffset : altitude du terrain de référence de la carte (voir CloudField.createCloudField)
+    constructor({ seed = 1, baseOffset = 0 } = {}) {
+        this._fieldOptions = { baseOffset };
         // Les nuages couvrent toute la carte sans être plus nombreux : un carré de 2 × radius, répété comme un pavage ;
         // chaque nuage est dessiné dans la copie la plus proche de la caméra
         this.radius = FIELD.radius;
@@ -158,7 +160,7 @@ class Clouds {
     // Graine de la partie (la même pour tous ses joueurs) : nuages tirés à nouveau
     setSeed(seed) {
         if (this.field?.seed === seed) return;
-        this.field = createCloudField(seed);
+        this.field = createCloudField(seed, this._fieldOptions);
         this.clouds = this.field.clouds;
         this.puffs = this.field.puffs;
         const geometry = this.mesh.geometry, count = this.puffs.length;
@@ -200,6 +202,7 @@ class Clouds {
         this.volumetric = style === 'complet' && volumetric;
         this.material.uniforms.uStyle.value = style === 'coupe' ? 0 : 1;
         this.mesh.visible = this._detail > 0 && !this.volumetric;
+        if (this.mesh.visible && this._camera) this._resort();   // (liste tenue à jour seulement quand elles sont dessinées)
     }
 
     // Soleil (direction) et lumières du niveau léger : soleil reçu, ciel au-dessus et en dessous des nuages
@@ -236,7 +239,9 @@ class Clouds {
     }
 
     update(camera) {
-        // Tri du plus loin au plus proche (transparence correcte), pas à chaque image
+        // Tri du plus loin au plus proche (transparence correcte), pas à chaque image ; rien quand les bouffées ne sont pas
+        // dessinées (nuages volumiques, nuages désactivés : avant, 3 000 à 12 700 bouffées triées et réécrites quand même)
+        if (!this.mesh.visible) return;
         if (this._frame++ % 10 === 0) {
             this._sort(camera.position.x, camera.position.y, camera.position.z);
         }
@@ -273,7 +278,10 @@ class Clouds {
         for (let i = 0; i < order.length; i++) {
             const p = puffs[order[i]];
             const c = p.cloud;
-            attr.aOffset.array.set([c.x + p.dx + c.sx, c.y + p.dy, c.z + p.dz + c.sz], i * 3);
+            const offset = attr.aOffset.array;   // (trois écritures : pas de tableau par bouffée)
+            offset[i * 3] = c.x + p.dx + c.sx;
+            offset[i * 3 + 1] = c.y + p.dy;
+            offset[i * 3 + 2] = c.z + p.dz + c.sz;
             attr.aSize.array[i] = p.size;
             attr.aShade.array[i] = p.shade;
             attr.aTile.array[i] = p.tile;

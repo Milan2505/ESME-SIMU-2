@@ -19,6 +19,7 @@ import {
 } from 'three';
 import { flareTexture } from './LightFlare.js';
 import { AIRCRAFT_SCALE } from './C172Model.js';
+import { markOverlay } from './Overlay.js';   // (dessinés après les nuages volumiques)
 
 // Feux extérieurs du Cessna, placés sur le modèle (repère avion : x à droite, y en haut, -z vers l'avant).
 // Feux de navigation directionnels (règles OACI) : rouge à gauche et vert à droite visibles de l'avant
@@ -210,7 +211,7 @@ class AircraftLights {
                 map: flareTexture(), color: def.color, blending: AdditiveBlending, transparent: true, depthWrite: false,
             }));
             flare.position.copy(position);
-            this.group.add(flare);
+            this.group.add(markOverlay(flare));   // (halo devant les nuages volumiques : voir Overlay.js)
             // Feux portés par l'aile (bouts d'aile, phare) : recalés sur l'aile de la cabine en vue intérieure
             const wing = Math.abs(def.position[0]) > 2;
             // glows : matériaux des verres (feux du modèle, voir setOccluder ; strobes : leur propre verre)
@@ -244,9 +245,9 @@ class AircraftLights {
             this.group.add(this.beaconLight);
         }
         // Faisceaux : atterrissage (long, étroit, presque à l'horizontale), roulage (court, large, plongeant)
-        this.beam = createBeam();
+        this.beam = markOverlay(createBeam());
         this.beam.position.fromArray(layout.beam);
-        this.taxiBeam = createBeam(14, 6, deg(8));
+        this.taxiBeam = markOverlay(createBeam(14, 6, deg(8)));
         this.taxiBeam.position.fromArray(layout.taxiBeam);
         this.taxiBeam.material.uniforms.uStrength.value = 0.05;
         for (const beam of [this.beam, this.taxiBeam]) {

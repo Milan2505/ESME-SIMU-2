@@ -30,6 +30,46 @@ import { AtmosphereRenderer, SKY_DOME_SHADER, shareAtmosphere } from './Atmosphe
 import { sunTransmittance } from './SkyAtmosphere.js';
 import { SkyEnvironment, AutoExposurePass, AOPass } from './Lighting.js';
 import { VolumetricCloudsPass } from './VolumetricClouds.js';
+import { Pass } from 'three/addons/postprocessing/Pass.js';
+import { Object3D } from 'three';
+import { OVERLAY_LAYER, overlayRoots } from './Overlay.js';
+
+// Objets dessinés après les nuages volumiques (voir Overlay.js) : un seul rendu par image, sur une racine factice dont
+// les enfants sont les objets marqués (ils restent à leur place dans la scène : matrices déjà à jour, rien n'est
+// déplacé), sur la cible de la scène, sans effacement, avec sa profondeur. Brouillard et environnement de la scène.
+class OverlayPass extends Pass {
+    constructor(scene, camera) {
+        super();
+        this.scene = scene;
+        this.camera = camera;
+        this.needsSwap = false;
+        this._root = new Object3D();
+        this._root.matrixWorldAutoUpdate = false;   // (sinon three.js recalculerait les objets dans le repère de la racine)
+        this._root.layers.set(OVERLAY_LAYER);
+    }
+
+    render(renderer, writeBuffer, readBuffer) {
+        const shown = overlayRoots(this.scene);
+        if (!shown.length) return;
+        const root = this._root, camera = this.camera;
+        root.children = shown;
+        root.fog = this.scene.fog;
+        root.environment = this.scene.environment;
+        const mask = camera.layers.mask, autoClear = renderer.autoClear, shadows = renderer.shadowMap.autoUpdate;
+        camera.layers.set(OVERLAY_LAYER);
+        renderer.autoClear = false;
+        renderer.shadowMap.autoUpdate = false;
+        renderer.setRenderTarget(readBuffer);
+        try {
+            renderer.render(root, camera);
+        } finally {
+            camera.layers.mask = mask;
+            renderer.autoClear = autoClear;
+            renderer.shadowMap.autoUpdate = shadows;
+            root.children = [];
+        }
+    }
+}
 
 // Pixel aberrant de la scène (rendu HDR en demi-flottants) : un reflet extrême peut dépasser leur limite (infini), un
 // calcul dégénéré donner NaN. Le flou du halo l'étalait sur une grande zone, que la passe finale rendait noire : éclairs
@@ -124,6 +164,8 @@ class FinalPass extends OutputPass {
             tAO: { value: null },
             uAO: { value: 0 },              // force de l'occlusion ambiante (0 : coupée)
             uAOTexel: { value: new Vector2(1, 1) },
+            tCloudsT: { value: null },      // nuages volumiques de cette image (alpha : ce qu'ils laissent voir de la scène)
+            uCloudsT: { value: 0 },         // 1 : nuages volumiques dessinés cette image
             tExposure: { value: null },
             uAutoExposure: { value: 0 },    // 0 : exposition fixe ; 1 : automatique (luminance adaptée, voir Lighting.js)
             tBloom: { value: bloomTexture },
@@ -137,6 +179,8 @@ class FinalPass extends OutputPass {
                 uniform sampler2D tAO;
                 uniform float uAO;
                 uniform vec2 uAOTexel;
+                uniform sampler2D tCloudsT;
+                uniform float uCloudsT;
                 uniform sampler2D tExposure;
                 uniform float uAutoExposure;
                 uniform sampler2D tBloom;
@@ -162,7 +206,10 @@ class FinalPass extends OutputPass {
                     float ao = sum / weight;
                     // (pixels très lumineux, au soleil : moins d'occlusion, elle n'assombrit que la lumière ambiante)
                     float bright = smoothstep(0.35, 1.2, dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722)));
-                    gl_FragColor.rgb *= mix(1.0, ao, uAO * (1.0 - 0.6 * bright));
+                    // (seulement sur ce que les nuages volumiques laissent voir : l'occlusion du décor caché derrière un
+                    // nuage ne doit pas assombrir le nuage ; avant le 30/11/2026, arêtes et creux y dessinaient des taches)
+                    float seen = uCloudsT > 0.0 ? clamp(texture2D( tCloudsT, vUv ).a, 0.0, 1.0) : 1.0;
+                    gl_FragColor.rgb *= mix(1.0, ao, uAO * (1.0 - 0.6 * bright) * seen);
                 }
                 // Exposition automatique : clé / luminance moyenne adaptée, bornée (cabine sombre, coucher de soleil)
                 if (uAutoExposure > 0.0) {
@@ -384,6 +431,9 @@ class Graphics {
         // Nuages volumiques (rendu des nuages complet, voir VolumetricClouds.js) : composés sur l'image de la scène
         this.clouds3d = new VolumetricCloudsPass(camera);
         this.composer.addPass(this.clouds3d);
+        // Étiquettes, repères, halos, fumées : après les nuages (voir Overlay.js)
+        this.overlay = new OverlayPass(scene, camera);
+        this.composer.addPass(this.overlay);
         this._cloudSun = new Vector3();
         this._cloudTop = new Vector3();
         this._cloudBottom = new Vector3();
@@ -408,6 +458,11 @@ class Graphics {
         // clignotait ; image vide quand la cible lue n'avait pas été dessinée)
         this.final.needsSwap = false;
         this.final.uniforms.tAO.value = this.ao.texture;
+        // (nuages volumiques de l'image : l'occlusion ambiante ne s'applique qu'à ce qu'ils laissent voir)
+        this.clouds3d.onOutput = (texture) => {
+            this.final.uniforms.tCloudsT.value = texture;
+            this.final.uniforms.uCloudsT.value = texture ? 1 : 0;
+        };
         this.composer.addPass(this.final);
 
         // Lumière du ciel sur les matériaux (IBL, voir Lighting.js) : scene.environment aux niveaux léger et complet
@@ -487,6 +542,10 @@ class Graphics {
     // réglage « Nuages » pas à « Désactivés » : detail 0 ; avant le 30/11/2026, ils restaient dessinés, aussi coûteux)
     setCloudLevel(level, detail = 1) {
         this.clouds3d.enabled = level === 'complet' && this.halfFloat && detail > 0;
+        // (bruit 3D construit ici, pendant le chargement ou au changement de réglage : avant, à la première image
+        // dessinée, ~40 ms au menu principal)
+        if (this.clouds3d.enabled) this.clouds3d.prepare();
+        else this.clouds3d.onOutput?.(null);   // (passe coupée : plus de nuages pour l'occlusion ambiante)
         this.clouds3d.reset();
         this._updateDepth();
         return this.clouds3d.enabled;
