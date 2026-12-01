@@ -7,13 +7,15 @@ const ZOOMS = [14000, 6000, 3000, 1500, 700];   // largeur montrée par la carte
 const REDRAW = 1 / 12;                   // carte redessinée 12 fois par seconde au plus (s)
 
 // Couleur du relief selon l'altitude (m), ombrée selon la pente (lumière venant du nord-ouest)
-function reliefColor(height, shade) {
-    let r, g, b;
-    if (height < 8) [r, g, b] = [86, 140, 64];
-    else if (height < 60) [r, g, b] = [104, 146, 70];
-    else if (height < 130) [r, g, b] = [128, 132, 86];
-    else if (height < 280) [r, g, b] = [134, 118, 98];
-    else [r, g, b] = [222, 225, 230];   // neige seulement sur les plus hauts sommets
+// Paliers de couleur du relief : [hauteur maximale (m), couleur] ; le dernier vaut au-dessus
+const RELIEF_BANDS = [[8, [86, 140, 64]], [60, [104, 146, 70]], [130, [128, 132, 86]], [280, [134, 118, 98]],
+    [Infinity, [222, 225, 230]]];   // neige seulement sur les plus hauts sommets
+// Relief réel de Provence (100 à 1 011 m) : verts et bruns, roche grise sur les crêtes, jamais de neige (avant le
+// 01/12/2026, les paliers de la Campagne peignaient ses collines en neige)
+export const PROVENCE_RELIEF_BANDS = [[180, [104, 146, 70]], [300, [128, 132, 86]], [500, [134, 118, 98]],
+    [750, [150, 138, 120]], [Infinity, [176, 172, 164]]];
+function reliefColor(height, shade, bands = RELIEF_BANDS) {
+    const [r, g, b] = bands.find(([limit]) => height < limit)?.[1] ?? bands[bands.length - 1][1];
     const k = Math.max(0.55, Math.min(1.35, 1 + shade));
     return [r * k, g * k, b * k];
 }
@@ -56,7 +58,9 @@ class MapView {
     // heightAt(x, z) : hauteur du sol ; worldSize : côté du terrain (m) ; shapes : pistes et parkings [{ minX, maxX, minZ, maxZ, kind }]
     // runways : [{ name, threshold }]
     // ndbs : balises NDB [{ ident, khz, position: { x, z }, kind: 'ndb' | 'locator' }]
-    constructor(canvas, { heightAt, waterAt = () => false, worldSize, shapes = [], runways = [], navaids = [], ndbs = [], zooms = ZOOMS }) {
+    // reliefBands : paliers de couleur du relief (PROVENCE_RELIEF_BANDS sur la carte réelle)
+    constructor(canvas, { heightAt, waterAt = () => false, worldSize, shapes = [], runways = [], navaids = [], ndbs = [], zooms = ZOOMS, reliefBands = RELIEF_BANDS }) {
+        this.reliefBands = reliefBands;
         this.canvas = canvas;
         this.heightAt = heightAt;
         this.waterAt = waterAt;   // vrai sur un lac
@@ -457,7 +461,7 @@ class MapView {
                 const dx = heights[j * n + Math.min(n - 1, i + 1)] - heights[j * n + Math.max(0, i - 1)];
                 const dz = heights[Math.min(n - 1, j + 1) * n + i] - heights[Math.max(0, j - 1) * n + i];
                 const [r, g, b] = this.waterAt(-half + (i + 0.5) * pixel, -half + (j + 0.5) * pixel)
-                    ? [64, 120, 160] : reliefColor(h, -(dx + dz) / (pixel * 2) * 1.2);
+                    ? [64, 120, 160] : reliefColor(h, -(dx + dz) / (pixel * 2) * 1.2, this.reliefBands);
                 const k = (j * n + i) * 4;
                 image.data[k] = r;
                 image.data[k + 1] = g;

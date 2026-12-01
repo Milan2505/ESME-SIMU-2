@@ -3,7 +3,7 @@
 //   « PULL UP » répété si la descente devient dangereuse (alarme, bandeau rouge) ;
 // - mode 2, sol qui se rapproche trop vite (relief qui monte sous l'avion) : « TERRAIN, TERRAIN », puis « PULL UP »
 //   répété tant que le rapprochement continue ;
-// - anticipation du relief (TAWS) : trajectoire qui rentre dans une colline dans les ~25 s : « TERRAIN, TERRAIN,
+// - anticipation du relief (TAWS) : trajectoire qui rentre dans une colline dans les ~15 s : « TERRAIN, TERRAIN,
 //   PULL UP » (l'Airbus dit « TERRAIN AHEAD, PULL UP » ; faute d'enregistrement de cette annonce, celle du mode 2).
 // Rien au sol, à l'arrondi (sous 30 ft) ni en approche normale sur terrain plat. Les seuils suivent les enveloppes
 // du MK VIII, simplifiées (droites).

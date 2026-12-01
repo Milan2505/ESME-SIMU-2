@@ -491,6 +491,26 @@ function usePainted(material, key) {
     }
 }
 
+// Avion retiré pour de bon (autre joueur parti) : ses textures peintes libérées si plus personne ne les porte, ses
+// matériaux oubliés (avant le 01/12/2026, gardés : fuite de la carte graphique à chaque joueur parti)
+function releaseAircraft(model) {
+    const own = ownMaterials.get(model);
+    if (!own) return;
+    for (const material of own) {
+        const key = material.userData.paintKey;
+        const entry = key === undefined ? null : painted.get(key);
+        if (entry) {
+            entry.users.delete(material);
+            if (entry.users.size === 0) {
+                painted.delete(key);
+                entry.texture.dispose();
+            }
+        }
+        ambientMaterials.delete(material);
+    }
+    ownMaterials.delete(model);
+}
+
 // Image d'origine et immatriculation (la couleur de livrée vient ensuite, voir recolor)
 function paintBase(kind, registration, size) {
     const canvas = document.createElement('canvas');
@@ -1276,4 +1296,4 @@ function seat(x, z, height, bench, backHeight = 1, width = bench ? 0.98 : 0.46) 
     return g;
 }
 
-export { loadAircraft, loadCabinParts, aircraftParts, buildCabin, buildCabinShell, setRegistration, setLiveryColor, setDaylight, ambient, GROUND_Y, CABIN_ORIGIN, AIRCRAFT_SCALE, SUN_VISOR_UP };
+export { loadAircraft, loadCabinParts, aircraftParts, buildCabin, buildCabinShell, setRegistration, setLiveryColor, setDaylight, releaseAircraft, ambient, GROUND_Y, CABIN_ORIGIN, AIRCRAFT_SCALE, SUN_VISOR_UP };

@@ -12,7 +12,7 @@ import { toCsv, fromCsv, sampleAt } from './FlightRecorder.js';
 import { THRESHOLDS, finalSegments } from './FlightReview.js';
 
 const AIRCRAFT_LABELS = { c172: 'Cessna 172P', f15: 'F-15C Eagle', r44: 'Robinson R44' };
-const MAP_LABELS = { campagne: 'Campagne', ville: 'Ville', mer: 'Mer' };
+const MAP_LABELS = { campagne: 'Campagne', ville: 'Ville', mer: 'Mer', provence: 'Provence' };
 const SEVERITY = {
     info: { color: '#8fd3ff', label: 'Info', band: 'rgba(143, 211, 255, 0.16)' },
     warn: { color: '#ffb070', label: 'Écart', band: 'rgba(255, 176, 112, 0.2)' },

@@ -169,7 +169,8 @@ async function capTextureSize(root, max) {
         texture.needsUpdate = true;
         count++;
     }
-    for (const image of resized.keys()) image.close?.();
+    // (seulement les images remplacées : une réduction ratée garde son image, avant le 01/12/2026 fermée : texture noire)
+    for (const [image, promise] of resized) if (await promise) image.close?.();
     return count;
 }
 

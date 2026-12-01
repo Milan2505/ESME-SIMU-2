@@ -9,7 +9,7 @@ import {
     Vector3
 } from 'three';
 import { LIVERIES, paintAircraft } from './Liveries.js';
-import { setRegistration } from './C172Model.js';
+import { setRegistration, releaseAircraft } from './C172Model.js';
 import { AircraftLights } from './AircraftLights.js';
 import { cloneF15, lowDetailF15, paintF15, animateF15, inletSchedule, moveInlets, INLET_MAX, F15_LIVERIES, F15_LIGHT_LAYOUT } from './F15Model.js';
 import { SmokeTrail } from './Damage.js';
@@ -435,6 +435,7 @@ class RemotePlayers extends EventTarget {
     // géométries propres à sa copie : livrée, feux…), pas ce qu'il partage avec le modèle d'origine. Avant, chaque
     // joueur qui partait et revenait (page cachée plus de 8 s, coupure réseau, changement d'avion) en laissait un peu
     _release(plane) {
+        if (plane.type === 'c172') releaseAircraft(plane.model);   // (textures peintes à son immatriculation)
         const templates = plane.type === 'f15' ? [this.jetTemplate, this.jetLowTemplate] : plane.type === 'r44' ? [this.heliTemplate] : [this.template];
         this._shared ??= new WeakMap();
         const shared = new Set();

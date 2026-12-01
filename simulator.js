@@ -36,7 +36,7 @@ import { rasterizeClouds } from './js/CloudMap.js';
 import { AircraftLights, beaconOn } from './js/AircraftLights.js';
 import { ILS } from './js/ILS.js';
 import { Radio } from './js/Radio.js';
-import { MapView } from './js/MapView.js';
+import { MapView, PROVENCE_RELIEF_BANDS } from './js/MapView.js';
 import { ATC, METARS } from './js/ATC.js';
 import { isaTemperature, altimeterReading, casToTas } from './js/Atmosphere.js';
 import { LESSONS } from './js/lessons/index.js';
@@ -4508,6 +4508,7 @@ const mapView = new MapView(document.getElementById('carte-canvas'), {
     waterAt: (x, z) => { const lake = terrain.lakeAt(x, z); return Boolean(lake) && terrain.groundAt(x, z, lake) < lake.level; },
     // (zone des deux aérodromes ; le terrain s'étend plus loin, pour la distance de vue ; Provence : emprise du relief réel)
     worldSize: PROVENCE ? 60000 : 16000,
+    reliefBands: PROVENCE ? PROVENCE_RELIEF_BANDS : undefined,   // (collines de Provence pas en neige)
     shapes: city ? [{ kind: 'city', label: 'VILLE', x: city.center.x, z: city.center.z, radius: city.radius }, ...airport.mapShapes]
         : airport.mapShapes,
     runways: airport.allRunways,
@@ -5273,6 +5274,7 @@ function updateHud(delta) {
     const levels = controls.model.aircraft.flapLevels, flapMax = levels[levels.length - 1];
     const [trimMin, trimMax] = controls.getTrimLimits();
     flightHud.update(delta, visible, visible ? {
+        aircraft: aircraftType,   // (repères de la bande de vitesse)
         speed: controls.getIndicatedSpeed(),
         tas: controls.getSpeed(),
         altitude: controls.getAltitude() - WHEEL_HEIGHT,
@@ -5359,6 +5361,9 @@ function cockpitState() {
             },
             fuelFlowKgH: jetSystems.engines.map((e) => (e.running ? jetSystems.fuelFlow / Math.max(1, jetSystems.engines.filter((x) => x.running).length) : 0)),
             alarms: f15Warnings.alarms,   // voyants d'alarme (F15Warnings.js)
+            // MPCD : armement réel (avant le 01/12/2026, toujours « NO STORES » et « SAFE ») ; missiles sur les pylônes
+            armed: weaponsArmed(),
+            stores: { aa: (weapons.stores?.aa ?? []).map((m) => Boolean(m?.visible)), ag: (weapons.stores?.ag ?? []).map((m) => Boolean(m?.visible)) },
         } : null,
     };
 }
@@ -8477,7 +8482,7 @@ const replayBar = document.getElementById('rejeu');
 async function startReplay(flight, t = 0, id = null) {
     if (!flight?.samples?.length) return false;
     if (flight.meta?.map && flight.meta.map !== MAP) {
-        showViewLabel(`Ce vol a eu lieu sur la carte « ${flight.meta.map} » : choisissez cette carte pour le rejouer (le débriefing reste disponible)`);
+        showViewLabel(`Ce vol a eu lieu sur la carte « ${MAP_LABELS[flight.meta.map] ?? flight.meta.map} » : choisissez cette carte pour le rejouer (le débriefing reste disponible)`);
         return false;
     }
     document.querySelector('dialog[open]')?.close();
@@ -8662,6 +8667,7 @@ const debriefing = new Debriefing(document.getElementById('debriefing-dialog'), 
             heightAt: (x, z) => terrain.heightAt(x, z),
             waterAt: (x, z) => { const lake = terrain.lakeAt(x, z); return Boolean(lake) && terrain.groundAt(x, z, lake) < lake.level; },
             worldSize: mapView.worldSize,   // (Provence : 60 km, comme la carte du jeu, dont il partage le relief)
+            reliefBands: mapView.reliefBands,
             shapes: city ? [{ kind: 'city', label: 'VILLE', x: city.center.x, z: city.center.z, radius: city.radius }, ...airport.mapShapes] : airport.mapShapes,
             runways: airport.allRunways, navaids: airport.vors, ndbs: airport.ndbs,
         });
@@ -8671,7 +8677,7 @@ const debriefing = new Debriefing(document.getElementById('debriefing-dialog'), 
     review: (flight) => reviewFlight(flight, { runways: !flight.meta?.map || flight.meta.map === MAP ? airport.allRunways : [] }),
     // Pistes pour repérer la finale par la géométrie (bande « Finale » des courbes) : seulement si le vol a eu lieu sur cette carte
     runways: (flight) => (!flight.meta?.map || flight.meta.map === MAP ? airport.allRunways : []),
-    canReplay: (flight) => (flight.meta?.map && flight.meta.map !== MAP ? `Ce vol a eu lieu sur la carte « ${flight.meta.map} » : ouvrez cette carte pour le rejouer en 3D (le débriefing reste disponible ici).` : null),
+    canReplay: (flight) => (flight.meta?.map && flight.meta.map !== MAP ? `Ce vol a eu lieu sur la carte « ${MAP_LABELS[flight.meta.map] ?? flight.meta.map} » : ouvrez cette carte pour le rejouer en 3D (le débriefing reste disponible ici).` : null),
     onReplay: (flight, id, t) => startReplay(flight, t, id),
 });
 function openDebriefing(target, t = 0) {

@@ -296,7 +296,7 @@ function touchdowns(samples, events, context, checks, out) {
             if (fpm > T.warn) {
                 const broken = impact >= T.crashSink ? ' : le train ne tient pas' : '';
                 out.push(finding('touchdown-vs', ep, fpm > T.severe ? 'severe' : 'warn',
-                    `Toucher dur${bounce} : ${fpm} ft/min${broken} ; visez moins de ${T.warn} ft/min.`,
+                    `${fpm > T.severe ? 'Toucher dur' : 'Toucher ferme'}${bounce} : ${fpm} ft/min${broken} ; visez moins de ${T.warn} ft/min.`,
                     fpm, fpm > T.severe ? T.severe : T.warn));
             }
         }

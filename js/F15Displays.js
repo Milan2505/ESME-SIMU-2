@@ -70,7 +70,8 @@ class F15Displays {
     }
 
     // data : { time, delta, powered, radarPower, onGround, own: { position, heading, pitchDeg, rollDeg, altitudeFt },
-    // targets: [{ position, heading, altitude (ft), type, name }], sites: [{ x, z }], gun, masterArm }
+    // targets: [{ position, heading, altitude (ft), type, name }], sites: [{ x, z }], gun, masterArm,
+    //   stores : missiles sur les pylônes { aa: [gauche, droite], ag: [gauche, droite] } (vrai : présent) }
     update(data) {
         if (!this.vsd) return;
         // Balayage du radar : un aller-retour de ±60° en ~4 s
@@ -271,12 +272,14 @@ class F15Displays {
         ctx.stroke();
         ctx.font = 'bold 11px monospace';
         const stations = [[-62, 30, 'LW'], [62, 30, 'RW'], [-26, 0, 'LC'], [26, 0, 'RC'], [0, 18, 'CL'], [-26, 55, 'LF'], [26, 55, 'RF']];
+        // Pylônes chargés : AIM-9 sous les ailes (LW, RW), AGM-65 sous le fuselage (LC, RC)
+        const loaded = { LW: data.stores?.aa?.[0] && '9M', RW: data.stores?.aa?.[1] && '9M', LC: data.stores?.ag?.[0] && '65', RC: data.stores?.ag?.[1] && '65' };
         for (const [x, y, name] of stations) {
-            ctx.strokeStyle = DIM;
+            ctx.strokeStyle = ctx.fillStyle = loaded[name] ? GREEN : DIM;
             ctx.strokeRect(cx + x * s - 12, cy + y * s - 8, 24, 16);
-            ctx.fillStyle = DIM;
-            ctx.fillText(name, cx + x * s, cy + y * s);
+            ctx.fillText(loaded[name] || name, cx + x * s, cy + y * s);
         }
+        const storeCount = Object.values(loaded).filter(Boolean).length;
         ctx.strokeStyle = ctx.fillStyle = GREEN;
         // Canon, armement principal, master arm
         ctx.font = 'bold 15px monospace';
@@ -285,7 +288,7 @@ class F15Displays {
         ctx.font = 'bold 12px monospace';
         ctx.fillText('M61 HEI', 14, 58);
         ctx.textAlign = 'right';
-        ctx.fillText('NO STORES', W - 14, 40);
+        ctx.fillText(storeCount ? `${storeCount} STORES` : 'NO STORES', W - 14, 40);
         ctx.fillText(data.masterArm ? 'ARM' : 'SAFE', W - 14, 58);
         ctx.textAlign = 'center';
         ctx.font = 'bold 13px monospace';

@@ -47,6 +47,7 @@ function track(step, name, work, { weight = 1, retry } = {}) {
 }
 
 function watch(item, promise) {
+    item.skipped = false;   // (nouvel essai : compte de nouveau)
     item.state = 'loading';
     item.error = null;
     item.since = performance.now();
@@ -190,6 +191,10 @@ class LoadingScreen {
         element.querySelector('#chargement-reessayer').addEventListener('click', () => retryFailed());
         element.querySelector('#chargement-continuer').addEventListener('click', () => {
             this._skipFailures = true;
+            // (choix retenu pour ces éléments : avant le 01/12/2026, l'écran et l'erreur revenaient à chaque nouvelle
+            // partie ; un nouvel essai réussi ou un nouvel échec d'un autre élément les fait de nouveau compter)
+            const s = summary();
+            for (const item of [...s.failed, ...s.stalled]) item.skipped = true;
             this._render();
         });
         listeners.add(() => { if (this.active) this._render(); });
@@ -199,7 +204,7 @@ class LoadingScreen {
 
     // Tout est-il prêt (hors préchauffage) ?
     get ready() {
-        return summary().pending.length === 0;
+        return summary().pending.every((item) => item.skipped);
     }
 
     // Affiche l'écran jusqu'à ce que tout soit prêt, puis lance prepare() (shaders, préchauffage : inscrits à leur
@@ -230,7 +235,7 @@ class LoadingScreen {
         return new Promise((resolve) => {
             const check = () => {
                 const s = summary();
-                const blocking = s.pending.filter((item) => !(this._skipFailures && (item.state === 'failed' || s.stalled.includes(item))));
+                const blocking = s.pending.filter((item) => !item.skipped && !(this._skipFailures && (item.state === 'failed' || s.stalled.includes(item))));
                 if (blocking.length) return;
                 listeners.delete(check);
                 clearInterval(timer);
@@ -257,7 +262,7 @@ class LoadingScreen {
                 : own.some((item) => item.state === 'failed' || s.stalled.includes(item)) ? 'echec'
                 : step === s.current ? 'encours' : '';
         }
-        const problems = [...new Set([...s.failed, ...s.stalled])];
+        const problems = [...new Set([...s.failed, ...s.stalled])].filter((item) => !item.skipped);
         this.errorBox.hidden = !problems.length || this._skipFailures;
         if (problems.length) {
             const names = problems.slice(0, 4).map((item) => item.name).join(', ') + (problems.length > 4 ? '…' : '');

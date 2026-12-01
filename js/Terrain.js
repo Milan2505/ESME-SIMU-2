@@ -540,7 +540,9 @@ class Terrain {
             // (relief réel : surface de l'eau là où l'eau domine, fond ailleurs : rive en pente douce, sans marche)
             const water = this.real ? this.real.cover.waterAt(x, z) : 0;
             const surface = this._realSurface(x, z);
-            return water < 0.5 ? surface - REAL_WATER_DEPTH * water : surface;
+            // (continue à 0,5 : creux d'au plus 0,5 m au bord, nul aux deux bouts ; avant le 01/12/2026, marche de 2 m sur
+            // toutes les rives)
+            return surface - REAL_WATER_DEPTH * water * Math.max(0, 1 - 2 * water);
         }
         const lake = this.lakeAt(x, z);
         const ground = this.groundAt(x, z, lake);

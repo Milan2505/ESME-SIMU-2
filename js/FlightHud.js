@@ -14,6 +14,9 @@ const HUD_GAP = 8;            // écart minimal entre deux jauges (unités de l'
 const HUD_CENTER_GAP = 40;    // passage minimal entre les jauges de gauche et celles de droite
 // Arcs de l'anémomètre du Cessna 172P (kt) : blanc (volets), vert (normal), jaune (prudence), trait rouge (VNE)
 const ARCS = { ...C172P_SPEEDS.arcs, vne: C172P_SPEEDS.vne };
+// Repères de la bande de vitesse par appareil (avant le 01/12/2026, ceux du Cessna pour tous) : R44, VNE seulement
+// (130 kt, HeliModel.js) ; F-15 : aucun (valeur blanche)
+const SPEED_MARKS = { c172: ARCS, r44: { vne: 130 }, f15: null };
 const RPM_MAX = 3000, RPM_RED = 2700;
 
 const COLORS = {
@@ -108,7 +111,7 @@ class FlightHud {
         const aoa = d.stallAlpha > 0 ? Math.max(0, Math.min(1, d.alpha / d.stallAlpha)) : 0;
         const flaps = d.flapMax > 0 ? d.flaps / d.flapMax : 0;
         const left = [
-            [62, 210, (x, y, w, h) => this._speedTape(x, y, w, h, d.speed * KT, d.tas * KT), 'AIRSPEED'],
+            [62, 210, (x, y, w, h) => this._speedTape(x, y, w, h, d.speed * KT, d.tas * KT, SPEED_MARKS[d.aircraft ?? 'c172'] ?? null), 'AIRSPEED'],
             [90, 110, (x, y, w, h) => (d.n2 === undefined ? this._rpm(x, y, w, h, d.rpm, d.carbHeat) : this._n2(x, y, w, h, d.n2, d.ab, d.throttle)), 'ENGINE'],
             [44, 110, (x, y, w, h) => this._bar(x, y, w, h, 'FUEL', d.fuel, `${Math.round(d.fuel * 100)}%`,
                 [[0, 0.15, COLORS.red], [0.15, 0.3, COLORS.yellow], [0.3, 1, COLORS.green]]), 'FUEL'],
@@ -320,7 +323,7 @@ class FlightHud {
         return { scale, mid };
     }
 
-    _speedTape(x, y, w, h, kt, tasKt) {
+    _speedTape(x, y, w, h, kt, tasKt, marks = ARCS) {
         const top = this._box(x, y, w, h, 'AIRSPEED');
         this._text('KTS', x + w / 2, top + 8, 10, COLORS.accent, 'center', 'bold');
         const tapeY = top + 16, tapeH = h - (tapeY - y) - 22;
@@ -337,13 +340,15 @@ class FlightHud {
             ctx.fillStyle = color;
             ctx.fillRect(x + w - 8 + offset, yOf(b), 3, yOf(a) - yOf(b));
         };
-        arc(ARCS.white, COLORS.white, 0);
-        arc(ARCS.green, COLORS.green, 4);
-        arc(ARCS.yellow, COLORS.yellow, 4);
-        ctx.fillStyle = COLORS.red;
-        ctx.fillRect(x + w - 8, yOf(ARCS.vne) - 1.5, 8, 3);
+        if (marks?.white) arc(marks.white, COLORS.white, 0);
+        if (marks?.green) arc(marks.green, COLORS.green, 4);
+        if (marks?.yellow) arc(marks.yellow, COLORS.yellow, 4);
+        if (marks?.vne) {
+            ctx.fillStyle = COLORS.red;
+            ctx.fillRect(x + w - 8, yOf(marks.vne) - 1.5, 8, 3);
+        }
         ctx.restore();
-        const color = kt > ARCS.vne ? COLORS.red : kt > ARCS.yellow[0] ? COLORS.yellow : COLORS.text;
+        const color = marks?.vne && kt > marks.vne ? COLORS.red : marks?.yellow && kt > marks.yellow[0] ? COLORS.yellow : COLORS.text;
         this._valueBox(x + 2, mid - 12, w - 12, 24, String(Math.max(0, Math.round(kt))), color, 17);
         this._text(`TAS ${Math.round(Math.max(0, tasKt))}KT`, x + w / 2, y + h - 11, 10, COLORS.dim, 'center', 'bold', w - 4);
     }

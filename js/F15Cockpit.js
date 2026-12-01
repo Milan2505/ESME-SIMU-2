@@ -583,7 +583,7 @@ class F15Cockpit {
             this.displays.update({
                 time: this._time, delta, powered, radarPower: powered && sys.generatorOn, onGround: state.onGround,
                 own: { position: radar.position, heading: state.heading, pitchDeg: state.pitchDeg, rollDeg: MathUtils.radToDeg(state.roll), altitudeFt: v.ft },
-                targets: radar.targets, sites: radar.sites, gun: 940, masterArm: false, fuelLb: v.fuelLb,
+                targets: radar.targets, sites: radar.sites, gun: 940, masterArm: Boolean(jet.armed), stores: jet.stores ?? null, fuelLb: v.fuelLb,
             });
         }
         this.hud.update(this._time, { ...v, powered, speedKt: state.speed * KT, alpha: jet.alpha ?? 0, beta: jet.beta ?? 0, gear: jet.gear ?? 1, ab: Math.max(...(ab.length ? ab : [0])), throttle });
