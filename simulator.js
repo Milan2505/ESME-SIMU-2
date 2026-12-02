@@ -5360,6 +5360,7 @@ function updateHud(delta) {
 }
 
 // Instruments de la cabine : valeurs lues sur les commandes
+const _hudEye = new THREE.Vector3();
 function cockpitState() {
     return {
         speed: controls.getIndicatedSpeed(),
@@ -5422,6 +5423,8 @@ function cockpitState() {
             // MPCD : armement réel (avant le 01/12/2026, toujours « NO STORES » et « SAFE ») ; missiles sur les pylônes
             armed: weaponsArmed(),
             stores: { aa: (weapons.stores?.aa ?? []).map((m) => Boolean(m?.visible)), ag: (weapons.stores?.ag ?? []).map((m) => Boolean(m?.visible)) },
+            // HUD : symboles des armes (cabine, WeaponHud.hudSymbols), œil et attitude de l'avion pour les placer sur le verre
+            weaponSymbols: weaponHud.hudSymbols, eye: camera.getWorldPosition(_hudEye), attitude: aircraft.quaternion,
         } : null,
     };
 }
@@ -6190,7 +6193,7 @@ if (previousFreeze?.partie && previousFreeze.score) {
 // Accès de diagnostic depuis la console (F12) : scène, moteur de rendu, caméra
 // (armes, dégâts et cibles : créés plus bas dans le fichier, lus seulement à l'usage)
 // (chaseView, toggleView : vue extérieure ou cabine, pour tools/mesure-vol.mjs)
-window.esmeDebug = { jetCockpit, jetSystems, nightLights: () => nightLightsState(), newWind: (seed) => newWind(seed), scene, renderer, camera, controls, multiplayer, remotePlayers, airport, terrain, graphics, city, clouds, cloudLayer, setWeather: (name) => setWeather(name), menuWarm: () => warmLog.slice(), menuCover: () => ({ ...menuCover }),
+window.esmeDebug = { jetCockpit, jetSystems, get weaponHud() { return weaponHud; }, nightLights: () => nightLightsState(), newWind: (seed) => newWind(seed), scene, renderer, camera, controls, multiplayer, remotePlayers, airport, terrain, graphics, city, clouds, cloudLayer, setWeather: (name) => setWeather(name), menuWarm: () => warmLog.slice(), menuCover: () => ({ ...menuCover }),
     chaseView: () => chaseView, toggleView: () => toggleView(),
     get weapons() { return weapons; }, get damage() { return damage; }, cibles: () => lastCombatTargets.map((t) => t.name) };
 // Journal des sessions (voir Journal.js) : session précédente (sa fin : propre, rechargement, arrêt brutal), session

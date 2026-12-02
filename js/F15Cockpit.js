@@ -12,6 +12,7 @@ import {
     MeshStandardMaterial,
     DoubleSide,
     PlaneGeometry,
+    Quaternion,
     RepeatWrapping,
     Vector3,
 } from 'three';
@@ -591,7 +592,8 @@ class F15Cockpit {
                 targets: radar.targets, sites: radar.sites, gun: 940, masterArm: Boolean(jet.armed), stores: jet.stores ?? null, fuelLb: v.fuelLb,
             });
         }
-        this.hud.update(this._time, { ...v, powered, speedKt: state.speed * KT, alpha: jet.alpha ?? 0, beta: jet.beta ?? 0, gear: jet.gear ?? 1, ab: Math.max(...(ab.length ? ab : [0])), throttle });
+        this.hud.update(this._time, { ...v, powered, speedKt: state.speed * KT, alpha: jet.alpha ?? 0, beta: jet.beta ?? 0, gear: jet.gear ?? 1, ab: Math.max(...(ab.length ? ab : [0])), throttle,
+            weapons: jet.weaponSymbols ?? null, eye: jet.eye ?? null, attitude: jet.attitude ?? null });
     }
 
     // Alarme principale : un clic l'acquitte (jusqu'à la prochaine panne)
@@ -607,6 +609,7 @@ const HUD_SIZE = [0.17, 0.27];          // m (largeur entre les montants, hauteu
 const HUD_DISTANCE = 0.69;              // m de l'œil
 const HUD_CENTER_ABOVE_EYE = -0.014;    // m : centre du verre sous l'axe de l'œil
 const HUD_PX = 512;
+const _hudDir = new Vector3(), _hudInverse = new Quaternion();
 class F15Hud {
     constructor() {
         const canvas = document.createElement('canvas');
@@ -631,7 +634,8 @@ class F15Hud {
 
     update(time, s) {
         if (!this.mesh.visible || time < this._next) return;
-        this._next = time + 1 / 30;
+        // (armes : réticule et cadres suivent les cibles, à chaque image ; sinon 30 fois par seconde)
+        this._next = time + (s.weapons ? 0 : 1 / 30);
         const ctx = this.ctx, W = ctx.canvas.width, H = ctx.canvas.height;
         ctx.clearRect(0, 0, W, H);
         if (!s.powered) {
@@ -742,6 +746,7 @@ class F15Hud {
         ctx.fillText(`α ${s.alpha.toFixed(1)}`, L + 2, cy + 94);
         ctx.textAlign = 'center';
         ctx.fillText(`${Math.round(s.throttle * 100)} %`, cx, B - 44);   // (au-dessus de l'auvent, qui cache le bas du verre)
+        if (s.weapons && s.eye && s.attitude) this._weapons(ctx, s, cx, cy, R, time);
         // Alarmes (voir F15Warnings.js) : anticollision avec le sol = grand X en travers du HUD ; sinon l'alarme la plus
         // urgente, clignotante, sous le repère de l'avion
         const al = s.alarms;
@@ -765,6 +770,188 @@ class F15Hud {
         }
         ctx.restore();
         this.texture.needsUpdate = true;
+    }
+
+    // Point du monde -> pixels du verre (HUD collimaté : direction vue de l'œil, dans le repère de l'avion, rapportée à
+    // l'axe du nez, centre cy). null derrière l'avion
+    _toHud(world, s, cx, cy, out = {}) {
+        _hudDir.subVectors(world, s.eye).applyQuaternion(_hudInverse.copy(s.attitude).invert());
+        if (_hudDir.z > -1) return null;
+        const k = HUD_DISTANCE / HUD_SIZE[1] * HUD_PX / -_hudDir.z;
+        out.x = cx + _hudDir.x * k;
+        out.y = cy - _hudDir.y * k;
+        return out;
+    }
+
+    // Armes sur le verre (02/12/2026 ; avant, calque d'écran par-dessus le HUD, d'autres couleurs et d'autres traits) :
+    // même vert, mêmes traits, mêmes polices que le reste de la symbologie, découpés au cadre du verre. Canon : réticule
+    // (cercle de 12 mrad, point, arc de distance jusqu'à la portée), cadres des cibles, point d'anticipation ; AIM-9 :
+    // losange qui se resserre au verrouillage, double cadre et « LOCK », « SHOOT », triangle sur la cible (sur le bord
+    // d'un cercle autour de l'axe du nez si elle est ailleurs) ; AGM-65 : losange sur le point visé au sol, anneau de
+    // rechargement ; missiles en vol : point d'impact. État de l'arme choisie en bas à droite (GUN, AIM-9, AGM-65)
+    _weapons(ctx, s, cx, cy, R, time) {
+        const w = s.weapons, blink = Math.floor(time * 4) % 2 === 0;
+        const K = HUD_DISTANCE / HUD_SIZE[1] * HUD_PX;
+        const half = (distance) => MathUtils.clamp(Math.atan(14 / distance) * K, 6, 34);
+        const label = (text, x, y) => { ctx.font = 'bold 11px monospace'; ctx.textAlign = 'center'; ctx.fillText(text, x, y); };
+        const km = (m) => (m < 1000 ? String(Math.round(m / 10) * 10) : (m / 1000).toFixed(1));
+        ctx.save();
+        ctx.lineWidth = 2;
+        const p = {}, q = {};
+        let pipper = null;
+        // Cadres des cibles (toutes armes ; traits fins en air-sol)
+        for (const t of w.targets) {
+            if (!this._toHud(t.position, s, cx, cy, p)) continue;
+            const h = half(t.distance), isLock = w.selected === 'aa' && t.id === w.lockId;
+            ctx.lineWidth = w.selected === 'missile' ? 1.2 : 2;
+            if (isLock && w.locked) {
+                ctx.lineWidth = 3;
+                ctx.strokeRect(p.x - h - 5, p.y - h - 5, 2 * h + 10, 2 * h + 10);
+                ctx.lineWidth = 1.5;
+                ctx.strokeRect(p.x - h, p.y - h, 2 * h, 2 * h);
+                ctx.font = 'bold 14px monospace';
+                ctx.textAlign = 'center';
+                ctx.fillText('LOCK', p.x, p.y + h + 30);
+            } else if (isLock) {
+                const r = h + 5 + 30 * (1 - w.lockProgress);
+                ctx.beginPath();
+                ctx.moveTo(p.x, p.y - r); ctx.lineTo(p.x + r, p.y); ctx.lineTo(p.x, p.y + r); ctx.lineTo(p.x - r, p.y);
+                ctx.closePath();
+                ctx.stroke();
+            } else ctx.strokeRect(p.x - h, p.y - h, 2 * h, 2 * h);
+            label(`${t.name} ${km(t.distance)}`, p.x, p.y + h + (isLock && w.locked ? 16 : 11));
+        }
+        ctx.lineWidth = 2;
+        if (w.selected === 'gun' && w.pipper && this._toHud(w.pipper, s, cx, cy, p)) {
+            pipper = p;
+            // Point d'anticipation (losange) relié à la cible ; « TIR » quand le réticule est dessus
+            let onTarget = false;
+            const near = w.targets.find((t) => t.id === w.nearestId);
+            if (w.lead && near && this._toHud(w.lead, s, cx, cy, q)) {
+                ctx.beginPath();
+                ctx.moveTo(q.x, q.y - 5); ctx.lineTo(q.x + 5, q.y); ctx.lineTo(q.x, q.y + 5); ctx.lineTo(q.x - 5, q.y);
+                ctx.closePath();
+                ctx.fill();
+                const c = this._toHud(near.position, s, cx, cy, {});
+                if (c) {
+                    ctx.setLineDash([3, 4]);
+                    ctx.beginPath();
+                    ctx.moveTo(c.x, c.y); ctx.lineTo(q.x, q.y);
+                    ctx.stroke();
+                    ctx.setLineDash([]);
+                }
+                onTarget = Math.hypot(p.x - q.x, p.y - q.y) < Math.max(6, half(near.distance) * 0.5);
+            }
+            const r = Math.atan(0.012) * K;
+            ctx.lineWidth = onTarget ? 3 : 2;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, 2.2, 0, Math.PI * 2);
+            ctx.fill();
+            if (w.range !== null) {
+                ctx.lineWidth = 4;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, r + 4, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, w.range / w.gunRange));
+                ctx.stroke();
+            }
+            ctx.lineWidth = 2;
+            ctx.font = 'bold 14px monospace';
+            ctx.textAlign = 'center';
+            if (w.overheated) {
+                if (blink) ctx.fillText('SURCH', p.x, p.y - r - 10);
+            } else if (onTarget) ctx.fillText('TIR', p.x, p.y - r - 10);
+        }
+        if (w.selected === 'aa') {
+            // Triangle sur la cible : au-dessus d'elle, pointe vers le bas ; hors du cercle de 110 px autour de l'axe du
+            // nez (ou derrière), sur le bord de ce cercle, pointé vers elle. Plein si elle est verrouillée
+            if (w.guide) {
+                const Rz = 110;
+                let x, y, angle;
+                const seen = this._toHud(w.guide.position, s, cx, cy, p);
+                if (seen && Math.hypot(p.x - cx, p.y - cy) <= Rz) {
+                    x = p.x;
+                    y = p.y - 18;
+                    angle = Math.PI / 2;
+                } else {
+                    _hudDir.subVectors(w.guide.position, s.eye).applyQuaternion(_hudInverse.copy(s.attitude).invert());
+                    let dx = seen ? p.x - cx : _hudDir.x, dy = seen ? p.y - cy : -_hudDir.y;
+                    if (Math.hypot(dx, dy) < 1e-3) dy = 1;
+                    const l = Math.hypot(dx, dy);
+                    x = cx + dx / l * Rz;
+                    y = cy + dy / l * Rz;
+                    angle = Math.atan2(dy, dx);
+                }
+                ctx.save();
+                ctx.translate(x, y);
+                ctx.rotate(angle);
+                ctx.beginPath();
+                ctx.moveTo(9, 0); ctx.lineTo(-6, -7); ctx.lineTo(-6, 7);
+                ctx.closePath();
+                if (w.guide.locked) ctx.fill();
+                else ctx.stroke();
+                ctx.restore();
+            }
+            if (w.locked && blink) {
+                ctx.font = 'bold 20px monospace';
+                ctx.textAlign = 'center';
+                ctx.fillText('SHOOT', cx, cy + 126);
+            }
+        }
+        if (w.selected === 'missile' && w.ground && this._toHud(w.ground.position, s, cx, cy, p)) {
+            // Point visé au sol : losange (qui tourne quand le tir est possible), anneau de rechargement, distance
+            const ready = w.reload <= 0, ok = w.ground.inRange && ready;
+            ctx.save();
+            ctx.translate(p.x, p.y);
+            ctx.rotate(ok ? time * 1.7 : Math.PI / 4);
+            ctx.lineWidth = ok ? 2.5 : 1.5;
+            ctx.strokeRect(-13, -13, 26, 26);
+            ctx.restore();
+            if (!ready) {
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, 24, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - w.reload));
+                ctx.stroke();
+                ctx.lineWidth = 2;
+            }
+            const why = !w.ground.inRange ? (w.ground.range > w.maxRange ? 'LOIN' : 'PRES') : ready ? 'FEU' : 'RECH';
+            label(`${why} ${km(w.ground.range)}`, p.x, p.y + 34);
+        }
+        // Nos missiles en vol : point d'impact, secondes
+        for (const m of w.impacts) {
+            if (!this._toHud(m.position, s, cx, cy, p)) continue;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, 9, 0, Math.PI * 2);
+            ctx.stroke();
+            label(`${m.seconds} s`, p.x, p.y - 16);
+        }
+        // Nos obus touchent : croix autour du réticule
+        if (w.hit > 0) {
+            const c = pipper ?? { x: cx, y: cy };
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            for (const [dx, dy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+                ctx.moveTo(c.x + dx * 8, c.y + dy * 8);
+                ctx.lineTo(c.x + dx * 16, c.y + dy * 16);
+            }
+            ctx.stroke();
+        }
+        // État de l'arme choisie (bas à droite, sous AB et GEAR) : nom, état, jauge (chauffe, verrouillage, rechargement)
+        const name = w.selected === 'gun' ? 'GUN' : w.selected === 'aa' ? 'AIM-9' : 'AGM-65';
+        const state = w.selected === 'gun' ? (w.overheated ? (blink ? 'SURCH' : '') : w.heat > 0.7 ? 'CHAUD' : 'PRET')
+            : w.selected === 'aa' ? (w.aaReload > 0 ? 'RECH' : w.locked ? 'LOCK' : w.lockId ? 'VERROU' : 'CHERCHE')
+                : w.reload > 0 ? 'RECH' : 'PRET';
+        const gauge = w.selected === 'gun' ? w.heat : w.selected === 'aa' ? (w.aaReload > 0 ? 1 - w.aaReload : w.locked ? 1 : w.lockProgress) : 1 - w.reload;
+        ctx.lineWidth = 1.5;
+        ctx.font = 'bold 13px monospace';
+        ctx.textAlign = 'right';
+        ctx.fillText(name, R - 2, cy + 104);
+        ctx.font = 'bold 12px monospace';
+        ctx.fillText(state, R - 2, cy + 120);
+        ctx.strokeRect(R - 52, cy + 128, 50, 6);
+        ctx.fillRect(R - 52, cy + 128, 50 * MathUtils.clamp(gauge, 0, 1), 6);
+        ctx.restore();
     }
 }
 

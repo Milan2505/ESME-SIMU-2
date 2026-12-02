@@ -6,6 +6,9 @@ import { GUN, MISSILE, MISSILE_RELOAD, AAM } from './Weapons.js';
 //   les avions des autres joueurs (nom, distance) et point d'anticipation (où sera la cible quand les obus y
 //   arriveront : réticule dessus = coups au but) ;
 // - mode air-sol : losange sur la croix rouge, distance, temps avant l'impact du missile ;
+// - en cabine du F-15 (02/12/2026) : rien de cela sur ce calque ; les symboles des armes (réticule, cadres, verrouillage,
+//   triangle de la cible, viseur au sol, impacts) et l'état de l'arme choisie sont dessinés par le HUD lui-même, sur son
+//   verre, dans son style (F15Cockpit.js, F15Hud) : hudSymbols, préparé ici en coordonnées du monde ;
 // - munitions, état des dégâts (structure, réacteurs, ailes, empennage), écran qui rougit quand on est touché,
 //   croix blanche quand nos obus touchent, messages (cible hors de portée, abattu…).
 
@@ -56,6 +59,53 @@ class WeaponHud {
         // Zones dessinées à la dernière image (px CSS de la vue, null si absentes) : les autres panneaux s'en écartent
         this.areas = { cards: null, damage: null };
         this.damageSize = { w: 0, h: 0 };   // taille du panneau des dégâts (même caché : pour lui trouver une place)
+        // Symboles des armes pour le HUD du F-15 en cabine (null : vue extérieure, pas d'armes) ; voir _hudSymbols
+        this.hudSymbols = null;
+    }
+
+    // Symboles des armes pour le HUD du F-15 (vue cabine) : points du monde et états, dessinés par F15Hud sur le verre.
+    // Mêmes règles que le calque de la vue extérieure (cibles encadrées jusqu'à 6 km et non cachées par le relief, réticule
+    // réglé à la distance de la plus proche, point d'anticipation, verrouillage, triangle de la cible vue par le radar)
+    _hudSymbols(s) {
+        const { weapons } = s, own = s.aircraft.position;
+        const targets = [];
+        let nearest = null;
+        for (const t of s.targets) {
+            const distance = t.group.position.distanceTo(own);
+            if (distance > TARGET_RANGE || weapons.masked(t, own)) continue;
+            const item = { id: t.id, name: t.name, position: t.group.position.clone(), distance };
+            targets.push(item);
+            if (distance < GUN_RANGE && (!nearest || distance < nearest.distance)) nearest = item;
+        }
+        const out = {
+            selected: weapons.selected, targets, nearestId: nearest?.id ?? null,
+            heat: weapons.heat, overheated: weapons.overheated,
+            locked: weapons.locked, lockId: weapons.lockId, lockProgress: weapons.lockProgress,
+            aaReload: weapons.aaReload > 0 ? weapons.aaReload / AAM.reload : 0,
+            reload: weapons.reload > 0 ? weapons.reload / MISSILE_RELOAD : 0,
+            pipper: null, range: nearest?.distance ?? null, lead: null, guide: null, ground: null, impacts: [],
+            hit: weapons.hitMarker, gunRange: GUN_RANGE, maxRange: MISSILE.maxRange,
+        };
+        if (weapons.selected === 'gun') {
+            const range = nearest ? nearest.distance : DEFAULT_RANGE;
+            out.pipper = weapons.bulletPoint(s.aircraft, s.velocity, range, new Vector3());
+            if (nearest) {
+                const t = s.targets.find((x) => x.id === nearest.id);
+                out.lead = t.group.position.clone().addScaledVector(t.velocity, range / GUN.velocity);
+            }
+        } else if (weapons.selected === 'aa') {
+            const seen = s.targets.map((t) => ({ t, d: t.group.position.distanceTo(own) }))
+                .filter((x) => radarSees(x.t, x.d) && !weapons.masked(x.t, own));
+            const guide = seen.find((x) => x.t.id === weapons.lockId) ?? seen.sort((a, b) => a.d - b.d)[0];
+            if (guide) out.guide = { position: guide.t.group.position.clone(), distance: guide.d, locked: weapons.locked && guide.t.id === weapons.lockId };
+        } else if (weapons.target) {
+            const range = weapons.target.distanceTo(own);
+            out.ground = { position: weapons.target.clone(), range, inRange: range >= MISSILE.minRange && range <= MISSILE.maxRange };
+        }
+        for (const m of weapons.inFlight) {
+            if (m.own && !m.exploded && m.target) out.impacts.push({ position: m.target.clone(), seconds: Math.ceil(m.timeToImpact) });
+        }
+        return out;
     }
 
     message(text, red = false) {
@@ -94,6 +144,7 @@ class WeaponHud {
         const show = visible && s && (s.jet || s.damage.damaged || s.shield > 0 || this._messageTime > 0 || this.flash > 0);
         this.areas.cards = this.areas.damage = null;
         if (!show) {
+            this.hudSymbols = null;
             if (this._shown) {
                 this._shown = false;
                 this.canvas.hidden = true;
@@ -122,12 +173,18 @@ class WeaponHud {
         }
 
         const { camera, weapons } = s;
+        // (cabine du F-15 : symboles des armes sur le verre du HUD, pas sur ce calque)
+        const inHud = Boolean(s.cabin && s.jet && s.armed);
+        this.hudSymbols = inHud ? this._hudSymbols(s) : null;
         ctx.lineWidth = 2;
         ctx.font = 'bold 13px DejaVu Sans Mono, monospace';
         ctx.textBaseline = 'middle';
         let pipper = null;
 
-        if (s.jet && s.armed) {
+        if (s.jet && s.armed && inHud) {
+            // (seule l'aide des commandes reste sur ce calque, en haut)
+            this._cards(ctx, W, weapons, s.touch, false);
+        } else if (s.jet && s.armed) {
             // En cabine, les symboles de tir se superposent au HUD du F-15 : même opacité que sa symbologie (projetée sur
             // le verre, plus pâle) ; avant, le réticule ressortait bien plus fort que le reste du HUD
             ctx.globalAlpha = s.cabin ? HUD_CABIN_ALPHA : 1;
@@ -326,7 +383,7 @@ class WeaponHud {
         }
 
         // Nos obus touchent : croix blanche
-        if (weapons.hitMarker > 0) {
+        if (weapons.hitMarker > 0 && !inHud) {
             const c = pipper ?? { x: W / 2, y: H / 2 };
             ctx.strokeStyle = `rgba(255,255,255,${Math.min(1, weapons.hitMarker * 4)})`;
             ctx.lineWidth = 3;
@@ -431,12 +488,13 @@ class WeaponHud {
     }
 
     // Deux cartes : CANON / MISSILE ; l'arme choisie est éclairée (et grossit un instant au changement)
-    _cards(ctx, W, weapons, touch) {
-        const gap = 12, ch = 62, top = 18 + this.layout.top;
+    // cards : faux en cabine du F-15 (état des armes sur le HUD) : seule l'aide des commandes, en haut
+    _cards(ctx, W, weapons, touch, cards = true) {
+        const gap = 12, ch = cards ? 62 : -10, top = 18 + this.layout.top;
         const cw = Math.min(180, (W - 24 - 2 * gap) / 3);
         const x0 = W / 2 - (3 * cw + 2 * gap) / 2;
         const blink = Math.floor(performance.now() / 250) % 2 === 0;
-        const cards = [
+        const cardList = [
             { key: 'gun', title: 'CANON M61', color: [90, 255, 130],
                 value: weapons.heat, bar: weapons.overheated ? (blink ? 'SURCHAUFFE' : '') : weapons.heat > 0.7 ? 'CHAUD' : 'CHAUFFE',
                 barColor: weapons.overheated || weapons.heat > 0.7 ? '#ff4a3a' : weapons.heat > 0.4 ? '#ffb000' : '#4cd964' },
@@ -448,7 +506,8 @@ class WeaponHud {
                 value: weapons.reload > 0 ? 1 - weapons.reload / MISSILE_RELOAD : 1, bar: weapons.reload > 0 ? 'RECHARGE' : 'PRÊT',
                 barColor: weapons.reload > 0 ? '#ffb000' : '#4cd964' },
         ];
-        cards.forEach((card, i) => {
+        if (!cards) cardList.length = 0;
+        cardList.forEach((card, i) => {
             const active = weapons.selected === card.key;
             const grow = active ? 1 + 0.12 * Math.min(1, weapons.switchFlash / 0.5) : 1;
             const w = cw * grow, h = ch * grow;
@@ -507,8 +566,8 @@ class WeaponHud {
         ctx.fillText(hint, W / 2, top + ch + 18);
         ctx.font = 'bold 13px DejaVu Sans Mono, monospace';
         // (jusqu'au texte des leurres en recharge, dessous)
-        const left = Math.min(x0, W / 2 - tw / 2), right = Math.max(x0 + 3 * cw + 2 * gap, W / 2 + tw / 2);
-        this.areas.cards = { x: left, y: top, w: right - left, h: 110 };
+        const left = cards ? Math.min(x0, W / 2 - tw / 2) : W / 2 - tw / 2, right = cards ? Math.max(x0 + 3 * cw + 2 * gap, W / 2 + tw / 2) : W / 2 + tw / 2;
+        this.areas.cards = { x: left, y: top, w: right - left, h: cards ? 110 : 38 };
     }
 
     _box(ctx, cx, cy, lines, color) {
