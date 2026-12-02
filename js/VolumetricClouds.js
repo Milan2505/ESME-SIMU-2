@@ -271,13 +271,24 @@ const MARCH_SHADER = {
                     vec3 ray = uAtmoRayleigh * hit * exp(-meanH / 8000.0);
                     vec3 Tap = exp(-(ray + vec3(haze)));
                     vec3 flatDir = normalize(vec3(dir.x, max(dir.y * 0.5, 0.0105), dir.z));
-                    vec3 sky = texture2D(uAtmoSky, skyUVc(flatDir, uAtmoSun)).rgb * uAtmoHaze.w;
+                    // (table du ciel lue par atmoSkyTexel : décodée quand elle est en 8 bits ; avant le 02/12/2026, lue
+                    // telle quelle, trop claire et bleutée)
+                    vec3 sky = atmoSkyTexel(skyUVc(flatDir, uAtmoSun)) * uAtmoHaze.w;
                     vec3 fogC = mix(sky, fogColor, uAtmoHaze.z);
                     light = light * Tap + (1.0 - T) * (1.0 - Tap) * fogC;
-                    // (au bout de la portée : couleur de la brume, opacité gardée ; ils ne s'effacent plus en laissant le
-                    // ciel clair derrière eux)
+                    // (au bout de la portée : couleur du fond derrière eux, opacité gardée ; ils ne s'effacent plus en
+                    // laissant le ciel clair derrière eux)
+                    // Fond derrière un nuage lointain : ciel à l'horizon ; vu d'en haut sous l'horizon, sol lointain vu à travers
+                    // l'air (table du ciel dans la vraie direction), comme le bord du relief et le dôme du ciel
+                    // (AtmosphereRenderer, atmoGroundPart). Avant le 02/12/2026, couleur du ciel à l'horizon partout : vus
+                    // d'en haut, les nuages de 14 à 18 km devenaient des taches bleu clair semi-transparentes sur le fond
+                    // gris, en bande horizontale, qui clignotaient en les dépassant à grande vitesse (F-15)
+                    vec3 below = mix(atmoSkyTexel(skyUVc(dir, uAtmoSun)) * uAtmoHaze.w, fogColor, uAtmoHaze.z);
+                    float dip = -sqrt(2.0 * max(uCamera.y, 0.0) / 6.36e6);
+                    float groundPart = smoothstep(dip - 0.005, dip - 0.06, dir.y) * smoothstep(300.0, 1500.0, uCamera.y);
+                    vec3 backC = mix(fogC, below, groundPart);
                     float edge = smoothstep(${(MAX_DISTANCE * 0.8).toFixed(1)}, ${MAX_DISTANCE.toFixed(1)}, hit);
-                    light = mix(light, (1.0 - T) * fogC, edge);
+                    light = mix(light, (1.0 - T) * backC, edge);
                 }
             }
             if (badFloat(light.r) || badFloat(light.g) || badFloat(light.b) || badFloat(T)) { light = vec3(0.0); T = 1.0; }
