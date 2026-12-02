@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Matrix4, OrthographicCamera, PerspectiveCamera, Vector3 } from 'three';
-import { halton, jitterOffset, jitterProjection, isCameraCut, reprojectionMatrices, JITTER_COUNT, CUT_DISTANCE } from '../js/TemporalAA.js';
+import { halton, jitterOffset, jitterProjection, isCameraCut, reprojectionMatrices, JITTER_COUNT, JITTER_SCALE, SHARPEN, CUT_DISTANCE } from '../js/TemporalAA.js';
 import { PRESETS, OPTIONS } from '../js/Settings.js';
 
 test('suite de Halton : premières valeurs en base 2 et 3', () => {
@@ -11,14 +11,18 @@ test('suite de Halton : premières valeurs en base 2 et 3', () => {
     assert.deepEqual([1, 2, 3].map((i) => halton(i, 3)).map((v) => +v.toFixed(6)), [0.333333, 0.666667, 0.111111]);
 });
 
-test('décalages : dans le pixel, tous différents, moyenne presque nulle, cycle de 8 images', () => {
+test('décalages : un demi-pixel en tout (MSAA déjà là), tous différents, moyenne presque nulle, cycle de 8 images', () => {
     const points = [];
     for (let f = 0; f < JITTER_COUNT; f++) points.push({ ...jitterOffset(f) });
     const keys = new Set(points.map((p) => `${p.x},${p.y}`));
     assert.equal(keys.size, JITTER_COUNT);
-    for (const p of points) assert.ok(Math.abs(p.x) <= 0.5 && Math.abs(p.y) <= 0.5);
+    // (un pixel entier : paysage flou, 02/12/2026)
+    assert.equal(JITTER_SCALE, 0.5);
+    assert.ok(SHARPEN > 0 && SHARPEN <= 0.6, 'renforcement de la netteté modéré');
+    for (const p of points) assert.ok(Math.abs(p.x) <= 0.25 && Math.abs(p.y) <= 0.25);
+    assert.ok(Math.max(...points.map((p) => Math.abs(p.x))) > 0.15, 'décalage encore présent');
     const mx = points.reduce((a, p) => a + p.x, 0) / JITTER_COUNT, my = points.reduce((a, p) => a + p.y, 0) / JITTER_COUNT;
-    assert.ok(Math.abs(mx) < 0.07 && Math.abs(my) < 0.07, `moyenne ${mx}, ${my}`);
+    assert.ok(Math.abs(mx) < 0.035 && Math.abs(my) < 0.035, `moyenne ${mx}, ${my}`);
     assert.deepEqual(jitterOffset(JITTER_COUNT), jitterOffset(0));
 });
 

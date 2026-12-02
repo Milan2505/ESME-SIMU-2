@@ -9,6 +9,8 @@
 //    Deux candidats : décor immobile (monde), ou point qui suit l'avion piloté (cabine, avion vu de l'extérieur : ils
 //    bougent avec la caméra). On garde celui dont l'historique ressemble le plus à l'image courante (sans vecteurs de
 //    vitesse par objet : three.js n'en donne pas).
+//  - Décalage d'un demi-pixel en tout (JITTER_SCALE : le MSAA lisse déjà les bords) et image courante renforcée
+//    (SHARPEN) : sans eux, image nettement floue, surtout en vol.
 //  - Historique lu en Catmull-Rom (5 lectures bilinéaires : pas de flou qui s'accumule), ramené dans la boîte
 //    moyenne ± 1,25 écart type du voisinage 3 × 3 de l'image courante, en YCoCg (pas de traînées ni de fantômes quand
 //    ce qui est vu change), mélangé à 1/10 (plus vite quand l'image bouge vite), dans un espace compressé
@@ -48,13 +50,24 @@ export function halton(index, base) {
 }
 
 export const JITTER_COUNT = 8;
-// Décalage de l'image n (en pixels, de -0,5 à 0,5) : Halton 2-3, 8 positions, de moyenne nulle
+// Étendue du décalage (02/12/2026) : un demi-pixel en tout (±0,25 px) au lieu d'un pixel entier. Les bords des objets
+// sont déjà lissés par le MSAA (2x à 4x dans tous les préréglages qui ont le TAA) ; un décalage d'un pixel entier
+// revenait à moyenner chaque image sur un carré d'un pixel : paysage nettement flou (netteté mesurée par
+// tools/scintillement.mjs, Provence au-dessus des nuages, Ultra : -25 % à l'arrêt, -38 % en vol par rapport à l'image
+// sans TAA)
+export const JITTER_SCALE = 0.5;
+// Décalage de l'image n (en pixels, de -JITTER_SCALE/2 à JITTER_SCALE/2) : Halton 2-3, 8 positions, de moyenne nulle
 export function jitterOffset(frame, out = { x: 0, y: 0 }) {
     const i = (frame % JITTER_COUNT) + 1;
-    out.x = halton(i, 2) - 0.5;
-    out.y = halton(i, 3) - 0.5;
+    out.x = (halton(i, 2) - 0.5) * JITTER_SCALE;
+    out.y = (halton(i, 3) - 0.5) * JITTER_SCALE;
     return out;
 }
+
+// Renforcement de la netteté de l'image courante avant le mélange (luminance : + SHARPEN × écart à la moyenne 3 × 3) :
+// compense l'adoucissement de l'historique relu et ramené à sa place à chaque image (02/12/2026 ; avec le demi-décalage :
+// netteté à l'arrêt +41 %, en vol +63 %, au niveau de l'image sans TAA ; scintillement inchangé, caméra fixe)
+export const SHARPEN = 0.5;
 
 // Décale une matrice de projection (perspective ou orthographique) de (dx, dy) pixels sur une image de width × height :
 // translation dans l'espace de l'écran, ajoutée après la projection (perspective : colonne de z, multipliée par -z ;
@@ -167,6 +180,9 @@ const TAA_SHADER = {
             m1 /= 9.0;
             vec3 sigma = sqrt(max(m2 / 9.0 - m1 * m1, 0.0));
             vec3 lo = m1 - 1.25 * sigma, hi = m1 + 1.25 * sigma;
+            // (netteté : luminance de l'image courante écartée de la moyenne du voisinage, voir SHARPEN ; seulement avec un
+            // historique, sinon l'image d'après un saut de caméra serait trop dure)
+            if (uBlend < 1.0) current.x = max(current.x + ${SHARPEN.toFixed(2)} * (current.x - m1.x), 0.0);
             vec3 result = current;
             if (uBlend < 1.0) {
                 float z = texture2D(tDepth, vUv).r;
