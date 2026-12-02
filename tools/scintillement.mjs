@@ -27,6 +27,14 @@ VIEWS['provence-dans'] ??= { map: 'provence', cabin: false, place: { cloud: 'dan
 const view = VIEWS[viewName];
 const cover = Number(option('couverture') ?? view.cover ?? 60), count = Number(option('images') ?? 60);
 Object.assign(CONTEXT, { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
+// --iphone : Chromium (vraie carte graphique) qui se présente comme un iPhone 13 à l'horizontale (user agent d'iOS, écran
+// tactile, 844 × 390 en densité 3) : Device.js le reconnaît, le jeu prend les réglages d'iPhone (memoryLimited : pas de
+// lissage temporel, MSAA 2x, ombres 1024…). Pas le GPU d'un iPhone : ses réglages, sur la carte graphique du PC
+const IPHONE = args.includes('--iphone');
+if (IPHONE) {
+    const { IPHONE_UA } = await import('../tests/e2e/webkit-iphone.js');
+    Object.assign(CONTEXT, { viewport: { width: 844, height: 390 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true, userAgent: IPHONE_UA });
+}
 
 const VARIANTS = {
     tout: '',
@@ -83,6 +91,7 @@ const browser = await open();
 try {
     for (const name of list) {
         const page = await gamePage(browser.context);
+        if (IPHONE) await page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { get: () => 5 }));
         // (erreurs de la page et de compilation des shaders : affichées à la fin)
         const errors = [];
         page.on('pageerror', (e) => errors.push(e.message));
@@ -168,7 +177,9 @@ try {
                 }
             });
         });
-        await startFlight(page, server, view.map, preset, FLY ? { resolution: 'auto' } : {}, false, cover, AIRCRAFT);
+        // (--resolution=r : rapport de pixels imposé, ex. 1 : le plus bas de la résolution automatique)
+        const RES = option('resolution');
+        await startFlight(page, server, view.map, preset, RES ? { resolution: RES === 'auto' ? 'auto' : Number(RES) } : FLY ? { resolution: 'auto' } : {}, false, cover, AIRCRAFT);
         await shoot(page, viewName, view, resolve(OUT, `${viewName}-${name}-vue.jpg`));
         await page.evaluate(({ weather, height, slab }) => {
             const d = window.esmeDebug;
@@ -234,7 +245,7 @@ try {
                 ratio: window.esmeDebug.renderer.getPixelRatio(), camDelta: window.__camDelta, ticks: window.__ticks, camCount: window.__camCount, size: [window.esmeDebug.renderer.domElement.width, window.esmeDebug.renderer.domElement.height],
             };
         });
-        const tag = `${AIRCRAFT !== 'c172' ? `${AIRCRAFT}-` : ''}${FLY ? 'vol-' : ''}${WEATHER ? `${WEATHER}-` : ''}${HEIGHT !== null ? `${HEIGHT}m-` : ''}${SLAB !== null ? `tranche${SLAB}-` : ''}`;
+        const tag = `${IPHONE ? 'iphone-' : ''}${AIRCRAFT !== 'c172' ? `${AIRCRAFT}-` : ''}${FLY ? 'vol-' : ''}${WEATHER ? `${WEATHER}-` : ''}${HEIGHT !== null ? `${HEIGHT}m-` : ''}${SLAB !== null ? `tranche${SLAB}-` : ''}`;
         const save = (file, url) => writeFileSync(resolve(OUT, file), Buffer.from(url.split(',')[1], 'base64'));
         save(`${viewName}-${tag}${name}-ecart.png`, r.map);
         r.frames.forEach((f, i) => save(`${viewName}-${tag}${name}-image${i}.png`, f));

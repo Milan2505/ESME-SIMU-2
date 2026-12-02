@@ -18,3 +18,22 @@ test('nuages lointains : fondus dans le fond réel, table du ciel décodée', ()
     assert.match(shader, /light = mix\(light, \(1\.0 - T\) \* backC, edge\)/);
     pass.dispose?.();
 });
+
+// Résolution de la marche (02/12/2026, nuages pixelisés sur iPhone en Ultra) : sans lissage temporel (iPhone, iPad) et à
+// moins de 1,5 pixel calculé par pixel CSS, pleine résolution ; sinon demi-résolution, comme avant
+test('nuages : pleine résolution sans lissage temporel à basse résolution, demi-résolution sinon', async () => {
+    const { Graphics, CLOUD_FULL_RES_RATIO } = await import('../js/Graphics.js');
+    const pass = new VolumetricCloudsPass(new PerspectiveCamera(60, 16 / 9, 0.5, 20000));
+    pass.setSize(844, 390);
+    assert.deepEqual([pass.current.width, pass.current.height], [422, 195]);
+    const decide = (taa, ratio) => Graphics.prototype._updateCloudResolution.call({ taa: { enabled: taa }, renderer: { getPixelRatio: () => ratio }, clouds3d: pass });
+    decide(false, 1);   // (iPhone : TAA coupé, résolution automatique au plus bas)
+    assert.deepEqual([pass.current.width, pass.current.height], [844, 390]);
+    assert.equal(pass.composite.material.uniforms.uTexel.value.x, 1 / 844);
+    decide(false, CLOUD_FULL_RES_RATIO);   // (écran fin : demi-résolution)
+    assert.equal(pass.current.width, 422);
+    decide(true, 1);    // (TAA : il lisse les bords, demi-résolution)
+    assert.equal(pass.current.width, 422);
+    pass.setSize(1000, 500);
+    assert.equal(pass.current.width, 500);
+});
