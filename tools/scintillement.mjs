@@ -42,6 +42,8 @@ const VARIANTS = {
     // TAA : image courante renforcée (netteté) avant le mélange
     'taa-nettete': "const m = g.taa.quad.material; m.fragmentShader = m.fragmentShader.replace('vec3 result = current;', 'current.x = max(current.x + 0.5 * (current.x - m1.x), 0.0); vec3 result = current;'); m.needsUpdate = true;",
     'taa-demi-nettete': "const t = g.taa; const ss = t.setSize.bind(t); t.setSize = (w, h) => { ss(w, h); t._size.multiplyScalar(2); }; t._size.multiplyScalar(2); const m = t.quad.material; m.fragmentShader = m.fragmentShader.replace('vec3 result = current;', 'current.x = max(current.x + 0.5 * (current.x - m1.x), 0.0); vec3 result = current;'); m.needsUpdate = true;",
+    // Passe finale sans tramage (tableau nul : a - b = 0), pour comparer dans les mêmes conditions
+    'sans-tramage': "const t = g.final.uniforms.tDither.value; const z = new t.constructor(new Uint8Array(t.image.data.length), t.image.width, t.image.height, t.format, t.type); Object.assign(z, { wrapS: t.wrapS, wrapT: t.wrapT, magFilter: t.magFilter, minFilter: t.minFilter, generateMipmaps: false, needsUpdate: true }); g.final.uniforms.tDither.value = z;",
     'sans-ao': 'g.ao.enabled = false; g.final.uniforms.uAO.value = 0; g.taa.quad.material.uniforms.uAO.value = 0;',
     'sans-ombre-nuages': 'd.terrain.cloudShadowEnabled = false; d.terrain._cloudShadow.box.value.w = 0;',
     'sans-exposition': 'g.exposure.enabled = false; g.final.uniforms.uAutoExposure.value = 0;',
@@ -50,6 +52,9 @@ const VARIANTS = {
 const chosen = args.filter((a) => !a.startsWith('--'));
 const list = chosen.length ? chosen : Object.keys(VARIANTS);
 const FLY = args.includes('--vol');
+// --ciel=y0,y1 (part de la hauteur, zone des dégradés du ciel et de la brume ; 0.03,0.4 par défaut) ; --sol=x0,y0,x1,y1
+// (part de l'image, zone de netteté ; 0,0.63,0.31,0.97 par défaut)
+const ZONES = { sky: (option('ciel') ?? '0.03,0.4').split(',').map(Number), ground: (option('sol') ?? '0,0.63,0.31,0.97').split(',').map(Number) };
 // --vertical=A : en vol, montée et descente de ±A m autour de la hauteur de départ (période 24 s)
 const VERTICAL = Number(option('vertical') ?? 5), PERIOD = Number(option('periode') ?? 24);
 // --virage=°/s (3 par défaut)
@@ -66,8 +71,53 @@ const browser = await open();
 try {
     for (const name of list) {
         const page = await gamePage(browser.context);
+        // (erreurs de la page et de compilation des shaders : affichées à la fin)
+        const errors = [];
+        page.on('pageerror', (e) => errors.push(e.message));
+        page.on('console', (m) => { if (m.type() === 'error' && /shader|program|ERROR/i.test(m.text())) errors.push(String(m.text().split('\n').filter((l) => /ERROR|error/.test(l)).slice(0, 6).join(' / ').slice(0, 800)) || m.text().slice(0, 200)); });
         await page.addInitScript(() => {
-            const probe = window.__flick = { on: false, n: 0, sum: null, prev: null, first: null, last: null, frames: [] };
+            const probe = window.__flick = { on: false, n: 0, sum: null, prev: null, first: null, last: null, frames: [], metrics: [] };
+            // Mesures d'une image (pleine résolution, canal vert, niveaux 8 bits) :
+            //  - marches : zone du ciel (sky : [y0, y1] en part de la hauteur), lignes de niveau d'un dégradé arrondi en 8 bits.
+            //    Une marche est une transition de niveau (pixel différent de celui du dessus) qui se prolonge dans la colonne
+            //    voisine ; avec un tramage, les transitions tombent au hasard. Cohérence = P(transition à côté | transition)
+            //    - P(transition) : 0 sans aucune marche, jusqu'à ~0,9 pour des bandes nettes. Et longueur des paliers de même
+            //    valeur le long d'une colonne (px, moyenne et 95e centile)
+            //  - netteté : zone du sol (ground : [x0, y0, x1, y1] en part de l'image), laplacien moyen sur l'image réduite de
+            //    moitié (2 × 2 : le grain d'un tramage n'y compte presque plus)
+            window.__imageMetrics = (ctx, { sky, ground }) => {
+                const W = ctx.canvas.width, H = ctx.canvas.height, d = ctx.getImageData(0, 0, W, H).data;
+                const G = (x, y) => d[(y * W + x) * 4 + 1];
+                const y0 = Math.round(sky[0] * H), y1 = Math.round(sky[1] * H);
+                let res = 0, n = 0, runs = 0, runCount = 0;
+                const STRIP = 256, allRuns = [];
+                // (transition de niveau entre une ligne et la précédente ; cohérence : probabilité qu'une transition se
+                // prolonge dans la colonne voisine, moins la probabilité d'une transition quelconque)
+                let both = 0, one = 0, all = 0;
+                for (let y = Math.max(1, y0); y < y1; y++) for (let x = 0; x < W - 1; x++) {
+                    const t0 = G(x, y) !== G(x, y - 1), t1 = G(x + 1, y) !== G(x + 1, y - 1);
+                    all++;
+                    if (t0) { one++; if (t1) both++; }
+                }
+                res = one ? both / one - one / all : 0;
+                n = 1;
+                for (let x0 = 0; x0 + STRIP <= W; x0 += STRIP) {
+                    for (let x = x0 + 8; x < x0 + STRIP; x += 16) {
+                        let run = 1;
+                        for (let y = y0 + 1; y < y1; y++) {
+                            if (G(x, y) === G(x, y - 1)) run++;
+                            else { runs += run; runCount++; allRuns.push(run); run = 1; }
+                        }
+                        runs += run; runCount++; allRuns.push(run);
+                    }
+                }
+                allRuns.sort((a, b) => a - b);
+                const [gx0, gy0, gx1, gy1] = [ground[0] * W, ground[1] * H, ground[2] * W, ground[3] * H].map((v) => Math.floor(v / 2));
+                const L = (x, y) => (G(2 * x, 2 * y) + G(2 * x + 1, 2 * y) + G(2 * x, 2 * y + 1) + G(2 * x + 1, 2 * y + 1)) / 4;
+                let lap = 0, ln = 0;
+                for (let y = gy0 + 1; y < gy1 - 1; y++) for (let x = gx0 + 1; x < gx1 - 1; x++) { lap += Math.abs(4 * L(x, y) - L(x - 1, y) - L(x + 1, y) - L(x, y - 1) - L(x, y + 1)); ln++; }
+                return { marches: res, paliers: runs / Math.max(1, runCount), paliers95: allRuns[Math.floor(allRuns.length * 0.95)] ?? 0, nettete: lap / Math.max(1, ln) };
+            };
             const raf = window.requestAnimationFrame.bind(window);
             const W = 640, H = 360;
             let ctx = null;
@@ -89,9 +139,13 @@ try {
                 if (!probe.first) probe.first = ctx.canvas.toDataURL('image/png');
                 probe.prev = l;
                 if (probe.frames.length < 8 && probe.n % Math.max(1, Math.floor((window.__flickCount ?? 60) / 8)) === 1) {
-                    const full = Object.assign(document.createElement('canvas'), { width: 1280, height: 720 }).getContext('2d');
-                    full.drawImage(view, 0, 0, 1280, 720);
+                    const full = Object.assign(document.createElement('canvas'), { width: 1280, height: 720 }).getContext('2d', { willReadFrequently: true });
+                    // (taille réelle du canvas, sans mise à l'échelle : un rééchantillonnage lisserait marches et tramage)
+                    full.canvas.width = view.width;
+                    full.canvas.height = view.height;
+                    full.drawImage(view, 0, 0);
                     probe.frames.push(full.canvas.toDataURL('image/png'));
+                    probe.metrics.push(window.__imageMetrics(full, window.__zones));
                 }
             });
         });
@@ -141,7 +195,7 @@ try {
         }, { vertical: VERTICAL, period: PERIOD, turn: TURN });
         await page.waitForTimeout(3000);
         await page.evaluate((n) => { window.__flickCount = n; }, count);
-        await page.evaluate(() => { Object.assign(window.__flick, { on: true, n: 0, sum: null, prev: null, frames: [] }); });
+        await page.evaluate((zones) => { window.__zones = zones; Object.assign(window.__flick, { on: true, n: 0, sum: null, prev: null, frames: [], metrics: [] }); }, ZONES);
         await page.waitForFunction((n) => window.__flick.n >= n, count, { timeout: 120_000, polling: 100 });
         const r = await page.evaluate(() => {
             const p = window.__flick, W = 640, H = 360;
@@ -157,7 +211,7 @@ try {
             c.putImageData(img, 0, 0);
             return {
                 mean: mean.reduce((a, b) => a + b, 0) / mean.length, p99: sorted[Math.floor(sorted.length * 0.99)],
-                rows, map: c.canvas.toDataURL('image/png'), frames: p.frames,
+                rows, map: c.canvas.toDataURL('image/png'), frames: p.frames, metrics: p.metrics,
                 ratio: window.esmeDebug.renderer.getPixelRatio(), camDelta: window.__camDelta, camCount: window.__camCount, size: [window.esmeDebug.renderer.domElement.width, window.esmeDebug.renderer.domElement.height],
             };
         });
@@ -165,10 +219,13 @@ try {
         const save = (file, url) => writeFileSync(resolve(OUT, file), Buffer.from(url.split(',')[1], 'base64'));
         save(`${viewName}-${tag}${name}-ecart.png`, r.map);
         r.frames.forEach((f, i) => save(`${viewName}-${tag}${name}-image${i}.png`, f));
+        const avg = (k) => r.metrics.reduce((a, m) => a + m[k], 0) / Math.max(1, r.metrics.length);
         const top = r.rows.map((v, y) => [v, y]).sort((a, b) => b[0] - a[0]).slice(0, 5).map(([v, y]) => `${y}:${v.toFixed(1)}`);
         // (profil vertical en 12 tranches : où, en hauteur d'écran, l'image bouge)
         const bands = Array.from({ length: 12 }, (_, k) => (r.rows.slice(k * 30, k * 30 + 30).reduce((a, b) => a + b, 0) / 30).toFixed(1));
         console.log(`${name.padEnd(24)} écart moyen ${r.mean.toFixed(2)}, 99e centile ${r.p99.toFixed(1)} | tranches (haut->bas) ${bands.join(' ')} | lignes ${top.join(' ')} | rendu ${r.size.join('×')} (ratio ${r.ratio.toFixed(2)})${r.camDelta !== undefined ? ` | caméra déplacée de ${r.camDelta} sur ${r.camCount} images` : ''}`);
+        console.log(`   ${name} : marches du ciel (cohérence) ${avg('marches').toFixed(3)}, paliers ${avg('paliers').toFixed(1)} px (95e centile ${avg('paliers95').toFixed(1)}), netteté du sol ${avg('nettete').toFixed(2)} (${r.metrics.length} images)`);
+        if (errors.length) console.log(`   erreurs : ${[...new Set(errors)].slice(0, 3).join(' | ')}`);
         await page.close();
     }
 } finally {

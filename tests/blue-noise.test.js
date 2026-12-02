@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ShaderChunk } from 'three';
 import { blueNoise } from '../js/BlueNoise.js';
-import { patchSoftShadow } from '../js/Graphics.js';
+import { patchSoftShadow, FinalPass, DITHER_SIZE } from '../js/Graphics.js';
 
 const N = 64;
 const noise = blueNoise(N);
@@ -44,4 +44,20 @@ test('ombres douces : filtre PCSS posé dans le shader des ombres de three.js (v
     assert.ok(chunk.includes('#elif defined( SHADOWMAP_TYPE_VSM )'), 'suite du shader gardée');
     assert.equal(patchSoftShadow(), true, 'posé une seule fois');
     assert.equal(chunk.split('blockerDepth /= blockers').length, 2);
+});
+
+// Tramage de la passe finale (02/12/2026, bandes du ciel et de la brume) : bruit bleu ajouté après le tone mapping et le
+// passage en sRGB, juste avant la sortie 8 bits ; ±1 niveau au plus
+test('tramage de la passe finale : après le sRGB, bruit bleu fixe, ±1 niveau', () => {
+    const pass = new FinalPass(null);
+    const shader = pass.material.fragmentShader;
+    const srgb = shader.indexOf('sRGBTransferOETF( gl_FragColor )'), dither = shader.indexOf('texture2D(tDither');
+    assert.ok(srgb > 0 && dither > srgb, 'tramage après le passage en sRGB');
+    assert.match(shader, /\(a - b\) \/ 255\.0/);
+    const t = pass.uniforms.tDither.value;
+    assert.equal(t.image.width, DITHER_SIZE);
+    assert.equal(t.image.data.length, DITHER_SIZE * DITHER_SIZE);
+    // (GLSL ES 1.0 : pas de texelFetch ni d'opérateur bit à bit dans cette passe)
+    assert.doesNotMatch(shader, /texelFetch|&/);
+    pass.dispose();
 });

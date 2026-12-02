@@ -3,6 +3,7 @@ import {
     NeutralToneMapping,
     BackSide,
     Color,
+    DataTexture,
     DepthTexture,
     CubeCamera,
     DirectionalLight,
@@ -10,7 +11,10 @@ import {
     MathUtils,
     Mesh,
     OrthographicCamera,
+    NearestFilter,
     PCFSoftShadowMap,
+    RepeatWrapping,
+    RedFormat,
     Scene,
     ShaderChunk,
     ShaderMaterial,
@@ -30,6 +34,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { AtmosphereRenderer, SKY_DOME_SHADER, shareAtmosphere } from './AtmosphereRenderer.js';
 import { sunTransmittance } from './SkyAtmosphere.js';
 import { SkyEnvironment, AutoExposurePass, AOPass, AO_APPLY_GLSL } from './Lighting.js';
+import { blueNoise } from './BlueNoise.js';
 import { VolumetricCloudsPass } from './VolumetricClouds.js';
 import { TemporalAAPass } from './TemporalAA.js';
 import { Pass } from 'three/addons/postprocessing/Pass.js';
@@ -160,8 +165,21 @@ class BloomPass extends UnrealBloomPass {
 }
 
 // Passe finale unique : halo + étalonnage (vignettage, saturation, voile rouge du décrochage) + tone mapping
-// et sRGB (OutputPass). Une seule passe plein écran au lieu de trois.
-class FinalPass extends OutputPass {
+// et sRGB (OutputPass), puis tramage. Une seule passe plein écran au lieu de trois.
+// Tramage (02/12/2026) : l'image sort en 8 bits par canal ; un dégradé lent (ciel, brume, dessous des nuages) n'y a que
+// quelques dizaines de niveaux, d'où des marches, des bandes horizontales sur le ciel et la brume. Bruit bleu (BlueNoise.js,
+// 64 × 64, fixe à l'écran : rien ne bouge d'une image à l'autre) ajouté après le passage en sRGB, juste avant
+// l'arrondi : densité triangulaire de ±1 niveau (différence de deux lectures du tableau), qui efface les marches sans
+// laisser de motif. Mesure : tools/scintillement.mjs (marches du ciel, netteté du sol)
+export const DITHER_SIZE = 64;
+export const DITHER_GLSL = /* glsl */`
+    {
+        // (passe en GLSL ES 1.0 : tableau répété, lu au plus proche, au centre des texels)
+        vec2 q = gl_FragCoord.xy / ${DITHER_SIZE}.0;
+        float a = texture2D(tDither, q).r, b = texture2D(tDither, q + 0.5).r;
+        gl_FragColor.rgb += (a - b) / 255.0;
+    }`;
+export class FinalPass extends OutputPass {
     constructor(bloomTexture) {
         super();
         Object.assign(this.uniforms, {
@@ -177,7 +195,14 @@ class FinalPass extends OutputPass {
             uVignette: { value: 0.35 },    // assombrissement des bords
             uSaturation: { value: 1.1 },
             uAlarm: { value: 0 },          // 0 -> 1 : intensité du voile rouge
+            tDither: { value: null },      // tramage : bruit bleu (rangs de 0 à 1)
         });
+        const dither = new DataTexture(blueNoise(DITHER_SIZE), DITHER_SIZE, DITHER_SIZE, RedFormat, UnsignedByteType);
+        dither.wrapS = dither.wrapT = RepeatWrapping;
+        dither.magFilter = dither.minFilter = NearestFilter;
+        dither.generateMipmaps = false;
+        dither.needsUpdate = true;
+        this.uniforms.tDither.value = dither;
         this.material.fragmentShader = this.material.fragmentShader
             .replace('uniform sampler2D tDiffuse;', /* glsl */`uniform sampler2D tDiffuse;
                 ${AO_APPLY_GLSL}
@@ -187,7 +212,8 @@ class FinalPass extends OutputPass {
                 uniform float uBloom;
                 uniform float uVignette;
                 uniform float uSaturation;
-                uniform float uAlarm;`)
+                uniform float uAlarm;
+                uniform sampler2D tDither;`)
             .replace('gl_FragColor = texture2D( tDiffuse, vUv );', /* glsl */`gl_FragColor = texture2D( tDiffuse, vUv );
                 gl_FragColor.rgb = ${sanitize('gl_FragColor.rgb')};
                 // Occlusion ambiante (Lighting.js, AO_APPLY_GLSL) ; avec le lissage temporel, appliquée par la passe TAA
@@ -209,7 +235,10 @@ class FinalPass extends OutputPass {
                 gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.8, 0.05, 0.05) * max(luma, 0.4), uAlarm * edge);
                 // Image toujours opaque : le canvas est créé avec un canal alpha ; une image où l'alpha de la scène valait 0
                 // laissait voir le fond de la page (écran blanc d'une image : clignotement)
-                gl_FragColor.a = 1.0;`);
+                gl_FragColor.a = 1.0;`)
+            // (tramage après le tone mapping et le passage en sRGB : à la fin du shader d'OutputPass)
+            .replace(/(#ifdef SRGB_TRANSFER[\s\S]*?#endif)(\s*\}\s*)$/, `$1\n${DITHER_GLSL}$2`);
+        if (!this.material.fragmentShader.includes('texture2D(tDither, q)')) throw new Error('FinalPass : tramage non posé');
     }
 }
 
