@@ -2,7 +2,7 @@
 // image par arme choisie (canon, AIM-9, missile air-sol), sur la vraie carte graphique (mesure-commun.mjs). Avion tenu en
 // vol rectiligne à --vitesse m/s (200 par défaut), --hauteur m au-dessus du sol (1 500), cap de la première piste,
 // légèrement cabré (--tangage °, 3) : vecteur vitesse (FPV) sous le repère de l'avion.
-//   node tools/hud-f15.mjs [--carte=campagne] [--preset=ultra] [--meteo=jour] [arme...]
+//   node tools/hud-f15.mjs [--carte=campagne] [--preset=ultra] [--meteo=jour] [--f1] [arme...]
 // Cible factice 900 m devant (encadrée, verrouillée en aa-lock), sauf --sans-cible.
 // Sortie : test-results/hud-f15/<arme>.png (gun, aa, aa-lock, missile)
 import { mkdirSync } from 'node:fs';
@@ -73,6 +73,12 @@ try {
         }
     }, { speed: SPEED, height: HEIGHT, pitch: PITCH, fake: !args.includes('--sans-cible') });
     await page.waitForTimeout(4000);
+    // --f1 : touche F1 (ligne d'aide des armes masquée ou remise, WeaponHelp.js) avant les captures
+    if (args.includes('--f1')) {
+        await page.keyboard.press('F1');
+        await page.waitForTimeout(500);
+        console.log(`F1 : aide ${await page.evaluate(() => (window.esmeDebug.weaponHud.helpVisible ? 'affichée' : 'masquée'))}`);
+    }
     for (const weapon of WEAPONS) {
         await page.evaluate((w) => { window.__lockState = w === 'aa-lock' ? 'lock' : ''; window.esmeDebug.weapons.select(w === 'aa-lock' ? 'aa' : w); }, weapon);
         await page.waitForTimeout(1500);

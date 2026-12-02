@@ -128,6 +128,8 @@ import { Weapons } from './js/Weapons.js';
 import { Damage, SmokeTrail } from './js/Damage.js';
 import { Shield } from './js/Shield.js';
 import { WeaponHud } from './js/WeaponHud.js';
+import { markOverlay, unmarkOverlay, isOverlay } from './js/Overlay.js';
+import { readHelp, helpVisible, countHelpFlight, toggleHelp, HELP_KEY } from './js/WeaponHelp.js';
 import { F15Warnings } from './js/F15Warnings.js';
 import { buildF15Stores } from './js/F15Stores.js';
 import { HeliModel } from './js/HeliModel.js';
@@ -1552,6 +1554,30 @@ function updateView() {
     viewButton.textContent = chaseView ? 'Vue cabine' : 'Vue extérieure';
     // (image entièrement nouvelle : historiques du lissage temporel et des nuages repris de zéro, sans fantômes)
     graphics.resetTemporal();
+    updateCabinOverlay();
+}
+
+// Objets transparents de l'avion piloté vus de la cabine (verrière et pare-brise du F-15, vitres et pare-brise du Cessna,
+// bulle du R44, verres des instruments, disques d'hélice et de rotor) : sans écriture de profondeur, ils manquaient dans
+// la profondeur de la scène, et face à un nuage ou dedans la passe des nuages volumiques les recouvrait comme s'ils étaient
+// au fond (verre disparu, rétroviseur fantôme ; relevé du 02/12/2026, tools/cabine-transparents.mjs). En vue cabine, ils
+// sont dessinés après les nuages, comme le HUD du F-15 (Overlay.js). En vue extérieure, rendus à la scène : dessinés après
+// les nuages, les vitres d'un avion entré dans un nuage flotteraient devant lui. Refait au changement de vue et d'appareil,
+// et toutes les 2 s en cabine (cabines et modèles chargés en arrière-plan, livrées)
+const cabinOverlay = new Set();
+let cabinOverlayAt = 0;
+function updateCabinOverlay() {
+    cabinOverlayAt = performance.now();
+    const wanted = new Set();
+    if (!chaseView) {
+        aircraft.traverse((o) => {
+            if (!o.isMesh || (isOverlay(o) && !cabinOverlay.has(o))) return;   // (HUD du F-15 : toujours après les nuages)
+            const materials = Array.isArray(o.material) ? o.material : [o.material];
+            if (materials.some((mat) => mat?.transparent && !mat.depthWrite)) wanted.add(o);
+        });
+    }
+    for (const o of cabinOverlay) if (!wanted.has(o)) { unmarkOverlay(o); cabinOverlay.delete(o); }
+    for (const o of wanted) if (!cabinOverlay.has(o)) { markOverlay(o); cabinOverlay.add(o); }
 }
 
 function toggleView() {
@@ -7044,6 +7070,22 @@ const weapons = new Weapons(scene, { terrain });
 const damage = new Damage();
 const ownSmoke = new SmokeTrail(scene);
 const weaponHud = new WeaponHud(document.getElementById('armement'), view);
+// Ligne d'aide des armes : F1 la masque ou la remet ; masquée d'elle-même après 5 vols où elle a été montrée (WeaponHelp.js)
+let weaponHelp = readHelp((() => { try { return localStorage.getItem(HELP_KEY); } catch { return null; } })());
+let weaponHelpSpawn = -1;   // (vol déjà compté : numéro de départ)
+weaponHud.helpVisible = helpVisible(weaponHelp);
+function saveWeaponHelp(state) {
+    weaponHelp = state;
+    weaponHud.helpVisible = helpVisible(state);
+    try { localStorage.setItem(HELP_KEY, JSON.stringify(state)); } catch { /* stockage indisponible */ }
+}
+addEventListener('keydown', (event) => {
+    if (event.code !== 'F1' || isTypingTarget(event.target)) return;
+    event.preventDefault();   // (sinon l'aide du navigateur)
+    if (event.repeat) return;
+    saveWeaponHelp(toggleHelp(weaponHelp));
+    weaponHud.message(weaponHud.helpVisible ? 'Aide des armes affichée (F1 : masquer)' : 'Aide des armes masquée (F1 : afficher)');
+});
 const OWN_SMOKE_SOURCE = { f15: new THREE.Vector3(0, 0.4, 8.5), c172: new THREE.Vector3(0, 0.3, -4), r44: new THREE.Vector3(0, 0.2, 0) };
 const _smokeSource = new THREE.Vector3();
 let pointerNdc = null;   // souris sur la vue (coordonnées -1 -> 1) : la croix rouge la suit
@@ -7687,6 +7729,11 @@ function updateCombat(frameDelta) {
     const jet = aircraftType === 'f15';
     updateShield(delta);
     const armed = weaponsArmed();
+    // (vol où l'aide des armes est à l'écran : compté une fois, voir WeaponHelp.js)
+    if (armed && weaponHud.helpVisible && weaponHelpSpawn !== spawnCount) {
+        weaponHelpSpawn = spawnCount;
+        saveWeaponHelp(countHelpFlight(weaponHelp));
+    }
     // Cibles : seulement les avions en vol (ceux au sol ne peuvent être ni touchés ni verrouillés : pas de spawn-kill)
     // Cibles : ennemis en vol seulement. Wardog : les équipiers n'apparaissent pas dans le viseur (ni triangle, ni cadre, ni
     // verrouillage de l'AIM-9) et nos obus ne peuvent pas les toucher (coups au but calculés sur ces cibles seulement ; chez
@@ -8378,6 +8425,7 @@ function drawFrame(time) {
     guard('explosions', () => updateRemoteCrashes( delta ));
     lap('autres joueurs');
     guard('combat', () => updateCombat( delta ));
+    if (!chaseView && performance.now() - cabinOverlayAt > 2000) updateCabinOverlay();
     lap('combat');
     guard('carte', () => updateMap( delta ));
     // Liste "En ligne" ouverte : distances et altitudes mises à jour chaque seconde

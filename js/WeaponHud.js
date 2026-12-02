@@ -61,6 +61,9 @@ class WeaponHud {
         this.damageSize = { w: 0, h: 0 };   // taille du panneau des dégâts (même caché : pour lui trouver une place)
         // Symboles des armes pour le HUD du F-15 en cabine (null : vue extérieure, pas d'armes) ; voir _hudSymbols
         this.hudSymbols = null;
+        // Ligne d'aide des commandes sous les cartes (cabine : seule) ; masquable (F1) et masquée après quelques vols
+        // (WeaponHelp.js, réglée par simulator.js)
+        this.helpVisible = true;
     }
 
     // Symboles des armes pour le HUD du F-15 (vue cabine) : points du monde et états, dessinés par F15Hud sur le verre.
@@ -555,6 +558,13 @@ class WeaponHud {
         ctx.lineWidth = 2;
         ctx.font = 'bold 12px DejaVu Sans Mono, monospace';
         ctx.textAlign = 'center';
+        if (!this.helpVisible) {
+            this.areas.cards = cards ? { x: x0, y: top, w: 3 * cw + 2 * gap, h: ch + 4 } : null;
+            ctx.globalAlpha = 1;
+            ctx.lineWidth = 2;
+            ctx.font = 'bold 13px DejaVu Sans Mono, monospace';
+            return;
+        }
         const hint = touch ? "ARME : changer d'arme · FEU : tirer (air-sol : ou toucher le sol)"
             : weapons.selected === 'gun' ? 'Clic gauche ou → : tirer (tenir) · Clic droit (ou ↓) : arme suivante · ← : leurres'
                 : weapons.selected === 'aa' ? 'Gardez l\'avion dans l\'axe du nez : verrou · Clic gauche ou → : tir · Clic droit (ou ↓) : arme suivante · ← : leurres'

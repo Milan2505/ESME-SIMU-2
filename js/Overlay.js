@@ -25,6 +25,17 @@ export function markOverlay(object) {
     return object;
 }
 
+// Objet de nouveau dessiné avec la scène, avant les nuages (marque retirée ; voir simulator.js : vitres des cabines,
+// après les nuages en vue cabine seulement)
+export function unmarkOverlay(object) {
+    roots.delete(object);
+    object.traverse((child) => { if (child.layers.mask === 1 << OVERLAY_LAYER) child.layers.set(0); });
+    return object;
+}
+
+// Objet marqué (lui-même : markOverlay)
+export const isOverlay = (object) => roots.has(object);
+
 // Objets marqués visibles dans la scène (eux et tous leurs parents) ; oubli de ceux qui n'ont plus de parent
 export function overlayRoots(scene) {
     const shown = [];

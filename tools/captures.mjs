@@ -186,7 +186,7 @@ export async function shoot(page, name, view, file) {
     await page.waitForTimeout(1500);
     await page.addStyleTag({ content: 'html,body{background:#f0f !important} body *{visibility:hidden !important} #ecran{visibility:visible !important}' }).catch(() => {});
     await page.locator('#ecran').screenshot({ path: file, type: 'jpeg', quality: 82 });
-    await page.evaluate(() => { for (const s of document.querySelectorAll('style')) if (s.textContent.startsWith('body *{visibility:hidden')) s.remove(); });
+    await page.evaluate(() => { for (const s of document.querySelectorAll('style')) if (s.textContent.startsWith('html,body{background:#f0f')) s.remove(); });
     console.log(`  ${name} -> ${file}`);
 }
 
