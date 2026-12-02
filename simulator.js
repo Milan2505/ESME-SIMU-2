@@ -1,5 +1,8 @@
 // Inventaire mémoire : importé en premier, pour voir chaque canvas et chaque son dès sa création (voir MemoryWatch.js)
 import { attachGL, contextLost as memoryContextLost, setExtra as setMemoryExtra, snapshot as memorySnapshot, details as memoryDetails } from './js/MemoryWatch.js';
+// Téléchargements : file d'attente, essais, reprise, empreintes, journal (Net.js), avant tout autre module
+import './js/NetInstall.js';
+import { installNet } from './js/Net.js';
 import * as THREE from 'three';
 import { Utils3dLoader } from './js/Utils3d.js';
 import { PlaneControls } from './js/PlaneControls.js';
@@ -63,7 +66,7 @@ import { GamepadProfiles, autoRudderEnabled, brakeCommands, deviceName, presetFo
 import { Gamepads } from './js/Gamepads.js';
 import { DevicesWindow } from './js/DevicesWindow.js';
 import { isTablet, isPhone, isStandalone, isIOS, memoryLimited, memoryLimitedPhone } from './js/Device.js';
-import { track, task, progress, decodedImage, LoadingScreen, summary as loadingSummary } from './js/Loading.js';
+import { track, task, progress, decodedImage, LoadingScreen, summary as loadingSummary, setLoadingJournal } from './js/Loading.js';
 import { Journal, describe } from './js/Journal.js';
 import { LoadMark } from './js/LoadMark.js';
 import { allowReload, resetReloads, MAX_RELOADS } from './js/ReloadGuard.js';
@@ -130,6 +133,7 @@ import { Shield } from './js/Shield.js';
 import { WeaponHud } from './js/WeaponHud.js';
 import { markOverlay, unmarkOverlay, isOverlay } from './js/Overlay.js';
 import { readHelp, helpVisible, countHelpFlight, toggleHelp, HELP_KEY } from './js/WeaponHelp.js';
+import { captureDiagnostic, diagnosticRunning } from './js/Diagnostic.js';
 import { F15Warnings } from './js/F15Warnings.js';
 import { buildF15Stores } from './js/F15Stores.js';
 import { HeliModel } from './js/HeliModel.js';
@@ -147,7 +151,8 @@ import { R44Cockpit, cloneR44, paintR44, R44_LIVERIES, R44_DEFAULT_LIVERY, isR44
 const TEST_MODE = new URLSearchParams(location.search).get('test') === '1';
 // Toujours la dernière version publiée, malgré le cache de 10 min de GitHub Pages (voir sw.js)
 // (?v= : version du jeu, lue par sw.js : copies de asset/ revérifiées une fois après chaque mise à jour)
-if ('serviceWorker' in navigator && !TEST_MODE) navigator.serviceWorker.register(`sw.js?v=${VERSION}`).catch((error) => console.warn(error));
+// (mode test : pas de service worker, sauf ?sw=1 : test du chargement robuste, cache plein)
+if ('serviceWorker' in navigator && (!TEST_MODE || new URLSearchParams(location.search).get('sw') === '1')) navigator.serviceWorker.register(`sw.js?v=${VERSION}`).catch((error) => console.warn(error));
 
 const CAM_FOV = 60, COCKPIT_FOV = 62, CAM_NEAR = 0.1, CAM_FAR = 3000;
 const COLOR_GROUND = 0x219313, COLOR_LIGHT = 0xfdfefe;
@@ -428,6 +433,11 @@ const MAP = (() => {
 // même si iOS tue l'onglet ; au démarrage suivant, une session jamais fermée est un arrêt brutal. Mode test : journal
 // en mémoire seulement (ni lu ni écrit : chaque test part propre)
 const journal = new Journal({ storage: TEST_MODE ? null : (() => { try { return localStorage; } catch { return null; } })() });
+// (échecs de téléchargement au journal : chaque essai raté et chaque échec final d'un fichier, avec adresse, code HTTP,
+// durée, essais et version du jeu ; chaque lot relancé ou en échec ; voir Net.js et Loading.js)
+const netJournal = (type, detail) => journal.event(type, JSON.stringify(detail));
+installNet({ onEvent: netJournal });
+setLoadingJournal(netJournal);
 journal.begin({ version: VERSION, carte: MAP, ua: navigator.userAgent.slice(0, 160), ecran: `${screen.width}x${screen.height}@${devicePixelRatio}`,
     appareil: isPhone() ? 'téléphone' : isTablet() ? 'tablette' : 'ordinateur', ios: isIOS(), memoireAppareil: navigator.deviceMemory ?? null });
 journal.stage('chargement');
@@ -6301,6 +6311,8 @@ window.__sim = {
     memoryDetail: (n) => memoryDetails(n),
     // Tout ce qui se charge derrière le menu est prêt (fichiers, sons, instruments)
     get loadingDone() { return loadingSummary().pending.length === 0; },
+    // Éléments encore attendus (diagnostic du chargement robuste)
+    loadingPending: () => loadingSummary().pending.map((i) => ({ name: i.name, step: i.step, state: i.state, attempts: i.attempts, idle: Math.round(performance.now() - i.since) })),
     memoryBudget: IPHONE_BUDGET,
     overBudget: () => overBudget(currentMemory()),
     contextEvents,
@@ -7085,6 +7097,23 @@ addEventListener('keydown', (event) => {
     if (event.repeat) return;
     saveWeaponHelp(toggleHelp(weaponHelp));
     weaponHud.message(weaponHud.helpVisible ? 'Aide des armes affichée (F1 : masquer)' : 'Aide des armes masquée (F1 : afficher)');
+});
+// Relevé de diagnostic (F9, Diagnostic.js) : 8 s de données du rendu, du vol, des réglages et du poste, captures
+// comprises, enregistrées dans un fichier du dossier Téléchargements (rien n'est envoyé sur le réseau)
+addEventListener('keydown', (event) => {
+    if (event.code !== 'F9' || event.repeat || isTypingTarget(event.target) || diagnosticRunning()) return;
+    event.preventDefault();
+    captureDiagnostic({
+        renderer, graphics, settings, journal,
+        state: () => ({
+            phase: gamePhase(), avion: aircraftType, vue: chaseView ? 'exterieure' : 'cabine',
+            kt: Math.round(controls.getSpeed() * 1.94384), ft: Math.round(aircraft.position.y / 0.3048), cap: Math.round(controls.getHeading()),
+        }),
+        extra: () => ({
+            carte: MAP, meteo: weatherName, reseau: window.esmeNet?.summary?.() ?? null,
+            chargementEnAttente: loadingSummary().pending.map((i) => ({ name: i.name, step: i.step, state: i.state })),
+        }),
+    }, (text) => weaponHud.message(text)).catch((error) => weaponHud.message(`Relevé impossible : ${error.message}`, true));
 });
 const OWN_SMOKE_SOURCE = { f15: new THREE.Vector3(0, 0.4, 8.5), c172: new THREE.Vector3(0, 0.3, -4), r44: new THREE.Vector3(0, 0.2, 0) };
 const _smokeSource = new THREE.Vector3();

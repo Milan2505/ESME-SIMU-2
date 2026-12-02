@@ -16,6 +16,11 @@
 // sur cette carte, et revérifiées comme le reste du site (hors de asset/)
 // Rangement dans le cache en échec (quota dépassé, stockage refusé) : la réponse du serveur est servie quand même (avant
 // le 01/12/2026, three.js ou mqtt arrivaient en erreur et le jeu ne démarrait plus tant que le quota restait plein)
+// Fichiers dont l'adresse porte l'empreinte du contenu (?h=…, js/Net.js, 02/12/2026) : contenu fixe pour cette adresse,
+// servis depuis le cache sans revérification ; une nouvelle version du fichier a une autre adresse, l'ancienne copie est
+// retirée du cache à son arrivée (pas d'accumulation). Jamais de copie d'une autre version servie à sa place : un essai
+// raté repart au réseau (Net.js réessaie)
+const HASHED_CACHE = 'esme-hashed-v1';
 const ASSET_CACHE = 'esme-assets-v1';
 const CDN_CACHE = 'esme-cdn-v1';
 const VERSION = new URL(self.location.href).searchParams.get('v') ?? '0';
@@ -33,16 +38,50 @@ self.addEventListener('fetch', (event) => {
         return;
     }
     if (url.origin !== self.location.origin) return;
+    // (bibliothèques servies par le site, dossier à version lib/<nom>@<version>/ : contenu fixe, comme celles du CDN)
+    if (/\/lib\/[^/]+@\d[^/]*\//.test(url.pathname)) {
+        event.respondWith(cdnCached(request));
+        return;
+    }
+    if (url.searchParams.has('h') && /\/(asset|data)\//.test(url.pathname) && !request.headers.has('range')) {
+        event.respondWith(hashedCached(event, request, url));
+        return;
+    }
     if (url.pathname.includes('/asset/') && !request.headers.has('range')) {
         event.respondWith(cachedThenRefreshed(event, request));
         return;
     }
+    // (lecture partielle : vidéos du menu, reprise d'un fichier par js/Net.js ; transmise telle quelle, jamais lue en entier ici)
+    if (request.headers.has('range')) return;
     // Une requête de navigation (la page elle-même) ne peut pas être recopiée avec des options : on refait la requête par son adresse
-    const fresh = request.mode === 'navigate'
+    event.respondWith(robust(() => (request.mode === 'navigate'
         ? fetch(request.url, { cache: 'no-cache', credentials: 'same-origin' })
-        : fetch(request, { cache: 'no-cache' });
-    event.respondWith(fresh.catch(() => fetch(request)));
+        : fetch(request, { cache: 'no-cache' }))));
 });
+
+// Page, modules du jeu, bibliothèques (chargement robuste, 02/12/2026) : réponse lue en entier avant d'être rendue (une
+// réponse coupée en cours de transfert est vue ici), et ROBUST_ATTEMPTS essais à délai croissant sur une coupure, une
+// erreur réseau ou une erreur 5xx / 408 / 429. Avant : un seul module du jeu coupé ou en 503 (sur ~120) et le démarrage
+// échouait (« Le simulateur n'a pas pu démarrer », relancé 3 fois puis abandonné). Les fichiers de asset/ et data/ sont
+// réessayés et repris par la page elle-même (js/Net.js)
+const ROBUST_ATTEMPTS = 3, ROBUST_DELAYS = [500, 1500];
+async function robust(fetcher) {
+    let last = null;
+    for (let attempt = 1; attempt <= ROBUST_ATTEMPTS; attempt++) {
+        try {
+            const response = await fetcher();
+            const retryable = response.status >= 500 || response.status === 408 || response.status === 429;
+            if (retryable && attempt < ROBUST_ATTEMPTS) throw new Error(`HTTP ${response.status}`);
+            if (response.type === 'opaqueredirect' || response.status === 0) return response;
+            const body = await response.arrayBuffer();
+            return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
+        } catch (error) {
+            last = error;
+            if (attempt < ROBUST_ATTEMPTS) await new Promise((resolve) => setTimeout(resolve, ROBUST_DELAYS[attempt - 1]));
+        }
+    }
+    throw last;
+}
 
 // Rangement dans le cache, sans jamais faire échouer la réponse ; asset/ : copie marquée de la version du jeu
 async function store(cache, request, response, stamp = false) {
@@ -78,7 +117,24 @@ async function cdnCached(request) {
     const cache = await caches.open(CDN_CACHE);
     const cached = await cache.match(request);
     if (cached) return cached;
-    const response = await fetch(request);
+    const response = await robust(() => fetch(request));
     if (response.ok && response.status === 200) await store(cache, request, response);
+    return response;
+}
+
+// Fichier à empreinte : depuis le cache s'il l'a, sinon téléchargé et gardé (anciennes versions du même fichier retirées)
+async function hashedCached(event, request, url) {
+    const cache = await caches.open(HASHED_CACHE);
+    const cached = await cache.match(request);
+    if (cached) return cached;
+    const response = await fetch(request);
+    if (response.ok && response.status === 200) {
+        event.waitUntil(store(cache, request, response).then(async () => {
+            for (const key of await cache.keys()) {
+                const other = new URL(key.url);
+                if (other.pathname === url.pathname && other.searchParams.get('h') !== url.searchParams.get('h')) await cache.delete(key);
+            }
+        }).catch(() => {}));
+    }
     return response;
 }

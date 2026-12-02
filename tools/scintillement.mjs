@@ -22,11 +22,15 @@ const preset = option('preset') ?? 'ultra', viewName = option('vue') ?? 'nuages-
 VIEWS['provence-dessus'] ??= { map: 'provence', cabin: false, place: { cloud: 'dessus' }, cover: 60 };
 VIEWS['provence-cote'] ??= { map: 'provence', cabin: false, place: { cloud: 'cote' }, cover: 60 };
 VIEWS['provence-dans-cabine'] ??= { map: 'provence', cabin: true, place: { cloud: 'dans' }, cover: 60 };
+VIEWS['provence-dessus-max'] ??= { map: 'provence', cabin: false, place: { cloud: 'dessus' }, cover: 100 };
 VIEWS['provence-cote-cabine'] ??= { map: 'provence', cabin: true, place: { cloud: 'cote' }, cover: 60 };
 VIEWS['provence-dans'] ??= { map: 'provence', cabin: false, place: { cloud: 'dans' }, cover: 60 };
 const view = VIEWS[viewName];
 const cover = Number(option('couverture') ?? view.cover ?? 60), count = Number(option('images') ?? 60);
-Object.assign(CONTEXT, { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
+// --dpr=1.5 : densité de l'écran (écran de portable), avec --resolution=1 : image calculée à 1 pixel par pixel CSS
+// --ecran=1707x1067 : taille de la fenêtre en pixels CSS (plein écran d'un portable 2560 × 1600 à 150 %)
+const [SCREEN_W, SCREEN_H] = (option('ecran') ?? '1280x720').split('x').map(Number);
+Object.assign(CONTEXT, { viewport: { width: SCREEN_W, height: SCREEN_H }, deviceScaleFactor: Number(option('dpr') ?? 1) });
 // --iphone : Chromium (vraie carte graphique) qui se présente comme un iPhone 13 à l'horizontale (user agent d'iOS, écran
 // tactile, 844 × 390 en densité 3) : Device.js le reconnaît, le jeu prend les réglages d'iPhone (memoryLimited : pas de
 // lissage temporel, MSAA 2x, ombres 1024…). Pas le GPU d'un iPhone : ses réglages, sur la carte graphique du PC
@@ -284,6 +288,8 @@ try {
             const dts = r.ticks.map((t) => t[1]).sort((a, b) => a - b);
             console.log(`   pas par image : ${JSON.stringify(h)} ; durée des images (ms) : médiane ${dts[dts.length >> 1]}, min ${dts[0]}, max ${dts[dts.length - 1]} ; suite : ${r.ticks.slice(0, 40).map((t) => t[0]).join('')}`);
         }
+        // (--page : capture de la page entière, à la densité de l'écran, comme une capture d'écran du joueur)
+        if (args.includes('--page')) await page.screenshot({ path: resolve(OUT, `${viewName}-${tag}${name}-page.png`) });
         if (errors.length) console.log(`   erreurs : ${[...new Set(errors)].slice(0, 3).join(' | ')}`);
         await page.close();
     }

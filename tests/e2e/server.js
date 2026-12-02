@@ -29,6 +29,54 @@ function localize(html) {
     return cdnToLocal.reduce((text, [cdn, local]) => text.split(cdn).join(local), html);
 }
 
+// Réseau simulé (chargement robuste, 02/12/2026), coupé par défaut ; variables d'environnement du serveur :
+//   ESME_NET_RATE     octets par seconde du lien, partagés par toutes les connexions (4G : ~1,1 Mo/s)
+//   ESME_NET_LATENCY  ms avant le premier octet de chaque réponse
+//   ESME_NET_DROP     probabilité qu'une réponse soit coupée en cours de transfert (connexion fermée)
+//   ESME_NET_ERROR    probabilité d'une réponse 503
+// Mise en ligne simulée : GET /__net/deploy?ms=8000 -> pendant ce temps, 30 % des fichiers de asset/ et data/ en 404 et
+// 20 % en 503 (fichiers absents ou serveur occupé pendant une publication), et l'en-tête x-esme-deploy change.
+// GET /__net/log -> requêtes servies (adresse, code, octets, coupure) ; GET /__net/reset -> relevé vidé.
+// (aléa à graine : ESME_NET_SEED, mêmes coupures d'un lancement à l'autre)
+const NET = {
+    rate: Number(process.env.ESME_NET_RATE) || 0, latency: Number(process.env.ESME_NET_LATENCY) || 0,
+    drop: Number(process.env.ESME_NET_DROP) || 0, error: Number(process.env.ESME_NET_ERROR) || 0,
+};
+let seed = Number(process.env.ESME_NET_SEED) || 1234567;
+const random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+let deployUntil = 0, deployCount = 0;
+const netLog = [];
+// Lien partagé : jeton de débit commun (seau de 64 Ko), chaque morceau attend son tour
+let linkFree = 0;
+function linkDelay(bytes) {
+    if (!NET.rate) return 0;
+    const now = Date.now();
+    linkFree = Math.max(linkFree, now) + bytes / NET.rate * 1000;
+    return Math.max(0, linkFree - now - 64 * 1024 / NET.rate * 1000);
+}
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// Envoi d'un flux à travers le lien simulé ; coupure à un octet tiré au hasard si drop
+async function sendThrough(stream, response, size, entry) {
+    const cutAt = NET.drop && random() < NET.drop ? Math.floor(random() * size * 0.9) : -1;
+    let sent = 0;
+    for await (const chunk of stream) {
+        let part = chunk;
+        if (cutAt >= 0 && sent + part.length > cutAt) part = part.subarray(0, Math.max(0, cutAt - sent));
+        const wait = linkDelay(part.length);
+        if (wait > 0) await sleep(wait);
+        if (part.length && !response.write(part)) await new Promise((resolve) => response.once('drain', resolve));
+        sent += part.length;
+        if (cutAt >= 0 && sent >= cutAt) {
+            entry.cut = sent;
+            stream.destroy();
+            response.socket?.destroy();
+            return;
+        }
+    }
+    entry.bytes = sent;
+    response.end();
+}
+
 function allowed(relative) {
     const parts = relative.split('/');
     if (parts[0] === 'node_modules') return parts.length > 2 && PACKAGES.includes(parts[1]);
@@ -38,14 +86,39 @@ function allowed(relative) {
 const server = createServer(async (request, response) => {
     try {
         const url = new URL(request.url, `http://localhost:${PORT}`);
+        if (url.pathname === '/__net/deploy') {
+            deployUntil = Date.now() + Number(url.searchParams.get('ms') ?? 8000);
+            deployCount++;
+            response.writeHead(200, { 'Content-Type': 'text/plain' });
+            return response.end('ok');
+        }
+        if (url.pathname === '/__net/log') {
+            response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+            return response.end(JSON.stringify(netLog));
+        }
+        if (url.pathname === '/__net/reset') {
+            netLog.length = 0;
+            response.writeHead(200, { 'Content-Type': 'text/plain' });
+            return response.end('ok');
+        }
+        const entry = { url: url.pathname + url.search, status: 0, bytes: 0, time: Date.now() };
+        netLog.length < 20000 && netLog.push(entry);
+        if (NET.latency) await sleep(NET.latency);
+        const data = url.pathname.startsWith('/asset/') || url.pathname.startsWith('/data/');
+        if (data && Date.now() < deployUntil) {
+            const r = random();
+            if (r < 0.3) { entry.status = 404; return deny(response, 404); }
+            if (r < 0.5) { entry.status = 503; return deny(response, 503); }
+        }
+        if (NET.error && random() < NET.error && url.pathname !== '/' && !url.pathname.endsWith('.html')) { entry.status = 503; return deny(response, 503); }
         let relative = decodeURIComponent(url.pathname).replace(/^\/+/, '');
         if (relative === '' || relative.endsWith('/')) relative += 'index.html';
         const file = normalize(join(ROOT, relative));
         if (!file.startsWith(ROOT + sep) || !allowed(relative.split(sep).join('/'))) return deny(response, 403);
         const stat = await fs.stat(file).catch(() => null);
-        if (!stat?.isFile()) return deny(response, 404);
+        if (!stat?.isFile()) { entry.status = 404; return deny(response, 404); }
         const type = MIME[extname(file).toLowerCase()] ?? 'application/octet-stream';
-        const headers = { 'Content-Type': type, 'Cache-Control': 'no-store', 'Accept-Ranges': 'bytes' };
+        const headers = { 'Content-Type': type, 'Cache-Control': 'no-store', 'Accept-Ranges': 'bytes', 'x-esme-deploy': String(deployCount), 'ETag': `"${stat.size}-${stat.mtimeMs}"` };
         if (relative === 'index.html') {
             const body = localize(await fs.readFile(file, 'utf8'));
             response.writeHead(200, { ...headers, 'Content-Length': Buffer.byteLength(body) });
@@ -58,10 +131,14 @@ const server = createServer(async (request, response) => {
             const end = range[1] && range[2] ? Math.min(Number(range[2]), stat.size - 1) : stat.size - 1;
             if (start > end || start >= stat.size) return deny(response, 416);
             response.writeHead(206, { ...headers, 'Content-Range': `bytes ${start}-${end}/${stat.size}`, 'Content-Length': end - start + 1 });
+            entry.status = 206;
+            if (NET.rate || NET.drop) return sendThrough(createReadStream(file, { start, end }), response, end - start + 1, entry);
             return createReadStream(file, { start, end }).pipe(response);
         }
         response.writeHead(200, { ...headers, 'Content-Length': stat.size });
+        entry.status = 200;
         if (request.method === 'HEAD') return response.end();
+        if (NET.rate || NET.drop) return sendThrough(createReadStream(file), response, stat.size, entry);
         createReadStream(file).pipe(response);
     } catch (error) {
         console.error(error);

@@ -3,8 +3,21 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-	<link rel="stylesheet" type="text/css" href="style.css">
-	<link rel="stylesheet" type="text/css" href="manuel.css">
+	<script>
+		// (feuille de style ratée : rechargée seule, 3 fois au plus, comme dans index.html)
+		window.esmeRetryCss = function (link) {
+			const attempt = Number(link.dataset.essai || 0) + 1;
+			if (attempt > 3) return;
+			setTimeout(function () {
+				const copy = link.cloneNode();
+				copy.dataset.essai = String(attempt);
+				copy.href = link.getAttribute('href').split('?')[0] + '?essai=' + attempt;
+				link.replaceWith(copy);
+			}, 500 * attempt);
+		};
+	</script>
+	<link rel="stylesheet" type="text/css" href="style.css" onerror="esmeRetryCss(this)">
+	<link rel="stylesheet" type="text/css" href="manuel.css" onerror="esmeRetryCss(this)">
 	<script type="module" src="manuel.js"></script>
     <title>Simulateur de vol</title>
 </head>
@@ -139,6 +152,7 @@
 		<tr><th>Clic droit ou ↓ (F-15, en vol)</th><th>Arme suivante : CANON → AIM-9 AIR-AIR → AGM-65 AIR-SOL (cartes en haut de l'écran ; le clic droit glissé tourne toujours la caméra)</th></tr>
 		<tr><th>← (F-15, en vol)</th><th>Leurres (flares) contre les missiles air-air</th></tr>
 		<tr><th>F1 (F-15, en vol)</th><th>Masquer ou afficher la ligne d'aide des armes (masquée d'elle-même après 5 vols)</th></tr>
+		<tr><th>F9</th><th>Relevé de diagnostic : 8 s de données du jeu (réglages, rendu, images, captures) enregistrées dans un fichier du dossier Téléchargements, pour signaler un défaut ; rien n'est envoyé sur Internet</th></tr>
 		<tr><th>Clic gauche ou → (ou ↑) (F-15, en vol)</th><th>Tirer avec l'arme choisie : canon tant qu'on tient ; AIM-9 sur l'avion verrouillé ; AGM-65 sur le point du sol visé par la souris (croix rouge)</th></tr>
 		<tr><th>9 (porte-avions, règles réalistes)</th><th>Crosse d'appontage : sortir / rentrer (en arcade, elle sort toute seule avec le train)</th></tr>
 		<tr><th>0 (porte-avions, règles réalistes)</th><th>Catapulte : lancement, une fois accroché et en postcombustion (Cessna : gaz à 95 %)</th></tr>

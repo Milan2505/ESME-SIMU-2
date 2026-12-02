@@ -1,6 +1,7 @@
 import { ImageLoader, NoColorSpace, Texture } from 'three';
 import { frameBudget } from './FrameBudget.js';
 import { memoryLimited } from './Device.js';
+import { lastNetActivity } from './Net.js';
 
 // Écran de chargement à l'entrée d'une partie (Vol libre, Multijoueur, Initiation).
 // Les fichiers (avion, aérodromes, terrain, décor, sons...) commencent à se charger dès l'ouverture de la page, pendant
@@ -8,8 +9,12 @@ import { memoryLimited } from './Device.js';
 // progression ne compte que ce qui est vraiment chargé et prêt. L'écran ne se ferme qu'une fois tout prêt, les shaders
 // compilés et quelques images déjà dessinées derrière lui (préchauffage, voir simulator.js) : la première image visible
 // du vol est fluide. La partie s'ouvre alors d'elle-même (le son est débloqué par les clics du menu).
-// Un élément en échec (réseau) affiche un message et « Réessayer » (qui relance seulement ce qui a échoué) ; un élément
-// qui ne progresse plus pendant STALL_SECONDS est traité comme un échec : jamais d'attente sans fin.
+// Un élément en échec (réseau) se relance de lui-même (LOT_ATTEMPTS essais en tout, délai croissant LOT_DELAYS ; chaque
+// fichier a déjà ses propres essais, voir Net.js), puis affiche un message qui dit quel fichier manque et « Réessayer »
+// (qui relance seulement ce qui a échoué) ; un élément qui ne progresse plus pendant STALL_SECONDS, sans aucun octet reçu
+// du réseau entre-temps, est traité comme un échec : jamais d'attente sans fin, mais un gros fichier lent qui arrive
+// n'est pas pris pour un blocage (avant le 02/12/2026 : 45 s sans avancement de l'élément suffisaient, un fichier de
+// 7 Mo en 4G partagé avec dix autres déclenchait le message).
 
 // Étapes affichées, dans l'ordre (libellé de l'étape en cours : la première pas encore finie) ; nom court de la liste
 const SHORT = { avion: 'Avion', aerodromes: 'Aérodromes', terrain: 'Terrain', decor: 'Décor', ciel: 'Ciel et nuages',
@@ -26,6 +31,10 @@ const STEPS = {
     prechauffage: "Préchauffage de l'image",
 };
 const STALL_SECONDS = 45;
+export const LOT_ATTEMPTS = 3;
+export const LOT_DELAYS = [1500, 4000];   // ms avant le 2e, puis le 3e essai d'un élément
+let onLotEvent = null;   // (journal : voir setLoadingJournal)
+export function setLoadingJournal(callback) { onLotEvent = callback; }
 
 const items = [];        // { step, name, weight, fraction, state: 'loading' | 'done' | 'failed', error, retry, since }
 const listeners = new Set();
@@ -37,7 +46,7 @@ function notify() {
 // Inscrit un élément. work : promesse, ou fonction qui la rend (refaite par « Réessayer » si elle échoue).
 // retry : autre fonction à appeler pour réessayer (par défaut work, si c'est une fonction). Rend la promesse de work
 function track(step, name, work, { weight = 1, retry } = {}) {
-    const item = { step, name, weight, fraction: 0, state: 'loading', error: null, since: performance.now() };
+    const item = { step, name, weight, fraction: 0, state: 'loading', error: null, since: performance.now(), attempts: 1 };
     item.retry = retry ?? (typeof work === 'function' ? work : null);
     items.push(item);
     notify();
@@ -57,12 +66,29 @@ function watch(item, promise) {
         notify();
         return value;
     }, (error) => {
+        // Nouvel essai automatique tant qu'il en reste (élément qui sait se refaire) : l'écran n'affiche rien
+        if (item.retry && item.attempts < LOT_ATTEMPTS && !item.manual) {
+            const delay = LOT_DELAYS[item.attempts - 1] ?? LOT_DELAYS.at(-1);
+            item.attempts++;
+            item.since = performance.now() + delay;
+            onLotEvent?.('lot-essai', { name: item.name, attempt: item.attempts, error: describeError(error) });
+            setTimeout(() => watch(item, item.retry()).catch(() => {}), delay);
+            throw error;
+        }
         item.state = 'failed';
         item.error = error;
+        onLotEvent?.('lot-echec', { name: item.name, attempts: item.attempts, error: describeError(error) });
         console.error(`Chargement : ${item.name}`, error);
         notify();
         throw error;
     });
+}
+
+// Fichier en cause d'un échec (Net.js : adresse, code HTTP, essais), sinon le message
+function describeError(error) {
+    if (!error?.url) return String(error?.message ?? error ?? '').slice(0, 160);
+    const details = [error.status > 0 ? `HTTP ${error.status}` : null, `${error.attempts ?? 1} essais`].filter(Boolean).join(', ');
+    return `${error.url} (${details})`;
 }
 
 // Avancement partiel d'un élément long (0 -> 1) : la barre avance pendant qu'il se construit
@@ -152,7 +178,9 @@ function summary() {
     const pending = items.filter((item) => item.state !== 'done');
     const failed = items.filter((item) => item.state === 'failed');
     const now = performance.now();
-    const stalled = pending.filter((item) => item.state === 'loading' && now - item.since > STALL_SECONDS * 1000);
+    // (octets reçus du réseau depuis : pas bloqué, voir Net.js)
+    const lastBytes = lastNetActivity();
+    const stalled = pending.filter((item) => item.state === 'loading' && now - Math.max(item.since, lastBytes) > STALL_SECONDS * 1000);
     const current = Object.keys(STEPS).find((step) => pending.some((item) => item.step === step));
     return { total, done, ratio: total ? done / total : 1, pending, failed, stalled, current,
         count: items.length, doneCount: items.length - pending.length };
@@ -163,7 +191,10 @@ function summary() {
 function retryFailed() {
     const { failed, stalled } = summary();
     for (const item of failed) {
-        if (item.retry) watch(item, item.retry()).catch(() => {});
+        if (item.retry) {
+            item.attempts = 1;   // (« Réessayer » : de nouveau LOT_ATTEMPTS essais)
+            watch(item, item.retry()).catch(() => {});
+        }
         else item.since = performance.now();   // rien à relancer : on lui laisse encore du temps
     }
     for (const item of stalled) item.since = performance.now();
@@ -266,11 +297,13 @@ class LoadingScreen {
         this.errorBox.hidden = !problems.length || this._skipFailures;
         if (problems.length) {
             const names = problems.slice(0, 4).map((item) => item.name).join(', ') + (problems.length > 4 ? '…' : '');
+            // (fichier qui manque : adresse, code HTTP et essais, voir Net.js)
+            const files = s.failed.slice(0, 3).map((item) => (item.error?.url ? describeError(item.error) : item.name)).join(' ; ');
             this.errorText.textContent = s.failed.length
-                ? `Impossible de charger : ${names}. Vérifiez la connexion Internet, puis réessayez.`
+                ? `Impossible de charger : ${files || names}. Vérifiez la connexion Internet, puis réessayez.`
                 : `Le chargement ne progresse plus (${names}). La connexion est peut-être très lente.`;
         }
     }
 }
 
-export { track, task, progress, loadTexture, decodedImage, summary, retryFailed, LoadingScreen, STEPS };
+export { track, task, progress, loadTexture, decodedImage, summary, retryFailed, LoadingScreen, STEPS, describeError };

@@ -6,3 +6,5 @@ cd "$(git rev-parse --show-toplevel)" || exit 1
 count=$(( $(git rev-list --count HEAD 2>/dev/null || echo 0) + 1 ))
 printf "// Généré par tools/version.sh avant chaque commit : ne pas modifier à la main\nexport const VERSION = %s;\nexport const VERSION_DATE = '%s';\n" "$count" "$(date +%Y-%m-%d)" > js/Version.js
 git add js/Version.js
+# Empreintes du contenu des fichiers de asset/ et data/ (js/AssetHashes.js, voir js/Net.js et tools/asset-hashes.mjs)
+node tools/asset-hashes.mjs >/dev/null && git add js/AssetHashes.js

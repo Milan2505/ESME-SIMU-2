@@ -10,41 +10,56 @@
 	<meta name="apple-mobile-web-app-status-bar-style" content="black">
 	<meta name="apple-mobile-web-app-title" content="ESME Simu">
 	<link rel="apple-touch-icon" href="ESME_LOGO_BASELINE_QUADRI_2021.png">
-	<link rel="stylesheet" type="text/css" href="style.css">
+	<script>
+		// Feuille de style ratée (réponse coupée, erreur 503 : 02/12/2026, à la première visite, avant que le service
+		// worker ne réessaie lui-même) : rechargée seule, 3 fois au plus, délai croissant ; sans elle, menus en vrac et
+		// boutons inutilisables
+		window.esmeRetryCss = function (link) {
+			const attempt = Number(link.dataset.essai || 0) + 1;
+			if (attempt > 3) return;
+			setTimeout(function () {
+				const copy = link.cloneNode();
+				copy.dataset.essai = String(attempt);
+				copy.href = link.getAttribute('href').split('?')[0] + '?essai=' + attempt;
+				link.replaceWith(copy);
+			}, 500 * attempt);
+		};
+	</script>
+	<link rel="stylesheet" type="text/css" href="style.css" onerror="esmeRetryCss(this)">
     <title>Simulateur de vol</title>
 	<script type="importmap">
 		{
 		  "imports": {
-			  "three": "https://cdn.jsdelivr.net/npm/three@0.174.0/build/three.module.js",
-			  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.174.0/examples/jsm/",
-			  "mqtt": "https://cdn.jsdelivr.net/npm/mqtt@5.14.1/dist/mqtt.esm.js"
+			  "three": "./lib/three@0.174.0/build/three.module.js",
+			  "three/addons/": "./lib/three@0.174.0/examples/jsm/",
+			  "mqtt": "./lib/mqtt@5.14.1/dist/mqtt.esm.js"
 		    }
 		}
 	</script>
 	<!-- Préchargement de tous les modules dès le début (sinon ils sont découverts en cascade, un aller-retour par niveau d'import) -->
-	<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.174.0/build/three.core.js">
-	<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.174.0/build/three.module.js">
-	<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.174.0/examples/jsm/geometries/RoundedBoxGeometry.js">
-	<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.174.0/examples/jsm/loaders/GLTFLoader.js">
+	<link rel="modulepreload" href="./lib/three@0.174.0/build/three.core.js">
+	<link rel="modulepreload" href="./lib/three@0.174.0/build/three.module.js">
+	<link rel="modulepreload" href="./lib/three@0.174.0/examples/jsm/geometries/RoundedBoxGeometry.js">
+	<link rel="modulepreload" href="./lib/three@0.174.0/examples/jsm/loaders/GLTFLoader.js">
 	<!-- Modèle du Cessna : celui que chargera C172Model (tablettes et téléphones : c172p-mobile.glb, voir Device.isTablet) -->
 	<link rel="preload" href="asset/c172p.glb" as="fetch" crossorigin media="(hover: hover) and (pointer: fine)">
 	<link rel="preload" href="asset/c172p-mobile.glb" as="fetch" crossorigin media="(hover: none), (pointer: coarse)">
-	<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.174.0/examples/jsm/loaders/MTLLoader.js">
-	<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.174.0/examples/jsm/loaders/OBJLoader.js">
-	<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.174.0/examples/jsm/math/ImprovedNoise.js">
-	<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.174.0/examples/jsm/objects/Sky.js">
-	<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.174.0/examples/jsm/postprocessing/EffectComposer.js">
-	<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.174.0/examples/jsm/postprocessing/OutputPass.js">
-	<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.174.0/examples/jsm/postprocessing/RenderPass.js">
-	<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.174.0/examples/jsm/postprocessing/UnrealBloomPass.js">
-	<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.174.0/examples/jsm/postprocessing/Pass.js">
-	<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.174.0/examples/jsm/postprocessing/ShaderPass.js">
-	<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.174.0/examples/jsm/postprocessing/MaskPass.js">
-	<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.174.0/examples/jsm/shaders/CopyShader.js">
-	<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.174.0/examples/jsm/shaders/LuminosityHighPassShader.js">
-	<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.174.0/examples/jsm/shaders/OutputShader.js">
-	<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.174.0/examples/jsm/utils/BufferGeometryUtils.js">
-	<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/mqtt@5.14.1/dist/mqtt.esm.js">
+	<link rel="modulepreload" href="./lib/three@0.174.0/examples/jsm/loaders/MTLLoader.js">
+	<link rel="modulepreload" href="./lib/three@0.174.0/examples/jsm/loaders/OBJLoader.js">
+	<link rel="modulepreload" href="./lib/three@0.174.0/examples/jsm/math/ImprovedNoise.js">
+	<link rel="modulepreload" href="./lib/three@0.174.0/examples/jsm/objects/Sky.js">
+	<link rel="modulepreload" href="./lib/three@0.174.0/examples/jsm/postprocessing/EffectComposer.js">
+	<link rel="modulepreload" href="./lib/three@0.174.0/examples/jsm/postprocessing/OutputPass.js">
+	<link rel="modulepreload" href="./lib/three@0.174.0/examples/jsm/postprocessing/RenderPass.js">
+	<link rel="modulepreload" href="./lib/three@0.174.0/examples/jsm/postprocessing/UnrealBloomPass.js">
+	<link rel="modulepreload" href="./lib/three@0.174.0/examples/jsm/postprocessing/Pass.js">
+	<link rel="modulepreload" href="./lib/three@0.174.0/examples/jsm/postprocessing/ShaderPass.js">
+	<link rel="modulepreload" href="./lib/three@0.174.0/examples/jsm/postprocessing/MaskPass.js">
+	<link rel="modulepreload" href="./lib/three@0.174.0/examples/jsm/shaders/CopyShader.js">
+	<link rel="modulepreload" href="./lib/three@0.174.0/examples/jsm/shaders/LuminosityHighPassShader.js">
+	<link rel="modulepreload" href="./lib/three@0.174.0/examples/jsm/shaders/OutputShader.js">
+	<link rel="modulepreload" href="./lib/three@0.174.0/examples/jsm/utils/BufferGeometryUtils.js">
+	<link rel="modulepreload" href="./lib/mqtt@5.14.1/dist/mqtt.esm.js">
 	<link rel="modulepreload" href="simulator.js">
 	<link rel="modulepreload" href="js/Utils3d.js">
 	<link rel="modulepreload" href="js/Loading.js">
@@ -932,6 +947,13 @@
 				document.body.appendChild(box);
 				if (retry) {
 					try { sessionStorage.setItem('esme-relance', String(tries + 1)); } catch (e) { /* stockage indisponible */ }
+					// Service worker enregistré avant la relance (02/12/2026) : il réessaie lui-même chaque module coupé ou en
+					// erreur (sw.js, robust). Sinon il ne l'était que par simulator.js, jamais quand le démarrage rate
+					// (mode test : seulement avec ?sw=1, comme simulator.js)
+					try {
+						const params = new URLSearchParams(location.search);
+						if ('serviceWorker' in navigator && (params.get('test') !== '1' || params.get('sw') === '1')) navigator.serviceWorker.register('sw.js').catch(function () {});
+					} catch (e) { /* sans service worker : relance quand même */ }
 					setTimeout(function () { location.reload(); }, 4000);
 				}
 			};

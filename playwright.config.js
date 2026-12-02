@@ -29,7 +29,7 @@ export default defineConfig({
     testDir: 'tests/e2e',
     globalSetup: './tests/e2e/keep-awake.js',   // pas de mise en veille du poste pendant les tests (Windows)
     // Initiations complètes (Campagne et Provence) : à part, npm run test:initiation (playwright.initiation.config.js)
-    testIgnore: ['**/initiation.spec.js', '**/initiation-provence.spec.js'],
+    testIgnore: ['**/initiation.spec.js', '**/initiation-provence.spec.js', '**/chargement-robuste.spec.js'],
     // Délais : les attentes des tests comptent en temps simulé (tests/e2e/sim-time.js, 25/11/2026) ; le délai par test
     // n'est qu'un filet contre un simulateur figé (sous charge, une image peut prendre plusieurs secondes)
     timeout: 60 * 60_000,
@@ -59,7 +59,7 @@ export default defineConfig({
     // (tests/e2e/webkit-iphone.js), le parcours iPhone seulement (mémoire sous le budget, voir iphone.spec.js). Mêmes
     // workers pour les deux projets
     projects: [
-        { name: 'chromium', use: { browserName: 'chromium' }, testIgnore: ['**/initiation.spec.js', '**/initiation-provence.spec.js', '**/iphone.spec.js'] },
+        { name: 'chromium', use: { browserName: 'chromium' }, testIgnore: ['**/initiation.spec.js', '**/initiation-provence.spec.js', '**/iphone.spec.js', '**/chargement-robuste.spec.js'] },
         { name: 'webkit-iphone', use: { ...iphoneUse, launchOptions: {} }, testMatch: '**/iphone.spec.js' },
     ],
     webServer: { command: 'node tests/e2e/server.js', env: { PORT: String(PORT) }, port: PORT, reuseExistingServer: false, timeout: 30_000 },

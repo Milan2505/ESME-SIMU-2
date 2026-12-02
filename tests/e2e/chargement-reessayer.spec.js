@@ -1,18 +1,21 @@
-// « Réessayer » de l'écran de chargement (audit du 30/11/2026, bug 17) : carte Mer, le premier téléchargement du
-// porte-avions échoue (réseau coupé), le joueur clique Réessayer ; le modèle doit alors être posé sur les deux navires.
+// « Réessayer » de l'écran de chargement (audit du 30/11/2026, bug 17) : carte Mer, le téléchargement du porte-avions
+// échoue (réseau coupé), le joueur clique Réessayer ; le modèle doit alors être posé sur les deux navires.
 // Avant le 01/12/2026, seul le téléchargement était refait : chargement fini, navires invisibles (pont invisible sous
 // l'avion).
+// Depuis le 02/12/2026, chaque fichier a ses propres essais (Net.js) et chaque lot se relance seul (Loading.js) : le
+// porte-avions reste coupé jusqu'à l'apparition de « Réessayer » (tous les essais automatiques épuisés), et le message
+// dit quel fichier manque.
 import { test, expect } from '@playwright/test';
 import { waitPhase, waitStarted, LOADING } from './sim-time.js';
 
 test('carte Mer : porte-avions affichés après un échec du téléchargement suivi de Réessayer', async ({ page }) => {
     const errors = [];
     page.on('pageerror', (error) => errors.push(`pageerror : ${error.message}`));
-    let failures = 0;
+    let failures = 0, blocked = true;
     await page.route('**/*', (route) => {
         const url = new URL(route.request().url());
         if (url.hostname !== 'localhost') return route.abort();
-        if (/\/asset\/carrier\/truman[^/]*\.glb$/.test(url.pathname) && failures === 0) {
+        if (/\/asset\/carrier\/truman[^/]*\.glb$/.test(url.pathname) && blocked) {
             failures++;
             return route.abort('failed');
         }
@@ -20,13 +23,16 @@ test('carte Mer : porte-avions affichés après un échec du téléchargement su
     });
     await page.goto('/?test=1&carte=mer');
     await waitStarted(page);
-    expect(failures, 'premier téléchargement coupé').toBe(1);
     // Entrée en partie : l'écran de chargement signale l'échec et propose Réessayer
     await page.click('#mp-vol-libre');
     await page.click('#carte-liste button[data-carte="mer"]');
     await page.click('#carte-continuer');
     const retry = page.locator('#chargement-reessayer');
     await retry.waitFor({ state: 'visible', timeout: LOADING });
+    // (tous les essais automatiques faits avant : 3 par fichier, 3 par lot ; le message nomme le fichier)
+    expect(failures, 'essais automatiques avant Réessayer').toBeGreaterThanOrEqual(9);
+    await expect(page.locator('#chargement-erreur-texte')).toContainText(/asset\/carrier\/truman[^ ]*\.glb \(3 essais\)/);
+    blocked = false;
     await retry.click();
     await waitPhase(page, 'aerodrome');
     // Chaque navire porte une copie du modèle (maillages du GLB) et ses navettes de catapulte
