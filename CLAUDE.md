@@ -16,8 +16,8 @@ Le site reste statique : `package.json` ne sert qu'aux vérifications, rien de `
 | `npm run lint` | ESLint, règles recommandées (`eslint.config.js`) sur tout le code (cache dans `node_modules/.cache`) | ~1 s |
 | `npm test` | tests Node (`tests/*.test.js`) : modèles de vol, atmosphère, moteur et hélice, comportements réglés en jeu (non-régression), ILS, VOR, vent, masse et centrage, import map, performances C172P, décrochage du modèle réaliste | ~3 s |
 | `npm run check` | lint + tests Node : **à lancer après chaque modification** | ~5 s |
-| `npm run test:e2e` | Playwright (`tests/e2e/`, sauf l'initiation complète) : le vrai simulateur dans Chromium sans fenêtre, WebGL logiciel, sans réseau ; en parallèle (un simulateur par cœur physique), en temps accéléré ; les leçons du lot 6 jouées en entier ; projet `webkit-iphone` : parcours iPhone dans WebKit (profil iPhone 13, cartes Campagne et Provence), mémoire sous le budget iPhone à chaque étape | ~5 min |
-| `npm run check:full` | check + test:e2e | ~5 min |
+| `npm run test:e2e` | Playwright (`tests/e2e/`, sauf l'initiation complète) : le vrai simulateur dans Chromium sans fenêtre, WebGL logiciel (ou la vraie carte graphique : `ESME_E2E_GPU=1`), sans réseau ; 3 simulateurs en parallèle au plus, à priorité basse, en temps accéléré ; les leçons du lot 6 jouées en entier ; projet `webkit-iphone` : parcours iPhone dans WebKit (profil iPhone 13, cartes Campagne et Provence), mémoire sous le budget iPhone à chaque étape | ~40 min (SwiftShader), ~10 min (`ESME_E2E_GPU=1`) |
+| `npm run check:full` | check + test:e2e | ~40 min, ~10 min avec `ESME_E2E_GPU=1` |
 | `npm run test:initiation` | Playwright : initiation complète sur le modèle réaliste, chaque étape validée par sa condition, carte Campagne (`tests/e2e/initiation.spec.js`) et carte Provence à LFMA (`tests/e2e/initiation-provence.spec.js`, tour de piste publié), même pilote de test `initiation-driver.js` ; quand lancer : voir les règles ci-dessous ; en temps accéléré ×8 | ~4 min |
 
 Règles :
@@ -25,10 +25,17 @@ Règles :
   seule fois, juste avant le commit ; `npm run test:initiation` seulement si la leçon ou le vol du Cessna ont changé
   (`js/Initiation.js`, `js/ATC.js`, `js/RigidBodyModel.js`, `js/FlightModel.js`, `js/data/C172pAero.js`, `js/Cessna172.js`,
   `js/Propulsion.js`, `js/Atmosphere.js`, `js/InputRamp.js`, `js/PlaneControls.js`), une seule fois avant le commit. Les
-  tests de bout en bout tournent en parallèle (un simulateur par cœur physique : la moitié des cœurs logiques, un par
-  cœur logique saturait le processeur) et en temps accéléré (`window.__sim.setTimeScale`, mode test seulement : même
-  physique, pas de 0,1 s au plus ; radio et moniteur muets et accélérés) : ~5 min pour `test:e2e`, ~2 min pour
-  `test:initiation`. Pour une leçon du lot 6 seule : `npx playwright test tests/e2e/lecon-<id>.spec.js`.
+  tests de bout en bout tournent en parallèle et en temps accéléré (`window.__sim.setTimeScale`, mode test seulement : même
+  physique, pas de 0,1 s au plus ; radio et moniteur muets et accélérés).
+- PC utilisable pendant les tests (02/12/2026) : 3 simulateurs au plus, jamais plus du quart des cœurs logiques
+  (`playwright.config.js`) ; tout le lancement à priorité « inférieure à la normale » (`tests/e2e/keep-awake.js`, héritée
+  par workers et navigateurs ; Chromium en `--in-process-gpu`, sinon il relève son processus GPU au-dessus de la normale).
+  SwiftShader (défaut, tests automatiques) : le rendu logiciel prend tous les cœurs quel que soit le nombre de pages,
+  la priorité basse garde le poste réactif ; sur un PC avec carte graphique, lancer à la main avec `ESME_E2E_GPU=1`
+  (Direct3D 11, sans fenêtre ; références d'images à part, suffixe `-gpu`). Mesures (`tools/mesure-charge-tests.mjs`,
+  durée et charge processeur moyenne du poste, check:full complet, Core Ultra 7 270HX + RTX 5070 Ti) : avant (10
+  simulateurs) 60 min, 85 %, 2 parcours iPhone hors délai ; SwiftShader 3 simulateurs 39,8 min, 95 %, 63/63 ;
+  `ESME_E2E_GPU=1` 9,6 min, 20 %, 63/63. Pour une leçon du lot 6 seule : `npx playwright test tests/e2e/lecon-<id>.spec.js`.
 - Attentes des tests e2e en temps SIMULÉ (25/11/2026 : `check:full` passé 5 fois de suite sans relance) : toute attente
   d'un état du vol passe par `simWait` / `waitSimSeconds` (`tests/e2e/sim-time.js`, horloge `window.__sim.simTime`), jamais
   par un délai en temps réel ; chargement et menus : `waitStarted` / `waitPhase` (délai de chargement). Un pilote de test
@@ -113,7 +120,7 @@ coupé, contexte audio créé pendant le téléchargement des modules sauf sur i
 jsdelivr), `style.css`, `simulator.js` (cœur : ~6 500 lignes, voir plus bas), les
 modules de `js/`, `sw.js` (service worker : dernière version servie malgré le cache de GitHub Pages, assets et CDN en
 cache), `manuel.html` + `manuel.js` + `manuel.css` (manuel du joueur), `asset/` (modèles 3D, sons, textures, vidéos du
-menu ; `asset/blender/` : scripts et sources Blender), `data/` (CSV du décor), `tools/` (version.sh, musique du mode troll, banc du rendu `mesure-vol.mjs` (`--preset`, `--gpu=intel`, `--distants=N`, `--copie=`) et captures fixes `captures.mjs` (`docs/captures/`), `sonde-gpu.mjs`,
+menu ; `asset/blender/` : scripts et sources Blender), `data/` (CSV du décor), `tools/` (version.sh, musique du mode troll, banc du rendu `mesure-vol.mjs` (`--preset`, `--gpu=intel`, `--distants=N`, `--copie=`) et captures fixes `captures.mjs` (`docs/captures/`), `sonde-gpu.mjs`, `mesure-charge-tests.mjs` (durée et charge processeur d'une vérification),
 mesures de l'arrivée au menu principal sur la vraie carte graphique : `mesure-*.mjs`, documentées en tête, résultats dans
 `test-results/mesure-menu/`).
 
