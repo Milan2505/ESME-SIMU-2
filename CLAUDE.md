@@ -89,6 +89,8 @@ boutons du menu ; `tests/e2e/server.js` sert `index.html` avec three et mqtt pri
 
 ## Git
 
+- Quand check:full est vert, fusionne la branche du chantier dans main et pousse sans attendre ma confirmation (règle du
+  02/12/2026 ; autorisé dans `.claude/settings.json` : `git merge`, `git push origin main`).
 - Message de commit : une ligne au format `type(zone): résumé` (ex. `fix(carrier): brin d'arrêt tient plein gaz`),
   puis une ligne vide et le détail (ce qui change, pourquoi, tests qui le couvrent). Types : `feat`, `fix`, `perf`,
   `refactor`, `test`, `docs`, `chore`. Zones : `flight`, `heli`, `f15`, `carrier`, `atc`, `ui`, `audio`, `multi`,

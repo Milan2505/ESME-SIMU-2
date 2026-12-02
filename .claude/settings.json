@@ -14,7 +14,14 @@
       "PowerShell(npm install:*)",
       "PowerShell(npx playwright:*)",
       "PowerShell(npx eslint:*)",
-      "PowerShell(node:*)"
+      "PowerShell(node:*)",
+      "Bash(git merge --ff-only:*)",
+      "Bash(git merge:*)",
+      "Bash(git push origin main)",
+      "Bash(git -C * merge:*)",
+      "Bash(git -C * push origin main)",
+      "PowerShell(git merge:*)",
+      "PowerShell(git push origin main)"
     ]
   }
 }
