@@ -403,13 +403,23 @@ const PIXEL_RATIO_STEP = 0.1;
 const LOW_FPS = 0.7;            // sous 70 % des i/s visées (42 i/s pour 60)…
 const LOW_SECONDS = 4;          // …pendant 4 s de suite : on baisse la résolution
 const HIGH_FPS = 0.9;           // au-dessus de 90 % pendant plusieurs secondes : on la remonte
+// Règles de la résolution automatique : secondes d'i/s bas avant une baisse (low), d'i/s confortables avant une remontée
+// (high), écart minimal entre deux changements (ms, minInterval). Ordinateur : comme avant. iPhone et iPad (02/12/2026,
+// option resolutionHysteresis de Graphics, memoryLimited) : baisse après 3 s, remontée après 10 s, jamais plus d'un
+// changement toutes les 5 s ; un iPhone qui ralentit (grande vitesse, décor à construire) changeait de résolution trop
+// souvent, chaque cran refaisant les cibles de rendu
+export const RESOLUTION_RULES = {
+    standard: { low: LOW_SECONDS, high: 8, minInterval: 0 },
+    hysteresis: { low: 3, high: 10, minInterval: 5000 },
+};
 
 // Ciel atmosphérique, ombres portées et post-traitement
 class Graphics {
     // options (appareils à mémoire comptée, voir memoryLimited dans Device.js) : maxSamples (MSAA au plus), maxShadowSize
     // (carte d'ombres au plus), skyCubeSize (côté de la cubemap du ciel), temporalAA (lissage temporel permis). Sans options : comme avant, partout
-    constructor(renderer, scene, camera, sunLight, { maxSamples = 4, maxShadowSize = Infinity, skyCubeSize = SKY_CUBE_SIZE, temporalAA = true } = {}) {
+    constructor(renderer, scene, camera, sunLight, { maxSamples = 4, maxShadowSize = Infinity, skyCubeSize = SKY_CUBE_SIZE, temporalAA = true, resolutionHysteresis = false } = {}) {
         Object.assign(this, { renderer, scene, camera, sunLight });
+        this.resolutionRules = resolutionHysteresis ? RESOLUTION_RULES.hysteresis : RESOLUTION_RULES.standard;
         this._skyFog = { value: new Vector4(0, 0, 0, 0) };   // (voir setSkyFog : uniforme commun aux deux dômes du ciel)
         // Capacités réelles de la carte graphique : MSAA plafonné à MAX_SAMPLES (0 en WebGL 1), textures de rendu en
         // demi-flottants seulement si elles sont dessinables (EXT_color_buffer_float ou _half_float), sinon 8 bits par
@@ -568,7 +578,7 @@ class Graphics {
         this._cssSize = { width: 1, height: 1 };
         this.autoResolution = true;
         this.targetFps = 60;            // i/s visées (réglage "Images par seconde")
-        this._quality = { frames: 0, start: performance.now(), goodSeconds: 0, badSeconds: 0, holdUntil: 0, raisedAt: -Infinity, noRaiseUntil: 0 };
+        this._quality = { frames: 0, start: performance.now(), goodSeconds: 0, badSeconds: 0, holdUntil: 0, raisedAt: -Infinity, noRaiseUntil: 0, changedAt: -Infinity };
     }
 
     // --- Réglages de qualité (menu Paramètres) ---
@@ -757,16 +767,20 @@ class Graphics {
         if (canResize && !document.hidden && now >= q.holdUntil) this.onSecond?.(fps, !this.autoResolution || this.renderer.getPixelRatio() <= this._autoMinRatio() + 0.01);
         if (!canResize || !this.autoResolution || document.hidden || now < q.holdUntil) return;
 
-        const ratio = this.renderer.getPixelRatio();
+        const ratio = this.renderer.getPixelRatio(), rules = this.resolutionRules ?? RESOLUTION_RULES.standard;
         q.goodSeconds = fps > HIGH_FPS * this.targetFps ? q.goodSeconds + 1 : 0;
         q.badSeconds = fps < LOW_FPS * this.targetFps ? q.badSeconds + 1 : 0;
-        if (q.badSeconds >= LOW_SECONDS && ratio > this._autoMinRatio() + 0.01) {
+        // (au plus un changement par minInterval ms ; les secondes continuent d'être comptées)
+        if (now - q.changedAt < rules.minInterval) return;
+        if (q.badSeconds >= rules.low && ratio > this._autoMinRatio() + 0.01) {
             q.badSeconds = 0;
+            q.changedAt = now;
             this.setPixelRatio(Math.max(this._autoMinRatio(), ratio - PIXEL_RATIO_STEP));
             q.holdUntil = now + 2000;       // laisse le temps de mesurer le nouvel état
             // Remontée qui a fait rechuter les i/s : on ne réessaie pas avant 30 s (évite le yo-yo de résolution)
             if (now - q.raisedAt < 6000) q.noRaiseUntil = now + 30000;
-        } else if (q.goodSeconds >= 8 && now > q.noRaiseUntil && ratio < this._autoMaxRatio() - 0.01) {
+        } else if (q.goodSeconds >= rules.high && now > q.noRaiseUntil && ratio < this._autoMaxRatio() - 0.01) {
+            q.changedAt = now;
             this.setPixelRatio(Math.min(this._autoMaxRatio(), ratio + PIXEL_RATIO_STEP));
             q.goodSeconds = 0;
             q.holdUntil = now + 2000;
