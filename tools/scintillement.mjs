@@ -60,6 +60,13 @@ const VARIANTS = {
     'sans-interpolation': 'd.controls.interpolate = false;',
     // HUD du F-15 et verre du collimateur remis avant les nuages (comme avant le 02/12/2026), pour comparer
     'hud-avant-nuages': "const c = d.jetCockpit; c.hud.mesh.traverse((o) => o.layers.set(0)); c.group.traverse((o) => { if (o.renderOrder === 5) o.layers.set(0); });",
+    // Nuages : décalage de la marche fixe d'une image à l'autre (bruit bleu sans rotation : pas de grain qui change)
+    'nuages-bruit-fixe': "Object.defineProperty(g.clouds3d.march.material.uniforms.uFrame, 'value', { get: () => 0, set: () => {} });",
+    // Nuages : image courante plus lissée par la moyenne du voisinage dans la résolution temporelle (60 % au lieu de 25 %)
+    'nuages-lisses': "const m = g.clouds3d.resolve.material; m.fragmentShader = m.fragmentShader.replace('mean / max(count, 1.0), 0.25)', 'mean / max(count, 1.0), 0.6)'); m.needsUpdate = true;",
+    // Résolution automatique qui baisse (i/s visées hors d'atteinte), et relevé : cibles des nuages refaites, historique
+    // des nuages effacé, rapports de pixels vus (window.__cloudLog)
+    'baisse-resolution': "g.targetFps = 100000; const p = g.clouds3d, t = p.current, ss = t.setSize.bind(t); const log = window.__cloudLog = { resized: 0, ratios: [] }; t.setSize = (w, h) => { log.resized++; return ss(w, h); }; setInterval(() => { const r = d.renderer.getPixelRatio(); if (log.ratios[log.ratios.length - 1] !== r) log.ratios.push(r); }, 200);",
     'sans-ao': 'g.ao.enabled = false; g.final.uniforms.uAO.value = 0; g.taa.quad.material.uniforms.uAO.value = 0;',
     'sans-ombre-nuages': 'd.terrain.cloudShadowEnabled = false; d.terrain._cloudShadow.box.value.w = 0;',
     'sans-exposition': 'g.exposure.enabled = false; g.final.uniforms.uAutoExposure.value = 0;',
@@ -137,7 +144,16 @@ try {
                 const L = (x, y) => (G(2 * x, 2 * y) + G(2 * x + 1, 2 * y) + G(2 * x, 2 * y + 1) + G(2 * x + 1, 2 * y + 1)) / 4;
                 let lap = 0, ln = 0;
                 for (let y = gy0 + 1; y < gy1 - 1; y++) for (let x = gx0 + 1; x < gx1 - 1; x++) { lap += Math.abs(4 * L(x, y) - L(x - 1, y) - L(x + 1, y) - L(x, y - 1) - L(x, y + 1)); ln++; }
-                return { marches: res, paliers: runs / Math.max(1, runCount), paliers95: allRuns[Math.floor(allRuns.length * 0.95)] ?? 0, nettete: lap / Math.max(1, ln) };
+                // Grain des nuages : laplacien moyen (canal vert, pleine résolution) sur les pixels clairs (nuages : vert > 200)
+                // et leurs voisins clairs ; du bruit ou des tranches de la marche dans un nuage le font monter
+                let grain = 0, gn = 0;
+                for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+                    const c = G(x, y);
+                    if (c < 200 || G(x - 1, y) < 200 || G(x + 1, y) < 200 || G(x, y - 1) < 200 || G(x, y + 1) < 200) continue;
+                    grain += Math.abs(4 * c - G(x - 1, y) - G(x + 1, y) - G(x, y - 1) - G(x, y + 1));
+                    gn++;
+                }
+                return { grain: gn ? grain / gn : 0, grainPixels: gn, marches: res, paliers: runs / Math.max(1, runCount), paliers95: allRuns[Math.floor(allRuns.length * 0.95)] ?? 0, nettete: lap / Math.max(1, ln) };
             };
             const raf = window.requestAnimationFrame.bind(window);
             const W = 640, H = 360;
@@ -242,7 +258,7 @@ try {
             return {
                 mean: mean.reduce((a, b) => a + b, 0) / mean.length, p99: sorted[Math.floor(sorted.length * 0.99)],
                 rows, map: c.canvas.toDataURL('image/png'), frames: p.frames, metrics: p.metrics, motion: p.motion,
-                ratio: window.esmeDebug.renderer.getPixelRatio(), camDelta: window.__camDelta, ticks: window.__ticks, camCount: window.__camCount, size: [window.esmeDebug.renderer.domElement.width, window.esmeDebug.renderer.domElement.height],
+                ratio: window.esmeDebug.renderer.getPixelRatio(), camDelta: window.__camDelta, cloudLog: window.__cloudLog, ticks: window.__ticks, camCount: window.__camCount, size: [window.esmeDebug.renderer.domElement.width, window.esmeDebug.renderer.domElement.height],
             };
         });
         const tag = `${IPHONE ? 'iphone-' : ''}${AIRCRAFT !== 'c172' ? `${AIRCRAFT}-` : ''}${FLY ? 'vol-' : ''}${WEATHER ? `${WEATHER}-` : ''}${HEIGHT !== null ? `${HEIGHT}m-` : ''}${SLAB !== null ? `tranche${SLAB}-` : ''}`;
@@ -254,13 +270,14 @@ try {
         // (profil vertical en 12 tranches : où, en hauteur d'écran, l'image bouge)
         const bands = Array.from({ length: 12 }, (_, k) => (r.rows.slice(k * 30, k * 30 + 30).reduce((a, b) => a + b, 0) / 30).toFixed(1));
         console.log(`${name.padEnd(24)} écart moyen ${r.mean.toFixed(2)}, 99e centile ${r.p99.toFixed(1)} | tranches (haut->bas) ${bands.join(' ')} | lignes ${top.join(' ')} | rendu ${r.size.join('×')} (ratio ${r.ratio.toFixed(2)})${r.camDelta !== undefined ? ` | caméra déplacée de ${r.camDelta} sur ${r.camCount} images` : ''}`);
-        console.log(`   ${name} : marches du ciel (cohérence) ${avg('marches').toFixed(3)}, paliers ${avg('paliers').toFixed(1)} px (95e centile ${avg('paliers95').toFixed(1)}), netteté du sol ${avg('nettete').toFixed(2)} (${r.metrics.length} images)`);
+        console.log(`   ${name} : marches du ciel (cohérence) ${avg('marches').toFixed(3)}, paliers ${avg('paliers').toFixed(1)} px (95e centile ${avg('paliers95').toFixed(1)}), netteté du sol ${avg('nettete').toFixed(2)}, grain des nuages ${avg('grain').toFixed(2)} (${Math.round(avg('grainPixels'))} px) (${r.metrics.length} images)`);
         if (FLY && r.motion?.length > 10) {
             // (régularité : vitesse de la caméra vue d'une image à l'autre, écart type relatif ; images où elle ne bouge pas)
             const v = r.motion.filter(([, dt]) => dt > 0).map(([m, dt]) => m / dt), mean = v.reduce((a, b) => a + b, 0) / v.length;
             const cv = Math.sqrt(v.reduce((a, b) => a + (b - mean) ** 2, 0) / v.length) / mean;
             console.log(`   ${name} : mouvement de la caméra, irrégularité ${(cv * 100).toFixed(1)} % (vitesse moyenne ${mean.toFixed(1)} m/s), images immobiles ${r.motion.filter(([m]) => m < 1e-4).length}/${r.motion.length}`);
         }
+        if (r.cloudLog) console.log(`   rapports de pixels ${r.cloudLog.ratios.join(' → ')} ; cibles des nuages refaites ${r.cloudLog.resized} fois`);
         if (r.ticks?.length) {
             const h = {};
             for (const [n] of r.ticks) h[n] = (h[n] ?? 0) + 1;

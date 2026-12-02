@@ -429,7 +429,7 @@ export class VolumetricCloudsPass extends Pass {
         this.map.minFilter = this.map.magFilter = LinearFilter;
         this.noise = null;
         this.blue = null;
-        this.fullResolution = false;   // (voir setFullResolution)
+        this.scale = 0.5;   // (part de l'image calculée : voir setScale)
         this._size = null;
         this.march = new FullScreenQuad(new ShaderMaterial({
             ...MARCH_SHADER,
@@ -517,18 +517,20 @@ export class VolumetricCloudsPass extends Pass {
         this.march.material.uniforms.fogColor.value.set(color.r, color.g, color.b);
     }
 
-    // Résolution de la marche : moitié de l'image (un pixel calculé sur quatre), ou image entière (fullResolution, voir
-    // Graphics._updateCloudResolution : sans lissage temporel et à basse résolution, iPhone et iPad)
-    setFullResolution(full) {
-        if (full === this.fullResolution) return;
-        this.fullResolution = full;
-        if (this._size) this.setSize(...this._size);
+    // Résolution de la marche : part de l'image calculée (0,5 : un pixel sur quatre ; voir Graphics._updateCloudResolution).
+    // resize : faux quand le composeur va de toute façon redonner la taille (changement de résolution)
+    setScale(scale, resize = true) {
+        if (scale === this.scale) return;
+        this.scale = scale;
+        if (resize && this._size) this.setSize(...this._size);
     }
 
     setSize(width, height) {
         this._size = [width, height];
-        const div = this.fullResolution ? 1 : 2;
-        const w = Math.max(1, Math.ceil(width / div)), h = Math.max(1, Math.ceil(height / div));
+        const w = Math.max(1, Math.round(width * this.scale)), h = Math.max(1, Math.round(height * this.scale));
+        // (même taille à un pixel près, arrondi d'un changement de résolution : cibles et historique gardés ; voir
+        // Graphics._updateCloudResolution, taille fixée en pixels CSS sans lissage temporel)
+        if (Math.abs(w - this.current.width) <= 1 && Math.abs(h - this.current.height) <= 1 && this.current.width > 1) return;
         for (const t of [this.current, ...this.targets]) t.setSize(w, h);
         this.resolve.material.uniforms.uTexel.value.set(1 / w, 1 / h);
         this.composite.material.uniforms.uTexel.value.set(1 / w, 1 / h);

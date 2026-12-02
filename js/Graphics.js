@@ -392,8 +392,6 @@ export function patchSoftShadow() {
 // Jamais sous un pixel calculé par pixel CSS : en dessous, l'image agrandie paraît pixelisée malgré l'anticrénelage
 // (sur un écran HD, un pixel calculé couvrait plus de 3 pixels physiques à 0,6). Plus bas : réglage manuel 75 % / 50 %.
 const MIN_PIXEL_RATIO = 1;
-// Sous ce rapport de pixels, sans lissage temporel : nuages volumiques en pleine résolution (voir _updateCloudResolution)
-export const CLOUD_FULL_RES_RATIO = 1.5;
 // Résolution automatique : au plus ~2 millions de pixels calculés par image (Full HD), quelle que soit la taille
 // de l'écran. Sans ce plafond, le plein écran sur un grand écran HD calculait 3 à 4 fois plus de pixels.
 const PIXEL_BUDGET = 2.1e6;
@@ -788,17 +786,22 @@ class Graphics {
     }
 
     setPixelRatio(ratio) {
+        // (part des nuages d'abord : le composeur leur redonne ensuite la taille une seule fois)
+        this._updateCloudResolution(ratio, false);
         this.renderer.setPixelRatio(ratio);
         this.composer.setPixelRatio(ratio);
-        this._updateCloudResolution();
     }
 
-    // Nuages volumiques en pleine résolution (02/12/2026) quand rien ne lisse leurs bords : lissage temporel coupé (iPhone,
-    // iPad : memoryLimited) et image calculée à moins de 1,5 pixel par pixel CSS (résolution automatique d'un téléphone : 1
-    // à 1,5). À demi-résolution, un point de nuage couvrait 2 × 2 pixels CSS ou plus, sans le TAA pour lisser : bords en
-    // escalier, nuages pixelisés. Ailleurs (TAA, ou écran fin) : demi-résolution, comme avant
-    _updateCloudResolution() {
-        this.clouds3d?.setFullResolution(!this.taa?.enabled && this.renderer.getPixelRatio() < CLOUD_FULL_RES_RATIO);
+    // Résolution des nuages volumiques (02/12/2026). Avec le lissage temporel : moitié de l'image calculée (il lisse leurs
+    // bords). Sans (iPhone, iPad : memoryLimited) : un point par pixel CSS, quelle que soit la résolution du moment
+    // (part 1 / rapport de pixels, au plus l'image entière). À demi-résolution, un point de nuage couvrait 2 × 2 pixels CSS
+    // ou plus, sans rien pour lisser : nuages pixelisés. Taille fixe en pixels CSS, et non selon un seuil du rapport de
+    // pixels (règle du premier correctif, pleine résolution sous 1,5) : la résolution automatique d'un téléphone passe ce
+    // seuil quand les images ralentissent (grande vitesse), les nuages changeaient de coût (×3) et de taille à chaque cran,
+    // historique effacé : sautes et scintillement, et yo-yo de la résolution. Ici, un cran de résolution ne change ni leur
+    // taille ni leur coût, cibles et historique gardés
+    _updateCloudResolution(ratio = this.renderer.getPixelRatio(), resize = true) {
+        this.clouds3d?.setScale(this.taa?.enabled ? 0.5 : Math.min(1, 1 / ratio), resize);
     }
 
     // Après une attente sans images (écran de chargement) : la mesure des i/s repart de zéro, sans juger la résolution

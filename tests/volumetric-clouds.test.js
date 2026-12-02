@@ -19,21 +19,34 @@ test('nuages lointains : fondus dans le fond réel, table du ciel décodée', ()
     pass.dispose?.();
 });
 
-// Résolution de la marche (02/12/2026, nuages pixelisés sur iPhone en Ultra) : sans lissage temporel (iPhone, iPad) et à
-// moins de 1,5 pixel calculé par pixel CSS, pleine résolution ; sinon demi-résolution, comme avant
-test('nuages : pleine résolution sans lissage temporel à basse résolution, demi-résolution sinon', async () => {
-    const { Graphics, CLOUD_FULL_RES_RATIO } = await import('../js/Graphics.js');
+// Résolution de la marche (02/12/2026, nuages pixelisés sur iPhone en Ultra, puis sautes à grande vitesse) : avec le
+// lissage temporel, moitié de l'image ; sans (iPhone, iPad), un point par pixel CSS quelle que soit la résolution du
+// moment : un cran de la résolution automatique ne change ni la taille ni le coût des nuages (cibles et historique gardés)
+test('nuages : un point par pixel CSS sans lissage temporel, stable quand la résolution automatique change', async () => {
+    const { Graphics } = await import('../js/Graphics.js');
     const pass = new VolumetricCloudsPass(new PerspectiveCamera(60, 16 / 9, 0.5, 20000));
-    pass.setSize(844, 390);
-    assert.deepEqual([pass.current.width, pass.current.height], [422, 195]);
-    const decide = (taa, ratio) => Graphics.prototype._updateCloudResolution.call({ taa: { enabled: taa }, renderer: { getPixelRatio: () => ratio }, clouds3d: pass });
-    decide(false, 1);   // (iPhone : TAA coupé, résolution automatique au plus bas)
-    assert.deepEqual([pass.current.width, pass.current.height], [844, 390]);
-    assert.equal(pass.composite.material.uniforms.uTexel.value.x, 1 / 844);
-    decide(false, CLOUD_FULL_RES_RATIO);   // (écran fin : demi-résolution)
-    assert.equal(pass.current.width, 422);
-    decide(true, 1);    // (TAA : il lisse les bords, demi-résolution)
-    assert.equal(pass.current.width, 422);
-    pass.setSize(1000, 500);
-    assert.equal(pass.current.width, 500);
+    const css = [844, 390];
+    const graphics = (taa, ratio) => ({ taa: { enabled: taa }, renderer: { getPixelRatio: () => ratio }, clouds3d: pass });
+    // Avec TAA (PC) : demi-résolution de l'image calculée
+    Graphics.prototype._updateCloudResolution.call(graphics(true, 1.5));
+    pass.setSize(css[0] * 1.5, css[1] * 1.5);
+    assert.deepEqual([pass.current.width, pass.current.height], [633, 293]);
+    // Sans TAA (iPhone) : résolution automatique de 1,6 à 1 par crans de 0,1 (comme Graphics.setPixelRatio : part d'abord,
+    // puis taille donnée par le composeur) ; toujours 844 × 390, cibles jamais refaites, historique gardé
+    let ratio = 1.6;
+    Graphics.prototype._updateCloudResolution.call(graphics(false, ratio));
+    pass.setSize(Math.floor(css[0] * ratio), Math.floor(css[1] * ratio));
+    const target = pass.current;
+    assert.ok(Math.abs(target.width - 844) <= 1 && Math.abs(target.height - 390) <= 1, `${target.width} × ${target.height}`);
+    const size = [target.width, target.height];
+    pass._historyValid = true;
+    for (ratio = 1.5; ratio >= 0.999; ratio -= 0.1) {
+        Graphics.prototype._updateCloudResolution.call(graphics(false, ratio), ratio, false);
+        pass.setSize(Math.floor(css[0] * ratio), Math.floor(css[1] * ratio));
+        assert.deepEqual([pass.current.width, pass.current.height], size, `rapport ${ratio.toFixed(1)}`);
+        assert.equal(pass._historyValid, true, 'historique gardé');
+    }
+    // (jamais au-delà de l'image calculée : rapport sous 1, part 1)
+    Graphics.prototype._updateCloudResolution.call(graphics(false, 0.75));
+    assert.equal(pass.scale, 1);
 });
