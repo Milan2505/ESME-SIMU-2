@@ -1,11 +1,12 @@
-// Tests de bout en bout (npm run test:e2e) : Chromium sans fenêtre, WebGL logiciel (SwiftShader : pas de carte graphique
-// nécessaire), fichiers servis par tests/e2e/server.js sans aucun accès réseau. Lents (quelques minutes) : voir CLAUDE.md
+// Tests de bout en bout (npm run test:e2e) : Chromium sans fenêtre, sur la carte graphique si le poste en a une, sinon
+// WebGL logiciel (SwiftShader), fichiers servis par tests/e2e/server.js sans aucun accès réseau. Lents (quelques minutes) : voir CLAUDE.md
 // PC utilisable pendant les tests (01/12/2026) : 3 simulateurs au plus, processus à priorité basse (keep-awake.js) ;
-// ESME_E2E_GPU=1 : Chromium sur la vraie carte graphique (lancements à la main), références d'images à part (-gpu)
+// rendu : carte graphique détectée ou SwiftShader (ESME_E2E_GPU=0 pour l'imposer), références d'images à part (-gpu)
 import { execFileSync } from 'node:child_process';
 import { availableParallelism } from 'node:os';
 import { defineConfig } from '@playwright/test';
 import { iphoneUse } from './tests/e2e/webkit-iphone.js';
+import { chooseRendering, GPU_ARGS, SWIFTSHADER_ARGS } from './tests/e2e/gpu-detect.js';
 
 // Port du serveur de test : un port libre propre à chaque lancement (choisi par le système : port 0), pour que deux
 // lancements Playwright simultanés ne partagent plus un serveur (avant, port fixe 8765 et reuseExistingServer : la fin
@@ -16,17 +17,13 @@ process.env.ESME_E2E_PORT ||= execFileSync(process.execPath, ['-e',
 { encoding: 'utf8' }).trim();
 const PORT = Number(process.env.ESME_E2E_PORT);
 
-// Rendu : WebGL logiciel par défaut (SwiftShader, même image sur tout poste : tests automatiques) ; ESME_E2E_GPU=1 : vraie
-// carte graphique (Direct3D 11 par ANGLE, sans fenêtre : le Chromium sans fenêtre de Playwright la voit), pour les
-// lancements à la main sur un PC : bien plus rapide, le processeur reste libre
-const GPU = process.env.ESME_E2E_GPU === '1';
-// (--in-process-gpu : rendu WebGL dans le processus du navigateur, qui hérite de la priorité basse, voir keep-awake.js.
-// Sous Windows, Chromium relève de lui-même son processus GPU au-dessus de la normale (priorité 10, relevé du 01/12/2026) :
-// avec SwiftShader, c'est lui qui dessine tout sur le processeur, il échappait à la priorité basse et prenait la main
-// sur le poste)
-const COMMON_ARGS = ['--ignore-gpu-blocklist', '--in-process-gpu', '--autoplay-policy=no-user-gesture-required', '--mute-audio'];
-const SWIFTSHADER_ARGS = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', ...COMMON_ARGS];
-const GPU_ARGS = ['--use-angle=d3d11', '--enable-gpu', ...COMMON_ARGS];
+// Rendu (02/12/2026) : vraie carte graphique par défaut quand Chromium en trouve une (Direct3D 11 par ANGLE, sans fenêtre :
+// bien plus rapide, le processeur reste libre), SwiftShader sinon (WebGL logiciel) ; ESME_E2E_GPU=0 impose SwiftShader,
+// ESME_E2E_GPU=1 la carte graphique. Détection une fois, dans le processus principal (tests/e2e/gpu-detect.js) ; le
+// mode choisi est écrit au lancement
+const RENDERING = chooseRendering();
+if (!process.env.TEST_WORKER_INDEX) console.log(`[e2e] Rendu : ${RENDERING.message}`);
+const GPU = RENDERING.gpu;
 
 export default defineConfig({
     testDir: 'tests/e2e',
