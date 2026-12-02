@@ -61,7 +61,8 @@ export const VIEWS = {
 
 
 // overrides : réglages imposés en plus (ex. résolution automatique) ; auto : préréglage laissé au jeu (FpsGovernor)
-export async function startFlight(page, server, map, preset, overrides = {}, auto = false, cover = 35) {
+// aircraft : appareil choisi au hangar (c172 par défaut, f15, r44)
+export async function startFlight(page, server, map, preset, overrides = {}, auto = false, cover = 35, aircraft = 'c172') {
     const values = { ...PRESETS[preset], resolution: 1, ...overrides };
     delete values.label;
     await page.addInitScript(({ values, preset, auto, cover }) => {
@@ -81,6 +82,10 @@ export async function startFlight(page, server, map, preset, overrides = {}, aut
     await click('#aerodrome-liste button');
     await page.waitForSelector('#hangar-avions', { state: 'visible', timeout: 120_000 });
     await page.waitForFunction(() => !document.querySelector('#hangar-avions button:disabled'), null, { timeout: 120_000, polling: 250 });
+    if (aircraft !== 'c172') {
+        await click(`#hangar-avions [data-avion="${aircraft}"]`);
+        await page.waitForFunction((a) => document.querySelector(`#hangar-avions [data-avion="${a}"]`)?.classList.contains('actif') && !document.querySelector('#hangar-avions button:disabled'), aircraft, { timeout: 300_000, polling: 250 });
+    }
     await click('#hangar-partir');
     await page.waitForSelector('#depart-liste button', { state: 'visible', timeout: 120_000 });
     await click('#depart-liste button');

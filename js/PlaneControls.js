@@ -86,6 +86,12 @@ class PlaneControls extends Controls {
 		this._tickDebt = 0;
 		this.beforeTick = null;
 		this.afterTick = null;
+		// Affichage interpolé (02/12/2026) : voir update et _showInterpolated. Coupé par défaut (bancs d'essai : position
+		// lue = état du calcul) ; simulator.js l'active
+		this.interpolate = false;
+		this._previousPose = { position: new Vector3(), quaternion: new Quaternion(), valid: false };
+		this._physicsPose = { position: new Vector3(), quaternion: new Quaternion() };
+		this._shownPose = { position: new Vector3(), quaternion: new Quaternion(), valid: false };
 
 		// event listeners
 		this._onKeyDown = onKeyDown.bind( this );
@@ -184,18 +190,25 @@ class PlaneControls extends Controls {
 			this._verticalSpeed = 0;
 			return 0;
 		}
+		// (avion montré entre deux pas à l'image précédente : retour à l'état du calcul avant les pas de cette image)
+		this._restorePhysics();
 		// (1e-6 : 1/15 s vaut 8 pas à l'arrondi des flottants près ; le reste, positif ou négatif d'autant, est gardé)
 		this._tickDebt += delta / TICK;
 		let ticks = Math.floor( this._tickDebt + 1e-6 );
 		this._tickDebt -= ticks;
 		let done = 0;
+		const previous = this._previousPose;
 		while ( ticks -- > 0 && ! this.model.crashed ) {
+			previous.position.copy( object.position );
+			previous.quaternion.copy( object.quaternion );
+			previous.valid = true;
 			this.beforeTick?.( TICK );
 			this._tick( TICK );
 			this.afterTick?.( TICK );
 			done ++;
 		}
 		if ( this.model.crashed ) this._verticalSpeed = 0;
+		else this._showInterpolated();
 
 		if (
 			this._lastPosition.distanceToSquared( object.position ) > _EPS ||
@@ -206,6 +219,46 @@ class PlaneControls extends Controls {
 			this._lastPosition.copy( object.position );
 		}
 		return done;
+	}
+
+	// Affichage interpolé (02/12/2026) : la physique avance par pas fixes de 1/120 s, l'écran à son propre rythme
+	// (60 à 240 i/s, irrégulier) ; montré tel quel, l'avion (et la caméra qui le suit) avançait de 0, 1, 2, 3 pas ou plus
+	// d'une image à l'autre (relevé à ~112 i/s : 1, 2, 6, 1, 2, 1, 1… pas) : à-coups de 0 à 40 cm à 100 kt, décor et
+	// nuages saccadés en montée. L'avion est montré entre l'état d'avant le dernier pas et l'état actuel, selon la
+	// fraction de pas en attente (un pas de retard au plus, 8 ms) ; l'état du calcul est remis en place au début de
+	// l'image suivante, avant les pas : même trajectoire qu'avant (tests/frame-rate.test.js)
+	_showInterpolated() {
+		const object = this.object, previous = this._previousPose, shown = this._shownPose;
+		this._physicsPose.position.copy( object.position );
+		this._physicsPose.quaternion.copy( object.quaternion );
+		if ( ! this.interpolate || ! previous.valid ) {
+			shown.valid = false;
+			return;
+		}
+		const alpha = Math.min( 1, Math.max( 0, this._tickDebt ) );
+		object.position.lerpVectors( previous.position, this._physicsPose.position, alpha );
+		object.quaternion.slerpQuaternions( previous.quaternion, this._physicsPose.quaternion, alpha );
+		shown.position.copy( object.position );
+		shown.quaternion.copy( object.quaternion );
+		shown.valid = true;
+	}
+
+	// Avant les pas d'une image : position et attitude remises à l'état du calcul, axe par axe. Ce que le jeu a écrit
+	// entre-temps (départ, téléportation, catapulte qui tient x et z, leçon, rejeu) diffère de ce qui était montré : gardé
+	// tel quel, et l'interpolation repart de là (pas de glissement à travers un saut)
+	_restorePhysics() {
+		const shown = this._shownPose;
+		if ( ! shown.valid ) return;
+		shown.valid = false;
+		const object = this.object, physics = this._physicsPose, previous = this._previousPose;
+		let moved = false;
+		for ( const axis of [ 'x', 'y', 'z' ] ) {
+			if ( object.position[ axis ] === shown.position[ axis ] ) object.position[ axis ] = physics.position[ axis ];
+			else moved = true;
+		}
+		if ( object.quaternion.equals( shown.quaternion ) ) object.quaternion.copy( physics.quaternion );
+		else moved = true;
+		if ( moved ) previous.valid = false;
 	}
 
 	// Un pas de durée fixe : main du pilote (rampe, lissage), périphériques, pilote automatique, gaz, trim, physique, puis

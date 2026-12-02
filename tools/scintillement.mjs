@@ -44,6 +44,10 @@ const VARIANTS = {
     'taa-demi-nettete': "const t = g.taa; const ss = t.setSize.bind(t); t.setSize = (w, h) => { ss(w, h); t._size.multiplyScalar(2); }; t._size.multiplyScalar(2); const m = t.quad.material; m.fragmentShader = m.fragmentShader.replace('vec3 result = current;', 'current.x = max(current.x + 0.5 * (current.x - m1.x), 0.0); vec3 result = current;'); m.needsUpdate = true;",
     // Passe finale sans tramage (tableau nul : a - b = 0), pour comparer dans les mêmes conditions
     'sans-tramage': "const t = g.final.uniforms.tDither.value; const z = new t.constructor(new Uint8Array(t.image.data.length), t.image.width, t.image.height, t.format, t.type); Object.assign(z, { wrapS: t.wrapS, wrapT: t.wrapT, magFilter: t.magFilter, minFilter: t.minFilter, generateMipmaps: false, needsUpdate: true }); g.final.uniforms.tDither.value = z;",
+    // Relevé du pas fixe : nombre de pas de physique par image et durée des images (window.__ticks)
+    'releve-pas': "const c = d.controls, u = c.update.bind(c); window.__ticks = []; c.update = (dt) => { const n = u(dt); if (window.__flick?.on) window.__ticks.push([n, Math.round(dt * 1000 * 10) / 10]); return n; };",
+    // Avion montré à l'état du dernier pas de calcul (comme avant le 02/12/2026), pour comparer
+    'sans-interpolation': 'd.controls.interpolate = false;',
     'sans-ao': 'g.ao.enabled = false; g.final.uniforms.uAO.value = 0; g.taa.quad.material.uniforms.uAO.value = 0;',
     'sans-ombre-nuages': 'd.terrain.cloudShadowEnabled = false; d.terrain._cloudShadow.box.value.w = 0;',
     'sans-exposition': 'g.exposure.enabled = false; g.final.uniforms.uAutoExposure.value = 0;',
@@ -57,6 +61,10 @@ const FLY = args.includes('--vol');
 const ZONES = { sky: (option('ciel') ?? '0.03,0.4').split(',').map(Number), ground: (option('sol') ?? '0,0.63,0.31,0.97').split(',').map(Number) };
 // --vertical=A : en vol, montée et descente de ±A m autour de la hauteur de départ (période 24 s)
 const VERTICAL = Number(option('vertical') ?? 5), PERIOD = Number(option('periode') ?? 24);
+// --montee=m/s : montée régulière (à la place de l'oscillation) ; --depart=dz : départ à dz m sous le haut de la tranche des nuages
+const CLIMB = option('montee') === undefined ? null : Number(option('montee'));
+// --avion=f15 (c172 par défaut) ; --vitesse=m/s (51,4 : 100 kt) ; --tangage=° (assiette, négative : nez vers le bas)
+const AIRCRAFT = option('avion') ?? 'c172', SPEED = Number(option('vitesse') ?? 51.4), PITCH = Number(option('tangage') ?? 0) * Math.PI / 180;
 // --virage=°/s (3 par défaut)
 const TURN = Number(option('virage') ?? 3);
 // --meteo=nuageux : météo posée après la mise en place (jour sinon) ; --hauteur=m : hauteur au-dessus de la piste
@@ -131,6 +139,13 @@ try {
                 ctx.drawImage(view, 0, 0, W, H);
                 const d = ctx.getImageData(0, 0, W, H).data, l = new Float32Array(W * H);
                 for (let i = 0; i < W * H; i++) l[i] = 0.2126 * d[i * 4] + 0.7152 * d[i * 4 + 1] + 0.0722 * d[i * 4 + 2];
+                {
+                    // (durée de l'image donnée au jeu : celle que l'écran montre, à la synchronisation verticale près)
+                    const cam = window.esmeDebug.camera, p = cam.getWorldPosition(cam.position.clone()), now = performance.now();
+                    if (probe.lastCam) probe.motion.push([p.distanceTo(probe.lastCam), window.__gameDelta ?? (now - probe.lastTime) / 1000]);
+                    probe.lastCam = p;
+                    probe.lastTime = now;
+                }
                 if (probe.prev) {
                     probe.sum ??= new Float32Array(W * H);
                     for (let i = 0; i < l.length; i++) probe.sum[i] += Math.abs(l[i] - probe.prev[i]);
@@ -138,7 +153,7 @@ try {
                 }
                 if (!probe.first) probe.first = ctx.canvas.toDataURL('image/png');
                 probe.prev = l;
-                if (probe.frames.length < 8 && probe.n % Math.max(1, Math.floor((window.__flickCount ?? 60) / 8)) === 1) {
+                if (probe.frames.length < 8 && (probe.n - 1) % Math.max(1, Math.floor((window.__flickCount ?? 60) / 8)) === 0) {
                     const full = Object.assign(document.createElement('canvas'), { width: 1280, height: 720 }).getContext('2d', { willReadFrequently: true });
                     // (taille réelle du canvas, sans mise à l'échelle : un rééchantillonnage lisserait marches et tramage)
                     full.canvas.width = view.width;
@@ -149,7 +164,7 @@ try {
                 }
             });
         });
-        await startFlight(page, server, view.map, preset, FLY ? { resolution: 'auto' } : {}, false, cover);
+        await startFlight(page, server, view.map, preset, FLY ? { resolution: 'auto' } : {}, false, cover, AIRCRAFT);
         await shoot(page, viewName, view, resolve(OUT, `${viewName}-${name}-vue.jpg`));
         await page.evaluate(({ weather, height, slab }) => {
             const d = window.esmeDebug;
@@ -173,7 +188,7 @@ try {
             }
         }, { weather: WEATHER, height: HEIGHT, slab: SLAB });
         await page.evaluate((code) => { const d = window.esmeDebug, g = d.graphics; new Function('d', 'g', code)(d, g); }, VARIANTS[name]);
-        if (FLY) await page.evaluate(({ vertical, period, turn }) => {
+        if (FLY) await page.evaluate(({ vertical, period, turn, climb, speed, pitch }) => {
             const d = window.esmeDebug, controls = d.controls, m0 = controls.model.object;
             const st = { t: 0, x: m0.position.x, y: window.__slabTop !== undefined ? window.__slabTop + window.__slabDz : m0.position.y, z: m0.position.z, yaw: 0 };
             const e = { y: 0 };
@@ -185,17 +200,17 @@ try {
                 st.t += dt;
                 st.yaw += dt * turn * Math.PI / 180;
                 const fx = -Math.sin(st.yaw), fz = -Math.cos(st.yaw);
-                st.x += fx * 51.4 * dt; st.z += fz * 51.4 * dt;
+                st.x += fx * speed * Math.cos(pitch) * dt; st.z += fz * speed * Math.cos(pitch) * dt;
                 const m = controls.model;
-                m.object.position.set(st.x, st.y + vertical * Math.sin(st.t * 2 * Math.PI / period), st.z);
-                m.object.rotation.set(0.04 * Math.sin(st.t * 1.3), st.yaw, -0.18, 'YXZ');
-                m.velocity.set(fx * 51.4, 0, fz * 51.4);
+                m.object.position.set(st.x, st.y + (climb !== null ? climb * st.t : vertical * Math.sin(st.t * 2 * Math.PI / period)), st.z);
+                m.object.rotation.set(pitch + 0.04 * Math.sin(st.t * 1.3), st.yaw, -0.18, 'YXZ');
+                m.velocity.set(fx * speed, 0, fz * speed);
                 m.onGround = false;
             };
-        }, { vertical: VERTICAL, period: PERIOD, turn: TURN });
+        }, { vertical: VERTICAL, period: PERIOD, turn: TURN, climb: CLIMB, speed: SPEED, pitch: PITCH });
         await page.waitForTimeout(3000);
-        await page.evaluate((n) => { window.__flickCount = n; }, count);
-        await page.evaluate((zones) => { window.__zones = zones; Object.assign(window.__flick, { on: true, n: 0, sum: null, prev: null, frames: [], metrics: [] }); }, ZONES);
+        await page.evaluate((n) => { window.__flickCount = n; const c = window.esmeDebug.controls, u = c.update.bind(c); c.update = (dt) => { window.__gameDelta = dt; return u(dt); }; }, count);
+        await page.evaluate((zones) => { window.__zones = zones; Object.assign(window.__flick, { on: true, n: 0, sum: null, prev: null, frames: [], metrics: [], motion: [], lastCam: null }); }, ZONES);
         await page.waitForFunction((n) => window.__flick.n >= n, count, { timeout: 120_000, polling: 100 });
         const r = await page.evaluate(() => {
             const p = window.__flick, W = 640, H = 360;
@@ -211,11 +226,11 @@ try {
             c.putImageData(img, 0, 0);
             return {
                 mean: mean.reduce((a, b) => a + b, 0) / mean.length, p99: sorted[Math.floor(sorted.length * 0.99)],
-                rows, map: c.canvas.toDataURL('image/png'), frames: p.frames, metrics: p.metrics,
-                ratio: window.esmeDebug.renderer.getPixelRatio(), camDelta: window.__camDelta, camCount: window.__camCount, size: [window.esmeDebug.renderer.domElement.width, window.esmeDebug.renderer.domElement.height],
+                rows, map: c.canvas.toDataURL('image/png'), frames: p.frames, metrics: p.metrics, motion: p.motion,
+                ratio: window.esmeDebug.renderer.getPixelRatio(), camDelta: window.__camDelta, ticks: window.__ticks, camCount: window.__camCount, size: [window.esmeDebug.renderer.domElement.width, window.esmeDebug.renderer.domElement.height],
             };
         });
-        const tag = `${FLY ? 'vol-' : ''}${WEATHER ? `${WEATHER}-` : ''}${HEIGHT !== null ? `${HEIGHT}m-` : ''}${SLAB !== null ? `tranche${SLAB}-` : ''}`;
+        const tag = `${AIRCRAFT !== 'c172' ? `${AIRCRAFT}-` : ''}${FLY ? 'vol-' : ''}${WEATHER ? `${WEATHER}-` : ''}${HEIGHT !== null ? `${HEIGHT}m-` : ''}${SLAB !== null ? `tranche${SLAB}-` : ''}`;
         const save = (file, url) => writeFileSync(resolve(OUT, file), Buffer.from(url.split(',')[1], 'base64'));
         save(`${viewName}-${tag}${name}-ecart.png`, r.map);
         r.frames.forEach((f, i) => save(`${viewName}-${tag}${name}-image${i}.png`, f));
@@ -225,6 +240,18 @@ try {
         const bands = Array.from({ length: 12 }, (_, k) => (r.rows.slice(k * 30, k * 30 + 30).reduce((a, b) => a + b, 0) / 30).toFixed(1));
         console.log(`${name.padEnd(24)} écart moyen ${r.mean.toFixed(2)}, 99e centile ${r.p99.toFixed(1)} | tranches (haut->bas) ${bands.join(' ')} | lignes ${top.join(' ')} | rendu ${r.size.join('×')} (ratio ${r.ratio.toFixed(2)})${r.camDelta !== undefined ? ` | caméra déplacée de ${r.camDelta} sur ${r.camCount} images` : ''}`);
         console.log(`   ${name} : marches du ciel (cohérence) ${avg('marches').toFixed(3)}, paliers ${avg('paliers').toFixed(1)} px (95e centile ${avg('paliers95').toFixed(1)}), netteté du sol ${avg('nettete').toFixed(2)} (${r.metrics.length} images)`);
+        if (FLY && r.motion?.length > 10) {
+            // (régularité : vitesse de la caméra vue d'une image à l'autre, écart type relatif ; images où elle ne bouge pas)
+            const v = r.motion.filter(([, dt]) => dt > 0).map(([m, dt]) => m / dt), mean = v.reduce((a, b) => a + b, 0) / v.length;
+            const cv = Math.sqrt(v.reduce((a, b) => a + (b - mean) ** 2, 0) / v.length) / mean;
+            console.log(`   ${name} : mouvement de la caméra, irrégularité ${(cv * 100).toFixed(1)} % (vitesse moyenne ${mean.toFixed(1)} m/s), images immobiles ${r.motion.filter(([m]) => m < 1e-4).length}/${r.motion.length}`);
+        }
+        if (r.ticks?.length) {
+            const h = {};
+            for (const [n] of r.ticks) h[n] = (h[n] ?? 0) + 1;
+            const dts = r.ticks.map((t) => t[1]).sort((a, b) => a - b);
+            console.log(`   pas par image : ${JSON.stringify(h)} ; durée des images (ms) : médiane ${dts[dts.length >> 1]}, min ${dts[0]}, max ${dts[dts.length - 1]} ; suite : ${r.ticks.slice(0, 40).map((t) => t[0]).join('')}`);
+        }
         if (errors.length) console.log(`   erreurs : ${[...new Set(errors)].slice(0, 3).join(' | ')}`);
         await page.close();
     }

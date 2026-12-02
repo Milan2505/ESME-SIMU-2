@@ -563,6 +563,8 @@ const loader = new Utils3dLoader();
 // Les commandes pilotent l'avion ; la caméra le suit (cabine ou vue extérieure)
 const aircraft = new THREE.Group();
 const controls = new PlaneControls( aircraft );
+// (avion montré entre deux pas de calcul : mouvement régulier à toute cadence d'images, voir PlaneControls._showInterpolated)
+controls.interpolate = true;
 // (lissage temporel : la cabine et l'avion vu de l'extérieur bougent avec lui, pas avec le décor)
 graphics.taa.anchor = aircraft;
 // Systèmes de l'avion (électricité, moteur, carburant, feux) commandés depuis la cabine
