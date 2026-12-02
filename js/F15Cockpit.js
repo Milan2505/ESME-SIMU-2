@@ -3,7 +3,7 @@ import {
     CylinderGeometry,
     Raycaster,
     SphereGeometry,
-    AdditiveBlending,
+    NormalBlending,
     CanvasTexture,
     Group,
     MathUtils,
@@ -20,6 +20,7 @@ import { mergeStatic } from './MergeStatic.js';
 import { JET_MIL } from './JetSystems.js';
 import { isTablet } from './Device.js';
 import { F15Displays } from './F15Displays.js';
+import { markOverlay } from './Overlay.js';   // (HUD et verre du collimateur dessinés après les nuages volumiques)
 
 // Cockpit du F-15C (FlightGear, cockpit photo de geneb : asset/f15/f15-cockpit.glb, voir F15Model.js), comme Cockpit.js
 // pour le Cessna : même interface pour le simulateur (group, eye, clickables, controlAt, update, setExterior…).
@@ -349,7 +350,10 @@ class F15Cockpit {
         this.displays = new F15Displays();   // VSD (radar), TEWS (alerte radar), MPCD (armement)
         this.hud = new F15Hud();
         this.hud.mesh.position.set(0.0095, 1.386, -5.70);   // sur le verre du collimateur (deux vitres : y 1,25 -> 1,52)
-        this.group.add(this.hud.mesh);
+        // (après les nuages volumiques, voir Overlay.js : transparente et sans écriture de profondeur, la symbologie manquait
+        // dans la profondeur de la scène ; face à un nuage ou dedans, la passe des nuages la recouvrait comme si elle était au
+        // fond, et le HUD disparaissait, 02/12/2026)
+        this.group.add(markOverlay(this.hud.mesh));
     }
 
     async load() {
@@ -391,6 +395,7 @@ class F15Cockpit {
                 if (!m.isMesh) return;
                 m.material = name === 'HUDImageBevels' ? bevel : glass;
                 m.renderOrder = 5;
+                markOverlay(m);   // (verre devant le nuage, comme la symbologie)
             });
         }
         scene.updateMatrixWorld(true);
@@ -610,7 +615,9 @@ class F15Hud {
         this.ctx = canvas.getContext('2d');
         this.texture = new CanvasTexture(canvas);
         this.mesh = new Mesh(new PlaneGeometry(...HUD_SIZE), new MeshBasicMaterial({
-            map: this.texture, transparent: true, depthWrite: false, blending: AdditiveBlending, toneMapped: false,
+            // (fog : false : symbologie collimatée à l'infini, jamais noyée dans la brume ou le « jour blanc » d'un nuage ;
+            // mélange normal : en additif, du vert ajouté à un nuage blanc restait blanc, le HUD s'effaçait devant les nuages)
+            map: this.texture, transparent: true, depthWrite: false, blending: NormalBlending, toneMapped: false, fog: false,
         }));
         this.mesh.renderOrder = 6;
         this.mesh.visible = false;

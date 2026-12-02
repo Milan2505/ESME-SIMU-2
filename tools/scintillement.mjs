@@ -21,6 +21,8 @@ const preset = option('preset') ?? 'ultra', viewName = option('vue') ?? 'nuages-
 // (vues propres à ce diagnostic : Provence au-dessus des nuages, cas signalé le 02/12/2026)
 VIEWS['provence-dessus'] ??= { map: 'provence', cabin: false, place: { cloud: 'dessus' }, cover: 60 };
 VIEWS['provence-cote'] ??= { map: 'provence', cabin: false, place: { cloud: 'cote' }, cover: 60 };
+VIEWS['provence-dans-cabine'] ??= { map: 'provence', cabin: true, place: { cloud: 'dans' }, cover: 60 };
+VIEWS['provence-cote-cabine'] ??= { map: 'provence', cabin: true, place: { cloud: 'cote' }, cover: 60 };
 VIEWS['provence-dans'] ??= { map: 'provence', cabin: false, place: { cloud: 'dans' }, cover: 60 };
 const view = VIEWS[viewName];
 const cover = Number(option('couverture') ?? view.cover ?? 60), count = Number(option('images') ?? 60);
@@ -48,6 +50,8 @@ const VARIANTS = {
     'releve-pas': "const c = d.controls, u = c.update.bind(c); window.__ticks = []; c.update = (dt) => { const n = u(dt); if (window.__flick?.on) window.__ticks.push([n, Math.round(dt * 1000 * 10) / 10]); return n; };",
     // Avion montré à l'état du dernier pas de calcul (comme avant le 02/12/2026), pour comparer
     'sans-interpolation': 'd.controls.interpolate = false;',
+    // HUD du F-15 et verre du collimateur remis avant les nuages (comme avant le 02/12/2026), pour comparer
+    'hud-avant-nuages': "const c = d.jetCockpit; c.hud.mesh.traverse((o) => o.layers.set(0)); c.group.traverse((o) => { if (o.renderOrder === 5) o.layers.set(0); });",
     'sans-ao': 'g.ao.enabled = false; g.final.uniforms.uAO.value = 0; g.taa.quad.material.uniforms.uAO.value = 0;',
     'sans-ombre-nuages': 'd.terrain.cloudShadowEnabled = false; d.terrain._cloudShadow.box.value.w = 0;',
     'sans-exposition': 'g.exposure.enabled = false; g.final.uniforms.uAutoExposure.value = 0;',
