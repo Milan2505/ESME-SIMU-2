@@ -20,6 +20,7 @@ const _MAX_DELTA = 0.1;            // évite les sauts après un onglet en arri�
 // l'image suivante). Commandes, pilote automatique, rafales et physique avancent donc par les mêmes pas à 60, 30 ou
 // 15 images/s : même trajectoire (tests/frame-rate.test.js). 1/120 s : le pas de calcul des modèles d'avion (STEP)
 const TICK = 1 / 120;
+const _scopePosition = new Vector3(), _scopeDelta = new Vector3(), _scopeQuaternion = new Quaternion();
 const _CONTROL_SMOOTHING = 0.5;    // temps (s) pour que les gouvernes suivent les touches : mouvements arrondis
 const _TRIM_RATE = MathUtils.degToRad( 8 ); // vitesse du tab de trim, touche enfoncée (d'une butée à l'autre en ~9 s)
 const _AP_TRIM = 0.25;             // servo de trim du pilote automatique : quart de la vitesse du trim électrique (non relu)
@@ -241,6 +242,31 @@ class PlaneControls extends Controls {
 		shown.position.copy( object.position );
 		shown.quaternion.copy( object.quaternion );
 		shown.valid = true;
+	}
+
+	// fn() exécutée avec l'avion à l'état du calcul (pas la pose montrée) : contrôles faits une fois par image hors des pas
+	// (collisions avec les autres avions et le porte-avions, eau, catapulte, état envoyé aux autres joueurs). Ce que fn
+	// écrit devient l'état du calcul (catapulte qui tient x et z) ; l'avion est ensuite remontré entre deux pas, le point de
+	// départ de l'interpolation décalé d'autant (pas de glissement). Après un crash dans fn : laissé à l'état du calcul.
+	// Rend ce que rend fn
+	physicsScope( fn ) {
+		const shown = this._shownPose;
+		if ( ! shown.valid ) return fn();
+		this._restorePhysics();
+		const object = this.object, before = _scopePosition.copy( object.position ), turned = _scopeQuaternion.copy( object.quaternion );
+		try {
+			return fn();
+		} finally {
+			if ( ! this.model.crashed && this._previousPose.valid ) {
+				const previous = this._previousPose;
+				previous.position.add( _scopeDelta.subVectors( object.position, before ) );
+				if ( ! object.quaternion.equals( turned ) ) previous.quaternion.copy( object.quaternion );
+				this._showInterpolated();
+			} else {
+				this._physicsPose.position.copy( object.position );
+				this._physicsPose.quaternion.copy( object.quaternion );
+			}
+		}
 	}
 
 	// Avant les pas d'une image : position et attitude remises à l'état du calcul, axe par axe. Ce que le jeu a écrit

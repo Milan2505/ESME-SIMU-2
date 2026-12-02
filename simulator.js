@@ -8192,12 +8192,20 @@ function flightFrame(delta) {
     recordSample(dt);
     systemsTick(dt);
 }
+// Contrôles faits une fois par image hors des pas de physique : collisions avec les autres avions, eau, porte-avions
+// (coque, catapulte, brins). Sur l'état du calcul, pas sur l'avion montré entre deux pas (PlaneControls.physicsScope ;
+// jusqu'à 2 m de retard en F-15 à 250 m/s)
+function physicsChecks(delta) {
+    controls.physicsScope(() => {
+        checkPlaneCollisions();
+        if (!choosingSpawn) updateWaterSink( delta );
+        if (SEA && !choosingSpawn) updateCarrier( delta );
+    });
+}
 function simulateStep(delta) {
     simClock += delta;
     flightFrame(delta);
-    checkPlaneCollisions();
-    if (!choosingSpawn) updateWaterSink( delta );
-    if (SEA && !choosingSpawn) updateCarrier( delta );
+    physicsChecks(delta);
     try { initiation.update( delta ); }
     catch (error) { if (!initiationErrorShown) { initiationErrorShown = true; console.error('Initiation :', error); } }
     updateAtc( delta );
@@ -8207,7 +8215,11 @@ function simulateStep(delta) {
 }
 
 // État de l'avion envoyé aux autres joueurs (chaque image, et au choix de la carte sous la vidéo, voir drawFrame)
+// (état du calcul envoyé, pas l'avion montré entre deux pas : voir physicsChecks)
 function sendNetworkState() {
+    controls.physicsScope(sendNetworkStateNow);
+}
+function sendNetworkStateNow() {
     const jet = aircraftType === 'f15';
     guard('réseau', () => multiplayer.update( aircraft, jet ? (systems.running ? controls.getThrottle() : 0) : controls.getThrottle() * systems.power, {
         crashed: controls.isCrashed() || choosingSpawn || Boolean(replay), crashes: crashCount, spawns: spawnCount, lights: systems.lights, rpm: systems.rpm, weather: weatherName,
@@ -8266,9 +8278,7 @@ function drawFrame(time) {
         try { replayFrame(delta); } catch (error) { recordError('rejeu', error); }
     } else {
         flightFrame(delta);   // (vent, pilote automatique, physique, systèmes, enregistreur : par pas fixes)
-        checkPlaneCollisions();
-        if (!choosingSpawn) updateWaterSink( delta );
-        if (SEA && !choosingSpawn) updateCarrier( delta );
+        physicsChecks(delta);
     }
     aircraft.updateMatrixWorld();
     if (delta > 0) aircraftVelocity.subVectors(aircraft.position, lastAircraftPosition).divideScalar(delta);

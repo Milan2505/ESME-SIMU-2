@@ -98,3 +98,96 @@ test('ce que le jeu écrit entre deux images est gardé (téléportation, un seu
     controls.update(1 / 144);
     assert.ok(object.position.distanceTo({ x: 2000, y: 1500, z: -3000 }) < 1, `${object.position.toArray()}`);
 });
+
+// Contrôles faits une fois par image hors des pas (collisions, eau, porte-avions, état envoyé aux autres joueurs) : sur
+// l'état du calcul, pas sur l'avion montré (PlaneControls.physicsScope, branché par simulator.js : physicsChecks,
+// sendNetworkState). L'enregistreur de vol, lui, échantillonne dans afterTick, à chaque pas : état du calcul aussi.
+test('physicsScope : contrôles sur l\'état du calcul, puis avion remontré entre deux pas', async () => {
+    const { controls, object } = await setup('simplifie', true);
+    for (const dt of frames(100)) controls.update(dt);
+    const shown = object.position.clone(), physics = controls._physicsPose.position.clone();
+    assert.ok(shown.distanceTo(physics) > 1e-3, 'avion montré entre deux pas (décalé de l\'état du calcul)');
+    let seen = null;
+    const result = controls.physicsScope(() => { seen = object.position.clone(); return 42; });
+    assert.equal(result, 42);
+    assert.ok(seen.distanceTo(physics) < 1e-12, 'pendant le contrôle : état du calcul');
+    assert.ok(object.position.distanceTo(shown) < 1e-9, 'après : de nouveau l\'avion montré');
+});
+
+test('physicsScope : ce que le contrôle écrit est gardé, sans glissement (catapulte qui tient x)', async () => {
+    const { controls, object } = await setup('simplifie', true);
+    for (const dt of frames(60)) controls.update(dt);
+    let last = null;
+    const steps = [];
+    for (const dt of frames(200)) {
+        controls.update(dt);
+        controls.physicsScope(() => { object.position.x = 123; });
+        assert.equal(controls._physicsPose.position.x, 123, 'état du calcul : x tenu');
+        assert.ok(Math.abs(object.position.x - 123) < 0.01, `avion montré : x tenu, pas de glissement (${object.position.x})`);
+        if (last) steps.push(Math.abs(object.position.z - last) / dt);
+        last = object.position.z;
+    }
+    // (le long de l'axe : toujours régulier)
+    const s = steps.slice(5), mean = s.reduce((a, b) => a + b, 0) / s.length;
+    const cv = Math.sqrt(s.reduce((a, b) => a + (b - mean) ** 2, 0) / s.length) / mean;
+    assert.ok(cv < 0.05, `irrégularité ${cv}`);
+});
+
+test('physicsScope : crash dans le contrôle -> avion laissé à l\'état du calcul', async () => {
+    const { controls, object } = await setup('simplifie', true);
+    for (const dt of frames(100)) controls.update(dt);
+    const physics = controls._physicsPose.position.clone();
+    controls.physicsScope(() => controls.collide('Collision avec un autre avion'));
+    assert.ok(controls.model.crashed);
+    assert.ok(object.position.distanceTo(physics) < 1e-9);
+});
+
+test('simulator.js : collisions, eau, porte-avions et état réseau dans physicsScope, enregistreur à chaque pas', async () => {
+    const { readFileSync } = await import('node:fs');
+    const source = readFileSync(new URL('../simulator.js', import.meta.url), 'utf8');
+    const checks = source.match(/function physicsChecks\(delta\) \{\s*controls\.physicsScope\(\(\) => \{([\s\S]*?)\}\);/);
+    assert.ok(checks, 'physicsChecks dans physicsScope');
+    for (const call of ['checkPlaneCollisions()', 'updateWaterSink( delta )', 'updateCarrier( delta )']) assert.ok(checks[1].includes(call), call);
+    // (appelés ailleurs seulement par physicsChecks)
+    assert.equal(source.match(/^\s*checkPlaneCollisions\(\);/gm).length, 1);
+    assert.match(source, /function sendNetworkState\(\) \{\s*controls\.physicsScope\(sendNetworkStateNow\);/);
+    // Enregistreur de vol : échantillonné à chaque pas (afterTick), donc sur l'état du calcul
+    assert.match(source, /controls\.afterTick = \(dt\) => \{[^}]*recordSample\(dt\);[^}]*\};/);
+});
+
+// Avions des autres joueurs : RemotePlayers les fait avancer à la vitesse envoyée, recalés en douceur sur la position
+// reçue. Envoyé : l'état du calcul (comme avant l'affichage interpolé) ; la vitesse envoyée reste régulière avec des
+// images irrégulières (estimée par Multiplayer.update, lissée)
+test('état envoyé aux autres joueurs : vitesse régulière, position = état du calcul', async () => {
+    globalThis.window ??= { addEventListener() {}, removeEventListener() {} };
+    const savedDocument = globalThis.document;
+    globalThis.document ??= { addEventListener() {}, hidden: false };
+    const { Multiplayer } = await import('../js/Multiplayer.js');
+    const realInterval = globalThis.setInterval, realNow = performance.now;
+    globalThis.setInterval = () => 0;
+    const multiplayer = new Multiplayer();
+    globalThis.setInterval = realInterval;
+    multiplayer.code = 'TEST01';
+    let clock = 0;
+    performance.now = () => clock;
+    try {
+        const { controls, object } = await setup('simplifie', true);
+        const speeds = [];
+        let frame = 0;
+        for (const dt of frames(900)) {
+            clock += dt * 1000;
+            controls.update(dt);
+            controls.physicsScope(() => multiplayer.update(object, 0.7));
+            frame++;
+            const p = multiplayer._state.p, physics = controls._physicsPose.position;
+            assert.ok(Math.hypot(p[0] - physics.x, p[1] - physics.y, p[2] - physics.z) < 0.05, 'position envoyée : état du calcul');
+            if (frame > 300) speeds.push(Math.hypot(...multiplayer._state.v));
+        }
+        const mean = speeds.reduce((a, b) => a + b, 0) / speeds.length;
+        const cv = Math.sqrt(speeds.reduce((a, b) => a + (b - mean) ** 2, 0) / speeds.length) / mean;
+        assert.ok(Math.abs(mean - 100 * KT) < 5 && cv < 0.03, `vitesse envoyée ${mean} m/s, irrégularité ${cv}`);
+    } finally {
+        performance.now = realNow;
+        if (savedDocument === undefined) delete globalThis.document;
+    }
+});
