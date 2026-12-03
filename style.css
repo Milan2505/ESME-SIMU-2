@@ -5520,3 +5520,71 @@ html.telephone .tb-etat {
 #simulator.rejeu::before {
   display: none !important;
 }
+
+/* Diagnostic en temps réel (AnomalyMonitor.js) : voyant discret au bord gauche (clic : panneau P), liste et bouton du
+   rapport dans le panneau P, proposition d'envoi automatique (une fois) */
+#anomalies-voyant {
+  position: fixed;
+  left: calc(env(safe-area-inset-left) + 4px);
+  top: 40%;
+  z-index: 55;
+  padding: 1px 6px;
+  font: bold 11px DejaVu Sans Mono, monospace;
+  color: #fc6;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 204, 102, 0.45);
+  border-radius: 4px;
+  opacity: 0.75;
+  cursor: pointer;
+}
+#anomalies-voyant.grave {
+  color: #f88;
+  border-color: rgba(255, 136, 136, 0.55);
+}
+#anomalies-voyant:hover {
+  opacity: 1;
+}
+#anomalies-voyant[hidden],
+#simulator.photo ~ #anomalies-voyant,
+#simulator.photo #anomalies-voyant {
+  display: none;
+}
+#perf-anomalies {
+  color: #fc6;
+}
+#perf-rapport {
+  pointer-events: auto;
+  margin-top: 4px;
+  font: inherit;
+  color: inherit;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(160, 255, 160, 0.4);
+  border-radius: 4px;
+  padding: 2px 8px;
+}
+#rapports-proposition {
+  position: fixed;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(640px, calc(100vw - 24px));
+  padding: 8px 10px;
+  font-size: 12px;
+  color: #e8eef4;
+  background: rgba(10, 20, 34, 0.88);
+  border: 1px solid rgba(255, 207, 90, 0.6);
+  border-radius: 6px;
+}
+#rapports-proposition[hidden] {
+  display: none;
+}
+#rapports-proposition button {
+  padding: 3px 8px;
+  font: inherit;
+  font-weight: bold;
+  white-space: nowrap;
+}

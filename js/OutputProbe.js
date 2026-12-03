@@ -1,0 +1,157 @@
+// Sonde de l'image rendue (diagnostic en temps réel, AnomalyMonitor.js, 03/12/2026) : passe du post-traitement placée
+// juste avant la passe finale (Graphics.js), qui lit l'image en lumière linéaire (avant tone mapping, après lissage
+// temporel, nuages et halo) et la réduit dans la carte graphique à une vignette de COLS × ROWS cases. Chaque case :
+// luminance moyenne de 4 × 4 points (comprimée L / (1 + L) pour tenir en 8 bits), présence d'un NaN, d'une valeur
+// aberrante (luminance > ABERRANT ou infinie), plus forte luminance. GROUP images consécutives sont écrites l'une
+// au-dessus de l'autre dans la même cible, puis relues d'un coup sans attendre la carte graphique
+// (readRenderTargetPixelsAsync : tampon de lecture et barrière, résultat quelques images plus tard) ; une relecture
+// encore en cours fait sauter le groupe suivant (images non consécutives : le scintillement n'est pas jugé à travers).
+// Coût : un dessin de 576 points par image et une relecture de 9 Ko toutes les GROUP images.
+import { Matrix4, RGBAFormat, ShaderMaterial, UnsignedByteType, Vector2, WebGLRenderTarget } from 'three';
+import { FullScreenQuad, Pass } from 'three/addons/postprocessing/Pass.js';
+import { THRESHOLDS } from './AnomalyThresholds.js';
+
+const COLS = 32, ROWS = 18, GROUP = 4;
+const ABERRANT = THRESHOLDS.output.aberrant;
+
+const FRAGMENT = /* glsl */ `
+uniform sampler2D tSource;
+uniform vec2 uCells;
+uniform float uAberrant;
+varying vec2 vUv;
+void main() {
+    vec2 cell = floor(vUv * uCells);
+    vec2 size = vec2(textureSize(tSource, 0));
+    float sum = 0.0, n = 0.0, peak = 0.0, nan = 0.0, bad = 0.0;
+    for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) {
+        // (point exact de l'image, sans filtrage : une valeur infinie pondérée par zéro donnerait un faux NaN)
+        vec2 uv = (cell + (vec2(float(x), float(y)) + 0.5) / 4.0) / uCells;
+        vec3 c = texelFetch(tSource, ivec2(uv * size), 0).rgb;
+        float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        // (NaN et infini lus sur les bits du nombre : isnan, isinf et x != x sont supprimés par certains compilateurs, HLSL
+        // de Direct3D notamment, qui supposent qu'un calcul ne donne jamais NaN ; exposant tout à un : infini ou NaN)
+        uint bits = floatBitsToUint(l);
+        bool special = (bits & 0x7f800000u) == 0x7f800000u;
+        if (special && (bits & 0x007fffffu) != 0u) { nan = 1.0; continue; }
+        if (special || abs(l) > uAberrant) { bad = 1.0; peak = max(peak, uAberrant); continue; }
+        l = max(l, 0.0);
+        sum += l;
+        n += 1.0;
+        peak = max(peak, l);
+    }
+    float mean = n > 0.0 ? sum / n : 0.0;
+    gl_FragColor = vec4(mean / (1.0 + mean), nan, bad, peak / (1.0 + peak));
+}`;
+
+class OutputProbePass extends Pass {
+    constructor() {
+        super();
+        this.needsSwap = false;
+        this.enabled = true;
+        this.target = new WebGLRenderTarget(COLS, ROWS * GROUP, { type: UnsignedByteType, format: RGBAFormat, depthBuffer: false });
+        this.target.texture.generateMipmaps = false;
+        this.material = new ShaderMaterial({
+            uniforms: { tSource: { value: null }, uCells: { value: new Vector2(COLS, ROWS) }, uAberrant: { value: ABERRANT } },
+            vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+            fragmentShader: FRAGMENT,
+            depthTest: false, depthWrite: false,
+        });
+        this.quad = new FullScreenQuad(this.material);
+        this.index = 0;                // numéro de l'image sondée
+        this._row = 0;
+        this._meta = [];               // par ligne du groupe : { index, turn, judged }
+        this._pending = false;
+        this._buffer = new Uint8Array(COLS * ROWS * GROUP * 4);
+        this._lastCamera = new Matrix4();
+        this._hasCamera = false;
+        this.camera = null;            // caméra du jeu (rotation d'une image à l'autre)
+        this.judged = () => true;      // scintillement jugé pour cette image (simulator.js : vol ou menu, sans saut de caméra)
+        this.onFrame = null;           // ({ luma, nan, aberrant, peak, index, turn, judged }) pour chaque image relue
+        this.reads = 0;
+        this.errors = 0;
+        this.cpu = 0;                  // ms passées côté processeur (coût mesuré, tests/e2e/anomalies.spec.js)
+    }
+
+    // Rotation de la caméra depuis l'image précédente (°)
+    _turn() {
+        const camera = this.camera;
+        if (!camera) return 0;
+        const m = camera.matrixWorld.elements, p = this._lastCamera.elements;
+        let turn = 0;
+        if (this._hasCamera) {
+            // (angle entre les deux axes de visée, -z de la caméra)
+            const dot = m[8] * p[8] + m[9] * p[9] + m[10] * p[10];
+            turn = Math.acos(Math.min(1, Math.max(-1, dot))) * 180 / Math.PI;
+        }
+        this._lastCamera.copy(camera.matrixWorld);
+        this._hasCamera = true;
+        return turn;
+    }
+
+    render(renderer, writeBuffer, readBuffer) {
+        if (!this.onFrame) return;
+        const start = performance.now();
+        try {
+            this._probe(renderer, readBuffer);
+        } finally {
+            this.cpu += performance.now() - start;
+        }
+    }
+
+    _probe(renderer, readBuffer) {
+        const index = ++this.index;
+        const turn = this._turn();
+        if (this._pending && this._row === 0) return;   // (relecture du groupe précédent pas finie : groupe sauté)
+        this.material.uniforms.tSource.value = readBuffer.texture;
+        const previous = renderer.getRenderTarget();
+        this.target.viewport.set(0, this._row * ROWS, COLS, ROWS);
+        this.target.scissor.set(0, this._row * ROWS, COLS, ROWS);
+        this.target.scissorTest = true;
+        renderer.setRenderTarget(this.target);
+        this.quad.render(renderer);
+        renderer.setRenderTarget(previous);
+        this._meta[this._row] = { index, turn, judged: this.judged() };
+        if (++this._row < GROUP) return;
+        this._row = 0;
+        this._pending = true;
+        const meta = this._meta.slice();
+        renderer.readRenderTargetPixelsAsync(this.target, 0, 0, COLS, ROWS * GROUP, this._buffer).then(() => {
+            this._pending = false;
+            this.reads++;
+            for (let r = 0; r < GROUP; r++) {
+                const frame = { ...decode(this._buffer, r), ...meta[r] };
+                this.last = frame;
+                this.onFrame?.(frame);
+            }
+        }, () => {
+            this._pending = false;
+            this.errors++;
+        });
+    }
+
+    dispose() {
+        this.target.dispose();
+        this.material.dispose();
+        this.quad.dispose();
+    }
+}
+
+// Ligne r du groupe relu -> luminances (linéaires), cases avec NaN, cases aberrantes, plus forte luminance
+function decode(buffer, r) {
+    const luma = new Float32Array(COLS * ROWS);
+    let nan = 0, aberrant = 0, peak = 0;
+    const cells = [];   // (cases touchées, 8 premières : colonne, ligne depuis le haut)
+    for (let i = 0; i < COLS * ROWS; i++) {
+        const o = (r * COLS * ROWS + i) * 4;
+        const c = Math.min(buffer[o] / 255, 0.999);
+        luma[i] = c / (1 - c);
+        if (buffer[o + 1] > 127) nan++;
+        if (buffer[o + 2] > 127) aberrant++;
+        if ((buffer[o + 1] > 127 || buffer[o + 2] > 127) && cells.length < 8) cells.push([i % COLS, ROWS - 1 - Math.floor(i / COLS)]);
+        const p = Math.min(buffer[o + 3] / 255, 0.999);
+        peak = Math.max(peak, p / (1 - p));
+    }
+    return { luma, nan, aberrant, peak: aberrant ? ABERRANT : peak, cells };
+}
+
+export { OutputProbePass, decode, COLS, ROWS, GROUP };

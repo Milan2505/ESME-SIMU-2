@@ -1,5 +1,5 @@
 // Relais MQTT local pour les tests multijoueur (tests/e2e/multijoueur-hostile.spec.js) : MQTT 3.1.1 sur WebSocket, le
-// strict nécessaire pour le jeu (connexion, abonnements avec + et #, publication QoS 0, ping). Bibliothèques déjà là
+// strict nécessaire pour le jeu (connexion, abonnements avec + et #, publication QoS 0 et 1, messages retenus, ping). Bibliothèques déjà là
 // pour le client mqtt (ws, mqtt-packet : dépendances de mqtt, versions épinglées par package-lock.json)
 import { WebSocketServer } from 'ws';
 import mqttPacket from 'mqtt-packet';
@@ -26,6 +26,7 @@ export function startRelay({ latency = 0, jitter = 0, drop = 0, seed = 1 } = {})
         return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
     const timers = new Set();
+    const retained = new Map();   // sujet -> message retenu (rapports d'anomalies : js/ReportSender.js, tools/rapports.mjs)
     return new Promise((resolve) => {
         const clients = new Set();
         const server = new WebSocketServer({ port: 0, handleProtocols: (protocols) => (protocols.has('mqtt') ? 'mqtt' : false) });
@@ -40,12 +41,20 @@ export function startRelay({ latency = 0, jitter = 0, drop = 0, seed = 1 } = {})
                 case 'subscribe':
                     for (const s of packet.subscriptions) client.filters.add(s.topic);
                     send({ cmd: 'suback', messageId: packet.messageId, granted: packet.subscriptions.map(() => 0) });
+                    for (const [topic, payload] of retained) {
+                        if (packet.subscriptions.some((s) => matches(s.topic, topic))) send({ cmd: 'publish', topic, payload, qos: 0, retain: true, dup: false });
+                    }
                     break;
                 case 'unsubscribe':
                     for (const t of packet.unsubscriptions) client.filters.delete(t);
                     send({ cmd: 'unsuback', messageId: packet.messageId });
                     break;
                 case 'publish':
+                    if (packet.qos > 0) send({ cmd: 'puback', messageId: packet.messageId });
+                    if (packet.retain) {
+                        if (packet.payload?.length) retained.set(packet.topic, packet.payload);
+                        else retained.delete(packet.topic);
+                    }
                     for (const other of clients) {
                         if (![...other.filters].some((f) => matches(f, packet.topic)) || other.socket.readyState !== 1) continue;
                         const out = mqttPacket.generate({ cmd: 'publish', topic: packet.topic, payload: packet.payload, qos: 0, retain: false, dup: false });
@@ -69,6 +78,7 @@ export function startRelay({ latency = 0, jitter = 0, drop = 0, seed = 1 } = {})
         });
         server.on('listening', () => resolve({
             url: `ws://localhost:${server.address().port}`,
+            retained,
             close: () => new Promise((done) => {
                 for (const t of timers) clearTimeout(t);
                 for (const c of clients) c.socket.terminate();

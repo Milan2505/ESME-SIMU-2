@@ -1,0 +1,252 @@
+// Diagnostic en temps réel (js/AnomalyMonitor.js, seuils js/AnomalyThresholds.js) : chaque détecteur déclenché par une
+// anomalie provoquée, et muet sur un cas normal voisin ; rapports anonymes (js/AnomalyReport.js), envoi
+// (js/ReportSender.js) et récupération groupée (tools/rapports.mjs) à travers le relais local des tests e2e.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { AnomalyMonitor } from '../js/AnomalyMonitor.js';
+import { THRESHOLDS, KINDS } from '../js/AnomalyThresholds.js';
+import { anonymize, reportPayload, groupReports, browserName, MAX_REPORT_BYTES, REPORT_TOPIC } from '../js/AnomalyReport.js';
+
+// Moniteur à horloge pilotée (ms)
+function monitor(context = () => ({ version: 1, carte: 'campagne', avion: 'c172', pseudo: 'Secret' })) {
+    const clock = { t: 100_000 };
+    const found = [], snaps = [];
+    const m = new AnomalyMonitor({ now: () => clock.t, context, onAnomaly: (e) => found.push(e), onSnapshot: (e) => snaps.push(e) });
+    return { m, clock, found, snaps, types: () => found.map((e) => e.type) };
+}
+
+test('chaque type a une famille et une gravité', () => {
+    for (const [type, [famille, gravite]] of Object.entries(KINDS)) {
+        assert.ok(famille, type);
+        assert.ok(['info', 'alerte', 'grave'].includes(gravite), type);
+    }
+});
+
+test('même type noté une fois par période, répétitions comptées ; instantané au plus un par minute', () => {
+    const { m, clock, found, snaps } = monitor();
+    m.contextLost('a');
+    clock.t += 10_000;
+    m.contextLost('b');
+    assert.equal(found.length, 1);
+    assert.equal(found[0].fois, 2);
+    assert.equal(snaps.length, 1);
+    clock.t += THRESHOLDS.cooldown * 1000;
+    m.contextLost('c');
+    assert.equal(found.length, 2);
+    assert.equal(snaps.length, 2);
+    // (autre anomalie grave moins d'une minute après : notée, sans instantané)
+    m.report('teleportation', {});
+    assert.equal(snaps.length, 2);
+    assert.equal(found[0].contexte.carte, 'campagne');
+});
+
+test('performance : image longue, chute d\'i/s, tâche longue, pas jugées pendant la mise en place', () => {
+    const { m, clock, types } = monitor();
+    m.frame(40, true);
+    m.frame(200, false);
+    assert.deepEqual(types(), []);
+    m.settle();
+    m.frame(80, true);
+    assert.deepEqual(types(), []);
+    clock.t += THRESHOLDS.frame.settle * 1000 + 1;
+    m.frame(80, true);
+    m.longTask(100);
+    m.longTask(400);
+    assert.deepEqual(types(), ['image-longue', 'tache-longue']);
+    // i/s : 60 s à 60, puis 10 s à 12 -> chute ; 60 s à 60 puis 10 s à 50 -> rien
+    const fps = (values) => { for (const v of values) { clock.t += 1000; m.fps(v, true); } };
+    fps(Array(60).fill(60));
+    fps(Array(10).fill(50));
+    assert.ok(!types().includes('chute-ifs'));
+    fps(Array(60).fill(60));
+    fps(Array(10).fill(12));
+    assert.ok(types().includes('chute-ifs'));
+});
+
+test('fuite de mémoire : montée sans redescendre relevée, dents de scie du ramasse-miettes ignorées', () => {
+    const { m, clock, types } = monitor();
+    const l = THRESHOLDS.leak;
+    // dents de scie : de 200 à 400 Mo et retour, sur 6 minutes
+    for (let t = 0; t <= 360; t += l.every) {
+        clock.t += l.every * 1000;
+        m.memory({ js: 200 + (t % 60) * 3.3, gpu: 300 });
+    }
+    assert.deepEqual(types(), []);
+    // fuite GPU : +1 Mo par seconde, 5 minutes
+    for (let t = 0; t <= l.window; t += l.every) {
+        clock.t += l.every * 1000;
+        m.memory({ js: 200, gpu: 300 + t });
+    }
+    assert.deepEqual(types(), ['fuite-memoire-gpu']);
+    // autre appareil : référence oubliée
+    m.resetMemory();
+    assert.equal(m._memory.length, 0);
+});
+
+test('résolution ou préréglage changés en rafale', () => {
+    const { m, clock, types } = monitor();
+    for (let i = 0; i < THRESHOLDS.churn.count; i++) { clock.t += 5000; m.churn('resolution'); }
+    assert.deepEqual(types(), []);
+    m.churn('preset');
+    assert.deepEqual(types(), ['resolution-rafale']);
+});
+
+// Vignette : luminances par case
+const frame = (index, value, { turn = 0, nan = 0, aberrant = 0 } = {}) => ({ luma: new Float32Array(576).fill(value), nan, aberrant, index, turn });
+
+test('rendu : NaN et valeurs aberrantes en sortie, erreurs WebGL', () => {
+    const { m, types, found } = monitor();
+    m.output(frame(1, 0.5));
+    assert.deepEqual(types(), []);
+    m.output(frame(2, 0.5, { nan: 3 }));
+    m.output(frame(3, 0.5, { aberrant: 1 }));
+    m.webglError(1282);
+    assert.deepEqual(types(), ['sortie-nan', 'sortie-aberrante', 'erreur-webgl']);
+    assert.equal(found[0].gravite, 'grave');
+});
+
+test('scintillement : image qui alterne à caméra stable relevée ; mouvement régulier, rotation rapide et éclair isolé ignorés', () => {
+    const { m, types } = monitor();
+    let i = 0;
+    // mouvement régulier : la luminance monte doucement (dérivée seconde nulle)
+    for (let k = 0; k < 60; k++) m.output(frame(++i, 0.3 + k * 0.01));
+    // éclair isolé toutes les 20 images
+    for (let k = 0; k < 60; k++) m.output(frame(++i, k % 20 === 0 ? 3 : 0.4));
+    // alternance, mais caméra qui tourne vite
+    for (let k = 0; k < 60; k++) m.output(frame(++i, k % 2 ? 0.2 : 1, { turn: 2 }));
+    // images non consécutives (groupe sauté) : pas jugé à travers
+    for (let k = 0; k < 60; k++) m.output(frame((i += 2), k % 2 ? 0.2 : 1));
+    assert.deepEqual(types(), []);
+    // scintillement : une image sur deux plus claire, caméra stable
+    for (let k = 0; k < 30; k++) m.output(frame(++i, k % 2 ? 0.3 : 0.6));
+    assert.deepEqual(types(), ['scintillement']);
+});
+
+test('nuages remis à zéro en vol sans raison attendue', () => {
+    const { m, types } = monitor();
+    m.cloudReset(true);
+    assert.deepEqual(types(), []);
+    m.cloudReset(false);
+    assert.deepEqual(types(), ['nuages-remis-a-zero']);
+});
+
+// Pas de physique : avion à 50 m/s vers +x
+const tick = (over = {}) => ({ dt: 1 / 120, aircraft: 'c172', before: { p: [0, 100, 0], v: [50, 0, 0] }, p: [50 / 120, 100, 0], v: [50, 0, 0],
+    load: 1, ground: 0, crashed: false, onGround: false, ...over });
+
+test('physique : NaN, vitesse, accélération, charge, téléportation, sous le sol ; vol normal et crash muets', () => {
+    const { m, clock, types } = monitor();
+    for (let k = 0; k < 600; k++) m.physics(tick());
+    m.physics(tick({ crashed: true, p: [NaN, 0, 0] }));
+    assert.deepEqual(types(), []);
+    m.physics(tick({ v: [NaN, 0, 0] }));
+    m.physics(tick({ v: [200, 0, 0] }));
+    m.physics(tick({ load: 14 }));
+    m.physics(tick({ p: [80, 100, 0] }));
+    for (let k = 0; k < 3; k++) m.physics(tick({ v: [50 + 5, 0, 0] }));   // (+5 m/s en 1/120 s : 61 g, trois pas de suite)
+    for (let k = 0; k < 120; k++) m.physics(tick({ p: [0, -5, 0], before: { p: [0, -5, 0], v: [50, 0, 0] } }));
+    clock.t += 1000;
+    assert.deepEqual(types().sort(), ['acceleration-impossible', 'charge-impossible', 'physique-nan', 'sous-le-sol', 'teleportation', 'vitesse-impossible']);
+    // F-15 à 400 m/s et 8 g : normal
+    const f = monitor();
+    for (let k = 0; k < 120; k++) f.m.physics(tick({ aircraft: 'f15', v: [400, 0, 0], before: { p: [0, 100, 0], v: [400, 0, 0] }, p: [400 / 120, 100, 0], load: 8 }));
+    assert.deepEqual(f.types(), []);
+});
+
+test('pas de physique manqués : plus d\'une seconde perdue en une minute', () => {
+    const { m, clock, types } = monitor();
+    for (let k = 0; k < 5; k++) { clock.t += 5000; m.missed(0.15); }
+    assert.deepEqual(types(), []);
+    for (let k = 0; k < 4; k++) { clock.t += 1000; m.missed(0.2); }
+    assert.deepEqual(types(), ['pas-manques']);
+});
+
+test('chargement : fichier en échec, lent, essais en rafale, CDN', () => {
+    const { m, clock, types } = monitor();
+    m.net('reseau-fini', { url: 'asset/a.glb', ms: 800 });
+    assert.deepEqual(types(), []);
+    m.net('reseau-echec', { url: 'asset/b.glb', status: 404, ms: 20, attempts: 3 });
+    m.net('reseau-echec', { url: 'asset/c.glb', status: 404, ms: 20, attempts: 3 });
+    m.net('reseau-fini', { url: 'asset/d.glb', ms: 30_000 });
+    for (let k = 0; k <= THRESHOLDS.net.retries.count; k++) { clock.t += 1000; m.net('reseau-essai', { url: 'asset/e.glb' }); }
+    m.cdn('arbres', 'Failed to fetch');
+    assert.deepEqual(types(), ['fichier-echec', 'fichier-echec', 'fichier-lent', 'essais-rafale', 'cdn-indisponible']);
+});
+
+test('multijoueur : messages refusés, saccades d\'un avion distant, débit anormal', () => {
+    const { m, clock, types } = monitor();
+    m.rejected(5);
+    for (let k = 0; k < 200; k++) m.remoteStep('a', 5, 300, 1 / 60);   // (vol régulier à 300 m/s)
+    m.remoteRate('a', 35, 5);
+    assert.deepEqual(types(), []);
+    clock.t += 1000;
+    m.rejected(THRESHOLDS.multi.rejected.count);
+    for (let k = 0; k <= THRESHOLDS.multi.jerk.count; k++) { clock.t += 500; m.remoteStep('b', 400, 100, 1 / 60); }
+    m.remoteRate('c', 300, 5);
+    assert.deepEqual(types(), ['messages-rejetes', 'saccade-distant', 'debit-anormal']);
+});
+
+test('erreurs JavaScript : chaque message noté une fois par période ; grave au-delà de 5 messages différents', () => {
+    const { m, found } = monitor();
+    m.error('erreur-js', 'a');
+    m.error('erreur-js', 'a');
+    m.error('promesse-rejetee', 'b');
+    assert.equal(found.length, 2);
+    for (const x of ['c', 'd', 'e', 'f']) m.error('erreur-js', x);
+    assert.equal(found.at(-1).gravite, 'grave');
+    assert.equal(found[0].gravite, 'alerte');
+});
+
+test('rapport anonyme : liste fermée de champs, adresses sans hôte, taille bornée ; regroupement', () => {
+    const { m, found } = monitor(() => ({ version: 544, appareil: 'ordinateur', carte: 'mer', avion: 'f15', pseudo: 'Secret', partie: 'ABCDEF', ip: '1.2.3.4',
+        reglages: { preset: 'haut', motDePasse: 'x' }, position: [1, 2, 3] }));
+    m.net('reseau-echec', { url: 'https://exemple.github.io/ESME/asset/b.glb?h=12', status: 404 });
+    const r = anonymize(found[0]);
+    const text = JSON.stringify(r);
+    for (const secret of ['Secret', 'ABCDEF', '1.2.3.4', 'motDePasse', 'exemple.github.io', '?h=']) assert.ok(!text.includes(secret), secret);
+    assert.equal(r.valeurs.url, 'ESME/asset/b.glb');
+    assert.deepEqual(r.contexte.reglages, { preset: 'haut' });
+    const payload = reportPayload({ ...found[0], valeurs: { long: 'x'.repeat(10_000), liste: Array(100).fill('y'.repeat(150)) } }, 'session1');
+    assert.ok(payload.length <= MAX_REPORT_BYTES);
+    assert.equal(browserName('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36'), 'Chrome 141 / Windows');
+    const messages = [
+        { session: 's1', rapport: { type: 'scintillement', gravite: 'grave', fois: 2, contexte: { appareil: 'ordinateur', version: 544, carte: 'mer' } } },
+        { session: 's2', rapport: { type: 'scintillement', gravite: 'grave', fois: 1, contexte: { appareil: 'ordinateur', version: 544, carte: 'ville' } } },
+        { session: 's3', rapport: { type: 'scintillement', gravite: 'grave', fois: 1, contexte: { appareil: 'téléphone iOS', version: 544 } } },
+        { session: 's1', rapport: { type: 'fichier-echec', gravite: 'alerte', fois: 1, contexte: { appareil: 'ordinateur', version: 543 } } },
+        { bizarre: true },
+    ];
+    const groups = groupReports(messages);
+    assert.equal(groups.length, 3);
+    assert.equal(groups[0].type, 'scintillement');
+    assert.equal(groups[0].sessions, 2);
+    assert.equal(groups[0].fois, 3);
+    assert.deepEqual(groups[0].cartes.sort(), ['mer', 'ville']);
+});
+
+test('envoi automatique (ReportSender) puis récupération groupée (tools/rapports.mjs) par un relais local', async () => {
+    const { startRelay } = await import('./e2e/relais-local.js');
+    const { ReportSender } = await import('../js/ReportSender.js');
+    const { collect } = await import('../tools/rapports.mjs');
+    const relay = await startRelay();
+    try {
+        const sender = new ReportSender({ brokers: [relay.url], version: 544 });
+        const { found } = monitor(() => ({ version: 544, appareil: 'ordinateur', carte: 'campagne', avion: 'c172', pseudo: 'Secret' }));
+        const m2 = new AnomalyMonitor({ now: () => 0, context: () => ({ version: 544, appareil: 'ordinateur', pseudo: 'Secret' }), onAnomaly: (e) => found.push(e) });
+        m2.contextLost('test');
+        m2.error('erreur-js', 'x');
+        assert.equal(await sender.send(found[0]), true);
+        assert.equal(await sender.send(found[0]), false);   // (un rapport par type et par session)
+        assert.equal(await sender.send(found[1]), true);
+        const topics = [...relay.retained.keys()];
+        assert.equal(topics.length, 2);
+        assert.ok(topics.every((t) => t.startsWith(`${REPORT_TOPIC}/544/`)));
+        assert.ok(![...relay.retained.values()].some((p) => p.toString().includes('Secret')));
+        const messages = await collect({ brokers: [relay.url], seconds: 1 });
+        assert.equal(messages.length, 2);
+        assert.ok(messages.every((x) => x.session === sender.session));
+        assert.deepEqual(groupReports(messages).map((g) => g.type).sort(), ['contexte-perdu', 'erreur-js']);
+    } finally {
+        await relay.close();
+    }
+});

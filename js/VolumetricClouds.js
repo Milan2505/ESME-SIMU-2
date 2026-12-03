@@ -501,7 +501,7 @@ export class VolumetricCloudsPass extends Pass {
         u.y = bottom;
         u.z = top;
         this.resolve.material.uniforms.uMidAltitude.value = (bottom + top) / 2;
-        this._historyValid = false;
+        this._invalidate('carte');
     }
 
     // Lumière : soleil reçu (couleur × intensité), ciel au-dessus / sol en dessous ; opacité générale (météo)
@@ -534,17 +534,25 @@ export class VolumetricCloudsPass extends Pass {
         for (const t of [this.current, ...this.targets]) t.setSize(w, h);
         this.resolve.material.uniforms.uTexel.value.set(1 / w, 1 / h);
         this.composite.material.uniforms.uTexel.value.set(1 / w, 1 / h);
-        this._historyValid = false;
+        this._invalidate('taille');
     }
 
     reset() {
+        this._invalidate('reset');
+    }
+
+    // Historique effacé, avec sa raison ; au premier dessin qui suit un historique valide, onHistoryReset(raison)
+    // (diagnostic en temps réel, AnomalyMonitor.cloudReset : une remise à zéro en vol sans raison attendue se voit, sautes
+    // des nuages)
+    _invalidate(reason) {
+        if (this._historyValid) this._resetReason = reason;
         this._historyValid = false;
     }
 
     render(renderer, writeBuffer, readBuffer) {
         // (rien à composer : ciel sans nuages, ou vue d'ensemble du choix du départ ; l'image de la scène reste telle quelle)
         if (this._empty || this.hidden) {
-            this._historyValid = false;
+            this._invalidate('cache');
             this.onOutput?.(null);
             return;
         }
@@ -568,6 +576,10 @@ export class VolumetricCloudsPass extends Pass {
         r.uPreviousViewProjection.value.copy(this._previous);
         r.uCamera.value.copy(m.uCamera.value);
         r.uBlend.value = this._historyValid ? 0.1 : 1;
+        if (!this._historyValid && this._resetReason) {
+            this.onHistoryReset?.(this._resetReason);
+            this._resetReason = null;
+        }
         renderer.setRenderTarget(this.targets[this._index]);
         this.resolve.render(renderer);
         this._previous.copy(this._viewProjection);

@@ -39,6 +39,7 @@ import { VolumetricCloudsPass } from './VolumetricClouds.js';
 import { TemporalAAPass } from './TemporalAA.js';
 import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { OVERLAY_LAYER, overlayRoots } from './Overlay.js';
+import { OutputProbePass } from './OutputProbe.js';
 
 // Objets dessinés après les nuages volumiques (voir Overlay.js) : un seul rendu par image, sur une racine factice dont
 // les enfants sont les objets marqués (ils restent à leur place dans la scène : matrices déjà à jour, rien n'est
@@ -563,6 +564,11 @@ class Graphics {
                 u.uCloudsT.value = texture ? 1 : 0;
             }
         };
+        // Sonde de l'image (diagnostic en temps réel, OutputProbe.js) : vignette de l'image en lumière linéaire, juste
+        // avant la passe finale ; ne dessine rien à l'écran, inactive tant que personne ne lit ses vignettes (onFrame)
+        this.probe = new OutputProbePass();
+        this.probe.camera = camera;
+        this.composer.addPass(this.probe);
         this.composer.addPass(this.final);
 
         // Lumière du ciel sur les matériaux (IBL, voir Lighting.js) : scene.environment aux niveaux léger et complet
@@ -621,6 +627,7 @@ class Graphics {
 
     // Saut de l'image (changement de vue, départ) : historiques temporels repris de zéro
     resetTemporal() {
+        this.temporalResetAt = performance.now();   // (saut de caméra : diagnostic en temps réel, scintillement non jugé)
         this.taa.reset();
         this.clouds3d.reset();
     }
@@ -800,6 +807,7 @@ class Graphics {
     }
 
     setPixelRatio(ratio) {
+        if (ratio !== this.renderer.getPixelRatio()) this.onPixelRatio?.(ratio);   // (diagnostic : changements en rafale)
         // (part des nuages d'abord : le composeur leur redonne ensuite la taille une seule fois)
         this._updateCloudResolution(ratio, false);
         this.renderer.setPixelRatio(ratio);
@@ -1019,6 +1027,7 @@ class Graphics {
         if (this.ao.enabled) jobs.push([this.ao.quad.material, this.ao.target]);
         if (this.clouds3d.enabled) jobs.push([this.clouds3d.march.material, this.clouds3d.targets[0]], [this.clouds3d.composite.material, this.composer.renderTarget1]);
         if (this.taa.enabled) jobs.push([this.taa.quad.material, this.taa.targets[0]]);
+        if (this.probe.onFrame) jobs.push([this.probe.material, this.probe.target]);
         if (this.exposure.enabled) jobs.push([this.exposure.lumQuad.material, this.exposure.lum], [this.exposure.adaptQuad.material, this.exposure.adapted[0]]);
         try {
             for (const [material, target] of jobs) {

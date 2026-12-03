@@ -1,0 +1,135 @@
+// Diagnostic en temps réel (js/AnomalyMonitor.js) dans le vrai simulateur : coût mesuré en vol (< 0,2 ms par image),
+// chaque détecteur déclenché par une anomalie provoquée (fichier en échec, erreur JavaScript, NaN en sortie,
+// scintillement, fuite de mémoire GPU, perte du contexte WebGL, NaN de la physique), entrée au journal persistant,
+// instantané d'une anomalie grave (image comprise), voyant, liste du panneau P, rapport téléchargé ; envoi automatique
+// proposé une fois, accepté, reçu par un relais local et regroupé par tools/rapports.mjs.
+import { test, expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { startRelay } from './relais-local.js';
+import { collect } from '../../tools/rapports.mjs';
+import { groupReports } from '../../js/AnomalyReport.js';
+import { simWait, waitSimSeconds } from './sim-time.js';
+import { startFlight, describeEntries } from './anomalies-commun.js';
+
+const PROVOKED = 'erreur provoquée (test du diagnostic)';
+const types = (page) => page.evaluate(() => window.__sim.anomalies.entries.map((e) => e.type));
+async function provoke(page, kind, expected, { seconds = 2, sim = 30 } = {}) {
+    await page.evaluate(([k, s]) => window.__sim.anomalies.provoke(k, s), [kind, seconds]);
+    try {
+        await simWait(page, (type) => window.__sim.anomalies.entries.some((e) => e.type === type), expected, { sim });
+    } catch (error) {
+        const entries = await page.evaluate(() => window.__sim.anomalies.entries);
+        const probe = await page.evaluate(() => window.__sim.anomalies.probe());
+        throw new Error(`${kind} : ${expected} attendu ; relevé : ${describeEntries(entries)} ; sonde ${JSON.stringify(probe)} (${error.message})`, { cause: error });
+    }
+}
+
+test('coût mesuré, anomalies provoquées relevées, journal, instantané, voyant, panneau P, rapport', async ({ page }, testInfo) => {
+    const errors = [];
+    page.on('pageerror', (error) => { if (error.message !== PROVOKED) errors.push(error.message); });
+    await startFlight(page);
+    // Coût : 20 s de vol en temps réel (pilote automatique), détecteurs, physique et sonde compris
+    await page.evaluate(() => window.__sim.anomalies.resetCost());
+    await waitSimSeconds(page, 20);
+    const cost = await page.evaluate(() => window.__sim.anomalies.cost());
+    const probe = await page.evaluate(() => window.__sim.anomalies.probe());
+    console.log(`coût du diagnostic : ${JSON.stringify(cost)} ; sonde : ${JSON.stringify(probe)}`);
+    expect(cost.images, 'images mesurées').toBeGreaterThan(100);
+    expect(probe.lectures, 'vignettes relues').toBeGreaterThan(20);
+    expect(probe.erreurs, 'relectures en échec').toBe(0);
+    expect(cost.total, 'ms par image').toBeLessThan(0.2);
+    // Vol normal : aucune alerte (images longues du banc chargé : simple information)
+    const quiet = await page.evaluate(() => window.__sim.anomalies.entries.filter((e) => e.gravite !== 'info'));
+    expect(quiet, describeEntries(quiet)).toEqual([]);
+    await expect(page.locator('#anomalies-voyant')).toBeHidden();
+
+    await page.evaluate(() => window.__sim.setTimeScale(4));
+    await provoke(page, 'fichier', 'fichier-echec');
+    await provoke(page, 'erreur', 'erreur-js');
+    await provoke(page, 'sortie-nan', 'sortie-nan');
+    // (instantané de la première anomalie grave : image du jeu, 240 dernières images)
+    await expect.poll(() => page.evaluate(() => window.__sim.anomalies.snapshots().length)).toBe(1);
+    const [snapshot] = await page.evaluate(() => window.__sim.anomalies.snapshots());
+    expect(snapshot.type).toBe('sortie-nan');
+    expect(snapshot.image, 'image PNG de l\'instantané').toBeGreaterThan(10_000);
+    expect(snapshot.images).toBeGreaterThan(10);
+    await waitSimSeconds(page, 3);   // (quadrilatère NaN retiré, historique de l'image vidé)
+    await provoke(page, 'scintillement', 'scintillement', { seconds: 4 });
+    // Fuite : 16 Mo de textures par seconde pendant 40 s ; seuils raccourcis (fenêtre 20 s, +40 Mo)
+    await page.evaluate(() => window.__sim.anomalies.configure({ leak: { every: 1, window: 20, gpu: 40, js: 1e6 } }));
+    await page.evaluate(() => window.__sim.setTimeScale(1));
+    await provoke(page, 'fuite', 'fuite-memoire-gpu', { seconds: 40, sim: 45 });
+    await provoke(page, 'contexte', 'contexte-perdu');
+    await expect.poll(() => page.evaluate(() => window.__sim.contextEvents.map((e) => e.type)), { timeout: 60_000 }).toContain('restaure');
+    await provoke(page, 'physique-nan', 'physique-nan', { sim: 5 });
+    const found = await types(page);
+    console.log(`anomalies relevées : ${found.join(', ')}`);
+    for (const type of ['fichier-echec', 'erreur-js', 'sortie-nan', 'scintillement', 'fuite-memoire-gpu', 'contexte-perdu', 'physique-nan']) expect(found).toContain(type);
+
+    // Journal persistant : chaque anomalie datée, avec son contexte (version, appareil, carte, avion, réglages, position)
+    const journal = await page.evaluate(() => window.__sim.journal.current.anomalies);
+    const nan = journal.find((a) => a.type === 'sortie-nan');
+    expect(nan.le).toMatch(/^\d{4}-\d\d-\d\dT/);
+    expect(nan.contexte).toMatchObject({ carte: 'campagne', avion: 'c172', phase: 'vol', reglages: 'bas' });
+    expect(nan.contexte.version).toBeGreaterThan(0);
+    expect(nan.contexte.appareil).toBe('ordinateur');
+    expect(nan.contexte.position).toHaveLength(3);
+    expect(await page.evaluate(() => window.__sim.journal.current.evenements.some((e) => e.type === 'instantane'))).toBe(true);
+
+    // Voyant (alertes et graves), panneau P (liste), rapport téléchargé
+    await expect(page.locator('#anomalies-voyant')).toBeVisible();
+    await expect(page.locator('#anomalies-voyant')).toHaveClass(/grave/);
+    await page.click('#anomalies-voyant');
+    await expect(page.locator('#perf')).toBeVisible();
+    await expect(page.locator('#perf-anomalies')).toContainText('scintillement');
+    const download = page.waitForEvent('download');
+    await page.click('#perf-rapport');
+    const file = await (await download).path();
+    const report = JSON.parse(readFileSync(file, 'utf8'));
+    expect(report.anomalies.map((e) => e.type)).toEqual(expect.arrayContaining(found));
+    expect(report.instantanes[0].capture.image).toMatch(/^data:image\/png;base64,/);
+    expect(report.journal).toContain('ANOMALIE sortie-nan');
+    // Voyant masqué par le réglage (anomalies toujours relevées)
+    await page.evaluate(() => window.__sim.settings.set('anomalyIndicator', false));
+    await expect(page.locator('#anomalies-voyant')).toBeHidden();
+    const capture = testInfo.outputPath('anomalies-panneau.png');
+    await page.screenshot({ path: capture });
+    await testInfo.attach('anomalies-panneau', { path: capture, contentType: 'image/png' });
+    expect(errors).toEqual([]);
+});
+
+test('envoi automatique proposé une fois, accepté : rapport anonyme reçu par le relais et regroupé', async ({ page }) => {
+    const relay = await startRelay();
+    try {
+        const errors = [];
+        page.on('pageerror', (error) => errors.push(error.message));
+        await startFlight(page, { query: `&proposer=1&relais=${encodeURIComponent(relay.url)}` });
+        await expect(page.locator('#rapports-proposition')).toBeHidden();
+        await provoke(page, 'fichier', 'fichier-echec');
+        await expect(page.locator('#rapports-proposition')).toBeVisible();
+        await page.click('#rapports-oui');
+        await expect(page.locator('#rapports-proposition')).toBeHidden();
+        expect(await page.evaluate(() => window.__sim.settings.values.anomalyReports)).toBe(true);
+        await expect.poll(() => page.evaluate(() => window.__sim.anomalies.sent().filter((s) => s.ok).length), { timeout: 20_000 }).toBe(1);
+        // Seconde anomalie d'un autre type : envoyée aussi, sans nouvelle proposition (NaN de la physique : image en NaN
+        // aussi, envoyée de même)
+        await provoke(page, 'physique-nan', 'physique-nan', { sim: 5 });
+        await expect.poll(() => page.evaluate(() => window.__sim.anomalies.sent().filter((s) => s.ok).map((s) => s.type)), { timeout: 20_000 })
+            .toEqual(expect.arrayContaining(['fichier-echec', 'physique-nan']));
+        const sent = await page.evaluate(() => window.__sim.anomalies.sent());
+        expect(sent.every((s) => s.ok), JSON.stringify(sent)).toBe(true);
+        expect(await page.evaluate(() => localStorage.getItem('esme-rapports-propose'))).toBe('oui');
+        const messages = await collect({ brokers: [relay.url], seconds: 1 });
+        expect(messages).toHaveLength(sent.length);
+        const text = JSON.stringify(messages);
+        expect(text).not.toContain('Observateur');
+        expect(text).not.toContain('localhost');
+        expect(text).not.toContain('data:image');
+        const groups = groupReports(messages);
+        expect(groups.map((g) => g.type)).toEqual(expect.arrayContaining(['fichier-echec', 'physique-nan']));
+        expect(groups.every((g) => g.appareil === 'ordinateur' && g.sessions === 1)).toBe(true);
+        expect(errors).toEqual([]);
+    } finally {
+        await relay.close();
+    }
+});

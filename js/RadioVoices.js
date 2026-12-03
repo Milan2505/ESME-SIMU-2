@@ -7,6 +7,7 @@
 
 import { sharedAudioContext, audioOutput } from './AudioUnlock.js';
 import { wait, timeScale } from './TimeScale.js';   // attentes au temps de jeu (accéléré en mode test)
+import { signalCdnFailure } from './AnomalyMonitor.js';
 
 const VOICES_URL = 'https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/';
 const MODELS = {
@@ -126,6 +127,7 @@ class RadioVoices extends EventTarget {
                 this.status = { state: 'ready', progress: 1 };
             } catch (error) {
                 console.error('Voix réalistes indisponibles :', error);
+                signalCdnFailure('voix', error);
                 this.status = { state: 'error', progress: 0 };
             }
             this._emit();

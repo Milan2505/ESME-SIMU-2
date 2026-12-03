@@ -50,6 +50,7 @@ const LANDING_LIGHT = { intensity: 12000, distance: 400, angle: 20 * Math.PI / 1
 const _forward = new Vector3();
 const _bodyUp = new Vector3();
 const _smokePoint = new Vector3();
+const _previous = new Vector3();
 // Fumée d'un avion touché : sortie des réacteurs (F-15), moteur à l'avant (Cessna) ; repère avion
 const SMOKE_SOURCE = { f15: new Vector3(0, 0.4, 8.5), c172: new Vector3(0, 0.3, -4) };
 
@@ -296,6 +297,8 @@ class RemotePlayers extends EventTarget {
 
             const group = plane.group;
             const snap = Math.max(SNAP_DISTANCE, this._velocity.length() * SNAP_TIME);
+            const wasFresh = plane.fresh;
+            _previous.copy(group.position);
             if (buffered && !plane.fresh) {
                 // (tampon : la courbe est déjà régulière, montrée telle quelle)
                 group.position.copy(this._targetPosition);
@@ -309,6 +312,8 @@ class RemotePlayers extends EventTarget {
                 group.position.addScaledVector(this._velocity, delta).lerp(this._targetPosition, positionAlpha);
                 group.quaternion.slerp(this._targetQuaternion, rotationAlpha);
             }
+            // (diagnostic en temps réel, AnomalyMonitor.remoteStep : pas montré d'une image à l'autre, saccades)
+            if (this.onStep && !wasFresh && !state.crashed && !offline) this.onStep(id, group.position.distanceTo(_previous), this._velocity.length(), delta);
             // Hélice : au régime de son moteur (lissé entre deux messages), arrêtée moteur coupé. Joueur sur une ancienne
             // version (sans régime) : déduit des gaz, comme avant
             const rpm = state.rpm ?? 800 + 2000 * state.t;

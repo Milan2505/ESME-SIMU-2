@@ -32,6 +32,7 @@ import { Nature } from './Nature.js';
 import { frameBudget } from './FrameBudget.js';
 import { decodedImage } from './Loading.js';
 import { isTablet } from './Device.js';
+import { signalCdnFailure } from './AnomalyMonitor.js';
 
 // Décor réaliste (réglage « Style du décor ») : forêts d'arbres réalistes et villages autour de l'aérodrome.
 // - Arbres : générés par EZ-Tree (Daniel Greenheck, licence MIT, https://github.com/dgreenheck/ez-tree), écorce et
@@ -271,6 +272,7 @@ class Scenery {
         })().catch((error) => ({ error }));
         const [treeLoaded, houseModels] = await Promise.all([treeModule, this._loadHouses()]);
         const Tree = treeLoaded.error ? null : treeLoaded.Tree ?? null;
+        if (treeLoaded.error) signalCdnFailure('arbres', treeLoaded.error);
         this.treesMissing = !Tree;
         report(0.3);
         // Construction par tranches courtes, en rendant la main au navigateur entre elles : l'image du menu, dessinée

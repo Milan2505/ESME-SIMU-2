@@ -81,6 +81,7 @@ async function fetchManaged(original, href, path, init = {}) {
     const started = performance.now();
     state.requests++;
     await acquire();
+    const begun = performance.now();   // (après l'attente dans la file : durée du téléchargement seul)
     try {
         const chunks = [];
         let received = 0, etag = null, headers = null, lastError = null;
@@ -138,6 +139,8 @@ async function fetchManaged(original, href, path, init = {}) {
                 out.delete('content-range');
                 out.delete('content-encoding');
                 out.set('content-length', String(received));
+                // (durée du fichier, essais compris : diagnostic en temps réel, fichier lent ; pas écrit au journal)
+                state.onEvent?.('reseau-fini', { url: path, ms: Math.round(performance.now() - begun), attempt });
                 return new Response(new Blob(chunks, { type: headers.get('content-type') ?? '' }), { status: 200, statusText: 'OK', headers: out });
             } catch (error) {
                 clearTimeout(stall);

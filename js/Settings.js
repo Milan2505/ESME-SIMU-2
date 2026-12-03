@@ -72,8 +72,13 @@ const OPTIONS = {
                        choices: [[true, 'Affichées'], [false, 'Masquées']] },
     radioVolume:     { group: 'Multijoueur', label: 'Volume de la radio', hint: 'Voix des autres joueurs (parler : maintenir N)',
                        choices: [[0, 'Coupée'], [0.5, '50 %'], [1, '100 %'], [1.5, '150 %']] },
+    // Diagnostic en temps réel (AnomalyMonitor.js, 03/12/2026)
+    anomalyIndicator: { group: 'Diagnostic', label: 'Signaler les anomalies', hint: "Petit voyant en bas à gauche quand le jeu relève une anomalie (image figée, erreur, fichier en échec…) ; la liste est dans le panneau de fluidité (touche P). Les anomalies sont relevées dans tous les cas",
+                       choices: [[true, 'Voyant affiché'], [false, 'Voyant masqué']] },
+    anomalyReports:   { group: 'Diagnostic', label: "Rapports d'anomalies automatiques", hint: "Envoie chaque anomalie relevée, anonyme (données techniques seulement : version, appareil, carte, réglages, position dans le jeu ; ni pseudo, ni partie, ni image) aux développeurs, par les relais du multijoueur",
+                       choices: [[false, 'Non'], [true, 'Oui, anonymes']] },
 };
-const FLIGHT_DEFAULTS = { flightModel: 'realiste', controlRamp: 0.5, atmosphere: 'doux', hud: true, rotationAuto: false, stallProtection: false, smoothLiftoff: false, autoRudder: true, crosswind: false, heliStability: true, labels: true, radioVolume: 1 };
+const FLIGHT_DEFAULTS = { flightModel: 'realiste', controlRamp: 0.5, atmosphere: 'doux', hud: true, rotationAuto: false, stallProtection: false, smoothLiftoff: false, autoRudder: true, crosswind: false, heliStability: true, labels: true, radioVolume: 1, anomalyIndicator: true, anomalyReports: false };
 
 const PRESETS = {
     // Très bas : pour les téléphones qui ferment la page (mémoire dépassée) : décor d'origine (pas de forêts ni de villages

@@ -12,6 +12,7 @@
     "check": "npm run lint && npm test",
     "test:initiation": "playwright test -c playwright.initiation.config.js",
     "test:chargement": "playwright test -c playwright.chargement.config.js",
+    "test:anomalies": "playwright test -c playwright.anomalies.config.js",
     "check:full": "npm run check && npm run test:e2e"
   },
   "devDependencies": {

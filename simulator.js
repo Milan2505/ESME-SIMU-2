@@ -133,7 +133,11 @@ import { Shield } from './js/Shield.js';
 import { WeaponHud } from './js/WeaponHud.js';
 import { markOverlay, unmarkOverlay, isOverlay } from './js/Overlay.js';
 import { readHelp, helpVisible, countHelpFlight, toggleHelp, HELP_KEY } from './js/WeaponHelp.js';
-import { captureDiagnostic, diagnosticRunning } from './js/Diagnostic.js';
+import { captureDiagnostic, diagnosticRunning, instantSnapshot, downloadJson, posteInfo } from './js/Diagnostic.js';
+import { AnomalyMonitor } from './js/AnomalyMonitor.js';
+import { THRESHOLDS } from './js/AnomalyThresholds.js';
+import { browserName } from './js/AnomalyReport.js';
+import { ReportSender } from './js/ReportSender.js';
 import { F15Warnings } from './js/F15Warnings.js';
 import { buildF15Stores } from './js/F15Stores.js';
 import { HeliModel } from './js/HeliModel.js';
@@ -277,6 +281,7 @@ view.addEventListener('webglcontextlost', (event) => {
     journal.memory(inventoryMB(memorySnapshot()), { write: false });
     journal.event('contexte-perdu', `étape ${gamePhase()}`);
     contextEvents.push({ type: 'perdu', simTime: simClock });
+    anomalies.contextLost(`étape ${gamePhase()}`);
     memoryContextLost();
     closeContextInfo();   // (message d'un rechargement précédent encore affiché : remplacé par le bandeau de perte)
     document.getElementById('contexte-perdu').hidden = false;
@@ -436,7 +441,17 @@ const journal = new Journal({ storage: TEST_MODE ? null : (() => { try { return 
 // (échecs de téléchargement au journal : chaque essai raté et chaque échec final d'un fichier, avec adresse, code HTTP,
 // durée, essais et version du jeu ; chaque lot relancé ou en échec ; voir Net.js et Loading.js)
 const netJournal = (type, detail) => journal.event(type, JSON.stringify(detail));
-installNet({ onEvent: netJournal });
+// Diagnostic en temps réel (AnomalyMonitor.js ; branché sur le jeu plus bas, « Diagnostic en temps réel ») : créé avant
+// tout téléchargement, pour relever un fichier en échec dès le chargement ; contexte lu à chaque anomalie (variables du
+// jeu pas encore créées : contexte partiel)
+const anomalies = new AnomalyMonitor({ now: () => performance.now(), context: () => anomalyContext(), onAnomaly: (entry) => anomalyFound(entry),
+    onSnapshot: (entry) => { pendingSnapshot = entry; } });
+let pendingSnapshot = null;
+// (fichier terminé : durée, au diagnostic seulement ; essais ratés et échecs : au journal aussi)
+installNet({ onEvent: (type, detail) => {
+    if (type !== 'reseau-fini') netJournal(type, detail);
+    anomalies.net(type, detail);
+} });
 setLoadingJournal(netJournal);
 journal.begin({ version: VERSION, carte: MAP, ua: navigator.userAgent.slice(0, 160), ecran: `${screen.width}x${screen.height}@${devicePixelRatio}`,
     appareil: isPhone() ? 'téléphone' : isTablet() ? 'tablette' : 'ordinateur', ios: isIOS(), memoireAppareil: navigator.deviceMemory ?? null });
@@ -6184,6 +6199,7 @@ mémoire ${formatInventory(currentMemory())}`;
             + ` (${freezeLog.at(-1).parts[0] ?? (freezeLog.at(-1).horsImage >= FREEZE_MS ? 'hors image' : '?')})` : '')
         + memory;
     perfPanel.dataset.fps = (n / elapsed).toFixed(1);
+    anomalySecond(n / elapsed, elapsed);
     Object.assign(perf, { frames: 0, cpu: 0, calls: 0, triangles: 0, last: now });
 }
 
@@ -6226,7 +6242,9 @@ document.addEventListener('visibilitychange', () => { lastFrameEnd = 0; });
 try {
     new PerformanceObserver((list) => {
         for (const entry of list.getEntries()) {
-            if (entry.duration < FREEZE_MS || document.hidden) continue;
+            if (document.hidden) continue;
+            anomalyLongTask(entry.duration);
+            if (entry.duration < FREEZE_MS) continue;
             longTasks.push({ at: Math.round(entry.startTime / 1000), ms: Math.round(entry.duration) });
             if (longTasks.length > 40) longTasks.shift();
         }
@@ -6244,6 +6262,7 @@ function recordError(part, error) {
         known.derniere = Math.round(performance.now() / 1000);
         return;
     }
+    anomalies.error(part === 'promesse' ? 'promesse-rejetee' : 'erreur-js', message, part);
     loopErrors.push({ partie: part, message, pile: stack, fois: 1, premiere: Math.round(performance.now() / 1000), derniere: Math.round(performance.now() / 1000) });
     if (loopErrors.length > 40) loopErrors.shift();
     console.error(`Erreur (${part}) :`, error);
@@ -6338,9 +6357,12 @@ setInterval(() => {
     if (['hangar', 'depart', 'vol', 'crash', 'rejeu'].includes(phase)) detail = aircraftType;
     const changed = journal.stage(phase, detail);
     const now = performance.now();
+    if (changed) anomalies.settle();
     if (changed || now - journalMemoryAt >= 5000) {
         journalMemoryAt = now;
-        journal.memory(inventoryMB(currentMemory()));
+        const mb = inventoryMB(currentMemory());
+        journal.memory(mb);
+        anomalyMemory(phase, mb);
     }
 }, 1000);
 
@@ -6373,6 +6395,8 @@ window.__sim = {
     memoryBudget: IPHONE_BUDGET,
     overBudget: () => overBudget(currentMemory()),
     contextEvents,
+    // Diagnostic en temps réel (AnomalyMonitor.js) : anomalies, instantanés, coût, anomalies provoquées
+    get anomalies() { return anomalyTestApi; },
     failNextContextRestore() { contextRestoreFails = true; },
     releasedTextures: () => releasedTextures(),
     // Textures dessinées une fois (CanvasMemory) nommées name : écart type de leur luminance (0..255), relue dans la carte
@@ -6426,6 +6450,8 @@ window.__sim = {
         simTimeScale = gameTimeScale.value = Math.max(1, Math.min(32, Number(scale) || 1));
     },
     setInput(input) { controls.setTouchInput(input); },
+    // Mode test : avion placé en vol (comme un départ en vol : altitude, vitesse, cap ; tests/e2e/anomalies-vol.spec.js)
+    placeInFlight(air) { if (TEST_MODE) placeInFlight(air); },
     // Périphériques branchés (Gamepad API) : liste, dernière lecture combinée, profils
     gamepads, gamepadProfiles, openDevices: () => openDevices(),
     setFlapLevel(level) { controls.setFlapLevel(level); },
@@ -7172,6 +7198,317 @@ addEventListener('keydown', (event) => {
         }),
     }, (text) => weaponHud.message(text)).catch((error) => weaponHud.message(`Relevé impossible : ${error.message}`, true));
 });
+
+// --- Diagnostic en temps réel (03/12/2026) ------------------------------------------------------------------------
+// Le jeu relève seul toute anomalie (AnomalyMonitor.js, seuils dans AnomalyThresholds.js) : performance, rendu (sonde de
+// l'image, OutputProbe.js), physique au pas fixe, chargement, multijoueur, erreurs. Chaque anomalie : entrée datée au
+// journal persistant (Journal.anomaly), voyant discret (réglage « Signaler les anomalies »), liste dans le panneau P ;
+// grave : instantané comme F9 (image comprise), au plus un par minute, gardé pour le rapport. « Envoyer le rapport »
+// (panneau P) télécharge le tout ; envoi automatique et anonyme sur réglage (ReportSender.js, proposé une fois).
+// Coût mesuré (window.__sim.anomalies.cost()) : tests/e2e/anomalies.spec.js
+const anomalyCost = { ms: 0, frames: 0, physics: 0 };
+const anomalySnapshots = [];          // instantanés des anomalies graves (3 derniers)
+const anomalyFrames = [];             // 240 dernières images : [ms, kt, ft] (joints aux instantanés)
+const anomalyBefore = { p: [0, 0, 0], v: [0, 0, 0], valid: false };
+const anomalyTick = { dt: 0, aircraft: 'c172', before: anomalyBefore, p: [0, 0, 0], v: [0, 0, 0], load: 1, ground: 0, crashed: false, onGround: false };
+let anomalyMemoryAt = 0, anomalyRejected = 0, anomalyRatesAt = 0, anomalyWebglAt = 0, anomalyPreset = settings.preset;
+let anomalyIndicatorCount = -1;
+const anomalyGpu = gpuName || '?';
+// (relais du multijoueur ; mode test : aucun, sauf le relais local ?relais=)
+const reportSender = new ReportSender({ brokers: multiplayer.offline ? [] : multiplayer.brokers, version: VERSION });
+
+// Contexte d'une anomalie : technique seulement (ni pseudo ni partie)
+function anomalyContext() {
+    const p = aircraft.position;
+    return {
+        version: VERSION, appareil: `${isPhone() ? 'téléphone' : isTablet() ? 'tablette' : 'ordinateur'}${isIOS() ? ' iOS' : ''}`,
+        gpu: anomalyGpu, navigateur: browserName(navigator.userAgent), carte: MAP, avion: aircraftType, phase: gamePhase(),
+        vue: chaseView ? 'exterieure' : 'cabine', meteo: weatherName, multijoueur: Boolean(multiplayer.code),
+        reglages: { preset: settings.preset, auto: settings.auto, resolution: settings.values.resolution, antialias: settings.values.antialias,
+            taa: settings.values.taa, shadows: settings.values.shadows, clouds: settings.values.clouds, cloudRender: settings.values.cloudRender,
+            lighting: settings.values.lighting, sky: settings.values.sky, fps: settings.values.fps, flightModel: settings.values.flightModel,
+            rapportPixels: Math.round(renderer.getPixelRatio() * 100) / 100 },
+        position: [Math.round(p.x), Math.round(p.y), Math.round(p.z)],
+        kt: Math.round(controls.getSpeed() * 1.94384), ft: Math.round(p.y / 0.3048),
+    };
+}
+
+// Anomalie notée : journal, voyant, panneau P, envoi automatique (réglage), proposition d'envoi (une fois)
+// (anomalie relevée pendant le chargement, avant cette partie du fichier : journal seulement, le reste à la fin de la partie)
+function anomalyFound(entry) {
+    journal.anomaly(entry);
+    try {
+        updateAnomalyIndicator();
+        if (settings.values.anomalyReports) reportSender.send(entry).catch(() => {});
+        if (entry.gravite !== 'info') proposeReports();
+    } catch {
+        (anomalyBacklog ??= []).push(entry);
+    }
+}
+var anomalyBacklog;   // (var : utilisable avant sa ligne, pendant le chargement ; traitées à la fin de cette partie)
+
+// Instantané d'une anomalie grave, juste après le dessin de l'image (voir drawFrame)
+function takeAnomalySnapshot() {
+    const entry = pendingSnapshot;
+    pendingSnapshot = null;
+    try {
+        anomalySnapshots.push(instantSnapshot({ renderer, graphics, settings }, entry, anomalyFrames.slice()));
+        if (anomalySnapshots.length > 3) anomalySnapshots.shift();
+        journal.event('instantane', entry.type);
+    } catch (error) {
+        journal.event('instantane-impossible', `${entry.type} : ${error.message}`);
+    }
+}
+
+// Physique : état avant le pas (crochet beforeTick) …
+function anomalyBeforeTick() {
+    const p = aircraft.position, v = controls.model.velocity;
+    anomalyBefore.p[0] = p.x; anomalyBefore.p[1] = p.y; anomalyBefore.p[2] = p.z;
+    anomalyBefore.v[0] = v.x; anomalyBefore.v[1] = v.y; anomalyBefore.v[2] = v.z;
+    anomalyBefore.valid = true;
+}
+// … et après (afterTick) : NaN, vitesse, accélération, charge, téléportation, sous le sol
+function anomalyAfterTick(dt) {
+    const start = performance.now();
+    const p = aircraft.position, v = controls.model.velocity, s = anomalyTick;
+    s.dt = dt;
+    s.aircraft = aircraftType;
+    s.before = anomalyBefore.valid ? anomalyBefore : null;
+    s.p[0] = p.x; s.p[1] = p.y; s.p[2] = p.z;
+    s.v[0] = v.x; s.v[1] = v.y; s.v[2] = v.z;
+    s.load = controls.model.loadFactor ?? 1;
+    s.crashed = controls.isCrashed();
+    s.onGround = controls.isOnGround();
+    s.ground = Number.isFinite(p.x + p.z) ? controls.groundHeight(p.x, p.z) : NaN;
+    anomalies.physics(s);
+    anomalyBefore.valid = false;
+    anomalyCost.physics += performance.now() - start;
+}
+
+// Images : durée (vol, page visible, temps réel), pas de physique manqués, NaN de la physique hors pas (sans physique)
+function anomalyFrame(delta) {
+    const start = performance.now();
+    const judged = !document.hidden && simTimeScale === 1 && !replay && gamePhase() === 'vol';
+    anomalies.frame(delta * 1000, judged);
+    if (judged && delta > 0.1 && delta < 5) anomalies.missed(delta - 0.1);
+    anomalyFrames.push([Math.round(delta * 1000), Math.round(controls.getSpeed() * 1.94384), Math.round(aircraft.position.y / 0.3048)]);
+    if (anomalyFrames.length > 240) anomalyFrames.shift();
+    anomalyCost.ms += performance.now() - start;
+    anomalyCost.frames++;
+}
+
+// Une fois par seconde (updatePerf) : i/s, messages refusés, débit des joueurs, erreurs WebGL
+function anomalySecond(fps, elapsed) {
+    const start = performance.now();
+    const judged = !document.hidden && simTimeScale === 1 && !replay && gamePhase() === 'vol';
+    anomalies.fps(fps, judged && elapsed < 2);
+    anomalies.rejected(multiplayer.rejected - anomalyRejected, 'relais');
+    anomalyRejected = multiplayer.rejected;
+    const now = performance.now();
+    const rateWindow = THRESHOLDS.multi.rate.window * 1000;
+    if (now - anomalyRatesAt >= rateWindow) {
+        if (anomalyRatesAt) for (const [id, count] of multiplayer.stateCounts) anomalies.remoteRate(id, count, (now - anomalyRatesAt) / 1000);
+        multiplayer.stateCounts.clear();
+        anomalyRatesAt = now;
+    }
+    if (now - anomalyWebglAt >= anomalies.t.webgl.every * 1000) {
+        anomalyWebglAt = now;
+        const gl = renderer.getContext();
+        const error = gl.isContextLost() ? 0 : gl.getError();
+        if (error && error !== gl.CONTEXT_LOST_WEBGL) anomalies.webglError(error);
+    }
+    anomalyCost.ms += performance.now() - start;
+}
+
+// Mémoire (toutes les THRESHOLDS.leak.every s, en vol) : tas JavaScript (Chrome) et inventaire WebGL
+function anomalyMemory(phase, mb) {
+    const now = performance.now();
+    if (phase !== 'vol' || replay || now - anomalyMemoryAt < anomalies.t.leak.every * 1000 - 50) return;
+    anomalyMemoryAt = now;
+    const js = performance.memory?.usedJSHeapSize ? performance.memory.usedJSHeapSize / 1048576 : null;
+    anomalies.memory({ js, gpu: (mb.textures ?? 0) + (mb.geometries ?? 0) + (mb.renderTargets ?? 0) });
+}
+
+function anomalyLongTask(ms) {
+    let phase = 'chargement';
+    try { phase = gamePhase(); } catch { /* page pas encore prête */ }
+    anomalies.longTask(ms, phase === 'vol' && simTimeScale === 1);
+}
+
+// Sonde de l'image : chaque vignette relue ; scintillement jugé en vol, caméra sans saut depuis 0,5 s
+graphics.probe.judged = () => gamePhase() === 'vol' && !replay && performance.now() - (graphics.temporalResetAt ?? -1e9) > 500;
+graphics.probe.onFrame = (frame) => {
+    const start = performance.now();
+    anomalies.output(frame);
+    anomalyCost.ms += performance.now() - start;
+};
+// Historique des nuages remis à zéro en vol : attendu après un saut de caméra, un changement de météo, de résolution ou de
+// taille de la fenêtre (settle), pas autrement
+graphics.clouds3d.onHistoryReset = (reason) => {
+    if (gamePhase() !== 'vol' || replay) return;
+    anomalies.cloudReset(reason !== 'taille' || anomalies._seconds() < anomalies._settleUntil);
+};
+// Changements de résolution et de préréglage en rafale
+graphics.onPixelRatio = () => {
+    anomalies.churn('resolution');
+    anomalies.settle();
+};
+settings.addEventListener('change', () => {
+    if (settings.preset !== anomalyPreset) {
+        anomalyPreset = settings.preset;
+        anomalies.churn('preset');
+    }
+    anomalies.settle();
+    updateAnomalyIndicator();
+});
+addEventListener('resize', () => anomalies.settle());
+document.addEventListener('visibilitychange', () => anomalies.settle());
+document.addEventListener('aircraft-change', () => anomalies.resetMemory());
+// Avions distants : saccades
+remotePlayers.onStep = (id, step, speed, dt) => anomalies.remoteStep(id, step, speed, dt);
+// CDN injoignable (arbres, voix)
+addEventListener('esme-cdn-echec', ({ detail }) => anomalies.cdn(detail.service, detail.detail));
+// Erreurs WebGL de three.js (programme qui ne compile pas, état invalide) : console.error. (Pas console.warn : three.js y
+// écrit le journal de compilation d'un programme réussi, avertissements du compilateur de Direct3D compris)
+{
+    const original = console.error.bind(console);
+    console.error = (...args) => {
+        if (typeof args[0] === 'string' && /^THREE.WebGL/.test(args[0])) anomalies.report('erreur-webgl', { message: args[0].slice(0, 160) }, `three-${args[0].slice(0, 60)}`);
+        original(...args);
+    };
+}
+
+// Voyant (bas gauche) : nombre d'anomalies (alertes et graves) ; clic : panneau P
+const anomalyIndicator = document.getElementById('anomalies-voyant');
+const anomalyList = document.getElementById('perf-anomalies');
+anomalyIndicator.addEventListener('click', () => settings.set('perf', true));
+function updateAnomalyIndicator() {
+    const shown = anomalies.entries.filter((e) => e.gravite !== 'info');
+    const count = shown.reduce((a, e) => a + e.fois, 0);
+    const visible = settings.values.anomalyIndicator && count > 0;
+    anomalyIndicator.hidden = !visible;
+    if (visible && count !== anomalyIndicatorCount) {
+        anomalyIndicator.textContent = `⚠ ${count}`;
+        anomalyIndicator.classList.toggle('grave', shown.some((e) => e.gravite === 'grave'));
+        anomalyIndicator.title = `${count} anomalie(s) relevée(s) : détail dans le panneau de fluidité (touche P)`;
+    }
+    anomalyIndicatorCount = count;
+    if (!perfPanel.hidden || anomalyList.dataset.shown) renderAnomalyList();
+}
+function renderAnomalyList() {
+    const list = anomalies.entries.slice(-8).reverse();
+    anomalyList.hidden = !list.length;
+    anomalyList.dataset.shown = list.length ? '1' : '';
+    anomalyList.textContent = list.length ? `\nAnomalies (${anomalies.total}) :\n${list.map((e) => `  ${e.le.slice(11, 19)} ${e.gravite === 'grave' ? '!! ' : e.gravite === 'alerte' ? '!  ' : '   '}${e.type}${e.fois > 1 ? ` ×${e.fois}` : ''} ${JSON.stringify(e.valeurs).slice(0, 90)}`).join('\n')}` : '';
+}
+settings.addEventListener('change', () => { if (!perfPanel.hidden) renderAnomalyList(); });
+
+// « Envoyer le rapport » (panneau P) : fichier JSON téléchargé (anomalies, journal, instantanés avec leurs images, poste)
+function anomalyReportData() {
+    return {
+        version: VERSION, versionDate: VERSION_DATE, date: new Date().toISOString(), carte: MAP,
+        poste: (() => { try { return posteInfo(renderer, graphics); } catch { return null; } })(),
+        reglages: { preset: settings.preset, auto: settings.auto, valeurs: { ...settings.values } },
+        anomalies: anomalies.entries, resume: anomalies.summary(), envoyes: reportSender.log,
+        journal: journal.report(), erreurs: loopErrors.slice(), aCoups: freezeLog.slice(), reseau: window.esmeNet?.summary?.() ?? null,
+        instantanes: anomalySnapshots,
+    };
+}
+document.getElementById('perf-rapport').addEventListener('click', (event) => {
+    const name = downloadJson(`esme-rapport-${VERSION}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.json`, anomalyReportData());
+    event.currentTarget.textContent = 'Rapport enregistré ✓';
+    weaponHud.message(`Rapport enregistré : ${name} (dossier Téléchargements)`);
+});
+
+// Envoi automatique proposé une fois (première alerte), jamais en mode test sauf ?proposer=1
+const reportProposal = document.getElementById('rapports-proposition');
+function proposeReports() {
+    if (!reportProposal || !reportProposal.hidden || settings?.values?.anomalyReports) return;
+    if (TEST_MODE && new URLSearchParams(location.search).get('proposer') !== '1') return;
+    try { if (localStorage.getItem('esme-rapports-propose')) return; } catch { return; }
+    reportProposal.hidden = false;
+}
+function answerProposal(accept) {
+    try { localStorage.setItem('esme-rapports-propose', accept ? 'oui' : 'non'); } catch { /* stockage indisponible */ }
+    reportProposal.hidden = true;
+    if (accept) {
+        settings.set('anomalyReports', true);
+        for (const entry of anomalies.entries) if (entry.gravite !== 'info') reportSender.send(entry).catch(() => {});
+    }
+}
+document.getElementById('rapports-oui').addEventListener('click', () => answerProposal(true));
+document.getElementById('rapports-non').addEventListener('click', () => answerProposal(false));
+for (const entry of anomalyBacklog?.splice(0) ?? []) anomalyFound(entry);
+
+// Mode test : anomalies provoquées (tests/e2e/anomalies.spec.js), coût mesuré, seuils ajustables
+const anomalyTestApi = {
+    get entries() { return anomalies.entries; },
+    get thresholds() { return anomalies.t; },
+    memorySamples: () => anomalies._memory.slice(),
+    summary: () => anomalies.summary(),
+    snapshots: () => anomalySnapshots.map((s) => ({ type: s.anomalie.type, image: s.capture.image.length, nuages: Boolean(s.capture.clouds), images: s.images.length, ms: s.ms })),
+    sent: () => reportSender.log.slice(),
+    report: () => { const r = anomalyReportData(); return { ...r, instantanes: r.instantanes.length }; },
+    probe: () => {
+        const last = graphics.probe.last;
+        return { lectures: graphics.probe.reads, erreurs: graphics.probe.errors, images: graphics.probe.index, scintillement: anomalies.lastFlickerScore ?? null,
+            derniere: last ? { nan: last.nan, aberrant: last.aberrant, max: last.peak, moyenne: last.luma.reduce((a, b) => a + b, 0) / last.luma.length, centre: last.luma[9 * 32 + 16] } : null };
+    },
+    // ms par image : détecteurs (images, secondes, vignettes), physique (au pas fixe) et sonde (côté processeur)
+    cost: () => {
+        const n = Math.max(1, anomalyCost.frames);
+        return { images: anomalyCost.frames, detecteurs: anomalyCost.ms / n, physique: anomalyCost.physics / n, sonde: graphics.probe.cpu / n,
+            total: (anomalyCost.ms + anomalyCost.physics + graphics.probe.cpu) / n };
+    },
+    resetCost: () => { anomalyCost.ms = anomalyCost.physics = anomalyCost.frames = 0; graphics.probe.cpu = 0; },
+    // Seuils changés pour cette page (mode test : fenêtre de la fuite raccourcie…)
+    configure(patch) {
+        if (!TEST_MODE) return;
+        anomalies.t = structuredClone(anomalies.t);
+        for (const [key, value] of Object.entries(patch)) anomalies.t[key] = typeof value === 'object' && !Array.isArray(value) ? { ...anomalies.t[key], ...value } : value;
+    },
+    provoke(kind, seconds = 2) {
+        if (!TEST_MODE) return false;
+        const quad = (fragment, update) => {
+            const material = new THREE.ShaderMaterial({ uniforms: { uZero: { value: 0 }, uOn: { value: 0 } }, depthTest: false, depthWrite: false,
+                vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: fragment });
+            const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.2), material);
+            mesh.frustumCulled = false;
+            mesh.renderOrder = 1e6;
+            if (update) mesh.onBeforeRender = () => update(material.uniforms);
+            scene.add(mesh);
+            setTimeout(() => { scene.remove(mesh); mesh.geometry.dispose(); material.dispose(); }, seconds * 1000);
+        };
+        switch (kind) {
+        case 'physique-nan': controls.model.velocity.x = NaN; break;
+        // (NaN par son motif binaire : 0 / 0 est simplifié en 1 par le compilateur HLSL de Direct3D)
+        case 'sortie-nan': quad('uniform float uZero; void main() { gl_FragColor = vec4(vec3(uintBitsToFloat(0x7fc00000u + uint(uZero))), 1.0); }'); break;
+        case 'scintillement': quad('uniform float uOn; void main() { gl_FragColor = vec4(vec3(0.2 + 3.0 * uOn), 1.0); }', (u) => { u.uOn.value = 1 - u.uOn.value; }); break;
+        case 'fuite': {
+            const kept = [];
+            const timer = setInterval(() => {
+                const texture = new THREE.DataTexture(new Uint8Array(1024 * 1024 * 4), 1024, 1024);
+                texture.needsUpdate = true;
+                renderer.initTexture(texture);
+                kept.push(texture);
+            }, 250);
+            setTimeout(() => { clearInterval(timer); for (const t of kept) t.dispose(); }, seconds * 1000);
+            break;
+        }
+        case 'contexte': {
+            const lose = renderer.getContext().getExtension('WEBGL_lose_context');
+            lose?.loseContext();
+            setTimeout(() => lose?.restoreContext(), 1000);
+            break;
+        }
+        case 'fichier': fetch('asset/__diagnostic-absent.png').catch(() => {}); break;
+        case 'erreur': setTimeout(() => { throw new Error('erreur provoquée (test du diagnostic)'); }); break;
+        default: return false;
+        }
+        return true;
+    },
+};
+
 const OWN_SMOKE_SOURCE = { f15: new THREE.Vector3(0, 0.4, 8.5), c172: new THREE.Vector3(0, 0.3, -4), r44: new THREE.Vector3(0, 0.2, 0) };
 const _smokeSource = new THREE.Vector3();
 let pointerNdc = null;   // souris sur la vue (coordonnées -1 -> 1) : la croix rouge la suit
@@ -8312,6 +8649,7 @@ function systemsTick(dt) {
     controls.model.flapsPowered = systems.flapsPowered;
 }
 controls.beforeTick = (dt) => {
+    anomalyBeforeTick();
     if (TEST_MODE) windClock += dt;
     wind.update();
     updateAirMass();
@@ -8325,6 +8663,7 @@ controls.afterTick = (dt) => {
     updateLoad();
     recordSample(dt);
     lessonTick(dt);
+    anomalyAfterTick(dt);
 };
 // Leçon (Initiation.tick) au pas de la physique, un pas sur LESSON_TICKS (30 fois par seconde de vol : conditions,
 // mesures et radio du moniteur voient l'avion aux mêmes instants à toute cadence d'images) ; sans physique (choix du
@@ -8642,8 +8981,10 @@ function drawFrame(time) {
     if (drawing && !holdUncompiled()) {
         graphics.render();
         if (menuCover.active && inMenu) menuCover.firstDraw ??= performance.now();
+        if (pendingSnapshot) takeAnomalySnapshot();
     }
     lap('rendu');
+    anomalyFrame(delta);
     freezeFrameEnd();
     updatePerf(performance.now() - frameStart);
 }

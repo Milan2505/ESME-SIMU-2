@@ -83,41 +83,79 @@ export async function captureDiagnostic(ctx, onMessage = () => {}) {
         graphics.render = render;
         running = false;
     }
-    const gl = renderer.getContext();
-    const info = gl.getExtension('WEBGL_debug_renderer_info');
-    const clouds = graphics.clouds3d;
     const ms = frames.map((f) => f.ms).sort((a, b) => a - b);
     const report = {
         version: VERSION, versionDate: VERSION_DATE, date: new Date().toISOString(),
-        poste: {
-            userAgent: navigator.userAgent, platform: navigator.platform, memoireGo: navigator.deviceMemory ?? null, coeurs: navigator.hardwareConcurrency ?? null,
-            ecran: { largeur: screen.width, hauteur: screen.height, densite: devicePixelRatio },
-            fenetre: { largeur: innerWidth, hauteur: innerHeight }, pleinEcran: Boolean(document.fullscreenElement),
-            zoomNavigateur: Math.round((outerWidth / innerWidth) * 100) / 100,
-            carteGraphique: info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
-            vendeur: info ? gl.getParameter(info.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR),
-            webgl2: renderer.capabilities.isWebGL2, maxTexture: renderer.capabilities.maxTextureSize, maxSamples: graphics.maxSamples, demiFlottants: graphics.halfFloat,
-        },
+        poste: posteInfo(renderer, graphics),
         reglages: { preset: ctx.settings.preset, auto: ctx.settings.auto ?? null, valeurs: { ...ctx.settings.values } },
-        rendu: {
-            rapportPixels: renderer.getPixelRatio(), image: [renderer.domElement.width, renderer.domElement.height],
-            resolutionAuto: graphics.autoResolution, ifsVisees: graphics.targetFps, budgetPixels: graphics.pixelBudget ?? null,
-            taa: graphics.taa?.enabled ?? null, occlusion: graphics.ao?.enabled ?? null,
-            nuages: clouds ? { actifs: clouds.enabled, part: clouds.scale ?? null, cible: [clouds.current.width, clouds.current.height], historique: clouds._historyValid } : null,
-        },
+        rendu: renderInfo(renderer, graphics),
         images: { nombre: frames.length, msMediane: ms[ms.length >> 1] ?? null, ms95: ms[Math.floor(ms.length * 0.95)] ?? null, msMax: ms.at(-1) ?? null },
         frames,
         journal: ctx.journal?.report?.() ?? null,
         ...ctx.extra?.(),
         captures: shots,
     };
-    const name = `esme-diagnostic-${VERSION}-${report.date.slice(0, 19).replace(/[:T]/g, '-')}.json`;
-    const url = URL.createObjectURL(new Blob([JSON.stringify(report)], { type: 'application/json' }));
+    const name = downloadJson(`esme-diagnostic-${VERSION}-${report.date.slice(0, 19).replace(/[:T]/g, '-')}.json`, report);
+    onMessage(`Relevé enregistré : ${name} (dossier Téléchargements)`);
+    return name;
+}
+
+// Carte graphique et capacités (GPU : chaîne du pilote, technique ; ni nom ni adresse du joueur)
+export function gpuName(renderer) {
+    const gl = renderer.getContext();
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    return info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+}
+
+export function posteInfo(renderer, graphics) {
+    const gl = renderer.getContext();
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    return {
+        userAgent: navigator.userAgent, platform: navigator.platform, memoireGo: navigator.deviceMemory ?? null, coeurs: navigator.hardwareConcurrency ?? null,
+        ecran: { largeur: screen.width, hauteur: screen.height, densite: devicePixelRatio },
+        fenetre: { largeur: innerWidth, hauteur: innerHeight }, pleinEcran: Boolean(document.fullscreenElement),
+        zoomNavigateur: Math.round((outerWidth / innerWidth) * 100) / 100,
+        carteGraphique: gpuName(renderer),
+        vendeur: info ? gl.getParameter(info.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR),
+        webgl2: renderer.capabilities.isWebGL2, maxTexture: renderer.capabilities.maxTextureSize, maxSamples: graphics.maxSamples, demiFlottants: graphics.halfFloat,
+    };
+}
+
+export function renderInfo(renderer, graphics) {
+    const clouds = graphics.clouds3d;
+    return {
+        rapportPixels: renderer.getPixelRatio(), image: [renderer.domElement.width, renderer.domElement.height],
+        resolutionAuto: graphics.autoResolution, ifsVisees: graphics.targetFps, budgetPixels: graphics.pixelBudget ?? null,
+        taa: graphics.taa?.enabled ?? null, occlusion: graphics.ao?.enabled ?? null,
+        nuages: clouds ? { actifs: clouds.enabled, part: clouds.scale ?? null, cible: [clouds.current.width, clouds.current.height], historique: clouds._historyValid } : null,
+    };
+}
+
+// Instantané d'une anomalie grave (diagnostic en temps réel, AnomalyMonitor.js) : comme un relevé F9, mais d'une seule
+// image, pris juste après son dessin (même tâche : le canvas WebGL n'est pas encore effacé) ; images brutes comprises
+// (image du jeu, cibles de la passe des nuages). Gardé en mémoire et joint au rapport (« Envoyer le rapport »), jamais
+// envoyé sur le réseau (trop gros, et l'image du jeu montre le pseudo des autres joueurs)
+export function instantSnapshot({ renderer, graphics, settings }, entry, frames = []) {
+    const started = performance.now();
+    const shot = { image: renderer.domElement.toDataURL('image/png') };
+    try {
+        const clouds = graphics.clouds3d;
+        if (clouds?.enabled) shot.clouds = { march: targetImages(renderer, clouds.current), resolved: targetImages(renderer, clouds.targets[clouds._index]) };
+    } catch (error) { shot.cloudsError = String(error); }
+    return {
+        anomalie: entry, date: new Date().toISOString(), version: VERSION,
+        poste: posteInfo(renderer, graphics), reglages: { preset: settings.preset, auto: settings.auto ?? null, valeurs: { ...settings.values } },
+        rendu: renderInfo(renderer, graphics), images: frames, capture: shot, ms: Math.round(performance.now() - started),
+    };
+}
+
+// Fichier JSON enregistré par le navigateur (dossier Téléchargements) ; rend son nom
+export function downloadJson(name, data) {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
     const link = Object.assign(document.createElement('a'), { href: url, download: name });
     document.body.append(link);
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
-    onMessage(`Relevé enregistré : ${name} (dossier Téléchargements)`);
     return name;
 }

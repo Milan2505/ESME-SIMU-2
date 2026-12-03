@@ -17,12 +17,7 @@ import { isF15Livery } from './F15Model.js';
 import { isR44Livery } from './R44Model.js';
 import { TrackHistory, checkGunHit, checkMissileHit, HitRate } from './HitCheck.js';
 import { LinkStats } from './LinkQuality.js';
-
-const BROKERS = [
-    'wss://broker.hivemq.com:8884/mqtt',
-    'wss://broker.emqx.io:8084/mqtt',
-    'wss://test.mosquitto.org:8081/mqtt',
-];
+import { BROKERS } from './Relays.js';
 const TOPIC_PREFIX = 'esme-fs/v2';  // sujets : esme-fs/v2/<CODE>/<id joueur>
 // Salon : chaque partie s'y annonce (créateur, nombre et pseudos des joueurs), sans son code. La fenêtre Multijoueur
 // affiche ces annonces (« Parties en cours ») ; pour rejoindre, il faut toujours taper le code
@@ -215,6 +210,8 @@ class Multiplayer extends EventTarget {
         this._velocity = [0, 0, 0];
         this._state = null;           // dernier état local, renvoyé par la pulsation
         this._wasFiring = false;
+        this.rejected = 0;            // messages refusés (débit, illisibles, valeurs hors bornes, coups invraisemblables)
+        this.stateCounts = new Map(); // id -> états reçus (relevé et remis à zéro par le diagnostic en temps réel)
         this.slowMessages = [];       // messages lents à traiter (40 derniers) : { at (s), ms, type }
         // Score de la partie en cours : avions abattus et fois abattu. Chacun compte le sien (un abattu annonce son tireur,
         // voir sendKill : le tireur s'ajoute la victoire) et l'envoie avec son état : tous les joueurs voient le même
@@ -477,6 +474,7 @@ class Multiplayer extends EventTarget {
         const entry = this.suspects.get(id) ?? { count: 0, reason: null };
         entry.count++;
         entry.reason = reason;
+        this.rejected++;
         this.suspects.set(id, entry);
         this.dispatchEvent(new CustomEvent('suspect', { detail: { id, name: player.name, reason, count: entry.count } }));
     }
@@ -721,16 +719,17 @@ class Multiplayer extends EventTarget {
         const [, , code, id] = topic.split('/');
         if (code === 'salon') return this._onLobby(id, payload);
         if (code !== this.code || !ID_PATTERN.test(id)) return;
-        if (id !== this.id && !takeToken(this._rates, id, RATE, BURST, performance.now())) return;
+        if (id !== this.id && !takeToken(this._rates, id, RATE, BURST, performance.now())) { this.rejected++; return; }
         let data;
         try {
             data = JSON.parse(payload.toString());
         } catch {
+            this.rejected++;
             return;
         }
         // (relais publics : null, un nombre ou un tableau faisaient lever une erreur qui remontait dans mqtt ; le relais ne
         // traitait plus aucun paquet jusqu'à la reconnexion, plus de positions ni de salon : audit du 30/11/2026)
-        if (!data || typeof data !== 'object' || Array.isArray(data)) return;
+        if (!data || typeof data !== 'object' || Array.isArray(data)) { this.rejected++; return; }
         this._kind = MESSAGE_KINDS.find((k) => k in data) ?? 'état';
         const now = performance.now();
 
@@ -859,7 +858,9 @@ class Multiplayer extends EventTarget {
             return;
         }
         const state = cleanState(data);
-        if (!state) return;
+        if (!state) { this.rejected++; return; }
+        // (diagnostic en temps réel : états reçus par joueur, débit anormal, voir AnomalyMonitor.remoteRate)
+        this.stateCounts.set(id, (this.stateCounts.get(id) ?? 0) + 1);
 
         const previous = this.players.get(id);
         // Partie pleine : pas de nouvel avion (avant le 01/12/2026, MAX_PLAYERS n'était vérifié qu'en rejoignant : des

@@ -12,6 +12,7 @@ const KEY = 'esme-journal';
 const MAX_SESSIONS = 4;      // sessions gardées (la courante comprise)
 const MAX_STAGES = 24;       // étapes gardées par session (les dernières)
 const MAX_EVENTS = 24;       // événements gardés par session (pertes de contexte, rechargements…)
+const MAX_ANOMALIES = 16;    // anomalies gardées par session (diagnostic en temps réel, AnomalyMonitor.js)
 const MAX_BYTES = 48_000;    // au-delà, les plus vieilles sessions sont retirées
 
 class Journal {
@@ -102,6 +103,29 @@ class Journal {
         this._touch();
     }
 
+    // Anomalie relevée par le diagnostic en temps réel (AnomalyMonitor.js) : type, gravité, valeurs et contexte (version,
+    // appareil, carte, appareil volé, réglages principaux, position), datée ; répétitions comptées dans la même entrée
+    anomaly(entry) {
+        const s = this.current;
+        if (!s || !entry) return;
+        s.anomalies ??= [];
+        const c = entry.contexte ?? {};
+        const short = JSON.stringify(entry.valeurs ?? {}).slice(0, 200);
+        const known = s.anomalies.find((a) => a.ref === entry);
+        if (known) {
+            known.fois = entry.fois;
+        } else {
+            s.anomalies.push({
+                type: entry.type, gravite: entry.gravite, fois: entry.fois, le: entry.le ?? this._iso(), valeurs: short,
+                contexte: { version: c.version, appareil: c.appareil, carte: c.carte, avion: c.avion, phase: c.phase,
+                    reglages: c.reglages?.preset, position: c.position, kt: c.kt, ft: c.ft },
+            });
+            Object.defineProperty(s.anomalies.at(-1), 'ref', { value: entry, enumerable: false });
+            if (s.anomalies.length > MAX_ANOMALIES) s.anomalies.splice(0, s.anomalies.length - MAX_ANOMALIES);
+        }
+        this._touch();
+    }
+
     // Page cachée (changement d'appli, écran verrouillé) / revenue
     hidden(on) {
         if (!this.current || this.current.cache === on) return;
@@ -135,6 +159,11 @@ class Journal {
             lines.push('', describe(s, s === this.current));
             if (s.etapes?.length) lines.push(`  étapes : ${s.etapes.map((e) => `${e.etape} ${e.le.slice(11, 19)}`).join(' > ')}`);
             for (const e of s.evenements ?? []) lines.push(`  ${e.le.slice(11, 19)} ${e.type}${e.detail ? ` : ${e.detail}` : ''} (${e.etape ?? '?'})`);
+            for (const a of s.anomalies ?? []) {
+                const c = a.contexte ?? {};
+                lines.push(`  ${a.le?.slice(11, 19) ?? '?'} ANOMALIE ${a.type} (${a.gravite}${a.fois > 1 ? `, ${a.fois} fois` : ''}) ${a.valeurs}`
+                    + ` — ${c.avion ?? '?'}, ${c.carte ?? '?'}, ${c.phase ?? '?'}, ${c.reglages ?? '?'}${c.position ? `, position ${c.position.join(' ')}` : ''}`);
+            }
         }
         return lines.join('\n');
     }
