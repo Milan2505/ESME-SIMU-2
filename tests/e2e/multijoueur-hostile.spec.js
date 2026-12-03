@@ -56,6 +56,14 @@ test('un joueur malveillant ne recharge, ne ferme ni ne fige la page des autres'
         bad('{pas du json');
         bad(JSON.stringify({ n: n++, name: 'x'.repeat(20000), p: [0, 0, 0], q: [0, 0, 0, 1], v: [0, 0, 0] }));
         for (const s of ['', '   ', '....']) bad({ n: n++, atc: { f: 'tower', w: 'atc', t: 'x', s, l: 'fr' } });
+        // Coups au but inventés (lot 10, HitCheck.js) : sans géométrie, d'un tireur au parking à 20 km, de missile jamais tiré
+        const me = await page.evaluate(() => window.esmeDebug.multiplayer.id);
+        bad({ n: n++, sent: 1000, name: 'Méchant', a: 'f15', f: 1, p: [20000, 0, 0], q: [0, 0, 0, 1], v: [0, 0, 0] });
+        for (let i = 0; i < 20; i++) {
+            bad({ n: n++, sent: 1000 + i, hit: { to: me, z: ['c', 'c', 'c'] } });
+            bad({ n: n++, sent: 1000 + i, hit: { to: me, z: ['c'], k: 'g', t: 0, p: [0, 600, 0], v: [0, 0, 0], q: [0, 0, 0, 1] } });
+            bad({ n: n++, sent: 1000 + i, hit: { to: me, z: ['c'], k: 'a' } });
+        }
         for (let i = 0; i < 300; i++) bad({ n: 1, name: `Faux ${i}`, p: [i * 10, 500, 0], q: [0, 0, 0, 1], v: [0, 0, 0] }, `faux${String(i).padStart(6, '0')}`);
         for (let i = 0; i < 400; i++) {
             bad({ n: n++, missile: { p: [0, 600, 0], v: [0, 0, 300], t: [0, 0, 3000] } });
@@ -70,6 +78,7 @@ test('un joueur malveillant ne recharge, ne ferme ni ne fige la page des autres'
                 kept: window.__pasRechargee === true, code: m.code, phase: window.__sim.phase,
                 players: m.players.size, planes: r.planes.size,
                 badOwner: m.players.get('mechant001')?.owner ?? null,
+                suspect: m.suspects.get('mechant001')?.count ?? 0,
                 hostX: plane?.group.position.x ?? null,
                 finite: [...r.planes.values()].every((p) => Number.isFinite(p.group.position.x + p.group.position.y + p.group.position.z)),
                 errors: (window.__sim.errors ?? []).map((e) => `${e.partie} : ${e.message} (${e.fois} fois) < ${e.pile}`),
@@ -82,6 +91,7 @@ test('un joueur malveillant ne recharge, ne ferme ni ne fige la page des autres'
         expect(after.planes, 'au plus 16 avions').toBeLessThanOrEqual(16);
         expect(after.badOwner, 'le malveillant n\'est pas le créateur').not.toBe(true);
         expect(after.finite, 'positions finies').toBe(true);
+        expect(after.suspect, 'coups inventés refusés et comptés').toBe(60);
         // L'avion du créateur est toujours suivi : il avance
         const before = after.hostX;
         await waitSimSeconds(page, 4);

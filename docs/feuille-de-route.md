@@ -555,8 +555,16 @@ de 0,5 s au plus, saut (remise au départ) montré d'un coup ; tests `snapshot-b
 à la trajectoire 0,76 m au lieu de 9,15 m, à-coups 4,3 m/s au lieu de 99,5) et `e2e/multijoueur-fluide.spec.js`
 (relais local à latence, gigue et pertes, pilote simulé par un client mqtt plutôt qu'une seconde page : trajectoire
 connue exactement ; écart au cercle 1,1 m au lieu de 6,7 m). Conséquence : l'avion d'un autre est montré ~0,2 s plus
-la latence dans le passé ; les coups au but restent décidés par le tireur sur ce qu'il voit (point 1 à faire : la
-victime les vérifie sur sa trajectoire enregistrée). **Reste** : points 1 et 4.
+la latence dans le passé ; les coups au but restent décidés par le tireur sur ce qu'il voit.
+Point 1 (03/12/2026, `js/HitCheck.js`) : le coup porte l'instant où le tireur voyait sa cible (horloge de la cible,
+donné par le tampon), sa position, sa vitesse et son orientation ; la victime le compare à sa trajectoire des 6
+dernières secondes et à l'état publié du tireur : F-15 seulement, instant plausible, tir annoncé dans les 4 s, tireur là
+où il vole (200 m + 25 % du chemin), portée du canon, cible dans un cône de 30° devant son nez, 100 coups par seconde au
+plus ; éclats de missile seulement après un AIM-9 tiré sur elle. Refusé : ignoré, compté (`multiplayer.suspects`),
+noté au journal. Munitions non vérifiées (illimitées dans le jeu). Tests `hit-check.test.js`,
+`e2e/multijoueur-hostile.spec.js` (coups inventés refusés). Point 4 : pastille de liaison (verte, orange, rouge) après
+le nom de chaque joueur dans « En ligne », pertes et gigue en bulle d'aide (`js/LinkQuality.js`, seuils non relus ;
+`link-quality.test.js`, `e2e/multijoueur-fluide.spec.js`). Lot 10 fait.
 
 **Pourquoi** : `Weapons.js` le dit lui-même : « le tireur décide des coups au but ». Sur des relais publics, n'importe qui peut envoyer des coups au but inventés. Pas de serveur possible sur GitHub Pages, mais nous pouvons rendre la triche plus difficile.
 

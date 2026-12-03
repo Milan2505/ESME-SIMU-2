@@ -84,6 +84,11 @@ test('avion distant fluide : relais avec latence, gigue et pertes', async ({ pag
         expect(backwards, 'images où l\'avion recule').toBe(0);
         expect(bound, 'images où l\'avion bondit ou s\'arrête').toBeLessThanOrEqual(Math.ceil(track.length * 0.01));
         expect(extrapolated / track.length, 'part des images prédites après le dernier état').toBeLessThan(0.15);
+        // Qualité de la liaison (liste « En ligne », LinkQuality.js) : 5 % de pertes, 120 ms de gigue -> bonne ou moyenne
+        const link = await page.evaluate((id) => window.esmeDebug.multiplayer.linkQuality(id), PILOT);
+        console.log(`liaison : ${JSON.stringify(link)}`);
+        expect(['bonne', 'moyenne']).toContain(link?.level);
+        expect(link.loss, 'pertes mesurées').toBeLessThan(0.15);
         expect(errors).toEqual([]);
     } finally {
         clearInterval(beat);

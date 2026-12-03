@@ -15,6 +15,8 @@ import mqtt from 'mqtt';
 import { DEFAULT_LIVERY, isLivery } from './Liveries.js';
 import { isF15Livery } from './F15Model.js';
 import { isR44Livery } from './R44Model.js';
+import { TrackHistory, checkGunHit, checkMissileHit, HitRate } from './HitCheck.js';
+import { LinkStats } from './LinkQuality.js';
 
 const BROKERS = [
     'wss://broker.hivemq.com:8884/mqtt',
@@ -194,6 +196,14 @@ class Multiplayer extends EventTarget {
         this._counting = false;
         this._seq = 0;                // numéro de nos messages (pour ignorer les doublons chez les autres)
         this._lastSeq = new Map();    // id joueur -> dernier numéro de message reçu
+        // Coups au but vérifiés (HitCheck.js) : notre trajectoire, dernier état « tire » et dernier missile sur nous de
+        // chaque joueur (notre horloge), cadence ; coups refusés par joueur (suspects) et leur dernière raison
+        this.track = new TrackHistory();
+        this._firingAt = new Map();
+        this._aamAt = new Map();
+        this._hitRate = new HitRate();
+        this.suspects = new Map();    // id -> { count, reason }
+        this._links = new Map();      // id -> LinkStats (qualité de la liaison, liste « En ligne »)
         this._rates = new Map();      // id joueur -> seau de débit de ses messages (voir takeToken)
         this._weaponRates = new Map(); // id joueur -> seau de débit de ses missiles et leurres
         this._ownerId = null;         // créateur reconnu de la partie (voir _handleMessage)
@@ -351,6 +361,7 @@ class Multiplayer extends EventTarget {
     update(object, throttle, { crashed = false, crashes = 0, spawns = 0, lights = null, rpm = null, weather = null, jet = null, combat = null } = {}) {
         if (!this.code) return;
         const now = performance.now();
+        this.track.record(now, object.position);   // (coups reçus vérifiés sur notre trajectoire, HitCheck.js)
 
         // Vitesse (m/s), utilisée par les autres joueurs pour prédire nos mouvements entre deux messages
         if (this._lastPosition) {
@@ -420,9 +431,50 @@ class Multiplayer extends EventTarget {
         return true;
     }
 
-    // Combat : coups au but de notre canon sur un joueur (zones touchées)
-    sendHit(to, zones) {
-        if (this._joined && ID_PATTERN.test(to)) this._publish({ hit: { to, z: zones.slice(0, MAX_HITS) } });
+    // Combat : coups au but sur un joueur (zones touchées) ; kind : 'canon' ou 'missile' ; t : instant où nous le voyions,
+    // dans son horloge (ms, tampon des avions distants) ; p, v, q : notre position, vitesse et orientation (vérifiés chez
+    // lui, HitCheck.js)
+    sendHit(to, zones, { kind = 'canon', t = null, p = null, v = null, q = null } = {}) {
+        if (!this._joined || !ID_PATTERN.test(to)) return;
+        const hit = { to, z: zones.slice(0, MAX_HITS), k: kind === 'missile' ? 'a' : 'g' };
+        if (Number.isFinite(t)) hit.t = Math.round(t);
+        if (p) hit.p = p.toArray().map(round);
+        if (v) hit.v = v.toArray().map(round);
+        if (q) hit.q = q.toArray().map((x) => Math.round(x * 1e4) / 1e4);
+        this._publish({ hit });
+    }
+
+    // Coup reçu : null s'il est vraisemblable, sinon la raison du refus (HitCheck.js). Cadence vérifiée en dernier (un coup
+    // refusé ne la consomme pas)
+    _checkHit(id, player, data, count, now) {
+        const h = data.hit;
+        const n3 = (a) => numbers(a, 3, Math.max(POSITION_MAX, SPEED_MAX)), q = numbers(h.q, 4);
+        const reason = h.k === 'a'
+            ? checkMissileHit({ zones: count, aamAt: this._aamAt.get(id) ?? null, now })
+            : checkGunHit({ hit: { t: Number(h.t), p: n3(h.p), v: n3(h.v), q, sent: Number(data.sent) },
+                shooter: player, track: this.track, now, firingAt: this._firingAt.get(id) ?? null });
+        if (reason) return reason;
+        return h.k === 'a' || this._hitRate.allow(id, count, now) ? null : 'cadence du canon dépassée';
+    }
+
+    // Qualité de la liaison avec un joueur (LinkQuality.js) : { loss, jitter, silence, level } ou null
+    linkQuality(id, now = performance.now()) {
+        return this._links.get(id)?.summary(now) ?? null;
+    }
+
+    _forgetCombat(id) {
+        this._links.delete(id);
+        this._firingAt.delete(id);
+        this._aamAt.delete(id);
+        this._hitRate.forget(id);
+    }
+
+    _suspect(id, player, reason) {
+        const entry = this.suspects.get(id) ?? { count: 0, reason: null };
+        entry.count++;
+        entry.reason = reason;
+        this.suspects.set(id, entry);
+        this.dispatchEvent(new CustomEvent('suspect', { detail: { id, name: player.name, reason, count: entry.count } }));
     }
 
     // Combat : missile tiré (départ, vitesse de l'avion, croix visée) ; les autres refont la même trajectoire
@@ -631,6 +683,7 @@ class Multiplayer extends EventTarget {
         for (const [id, player] of this.players) {
             if (now - player.receivedAt > STALE) {
                 this.players.delete(id);
+                this._forgetCombat(id);
                 changed = true;
             }
         }
@@ -695,6 +748,11 @@ class Multiplayer extends EventTarget {
             if (Number.isFinite(data.sent)) this.latency += ((now - data.sent) / 2000 - this.latency) * 0.2;
             return;
         }
+        // Qualité de la liaison avec ce joueur (joueurs de la partie seulement : pas d'entrée pour un identifiant inventé)
+        if (this.players.has(id)) {
+            if (!this._links.has(id)) this._links.set(id, new LinkStats());
+            this._links.get(id).record(now, data.n, data.sent);
+        }
         // Le créateur ferme la partie : tout le monde la quitte
         // (le créateur reconnu seulement : le premier entendu qui se dit créateur, jamais un autre tant qu'il est là, ni
         // personne si c'est nous ; avant le 01/12/2026, n'importe qui pouvait se dire créateur et fermer la partie)
@@ -710,6 +768,7 @@ class Multiplayer extends EventTarget {
             // (son dernier numéro est gardé : une copie en retard d'un de ses messages, reçue par un autre relais, ne le
             // fait pas réapparaître ; s'il revient, ses numéros continuent de croître)
             if (this.players.delete(id)) this._emitPlayers();
+            this._forgetCombat(id);
             return;
         }
         // Un joueur arrive : on lui répond tout de suite avec notre état (sans attendre la prochaine image)
@@ -739,7 +798,9 @@ class Multiplayer extends EventTarget {
             const player = this.players.get(id);
             if (player && data.hit.to === this.id && Array.isArray(data.hit.z)) {
                 const zones = data.hit.z.filter((z) => HIT_ZONES.has(z)).slice(0, MAX_HITS);
-                if (zones.length) this.dispatchEvent(new CustomEvent('hit', { detail: { id, name: player.name, zones } }));
+                const reason = zones.length ? this._checkHit(id, player, data, zones.length, now) : null;
+                if (reason) this._suspect(id, player, reason);
+                else if (zones.length) this.dispatchEvent(new CustomEvent('hit', { detail: { id, name: player.name, zones } }));
             }
             return;
         }
@@ -759,6 +820,7 @@ class Multiplayer extends EventTarget {
             const targetId = typeof data.aam.t === 'string' && ID_PATTERN.test(data.aam.t) ? data.aam.t : null;
             const missileId = typeof data.aam.i === 'string' && data.aam.i.length <= 48 ? data.aam.i : null;
             if (player && from && velocity && targetId && this._weaponAllowed(id)) {
+                if (targetId === this.id) this._aamAt.set(id, now);
                 this.dispatchEvent(new CustomEvent('aamissile', { detail: { id, name: player.name, from, velocity, targetId, missileId, atMe: targetId === this.id } }));
             }
             return;
@@ -808,6 +870,7 @@ class Multiplayer extends EventTarget {
         }
         // (sent : instant d'envoi dans l'horloge de sa page, pour le tampon des avions distants, SnapshotBuffer.js)
         this.players.set(id, { ...state, age: 0, receivedAt: now, sent: Number.isFinite(data.sent) ? data.sent : null });
+        if (state.firing) this._firingAt.set(id, now);
         // Mode de la partie : celui du créateur (les joueurs arrivés en cours de partie l'apprennent ainsi). Créateur absent
         // (parti, ou pas encore entendu) : celui d'un joueur qui se sait en Wardog. Avant, seul le créateur comptait : en
         // rejoignant avec le code, si un autre joueur répondait d'abord (ou si le créateur était parti), la partie restait

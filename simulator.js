@@ -4451,7 +4451,10 @@ function formatAltitude(feet) {
     return `${(Math.round(Math.max(0, feet) / 10) * 10).toLocaleString('fr-FR')} ft`;
 }
 
-function playerRow(name, color, info, speaking) {
+// link : qualité de la liaison avec ce joueur (Multiplayer.linkQuality) : pastille verte, orange ou rouge après son nom,
+// pertes et gigue en bulle d'aide
+const LINK_LABEL = { bonne: 'liaison bonne', moyenne: 'liaison moyenne', mauvaise: 'liaison mauvaise' };
+function playerRow(name, color, info, speaking, link = null) {
     const item = document.createElement('li');
     item.classList.toggle('parle', speaking);
     const dot = document.createElement('span');
@@ -4463,7 +4466,16 @@ function playerRow(name, color, info, speaking) {
     const detail = document.createElement('span');
     detail.className = 'joueur-info';
     detail.textContent = info;
-    item.append(dot, label, detail);
+    item.append(dot, label);
+    if (link) {
+        const quality = document.createElement('span');
+        quality.className = `joueur-liaison ${link.level}`;
+        quality.textContent = '●';
+        quality.title = `${LINK_LABEL[link.level]} : ${Math.round(link.loss * 100)} % de messages perdus, gigue ${Math.round(link.jitter)} ms`;
+        quality.setAttribute('aria-label', LINK_LABEL[link.level]);
+        item.append(quality);
+    }
+    item.append(detail);
     return item;
 }
 
@@ -4484,7 +4496,8 @@ function updateOnlineList() {
         const distance = formatNM(player.position.distanceTo(aircraft.position));
         const score = scoreText(multiplayer.players.get(player.id)?.score);
         rows.push(playerRow(player.name, player.color,
-            (player.crashed ? 'crash' : player.offline ? 'hors ligne' : `${distance} NM · ${formatAltitude(player.altitude)}`) + score, player.speaking));
+            (player.crashed ? 'crash' : player.offline ? 'hors ligne' : `${distance} NM · ${formatAltitude(player.altitude)}`) + score, player.speaking,
+            multiplayer.linkQuality(player.id)));
     }
     // Joueurs connus dont l'avion n'est pas encore affiché (modèle 3D en cours de chargement)
     for (const [id, player] of multiplayer.players) {
@@ -7319,7 +7332,17 @@ window.addEventListener('blur', () => {
 });
 
 // Nos obus touchent un joueur : envoyé au joueur touché ; nos missiles : refaits chez les autres
-weapons.addEventListener('hits', ({ detail }) => multiplayer.sendHit(detail.id, detail.zones));
+// Le message porte de quoi vérifier le coup chez la victime (HitCheck.js) : l'instant où nous la voyions, dans son horloge
+// (tampon de son avion, SnapshotBuffer.renderTime, au premier coup), notre position, vitesse et orientation
+weapons.addEventListener('hits', ({ detail }) => {
+    const buffer = remotePlayers.planes.get(detail.id)?.buffer;
+    const t = buffer?.offset !== null && buffer?.offset !== undefined ? buffer.renderTime(detail.at ?? performance.now()) * 1000 : null;
+    multiplayer.sendHit(detail.id, detail.zones, { kind: detail.kind, t, p: aircraft.position, v: controls.model.velocity, q: aircraft.quaternion });
+});
+// Coup reçu invraisemblable (HitCheck.js) : ignoré, compté et noté au journal
+multiplayer.addEventListener('suspect', ({ detail }) => {
+    if (detail.count === 1 || detail.count % 50 === 0) journal.event('coup-refuse', `${detail.name} : ${detail.reason} (${detail.count})`);
+});
 weapons.addEventListener('missile', ({ detail }) => multiplayer.sendMissile(detail));
 weapons.addEventListener('message', ({ detail }) => weaponHud.message(detail.text));
 // Missile qui explose (le nôtre ou celui d'un autre joueur) : boule de feu, bruit (retardé de loin), souffle sur notre avion

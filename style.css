@@ -236,6 +236,15 @@ img{margin: 0px;
   .joueur-info {
     color: #555;
   }
+  /* Qualité de la liaison avec le joueur (LinkQuality.js) */
+  .joueur-liaison {
+    flex: none;
+    font-size: 0.9em;
+    cursor: help;
+  }
+  .joueur-liaison.bonne { color: #1e9e3a; }
+  .joueur-liaison.moyenne { color: #e08a00; }
+  .joueur-liaison.mauvaise { color: #d0281e; }
   #online-liste li.parle .joueur-nom::after {
     content: " · radio";
     color: #1f7a33;

@@ -923,7 +923,7 @@ class Weapons extends EventTarget {
         this._spin = 0;                // tubes lancés (0 -> 1)
         this._roundTimer = 0;
         this._railIndex = 0;
-        this._pendingHits = new Map(); // id -> zones
+        this._pendingHits = new Map(); // 'id|canon' ou 'id|missile' -> { id, kind, zones, at (ms : premier coup) }
         this._hitTimer = 0;
         this._remoteFire = new Map();  // id -> temps jusqu'au prochain obus des autres joueurs
 
@@ -1446,7 +1446,7 @@ class Weapons extends EventTarget {
         this._hitTimer -= delta;
         if (this._hitTimer <= 0 && this._pendingHits.size) {
             this._hitTimer = HIT_FLUSH;
-            for (const [id, zones] of this._pendingHits) this.dispatchEvent(new CustomEvent('hits', { detail: { id, zones } }));
+            for (const { id, kind, zones, at } of this._pendingHits.values()) this.dispatchEvent(new CustomEvent('hits', { detail: { id, kind, zones, at } }));
             this._pendingHits.clear();
         }
         this.hitMarker = Math.max(0, this.hitMarker - delta);
@@ -1499,9 +1499,8 @@ class Weapons extends EventTarget {
                 // Notre missile explose près de sa cible : éclats -> coups au but envoyés au joueur touché
                 if (missile.own && hit && missile.targetId !== own.id) {
                     const count = missile.miss < 5 ? 20 : missile.miss < 9 ? 13 : 8;
-                    const zones = this._pendingHits.get(missile.targetId) ?? [];
+                    const zones = this._pending(missile.targetId, 'missile');
                     for (let k = 0; k < count; k++) zones.push(AAM_ZONES[Math.floor(Math.random() * AAM_ZONES.length)]);
-                    this._pendingHits.set(missile.targetId, zones);
                     this.hitMarker = 0.6;
                 }
                 this.dispatchEvent(new CustomEvent('explosion', { detail: {
@@ -1526,6 +1525,15 @@ class Weapons extends EventTarget {
         }
     }
 
+    // Coups au but en attente d'envoi sur ce joueur, par arme (canon, missile) ; at : instant du premier (ms), avec lequel
+    // le jeu retrouve l'instant de la cible telle qu'on la voyait (vérification chez elle, HitCheck.js)
+    _pending(id, kind) {
+        const key = `${id}|${kind}`;
+        let entry = this._pendingHits.get(key);
+        if (!entry) this._pendingHits.set(key, entry = { id, kind, zones: [], at: performance.now() });
+        return entry.zones;
+    }
+
     // Segment parcouru par un obus contre les avions des autres joueurs
     _hitTest(bullet, targets) {
         for (const target of targets) {
@@ -1547,9 +1555,8 @@ class Weapons extends EventTarget {
             if (!zone) continue;
             const local = _v.copy(_a).lerp(_b, best);
             const code = zone.zone(local);
-            const zones = this._pendingHits.get(target.id) ?? [];
+            const zones = this._pending(target.id, 'canon');
             if (zones.length < 30) zones.push(code);
-            this._pendingHits.set(target.id, zones);
             this.impacts.spark(local.applyMatrix4(target.group.matrixWorld), 3.5);
             this.hitMarker = 0.35;
             return true;
