@@ -207,17 +207,21 @@ let aircraftType = 'c172';
 // weightBalance : masse et centrage ; pistonEngine : moteur à pistons des systèmes (panne des leçons, régime rejoué) ;
 // mixtureLever : levier de mixture aux touches U / Y et à la manette ; carbHeat : réchauffe carburateur ; flaps (false :
 // pas de volets) ; key(event) : touches propres à l'appareil ; pad({ edges, axes, lever, crashed }) : boutons et axes
-// propres à l'appareil (manette, Gamepads.js) ; combat : appareil armé ; carrier : catapulte et brins d'arrêt (carte Mer)
+// propres à l'appareil (manette, Gamepads.js) ; combat : appareil armé ; carrier : catapulte et brins d'arrêt (carte Mer) ;
+// planeAircraft() : caractéristiques données au modèle de vol des avions (absent : R44) ; gearLights : phares sur le train
+// avant, éteints train rentré ; airStartFloor : départ en vol jamais sous airStartSpeed ; skids : patins (ni frein de parc
+// ni phare de roulage) ; reset() : après chaque remise au départ
 const AIRCRAFT_LOOP = {
     c172: { engineRpm: () => controls.model.rpm, buffet: () => controls.model.buffet ?? 0, stallWarning: true, mixtureLever: true, carbHeat: true,
-        bankAlarm: true, navRadios: true, weightBalance: true, pistonEngine: true,
+        bankAlarm: true, navRadios: true, weightBalance: true, pistonEngine: true, planeAircraft: () => CESSNA_172,
         // Porte-avions (Cessna, sans postcombustion) : gaz à 80 % (95 % en réaliste)
         carrier: { launchSpeed: () => LAUNCH_SPEED_C172, launchPower: (realistic) => controls.throttle >= (realistic ? 0.95 : 0.8),
             power: (realistic) => (realistic ? 'plein gaz (≥ 95 %)' : 'gaz à fond (≥ 80 %)'),
             arcadeLaunch: 'Arcade : la catapulte lance l\'avion dès 80 % de gaz', powerFirst: 'Catapulte : poussez d\'abord les gaz (≥ 95 %)',
             noseWheel: () => gear?.gear.spins[0] },
         hud: () => ({ carbHeat: systems.switches.carbHeat }) },
-    f15: { afterTick: () => jetTick(), frame: (delta) => updateJet(delta), combat: true,
+    f15: { afterTick: () => jetTick(), frame: (delta) => updateJet(delta), combat: true, planeAircraft: () => jetFlight,
+        gearLights: true, airStartFloor: true,
         // Porte-avions : postcombustion allumée (manette au-delà du plein gaz sec, flammes visibles)
         carrier: { launchSpeed: () => LAUNCH_SPEED, launchPower: () => controls.throttle > JET_MIL && jetSystems.afterburner > 0.05,
             power: () => 'postcombustion', arcadeLaunch: 'Arcade : la catapulte lance l\'avion dès la postcombustion',
@@ -235,7 +239,7 @@ const AIRCRAFT_LOOP = {
         recordedRpm: () => jetSystems.engines.reduce((a, e) => a + (e.n2 ?? 0), 0) / Math.max(1, jetSystems.engines.length),
         hud: () => ({ n2: jetSystems.engines.map((e) => e.n2), ab: jetSystems.afterburner }),
         cockpit: () => ({ jet: jetCockpitState() }) },
-    r44: { beforeTick: (dt) => heliTick(dt), frame: () => updateHeli(), flaps: false, key: heliKey,
+    r44: { beforeTick: (dt) => heliTick(dt), frame: () => updateHeli(), flaps: false, key: heliKey, skids: true, reset: () => heliReset(),
         pad: ({ axes, lever }) => { if (!choosingSpawn) lever('grip', axes.grip, (v) => heliSystems.setGrip(v)); },
         recordedRpm: () => heliModel.rotorPercent ?? 0, rotor: () => heliModel.rotorPercent ?? null,
         // (pas collectif, 0 en bas -> 1 en haut, et son angle de pale en degrés, à la place des volets et du trim)
@@ -668,7 +672,7 @@ function planeModelFor(type) {
 }
 // Réglage pris en compte au départ (spawnAt) et au changement d'appareil, jamais en vol : l'avion repart de zéro
 function syncPlaneModel() {
-    if (aircraftType === 'r44') return;
+    if (!aircraftLoop().planeAircraft) return;   // (R44 : son propre modèle, HeliModel.js)
     const model = planeModelFor(aircraftType);
     if (model === controls.model) return;
     const old = controls.model;
@@ -676,7 +680,7 @@ function syncPlaneModel() {
     // Caractéristiques de l'appareil : le modèle simplifié a pu servir au F-15 entre-temps (réglage réaliste : F-15, puis
     // Cessna sur le modèle réaliste, puis réglage passé à Simplifié : le Cessna volait avec le moteur, les volets et la
     // vitesse de rotation du F-15 ; audit du 30/11/2026)
-    model.aircraft = aircraftType === 'f15' ? jetFlight : CESSNA_172;
+    model.aircraft = aircraftLoop().planeAircraft();
     model.rotateSpeed = model.aircraft.rotateSpeed;
     model.flapLevel = Math.min(model.flapLevel, model.aircraft.flapLevels.length - 1);
     model.mass = old.mass;
@@ -1210,7 +1214,7 @@ for (const object of [airframe, jetFrame, heliFrame, cessnaCockpit.group, jetCoc
 function applyLights() {
     const lights = { ...systems.lights };
     // F-15 : phares sur la jambe du train avant, éteints train rentré
-    if (aircraftType === 'f15' && controls.model.gearPosition < 0.99) lights.land = lights.taxi = false;
+    if (aircraftLoop().gearLights && controls.model.gearPosition < 0.99) lights.land = lights.taxi = false;
     const dark = (weather?.night ?? 0) >= 0.5;
     aircraftLights.setSwitches(lights);
     // De nuit, phares toujours présents, éteints par leur intensité : un nombre de lumières qui change fait recompiler
@@ -3591,24 +3595,24 @@ function applySpawnState() {
         systems.coldAndDark();
         controls.throttle = 0;
         // (R44 : pas de frein de parc sur des patins ; le frein rotor se serre à la touche B, voir updateHeli)
-        controls.parkingBrake = systems.brake = aircraftType !== 'r44';
+        controls.parkingBrake = systems.brake = !aircraftLoop().skids;
     } else {
         // Sur la piste, prêt au décollage : phare d'atterrissage et de roulage (pas sur le R44), strobes, anticollision
         // et feux de navigation allumés (volets : voir runwayFlaps)
         controls.parkingBrake = systems.brake = false;
-        Object.assign(systems.switches, aircraftType === 'r44' ? { land: true, strobe: true, beacon: true, nav: true }
+        Object.assign(systems.switches, aircraftLoop().skids ? { land: true, strobe: true, beacon: true, nav: true }
             : { land: true, taxi: true, strobe: true, beacon: true, nav: true });
     }
     applyLights();
 }
 // R44 : après chaque remise au départ, le rotor tourne à son régime si le moteur tourne et qu'il est embrayé (prêt à
 // décoller), il est arrêté sinon ; collectif en bas
-controls.addEventListener('reset', () => {
-    if (aircraftType !== 'r44') return;
+function heliReset() {
     if (heliSystems.running && heliSystems.clutch >= 1) heliModel.spinUp();
     else if (heliModel.onGround) heliModel.rotorSpeed = 0;
     if (heliModel.onGround) controls.throttle = 0;
-});
+}
+controls.addEventListener('reset', () => aircraftLoop().reset?.());
 
 // Départ de piste : volets au 1er cran (10°), déjà sortis. Après chaque remise au point de départ (choix du départ,
 // touche R, après un crash) : la remise à zéro du modèle rentre les volets
@@ -3663,10 +3667,10 @@ function placeInFlight({ altitudeFt, speedKt = 100, headingDeg = 0 }) {
 function cruiseState({ speedKt = 100 }) {
     const model = controls.model;
     const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(aircraft.quaternion);
-    const tas = Math.max(casToTas(speedKt * 0.514444, aircraft.position.y), aircraftType === 'f15' ? model.aircraft.airStartSpeed ?? 0 : 0);
+    const tas = Math.max(casToTas(speedKt * 0.514444, aircraft.position.y), aircraftLoop().airStartFloor ? model.aircraft.airStartSpeed ?? 0 : 0);
     model.velocity.copy(forward).multiplyScalar(tas);
     model.airspeed = tas;
-    if (aircraftType === 'r44') return;
+    if (!aircraftLoop().planeAircraft) return;   // (R44 : ni volets ni trim)
     model.setFlapLevel(0);
     model.flaps = 0;
     model.trim = THREE.MathUtils.degToRad(14);
