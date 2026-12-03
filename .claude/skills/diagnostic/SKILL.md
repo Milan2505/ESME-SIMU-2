@@ -18,6 +18,13 @@ rien effacer).
 
 ## 1. Relevé (toi, dans la copie de la séance)
 
+Mode nuit : le relevé est déjà fait par `tools/diagnostic-nuit.mjs` (qui ne te lance que s'il y a des anomalies
+nouvelles). Lis `test-results/diagnostic-nuit/releve.json` : `nouvelles` (les seules à enquêter), `deja` (connues, à
+citer au compte rendu), `sources`, `connues` (état à écrire dans `docs/diagnostics/connues.json`). Ne relance ni les
+rapports ni la campagne ; passe directement au classement ci-dessous.
+
+Mode interactif :
+
 1. `node tools/rapports.mjs --duree=30` : rapports envoyés par les joueurs (relais publics). Résultat dans
    `test-results/rapports/rapports.json` (groupes par anomalie, appareil, version). Relais injoignables : le noter, continuer.
 2. `npm run test:anomalies` (campagne : 10 min de vol par carte et préréglage sous le diagnostic continu, ~1 h ; en
@@ -48,7 +55,8 @@ correction reste sur sa branche, non fusionnée, citée au compte rendu.
 ## 4. Fusion (toi, une seule à la fois)
 
 Dans la copie de la séance : `git cherry-pick` des commits retenus (ou `git rebase` de la branche de l'enquête sur la
-branche de la séance), puis compte rendu `docs/diagnostic/JOUR.md` (voir 5), `sh tools/version.sh`, commit, puis
+branche de la séance), puis compte rendu `docs/diagnostics/JOUR.md` (voir 5), `sh tools/version.sh`, commit, puis
+`git fetch origin main` et `git rebase origin/main` (l'autre poste a pu pousser), puis
 `npm run check:full` (une seule fois, rien d'autre ne tourne ; ~10 min). Vert : `npm run fusion -- chantier/diagnostic-JOUR`
 (seule voie de fusion et de push : `git merge` et `git push` sont interdits). Rouge : ne pas fusionner ; retirer la
 correction en cause (`git revert`), refaire check:full ; deux fois rouge : arrêter, rien ne fusionne, le compte rendu
@@ -56,9 +64,11 @@ le dit (il est quand même commité sur la branche).
 
 ## 5. Compte rendu
 
-`docs/diagnostic/JOUR.md`, en français : relevé (sources, nombre de rapports, versions, campagne : durée et résultat),
+`docs/diagnostics/JOUR.md` (dans le dépôt, commité avec la séance), en français : relevé (sources, nombre de rapports, versions, campagne : durée et résultat),
 anomalies retenues et écartées, pour chaque enquête : cause, correction, tests qui la couvrent, verdict du vérificateur,
-fusionnée ou non ; version (« Version 0.N » lue dans `js/Version.js`), commit de main. Mettre à jour la section du
+fusionnée ou non ; version (« Version 0.N » lue dans `js/Version.js`), commit de main. Écrire `docs/diagnostics/connues.json` : l'état `connues` du relevé, avec
+`"statut": "corrigee"` pour chaque anomalie dont la correction est fusionnée (revenue plus tard, elle sera de
+nouveau « nouvelle »). Mettre à jour la section du
 diagnostic continu de `docs/feuille-de-route.md` (anomalies **Ouvert** résolues ou nouvelles).
 
 Message final (aussi en mode nuit, écrit à la fin de la sortie) : 5 lignes au plus, ce qui a été trouvé, corrigé,

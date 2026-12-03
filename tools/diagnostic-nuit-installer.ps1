@@ -22,9 +22,13 @@ if (-not (Test-Path $script)) { throw "Introuvable : $script (copie de main : ..
 
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$script`""
 $declencheur = New-ScheduledTaskTrigger -Daily -At $Heure
-$reglages = New-ScheduledTaskSettingsSet -WakeToRun -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 6) -MultipleInstances IgnoreNew -AllowStartIfOnBatteries:$false
+# Jamais sur batterie : ne démarre pas sur batterie, s'arrête si le poste y passe (tools/diagnostic-nuit.mjs le vérifie
+# aussi au démarrage)
+$reglages = New-ScheduledTaskSettingsSet -WakeToRun -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 6) -MultipleInstances IgnoreNew -AllowStartIfOnBatteries:$false -DontStopIfGoingOnBatteries:$false
 $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
 Register-ScheduledTask -TaskName $nom -Action $action -Trigger $declencheur -Settings $reglages -Principal $principal `
-    -Description 'Équipe /diagnostic du simulateur ESME (Claude Code) : relevé des anomalies, enquêtes, corrections vérifiées, fusion par le verrou (npm run fusion), compte rendu dans docs/diagnostic/' -Force | Out-Null
+    -Description 'Équipe /diagnostic du simulateur ESME (Claude Code) : relevé des anomalies, enquêtes, corrections vérifiées, fusion par le verrou (npm run fusion), seulement si anomalies nouvelles, rapport dans docs/diagnostics/' -Force | Out-Null
 $tache = Get-ScheduledTask -TaskName $nom
 Write-Output "Tâche « $nom » : $($tache.State), chaque jour à $Heure -> $script"
+Write-Output "Sur batterie : démarrage refusé $($tache.Settings.DisallowStartIfOnBatteries), arrêt $($tache.Settings.StopIfGoingOnBatteries)"
+if (-not ($tache.Settings.DisallowStartIfOnBatteries -and $tache.Settings.StopIfGoingOnBatteries)) { throw 'réglages batterie inattendus' }

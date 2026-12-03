@@ -101,9 +101,10 @@ boutons du menu ; `tests/e2e/server.js` sert `index.html` avec three et mqtt pri
   copie de travail propre au départ et à l'arrivée, même commit, check complet sans argument ; relevés dans
   `<.git commun>/esme-verifications/<commit>.json`, le dernier lancement fait foi) ; `npm run fusion` (`tools/fusion.mjs`)
   refuse tout commit sans relevé vert à lui, fusionne en avance rapide dans la copie où main est extraite
-  (`../ESME-SIMU-2-chantiers/fusion`) et pousse. `.claude/settings.json` interdit `git merge`, `git pull`, `git push`,
-  `git update-ref`, `git branch -f main`, `gh pr merge` et l'écriture dans `.git/` : un chantier se met à jour par
-  `git rebase main`. Testé par `tests/fusion-verrou.test.js` (check rouge : fusion refusée, main et origin inchangées).
+  (`../ESME-SIMU-2-chantiers/fusion`) et pousse. `.claude/settings.json` interdit `git merge`, `git push`, tout
+  `git pull` qui fusionne ou rebase (seul `git pull --ff-only` est permis, règle du 03/12/2026 : deux postes ; `npm install`
+  règle aussi `pull.ff only`), `git update-ref`, `git branch -f main`, `gh pr merge` et l'écriture dans `.git/` : un
+  chantier se met à jour par `git rebase main`. Testé par `tests/fusion-verrou.test.js` (check rouge : fusion refusée, main et origin inchangées).
 - Message de commit : une ligne au format `type(zone): résumé` (ex. `fix(carrier): brin d'arrêt tient plein gaz`),
   puis une ligne vide et le détail (ce qui change, pourquoi, tests qui le couvrent). Types : `feat`, `fix`, `perf`,
   `refactor`, `test`, `docs`, `chore`. Zones : `flight`, `heli`, `f15`, `carrier`, `atc`, `ui`, `audio`, `multi`,
@@ -277,10 +278,17 @@ Appareils et physique (`js/`) :
 - Équipe `/diagnostic` (03/12/2026, `.claude/skills/diagnostic/SKILL.md`, agents `.claude/agents/diagnostic-enqueteur.md`
   et `diagnostic-verificateur.md`) : relevés (rapports des joueurs, `test:anomalies`, relevé F9, points ouverts de la
   feuille de route), au plus 4 anomalies enquêtées en parallèle dans des worktrees, chaque correction relue par un
-  vérificateur indépendant, compte rendu dans `docs/diagnostic/<date>.md`, fusion par `npm run fusion` seulement.
-  De nuit : `tools/diagnostic-nuit.ps1` (`/diagnostic nuit` sans question, depuis la copie de main
-  `../ESME-SIMU-2-chantiers/fusion`, journal dans `test-results/diagnostic-nuit/`), tâche planifiée « ESME diagnostic de
-  nuit » posée par `tools/diagnostic-nuit-installer.ps1` (3 h, poste réveillé ; `-Heure`, `-Retirer`).
+  vérificateur indépendant, compte rendu dans `docs/diagnostics/<date>.md`, fusion par `npm run fusion` seulement.
+  De nuit (03/12/2026) : `tools/diagnostic-nuit.ps1` -> `tools/diagnostic-nuit.mjs` : rien sur batterie ; copie
+  `../ESME-SIMU-2-chantiers/diagnostic-<date>` depuis origin/main ; relevé (rapports des joueurs, campagne
+  `test:anomalies`, relevés F9) comparé aux anomalies connues `docs/diagnostics/connues.json` (clé sans la version ;
+  « corrigee » revenue = nouvelle) ; agents (`/diagnostic nuit`, relevé dans `test-results/diagnostic-nuit/releve.json`)
+  seulement s'il y a des anomalies nouvelles ; sinon, ou si les agents ne fusionnent pas de rapport, rapport
+  `docs/diagnostics/<date>.md` écrit, check:full, `npm run fusion`. Journal : `test-results/diagnostic-nuit/<date>.log` de
+  la copie de main. Tâche planifiée « ESME diagnostic de nuit » posée par `tools/diagnostic-nuit-installer.ps1` (3 h,
+  poste réveillé, jamais sur batterie ; `-Heure`, `-Retirer`). Tests : `tests/diagnostic-nuit.test.js`.
+- `git pull --ff-only` autorisé (travail sur deux postes ; `npm install` règle `pull.ff only`), tout pull qui fusionne
+  ou rebase refusé (`.claude/settings.json`, `tests/fusion-verrou.test.js`).
 - Interface : `Settings.js` (qualité, aides au pilotage ; `persist` ; `auto` : préréglage choisi par le jeu), `QualityAuto.js` (pur : préréglage du premier lancement d'après la carte graphique, baisse d'un cran en vol si les i/s restent bas, `FpsGovernor`), `TouchControls.js`, `TabletRegistry.js`,
   `TabletPanels.js`, `Draggable.js`, `Device.js` (`memoryLimited` : iPhone et iPad seulement ; `memoryLimitedPhone` : iPhone), `Loading.js` (écran de
   chargement, suivi des chargements, textures décodées hors du fil principal), `FrameBudget.js` (travail de fond par

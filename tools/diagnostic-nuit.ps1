@@ -1,10 +1,10 @@
-﻿# Lancement de nuit de l'équipe /diagnostic (.claude/skills/diagnostic, agents .claude/agents/diagnostic-*.md).
-# Lancé par la tâche planifiée « ESME diagnostic de nuit » (tools/diagnostic-nuit-installer.ps1), chaque nuit à 3 h.
-#   powershell -File tools/diagnostic-nuit.ps1          lance la séance (Claude Code sans fenêtre, -p)
-#   powershell -File tools/diagnostic-nuit.ps1 -Essai   vérifie tout (Claude Code trouvé, copie de main propre) sans lancer
-# Claude Code tourne dans la copie de travail de main (../ESME-SIMU-2-chantiers/fusion : skill et règles de
-# .claude/settings.json à jour, dont l'interdiction de git merge / git push : seule voie de fusion, npm run fusion, après
-# un check:full vert). Sortie complète dans test-results/diagnostic-nuit/<date>.log de cette copie (ignoré par git).
+﻿# Lancement de nuit du diagnostic (tools/diagnostic-nuit.mjs ; équipe /diagnostic : .claude/skills/diagnostic, agents
+# .claude/agents/diagnostic-*.md, lancée seulement s'il y a des anomalies nouvelles). Lancé par la tâche planifiée
+# « ESME diagnostic de nuit » (tools/diagnostic-nuit-installer.ps1), chaque nuit à 3 h, jamais sur batterie.
+#   powershell -File tools/diagnostic-nuit.ps1          lance la séance
+#   powershell -File tools/diagnostic-nuit.ps1 -Essai   vérifie tout (Claude Code trouvé, copie de main propre, secteur) sans lancer
+# Tourne dans la copie de travail de main (../ESME-SIMU-2-chantiers/fusion) ; journal dans
+# test-results/diagnostic-nuit/<date>.log de cette copie (ignoré par git), rapport dans docs/diagnostics/<date>.md (dépôt).
 param([switch]$Essai)
 $ErrorActionPreference = 'Stop'
 
@@ -42,13 +42,17 @@ $outils = @(
 )
 $jour = Get-Date -Format 'yyyy-MM-dd'
 $journal = Join-Path $main "test-results\diagnostic-nuit\$jour.log"
-$arguments = @('-p', '/diagnostic nuit', '--permission-mode', 'acceptEdits', '--allowedTools') + $outils
+# Séance : tools/diagnostic-nuit.mjs (batterie, relevé, comparaison aux anomalies connues, agents seulement s'il y a du
+# nouveau, rapport docs/diagnostics/AAAA-MM-JJ.md fusionné par le verrou)
+$arguments = @('tools/diagnostic-nuit.mjs', "--claude=$claude", "--outils=$($outils -join ',')")
+if ($Essai) { $arguments += '--essai' }
 
 if ($Essai) {
     Write-Output "Claude Code : $claude ($(& $claude --version))"
     Write-Output "Copie de main : $main (propre)"
     Write-Output "Journal : $journal"
-    Write-Output "Commande : claude $($arguments[0..3] -join ' ') --allowedTools ($($outils.Count) règles)"
+    Push-Location $main
+    try { & node @arguments } finally { Pop-Location }
     exit 0
 }
 
@@ -56,7 +60,7 @@ New-Item -ItemType Directory -Force (Split-Path -Parent $journal) | Out-Null
 Push-Location $main
 try {
     "[$(Get-Date -Format s)] début de la séance de nuit ($claude)" | Out-File -FilePath $journal -Encoding utf8 -Append
-    & $claude @arguments 2>&1 | Out-File -FilePath $journal -Encoding utf8 -Append
+    & node @arguments 2>&1 | Out-File -FilePath $journal -Encoding utf8 -Append
     "[$(Get-Date -Format s)] fin (code $LASTEXITCODE)" | Out-File -FilePath $journal -Encoding utf8 -Append
 } finally {
     Pop-Location

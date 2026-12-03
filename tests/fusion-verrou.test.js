@@ -114,11 +114,43 @@ describe('dépôt jetable', { concurrency: true }, () => {
 test('.claude/settings.json : fusion et push de main seulement par npm run fusion', () => {
     const { permissions } = JSON.parse(readFileSync(new URL('../.claude/settings.json', import.meta.url), 'utf8'));
     for (const shell of ['Bash', 'PowerShell']) {
-        for (const command of ['git merge', 'git -C * merge', 'git push', 'git -C * push', 'git pull', 'git update-ref']) {
+        for (const command of ['git merge', 'git -C * merge', 'git push', 'git -C * push', 'git -C * pull', 'git update-ref']) {
             assert.ok(permissions.deny.includes(`${shell}(${command}:*)`), `${shell}(${command}:*) interdit`);
         }
     }
     assert.ok(permissions.deny.includes('Bash(gh pr merge:*)'));
     assert.ok(!permissions.allow.some((rule) => /git .*(merge|push)/.test(rule)), 'aucune autorisation de fusion ou de push');
     assert.ok(permissions.allow.includes('Bash(npm run:*)'), 'npm run fusion autorisé');
+});
+
+// Règles de Claude Code (code.claude.com/docs/en/permissions) : deny d'abord, puis allow ; `*` : tout texte, espaces
+// compris ; `:*` final = ` *` ; « X *» couvre aussi X nu ; sans `*` : commande exacte
+function ruleMatches(rule, command) {
+    const body = rule.replace(/:\*$/, ' *');
+    let re = body.split('*').map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*');
+    if (body.endsWith(' *')) re = `${re.slice(0, -3)}( .*)?`;
+    return new RegExp(`^${re}$`).test(command);
+}
+function decision(permissions, shell, command) {
+    const of = (list) => list.filter((r) => r.startsWith(`${shell}(`)).map((r) => r.slice(shell.length + 1, -1));
+    if (of(permissions.deny).some((r) => ruleMatches(r, command))) return 'refusé';
+    return of(permissions.allow).some((r) => ruleMatches(r, command)) ? 'autorisé' : 'demandé';
+}
+
+test('.claude/settings.json : git pull --ff-only autorisé (deux postes), tout pull qui fusionne ou rebase refusé', () => {
+    const { permissions } = JSON.parse(readFileSync(new URL('../.claude/settings.json', import.meta.url), 'utf8'));
+    for (const shell of ['Bash', 'PowerShell']) {
+        for (const command of ['git pull --ff-only', 'git pull --ff-only origin', 'git pull --ff-only origin main']) {
+            assert.equal(decision(permissions, shell, command), 'autorisé', `${shell} : ${command}`);
+        }
+        for (const command of ['git pull', 'git pull --rebase', 'git pull --ff-only --rebase', 'git pull --ff-only origin main --no-ff',
+            'git pull -r', 'git pull --ff', 'git pull --ff-only origin main --ff', 'git pull --squash origin main', 'git pull --no-ff',
+            'git -C ../fusion pull --ff-only', 'git merge origin/main', 'git push origin main']) {
+            assert.equal(decision(permissions, shell, command), 'refusé', `${shell} : ${command}`);
+        }
+        // (pull vers une autre forme, sans option de fusion : demandé, et pull.ff=only le garde en avance rapide)
+        assert.equal(decision(permissions, shell, 'git pull origin main'), 'demandé');
+    }
+    // npm install règle pull.ff = only (.githooks/install.js)
+    assert.match(readFileSync(new URL('../.githooks/install.js', import.meta.url), 'utf8'), /\['config', 'pull\.ff', 'only'\]/);
 });
