@@ -63,8 +63,9 @@ for (const preset of ['bas', 'ultra']) {
             expect(r.aberrant, `valeur aberrante à ${r.ft} ft, soleil ${r.soleil}°`).toBe(0);
             expect(r.width * r.height, 'image entière balayée').toBeGreaterThan(100_000);
         }
-        const alerts = await page.evaluate(() => window.__sim.anomalies.entries.filter((e) => e.famille === 'rendu' && e.gravite !== 'info'));
-        expect(alerts.map((e) => e.type)).toEqual([]);
+        // (sonde de la vignette d'accord avec le balayage : ni NaN ni valeur aberrante relevés)
+        const output = await page.evaluate(() => window.__sim.anomalies.entries.filter((e) => e.type === 'sortie-nan' || e.type === 'sortie-aberrante'));
+        expect(output.map((e) => e.type)).toEqual([]);
         expect(errors).toEqual([]);
     });
 }

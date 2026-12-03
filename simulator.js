@@ -7355,7 +7355,7 @@ graphics.probe.onFrame = (frame) => {
 // taille de la fenêtre (settle), pas autrement
 graphics.clouds3d.onHistoryReset = (reason) => {
     if (gamePhase() !== 'vol' || replay) return;
-    anomalies.cloudReset(reason !== 'taille' || anomalies._seconds() < anomalies._settleUntil);
+    anomalies.cloudReset(reason !== 'taille' || anomalies._seconds() < anomalies._settleUntil, reason);
 };
 // Changements de résolution et de préréglage en rafale
 graphics.onPixelRatio = () => {

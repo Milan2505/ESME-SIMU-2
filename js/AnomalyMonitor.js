@@ -200,8 +200,8 @@ class AnomalyMonitor {
     }
 
     // Historique des nuages volumiques remis à zéro (Graphics) ; expected : changement de vue, de réglage, saut de caméra
-    cloudReset(expected) {
-        if (!expected) this.report('nuages-remis-a-zero', {});
+    cloudReset(expected, reason = null) {
+        if (!expected) this.report('nuages-remis-a-zero', { raison: reason });
     }
 
     // --- Physique et vol (un pas) ----------------------------------------------------------------------------------

@@ -600,7 +600,11 @@ Premiers défauts trouvés par lui (03/12/2026) : points NaN de temps en temps s
 nervures d'emplanture, verres des strobes, pièces du tableau et des fichiers d'origine ; réparés au chargement,
 `js/Normals.js`), lectures synchrones du jeu à zéro pendant la relecture de la sonde (tampon de lecture laissé lié par
 three.js), changement de carte qui perdait `?qualite=` en mode test. Reflet du soleil sur la mer : aucun point infini
-ni NaN (balayage de chaque point, `e2e/reflet-mer.spec.js`). Coût mesuré : 0,04 à 0,06 ms par image. Tests : `anomalies.test.js`, `e2e/anomalies.spec.js` (anomalies provoquées),
+ni NaN (balayage de chaque point, `e2e/reflet-mer.spec.js`). **Ouvert** : en Ultra, après plusieurs changements de
+hauteur du soleil faits par le test (pas en vol normal : 10 min en Ultra sans alerte), une erreur WebGL INVALID_VALUE
+(1281) relevée de temps en temps par le diagnostic ; appel fautif pas encore trouvé (disparaît quand chaque appel est
+vérifié). Et une remise à zéro de l'historique des nuages juste après un déplacement de l'avion par le test (Bas) : la
+raison est maintenant notée dans l'anomalie (`raison`). Coût mesuré : 0,04 à 0,06 ms par image. Tests : `anomalies.test.js`, `e2e/anomalies.spec.js` (anomalies provoquées),
 `e2e/anomalies-vol.spec.js` (`npm run test:anomalies` : 10 min de vol par carte et préréglage sans alerte).
 
 ## 4. Idées plus légères (une demande chacune)
