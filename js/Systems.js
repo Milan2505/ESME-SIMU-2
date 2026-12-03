@@ -10,9 +10,16 @@ const TANK_CAPACITY = 20;              // gallons utilisables par aile : réserv
                                        // (TCDS 3A12 p. 14 : deux réservoirs de 21,5 gal, 40 gal utilisables)
 const LOW_FUEL = 5;                    // alarme carburant bas (gal)
 const START_TIME = 1.2;                // moteur amorcé : il démarre après 1,2 s de démarreur
-const START_TIME_UNPRIMED = 4.5;       // sans amorçage (pompe), il faut insister : ~4,5 s de démarreur en tout
-const PRIME_TIME = 2;                  // amorçage : pompe allumée ~2 s, moteur arrêté, mixture poussée
-const LOW_FUEL_FEED = 1.5;             // réservoir presque vide (gal) : sans pompe, l'alimentation est irrégulière
+const START_TIME_UNPRIMED = 4.5;       // sans amorçage, il faut insister : ~4,5 s de démarreur en tout
+// Amorceur manuel (PRIMER, piston tiré puis poussé : un coup injecte de l'essence dans les cylindres). Le 172P n'a pas de
+// pompe électrique : alimentation par gravité (ailes hautes) et amorceur (check-lists du 172P, « Prime — AS REQUIRED
+// (2 to 6 strokes; none if engine is warm) » ; page du POH non relue). Avant le 03/12/2026, une pompe FUEL PUMP fictive.
+const PRIME_STROKES = 2;               // coups pour un démarrage franc
+const PRIME_MAX = 6;                   // au-delà, l'essence en trop ne sert à rien (noyé : non modélisé)
+const PRIME_EVAPORATE = 60;            // s pour qu'un coup s'évapore, moteur arrêté (non relu)
+const PRIME_TRAVEL = 0.5;              // s : un coup de piston (tiré puis poussé), pour l'animation
+const WARM_TIME = 600;                 // s : moteur encore chaud après l'arrêt, il repart sans amorçage (non relu)
+const LOW_FUEL_FEED = 1.5;             // réservoir presque vide (gal) : alimentation par gravité irrégulière
 const STARTER_HOLD = 1.6;              // durée d'un appui sur START (s) : la clé revient seule sur BOTH
 const FUEL_STARVE_TIME = 4;            // sans alimentation, le moteur s'arrête après ~4 s (carburant dans les tuyaux)
 const BATTERY_LIFE = 1800;             // batterie seule : ~30 min (s)
@@ -44,7 +51,6 @@ const AVIONICS_BREAKERS = [
 
 // Interrupteurs à bascule (rangée du bas), dans l'ordre d'affichage
 const TOGGLES = [
-    { id: 'fuelPump', label: 'FUEL\nPUMP' },
     { id: 'beacon', label: 'BCN', group: 'LIGHTS' },
     { id: 'land', label: 'LAND', group: 'LIGHTS' },
     { id: 'taxi', label: 'TAXI', group: 'LIGHTS' },
@@ -62,11 +68,11 @@ class Systems extends EventTarget {
         this.reset();
     }
 
-    // Avion prêt à voler : moteur tournant, tout allumé sauf phares et pompe
+    // Avion prêt à voler : moteur tournant, tout allumé sauf phares
     reset() {
         this.switches = {
             masterBat: true, masterAlt: true, avionics: true, avionics2: true,
-            fuelPump: false, beacon: true, land: false, taxi: false, nav: true, strobe: true, pitotHeat: false,
+            beacon: true, land: false, taxi: false, nav: true, strobe: true, pitotHeat: false,
             elt: false, altStatic: false, cabinAir1: false, cabinHeat: false,
             carbHeat: false,             // réchauffe carburateur (tirette tirée = true ; POH : repoussée au sol, au décollage)
         };
@@ -89,7 +95,10 @@ class Systems extends EventTarget {
         this._crank = 0;                // temps de démarreur restant (s)
         this._cranked = 0;              // temps de démarreur écoulé
         this._starve = 0;               // temps sans carburant
-        this.prime = 0;                 // carburant injecté pour le démarrage (s de pompe)
+        this.prime = 0;                 // carburant injecté pour le démarrage (coups d'amorceur)
+        this.primeStrokes = 0;          // coups d'amorceur donnés depuis le dernier démarrage (leçon)
+        this._primerTravel = 0;         // piston de l'amorceur en course (s restantes, animation)
+        this._sinceStop = 0;            // s depuis l'arrêt du moteur (chaud : WARM_TIME)
         this.hobbs ??= 1234.5;          // compteur horaire (heures de vol, tourne moteur en marche)
         this.tachHours ??= 1187.2;      // heures moteur du compte-tours (proportionnelles au régime)
         this._changed();
@@ -107,7 +116,26 @@ class Systems extends EventTarget {
         this._crank = 0;
         this._cranked = 0;
         this.prime = 0;
+        this.primeStrokes = 0;
+        this._sinceStop = WARM_TIME;   // (avion froid au parking)
         this._changed();
+    }
+
+    // Un coup d'amorceur (clic sur le bouton PRIMER) : essence aux cylindres si les réservoirs l'alimentent ; sans effet
+    // moteur en marche. Rend le nombre de coups depuis le dernier démarrage
+    primeStroke() {
+        this._primerTravel = PRIME_TRAVEL;
+        if (!this.running) {
+            this.primeStrokes++;
+            if (this.fuelAvailable) this.prime = Math.min(PRIME_MAX, this.prime + 1);
+        }
+        this._changed();
+        return this.primeStrokes;
+    }
+
+    // Piston de l'amorceur tiré (animation de la cabine)
+    get primerOut() {
+        return this._primerTravel > PRIME_TRAVEL / 2;
     }
 
     // --- Commandes (clics en cabine) -------------------------------------------------
@@ -261,19 +289,14 @@ class Systems extends EventTarget {
         return this.mixture >= 0.7 ? 1 : 0.55 + 0.45 * Math.max(0, (this.mixture - 0.1) / 0.6);
     }
 
-    // Pompe électrique en marche (interrupteur FUEL PUMP, bus alimenté)
-    get fuelPumpRunning() {
-        return this.switches.fuelPump && this.busPowered;
-    }
-
-    // Réservoir(s) choisi(s) presque vide(s) : sans la pompe électrique, le moteur tousse
+    // Réservoir(s) choisi(s) presque vide(s) : alimentation par gravité irrégulière, le moteur tousse
     get _fuelFeedWeak() {
         const tanks = [[this.fuel[0]], [this.fuel[0], this.fuel[1]], [this.fuel[1]]][this.fuelSelector];
-        return Math.max(...tanks) < LOW_FUEL_FEED && !this.fuelPumpRunning;
+        return Math.max(...tanks) < LOW_FUEL_FEED;
     }
 
     // Santé du moteur (0 -> 1), lue par le modèle de vol : arrêté, magnétos (une seule : ~7 % de moins, soit ~60 tr/min de
-    // chute à l'essai moteur ; le manuel admet 125 au plus), alimentation (toux sans pompe quand le réservoir est presque
+    // chute à l'essai moteur ; le manuel admet 125 au plus), alimentation (toux quand le réservoir est presque
     // vide). La mixture n'y est plus : son effet sur la puissance (selon la densité de l'air) est dans Propulsion.js, qui
     // reçoit le levier (FlightModel.mixture)
     get power() {
@@ -307,25 +330,27 @@ class Systems extends EventTarget {
     update(delta, throttle, airspeed, modelRpm = null) {
         this._throttle = throttle;
         this._time = (this._time ?? 0) + delta;
-        // Amorçage : pompe en marche, moteur arrêté, mixture poussée -> du carburant arrive aux cylindres (démarrage
-        // plus facile) ; il s'évapore lentement. Le moteur ne se noie pas, même pompe laissée allumée
+        // Amorçage (primeStroke) : l'essence injectée s'évapore lentement, moteur arrêté
+        this._primerTravel = Math.max(0, this._primerTravel - delta);
         if (!this.running) {
-            if (this.fuelPumpRunning && this.mixture > 0.3 && this.fuelAvailable) this.prime = Math.min(PRIME_TIME * 2, this.prime + delta);
-            else this.prime = Math.max(0, this.prime - delta / 30);
-        }
+            this.prime = Math.max(0, this.prime - delta / PRIME_EVAPORATE);
+            this._sinceStop += delta;
+        } else this._sinceStop = 0;
         // Démarreur : la clé tenue sur START lance le moteur (batterie, carburant, magnétos, mixture)
         const starting = this._crank > 0;
         if (starting) {
             this._crank -= delta;
             this._cranked += delta;
             const canStart = this.switches.masterBat && this.battery > 0.05 && this.fuelAvailable && this.mixture > 0.25;
-            const needed = this.prime >= PRIME_TIME ? START_TIME : START_TIME_UNPRIMED;
+            // (moteur encore chaud : il repart sans amorçage)
+            const needed = this.prime >= PRIME_STROKES || this._sinceStop < WARM_TIME ? START_TIME : START_TIME_UNPRIMED;
             if (!this.running && canStart && this._cranked > needed && this.carbIce.ice < 0.9) {
                 this.running = true;
                 this.stopReason = null;
                 this._starve = 0;
                 this._cranked = 0;
                 this.prime = 0;
+                this.primeStrokes = 0;
                 this.dispatchEvent(new Event('start'));
             }
             if (this._crank <= 0) {
@@ -358,7 +383,7 @@ class Systems extends EventTarget {
             const load = 0.4 + (this.switches.avionics ? 0.15 : 0) + (this.switches.avionics2 ? 0.15 : 0)
                 + (this.switches.land || this.switches.taxi ? 0.2 : 0)
                 + (this.switches.pitotHeat ? 0.3 : 0)
-                + (this.fuelPumpRunning ? 0.25 : 0) + (starting ? 4 : 0);
+                + (starting ? 4 : 0);
             this.battery = Math.max(0, Math.min(1, this.battery + (this.alternatorOn ? 1 / 600 : -load / BATTERY_LIFE) * delta));
         }
         // Compteurs horaires : Hobbs moteur en marche ; compte-tours au prorata du régime (heure pleine à 2 400 tr/min)
@@ -390,7 +415,7 @@ class Systems extends EventTarget {
         if (!this.fuelAvailable) return 'Pas de carburant : réservoir choisi vide (sélecteur au plancher)';
         if (this.mixture <= 0.25) return 'Mixture tirée : poussez la manette rouge';
         if (this.carbIce.ice >= 0.9) return 'Carburateur givré : tirez la réchauffe (CARB HEAT) et attendez que la glace fonde';
-        return 'Le moteur tousse sans partir : insistez au démarreur (ou amorcez 2-3 s avec la pompe)';
+        return 'Le moteur tousse sans partir : insistez au démarreur (ou amorcez : 2 à 6 coups d’amorceur, bouton PRIMER)';
     }
 
     // reason : 'givrage' (carburateur bouché par la glace), sinon null

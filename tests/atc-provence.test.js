@@ -176,8 +176,8 @@ test('Provence : tour de piste de l\'initiation à LFMA (VAC TXT 01) ; ESME inch
     const site = { height: published.heightFt, fieldFt: 107 / FT, altitudeFt: 1500, crosswind: published.crosswind, name: 'Aix-les-Milles',
         landmarks: { prison: published.landmarks.prison.name, mall: published.landmarks.mall.name } };
     const titles = buildSteps(1, 'fr', site).map((s) => s.title), esme = buildSteps(1, 'fr').map((s) => s.title);
-    assert.ok(titles.includes('1400 pieds : volets, phare, pompe'));
-    assert.ok(esme.includes('900 pieds : volets, phare, pompe'));
+    assert.ok(titles.includes('1400 pieds : volets, phare'));
+    assert.ok(esme.includes('900 pieds : volets, phare'));
     assert.match(buildSteps(1, 'fr', site)[0].say, /1500 pieds au QNH/);
 });
 

@@ -73,7 +73,7 @@ function tabletRegistry(sim) {
                     id: 'moteur', label: 'MOTEUR', tiles: [
                         { id: 'magnetos', label: 'MAGNÉTOS', type: 'value', value: () => sim.MAGNETOS[sim.systems.magnetos], step: (s) => sim.useControl({ id: 'mags' }, s) },
                         { id: 'mixture', label: 'MIXTURE', type: 'value', value: () => pct(sim.systems.mixture), step: (s) => sim.useControl({ id: 'mixture' }, s) },
-                        sw('fuelPump', 'POMPE CARBURANT'),
+                        { id: 'amorceur', label: 'AMORCEUR', type: 'button', action: cockpit('primer'), value: () => `${sim.systems.primeStrokes ?? 0} coup(s)` },
                         { id: 'selecteur', label: 'SÉLECTEUR CARB.', type: 'value', value: () => sim.FUEL_SELECTOR[sim.systems.fuelSelector], step: (s) => sim.useControl({ id: 'fuelSelector' }, s) },
                         { id: 'robinet', label: 'ROBINET CARB.', type: 'toggle', action: cockpit('fuelShutoff'), value: () => !sim.systems.fuelShutoff, states: ['FERMÉ', 'OUVERT'] },
                         sw('pitotHeat', 'RÉCHAUF. PITOT'),

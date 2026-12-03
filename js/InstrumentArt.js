@@ -932,6 +932,7 @@ function drawLabels(layout) {
         t(s.label, s.x, 934, 6.2);
         t('OFF', s.x, 990, 6.2);
     });
+    t('PRIMER', L.primer.x, 934, 6.2);
     // Accolade LIGHTS au-dessus des feux
     const lights = L.toggles.filter((s) => s.group === 'LIGHTS');
     const l0 = lights[0].x - 12, l1 = lights[lights.length - 1].x + 12;

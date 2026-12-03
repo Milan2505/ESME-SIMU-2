@@ -158,9 +158,10 @@ montée progressive des commandes (`js/InputRamp.js`, `tests/keyboard-pilot.test
   (virage vent traversier vers 700 ft, AIM 4-3-3 ; vent arrière à 1 300 m de l'axe, AFH p. 8-3 ; voir `CIRCUIT` dans
   `js/Initiation.js`) : l'étape « 900 pieds » se fait en vent traversier. « Dégager la piste » n'accepte plus que la
   bretelle. Au niveau 1, le moniteur collationne aussi entre deux étapes (la leçon pouvait rester bloquée).
-  Reste, signalé par la recherche du 20/11/2026 : le 172P n'a pas de pompe électrique (alimentation par gravité et
-  amorceur manuel, POH p. 7-20), alors que la cabine et la leçon en ont une ; et l'étape « 900 pieds » (volets rentrés,
-  phare éteint) n'a pas de source (POH p. 4-14 : volets rentrés à 60 KIAS, obstacles franchis).
+  Pompe électrique (signalée par la recherche du 20/11/2026) : retirée le 03/12/2026, le 172P n'en a pas (gravité) ;
+  amorceur PRIMER à sa place (cabine, tablette, leçon : 3 coups ; « 2 to 6 strokes; none if engine is warm », check-lists
+  du 172P, page du POH non relue ; `tests/primer.test.js`). Reste : l'étape « 900 pieds » (volets rentrés, phare éteint)
+  n'a pas de source (POH p. 4-14 : volets rentrés à 60 KIAS, obstacles franchis).
 - Jeu au clavier (25/11/2026, « le Cessna oscille dans tous les sens ») : les modes propres étaient conformes (UIUC),
   les oscillations venaient des réglages du jeu. Corrigé : profondeur en effort (15 psf / q) à piquer comme à cabrer,
   douceur « Vive » par défaut (profondeur et ailerons à fond en 1 s), palonnier automatique activé par défaut (aide

@@ -620,6 +620,7 @@ class Initiation {
             mixture: [() => sys.setMixture(1), () => sys.setMixture(0)],
             throttle: [0.15, 0, 0.3, 0.6, 1].map((v) => () => { ctl.throttle = v; }),
             fuelShutoff: [() => { if (sys.fuelShutoff) sys.toggleFuelShutoff(); }],
+            primer: Array.from({ length: 6 }, () => () => sys.primeStroke()),
             fuelSelector: [() => sys.turnFuelSelector(1 - sys.fuelSelector)],
             mags: [() => sys.turnMagnetos(-sys.magnetos)],
             'xpdr:mode': [() => { this.avionics.xpdr.mode = 'ALT'; }],
@@ -1291,8 +1292,8 @@ function buildSteps(level, lang = 'fr', site = {}) {
     const steps = [];
     const siteIntro = site.altitudeFt ? T(` Nous sommes à ${site.name} : le tour de piste se fait à l'est de la piste, à ${site.altitudeFt} pieds au QNH, soit ${Math.round(H / 50) * 50} pieds au-dessus du terrain.`,
         ` We are at ${site.name}: the circuit is flown east of the runway, at ${site.altitudeFt} feet on the QNH, which is ${Math.round(H / 50) * 50} feet above the airfield.`) : '';
-    // Gestes des 900 pieds faits : volets rentrés, phare d'atterrissage et pompe électrique éteints
-    const after900 = (c) => c.flaps === 0 && !c.sys.switches.land && !c.sys.switches.fuelPump;
+    // Gestes des 900 pieds faits : volets rentrés, phare d'atterrissage éteint
+    const after900 = (c) => c.flaps === 0 && !c.sys.switches.land;
     // Phases : clé (les étapes en vol avancent d'elles-mêmes) et nom affiché
     const PH = {
         intro: T('Présentation', 'Introduction'), prestart: T('Avant la mise en route', 'Before start'), start: T('Mise en route', 'Engine start'),
@@ -1387,11 +1388,13 @@ function buildSteps(level, lang = 'fr', site = {}) {
     add(P, { title: T('Mixture plein riche', 'Mixture rich'), target: 'mixture', done: (c) => c.sys.mixture >= 0.95,
         say: T('Poussez la mixture à fond : la manette rouge. Cliquez sur sa moitié haute, ou appuyez plusieurs fois sur U.', 'Push the mixture fully in: the red knob. Click its upper half, or press U several times.'),
         why: T('Mixture : le dosage air-essence. Plein riche pour démarrer et au sol.', 'The mixture sets the fuel-air ratio. Full rich for starting and on the ground.') });
-    add(P, { title: T('Pompe électrique', 'Fuel pump'), target: 'switch:fuelPump', done: (c) => c.sys.switches.fuelPump,
-        say: T("Allumez la pompe électrique, FUEL PUMP : elle envoie de l'essence dans les cylindres. Elle reste allumée jusqu'à 900 pieds en montée.",
-            'Switch on the electric FUEL PUMP: it sends fuel into the cylinders. It stays on until 900 feet in the climb.'),
-        why: T("Un moteur amorcé démarre du premier coup. Ensuite, la pompe électrique double la pompe du moteur pendant le roulage, le décollage et la montée initiale : si celle-ci lâchait près du sol, le moteur resterait alimenté.",
-            'A primed engine starts first time. Then the electric pump backs up the engine-driven pump during taxi, take-off and the initial climb: if that one failed close to the ground, the engine would still get fuel.') });
+    // Amorçage : check-lists du 172P, « Prime — AS REQUIRED (2 to 6 strokes; none if engine is warm) » (page du POH non
+    // relue). Le 172P n'a pas de pompe électrique (avant le 03/12/2026, une étape FUEL PUMP fictive)
+    add(P, { title: T('Amorçage : 3 coups', 'Prime: 3 strokes'), target: 'primer', done: (c) => c.sys.primeStrokes >= 3 || c.sys.running,
+        say: T("Amorcez le moteur : le bouton PRIMER, à gauche des interrupteurs. Cliquez trois fois dessus : chaque clic tire et repousse le piston, qui injecte un peu d'essence dans les cylindres.",
+            'Prime the engine: the PRIMER knob, left of the switches. Click it three times: each click pulls and pushes the plunger, which squirts a little fuel into the cylinders.'),
+        why: T("Moteur froid, un peu d'essence injectée directement l'aide à partir du premier coup. Deux à six coups selon la température, aucun si le moteur est encore chaud. Le 172 n'a pas de pompe électrique : l'essence descend des ailes par gravité.",
+            'A cold engine starts first time with a little fuel squirted straight in. Two to six strokes depending on the temperature, none if the engine is still warm. The 172 has no electric pump: fuel flows down from the wings by gravity.') });
     add(P, { title: T('Gaz : un centimètre', 'Throttle: open slightly'), target: 'throttle', done: (c) => c.throttle >= 0.05 && c.throttle <= 0.35,
         say: T('Ouvrez un peu les gaz : un clic sur le haut de la manette noire, ou la barre Espace un court instant.', 'Open the throttle slightly: one click on the top of the black knob, or a short press on the space bar.'),
         why: T("Un filet de gaz aide le moteur à partir, sans qu'il s'emballe.", 'A little throttle helps the engine start without racing.') });
@@ -1497,10 +1500,10 @@ function buildSteps(level, lang = 'fr', site = {}) {
             'Check the trim: the small wheel on the pedestal, between the seats. Its pointer must be on the TAKE OFF mark. W and X keys to adjust it, or the mouse wheel on the trim wheel.'),
         why: T("Le trim règle la vitesse que l'avion garde manche lâché. Au repère décollage, il monte tout seul vers la bonne vitesse après l'envol.",
             'The trim sets the speed the aeroplane holds hands-off. On the take-off mark, it climbs at the right speed on its own after lift-off.') });
-    add(P, { title: T('Phare et strobes', 'Landing light and strobes'), parts: [['switch:land', (c) => c.sys.switches.land], ['switch:strobe', (c) => c.sys.switches.strobe], ['switch:fuelPump', (c) => c.sys.switches.fuelPump]],
-        done: (c) => c.sys.switches.land && c.sys.switches.strobe && c.sys.switches.fuelPump,
-        say: T("Allumez le phare d'atterrissage, LAND, et les feux à éclats, STROBE : on doit nous voir de loin. La pompe électrique, FUEL PUMP, est toujours allumée.",
-            'Switch on the LAND light and the STROBE lights: we must be seen from far away. The electric FUEL PUMP is still on.') });
+    add(P, { title: T('Phare et strobes', 'Landing light and strobes'), parts: [['switch:land', (c) => c.sys.switches.land], ['switch:strobe', (c) => c.sys.switches.strobe]],
+        done: (c) => c.sys.switches.land && c.sys.switches.strobe,
+        say: T("Allumez le phare d'atterrissage, LAND, et les feux à éclats, STROBE : on doit nous voir de loin.",
+            'Switch on the LAND light and the STROBE lights: we must be seen from far away.') });
     radio(P, { title: T("Demande d'alignement", 'Request line up'), ids: ['lineupHold', 'lineupFirst'], until: (c) => ['holding', 'lineup', 'takeoff'].includes(c.atc.state),
         why: T("Au point d'attente, on appelle la Tour, qui gère la piste : on lui demande l'alignement. Le départ, on l'annoncera une fois aligné.",
             'At the holding point, we call the Tower, which controls the runway: we request line up. We will report ready for departure once lined up.'),
@@ -1553,15 +1556,15 @@ function buildSteps(level, lang = 'fr', site = {}) {
         done: (c) => headingDiff(c.heading, turned(c, 90)) < 20,
         say: (c) => T(`${published(c) && lmName('prison') ? `Nous avons passé ${lmName('prison')}. ` : ''}Virage à ${hand(c)} maintenant, en suivant les cadres : cap ${capSay(turned(c, 90))}, avec 20 degrés d'inclinaison. Touche ${bankKey(c)} pour incliner, et un peu de S pour tenir le nez. Continuez de monter vers ${A(H)} pieds.`,
             `${published(c) && lmName('prison') ? `We are past ${lmName('prison')}. ` : ''}Turn ${hand(c)} now, following the frames: heading ${capSay(turned(c, 90))}, with 20 degrees of bank. ${bankKey(c)} key to bank, and a little S to hold the nose up. Keep climbing to ${A(H)} feet.`) });
-    add(P, { id: 'climbChecks', title: T(`${A(H - 100)} pieds : volets, phare, pompe`, `${A(H - 100)} feet: flaps, light, pump`), camera: 'none', urgent: true, auto: 25,
-        parts: [['flaps:lever', (c) => c.flaps === 0], ['switch:land', (c) => !c.sys.switches.land], ['switch:fuelPump', (c) => !c.sys.switches.fuelPump]],
+    add(P, { id: 'climbChecks', title: T(`${A(H - 100)} pieds : volets, phare`, `${A(H - 100)} feet: flaps, light`), camera: 'none', urgent: true, auto: 25,
+        parts: [['flaps:lever', (c) => c.flaps === 0], ['switch:land', (c) => !c.sys.switches.land]],
         // En vent traversier, virage fini (un avion qui monte bien passe 880 ft pendant le virage : il ne saute pas ce virage)
         wait: (c) => c.aal > H - 120 && c.lateral > 100 && headingDiff(c.heading, turned(c, 90)) < 30, waiting: T('Continuez la montée à 75 nœuds.', 'Keep climbing at 75 knots.'),
         done: after900,
-        say: T(`${A(H - 100)} pieds : rentrez les volets, touche T. Puis éteignez le phare d'atterrissage, LAND, et la pompe électrique, FUEL PUMP.`,
-            `${A(H - 100)} feet: retract the flaps, T key. Then switch off the LAND light and the electric FUEL PUMP.`),
-        why: T("Loin du sol, la pompe de secours et le phare ne servent plus ; volets rentrés, l'avion traîne moins et monte mieux.",
-            'Away from the ground, the backup pump and the landing light are no longer needed; with the flaps up, the aeroplane has less drag and climbs better.') });
+        say: T(`${A(H - 100)} pieds : rentrez les volets, touche T. Puis éteignez le phare d'atterrissage, LAND.`,
+            `${A(H - 100)} feet: retract the flaps, T key. Then switch off the LAND light.`),
+        why: T("Loin du sol, le phare ne sert plus ; volets rentrés, l'avion traîne moins et monte mieux.",
+            'Away from the ground, the landing light is no longer needed; with the flaps up, the aeroplane has less drag and climbs better.') });
     const step900 = steps.at(-1);
     add(P, { title: T('Virage vent arrière', 'Downwind turn'), camera: 'none', urgent: true, target: 'inst:dg', auto: 40,
         // La leçon attend la fin de l'étape « 900 pieds » (seuil inchangé) : un avion qui monte moins bien continue en vent
@@ -1587,14 +1590,14 @@ function buildSteps(level, lang = 'fr', site = {}) {
             `Re-trim for level flight: W or X until the aeroplane stays at ${A(H)} feet hands off. The vertical speed should stay at zero.`) });
     // (réchauffe tirée avant de réduire : POH 172P p. 4-9, Before Landing, « Carburetor Heat -- ON (apply full heat before
     // reducing power) », et p. 4-20)
-    add(P, { title: T('Vent arrière : phare, pompe, réchauffe, volets', 'Downwind: light, pump, carb heat, flaps'), camera: 'none', auto: 30,
-        parts: [['switch:land', (c) => c.sys.switches.land], ['switch:fuelPump', (c) => c.sys.switches.fuelPump], ['mixture', (c) => c.sys.mixture >= 0.95],
+    add(P, { title: T('Vent arrière : phare, réchauffe, volets', 'Downwind: light, carb heat, flaps'), camera: 'none', auto: 30,
+        parts: [['switch:land', (c) => c.sys.switches.land], ['mixture', (c) => c.sys.mixture >= 0.95],
             ['switch:carbHeat', (c) => c.sys.switches.carbHeat], ['flaps:lever', (c) => c.flaps >= 1]],
-        done: (c) => c.sys.switches.land && c.sys.switches.fuelPump && c.sys.mixture >= 0.95 && c.sys.switches.carbHeat && c.flaps >= 1,
-        say: T("Vérifications vent arrière : allumez le phare d'atterrissage et la pompe électrique, mixture plein riche, tirez la réchauffe carburateur, touche ², puis sortez un cran de volets, 10 degrés : touche G.",
-            'Downwind checks: switch on the landing light and the fuel pump, mixture full rich, pull the carburettor heat, ² key, then set one stage of flap, 10 degrees: G key.'),
-        why: T("On prépare l'atterrissage : phare pour être vu, pompe de secours près du sol, réchauffe tirée avant de réduire (moteur presque au ralenti, le carburateur givre le plus facilement), premier cran de volets pour ralentir avant l'approche.",
-            'We prepare for landing: light to be seen, backup pump close to the ground, carburettor heat on before reducing power (at low power the carburettor ices most easily), first stage of flap to slow down before the approach.') });
+        done: (c) => c.sys.switches.land && c.sys.mixture >= 0.95 && c.sys.switches.carbHeat && c.flaps >= 1,
+        say: T("Vérifications vent arrière : allumez le phare d'atterrissage, mixture plein riche, tirez la réchauffe carburateur, touche ², puis sortez un cran de volets, 10 degrés : touche G.",
+            'Downwind checks: switch on the landing light, mixture full rich, pull the carburettor heat, ² key, then set one stage of flap, 10 degrees: G key.'),
+        why: T("On prépare l'atterrissage : phare pour être vu, réchauffe tirée avant de réduire (moteur presque au ralenti, le carburateur givre le plus facilement), premier cran de volets pour ralentir avant l'approche.",
+            'We prepare for landing: light to be seen, carburettor heat on before reducing power (at low power the carburettor ices most easily), first stage of flap to slow down before the approach.') });
     add(P, { title: T('Travers du seuil : réduire', 'Abeam the threshold: reduce'), camera: 'none', urgent: true, target: 'throttle', auto: 20,
         wait: (c) => c.along < 50 && c.lateral > 250, waiting: T(`Continuez en vent arrière, à ${A(H)} pieds.`, `Continue downwind at ${A(H)} feet.`),
         done: (c) => c.throttle < 0.4 && c.sys.switches.carbHeat,
@@ -1671,8 +1674,8 @@ function buildSteps(level, lang = 'fr', site = {}) {
     radio(P, { title: T('Fin de vol à la radio', 'End of flight call'), ids: ['parked'], until: (c) => !c.atc.contact,
         say1: T("J'annonce au Sol que nous sommes au parking et que nous quittons la fréquence.", "I'm telling Ground we are parked and leaving the frequency."),
         say2: T('Annoncez au Sol que vous êtes au parking et quittez la fréquence.', 'Tell Ground you are parked and leave the frequency.') });
-    add(P, { title: T('Phare et pompe', 'Taxi light and pump'), parts: [['switch:taxi', (c) => !c.sys.switches.taxi], ['switch:fuelPump', (c) => !c.sys.switches.fuelPump]], done: (c) => !c.sys.switches.taxi && !c.sys.switches.fuelPump,
-        say: T('Éteignez le phare de roulage et la pompe électrique.', 'Switch off the taxi light and the fuel pump.') });
+    add(P, { title: T('Phare de roulage', 'Taxi light'), target: 'switch:taxi', done: (c) => !c.sys.switches.taxi,
+        say: T('Éteignez le phare de roulage.', 'Switch off the taxi light.') });
     add(P, { title: T('Avionique coupée', 'Avionics off'), parts: [['switch:avionics', (c) => !c.sys.switches.avionics], ['switch:avionics2', (c) => !c.sys.switches.avionics2]], done: (c) => !c.sys.switches.avionics && !c.sys.switches.avionics2,
         say: T("Coupez l'avionique, les deux moitiés de l'interrupteur AVIONICS.", 'Switch off the avionics, both halves of the AVIONICS switch.'),
         why: T("On l'éteint avant le moteur : les variations de tension pourraient abîmer la radio.", 'We switch it off before the engine: voltage spikes could damage the radio.') });

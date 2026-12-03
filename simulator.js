@@ -3516,12 +3516,11 @@ function applySpawnState() {
         // (R44 : pas de frein de parc sur des patins ; le frein rotor se serre à la touche B, voir updateHeli)
         controls.parkingBrake = systems.brake = aircraftType !== 'r44';
     } else {
-        // Sur la piste, prêt au décollage : pompe électrique, phare d'atterrissage et de roulage, strobes, anticollision
+        // Sur la piste, prêt au décollage : phare d'atterrissage et de roulage (pas sur le R44), strobes, anticollision
         // et feux de navigation allumés (volets : voir runwayFlaps)
         controls.parkingBrake = systems.brake = false;
-        Object.assign(systems.switches, aircraftType === 'f15' ? { land: true, taxi: true, strobe: true, beacon: true, nav: true }
-            : aircraftType === 'r44' ? { land: true, strobe: true, beacon: true, nav: true }
-            : { fuelPump: true, land: true, taxi: true, strobe: true, beacon: true, nav: true });
+        Object.assign(systems.switches, aircraftType === 'r44' ? { land: true, strobe: true, beacon: true, nav: true }
+            : { land: true, taxi: true, strobe: true, beacon: true, nav: true });
     }
     applyLights();
 }
@@ -5756,6 +5755,11 @@ function useControl(control, step, wheel = false, fine = false) {
         cockpit.toggleVisor(+id.split(':')[1]);
     }
     else if (id === 'mags') systems.turnMagnetos(step);
+    else if (id === 'primer') {
+        if (wheel) return false;
+        const strokes = systems.primeStroke();
+        showViewLabel(systems.running ? 'Amorceur : moteur en marche, sans effet' : `Amorceur : ${strokes} coup${strokes > 1 ? 's' : ''}`);
+    }
     else if (id.startsWith('switch:') || id.startsWith('breaker:')) {
         if (wheel) return false;
         systems.toggle(id.split(':')[1]);

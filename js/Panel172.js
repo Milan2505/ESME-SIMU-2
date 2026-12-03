@@ -74,7 +74,11 @@ const LAYOUT = {
     mags: { x: 468, y: 928 },
     master: { x: 558, y: 928 },
     breakers: BREAKERS.map((b, i) => ({ ...b, x: [626, 665, 704, 742, 781, 820, 859, 949, 985][i], y: 886 })),
-    toggles: TOGGLES.map((t, i) => ({ ...t, x: 626 + i * 38.9, y: 958 })),
+    // (interrupteurs à partir de la deuxième place : la première est à l'amorceur)
+    toggles: TOGGLES.map((t, i) => ({ ...t, x: 626 + (i + 1) * 38.9, y: 958 })),
+    // Amorceur (PRIMER, bouton à pousser-tirer) : à la place de l'interrupteur FUEL PUMP d'avant le 03/12/2026, que le 172P
+    // n'a pas (position sur le vrai tableau : non relue)
+    primer: { x: 626, y: 958 },
     avionics: { x: 895, y: 926 },
     altStatic: { x: 1129, y: 899 },
     panelLights: { x: 1030, y: 966 },
