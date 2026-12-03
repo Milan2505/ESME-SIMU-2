@@ -1,39 +1,50 @@
 // Avions des autres joueurs fluides à travers un réseau dégradé (lot 10, js/SnapshotBuffer.js, 03/12/2026). Relais local
 // (tests/e2e/relais-local.js) avec latence 80 ms, gigue de 0 à 120 ms (messages désordonnés) et 5 % de pertes. Un pilote
-// simulé (client mqtt du test, horloge à lui, décalée de celle de la page) vole un cercle à 300 m/s (F-15) (rayon 1 500 m, 600 m
-// de haut) et envoie son état toutes les 0,15 s, comme le jeu (instant d'envoi `sent` compris). Dans la page, chaque
-// mise à jour des avions distants est relevée (position montrée). Attendu, sur 12 s : l'avion montré reste sur le cercle
-// (écart au rayon), avance d'image en image sans recul ni bond (pas angulaire d'une image comparé à la vitesse du
-// cercle), peu de prédiction après le dernier état (un message perdu, 0,3 s sans état, dépasse le retard de 0,2 s). Un pilote simulé plutôt qu'une seconde page de simulateur : sa
-// trajectoire est connue exactement, et le poste n'a qu'un simulateur à faire tourner.
+// simulé vole un cercle à 300 m/s (F-15) (rayon 1 500 m, 600 m de haut) et envoie son état toutes les 0,15 s, comme le jeu
+// (instant d'envoi `sent` compris, horloge à lui, décalée de celle de l'observateur). Il tourne DANS LA PAGE (son propre
+// client mqtt, minuterie de la page), comme un autre joueur : avant, client mqtt du processus de test, dont la minuterie
+// prenait du retard quand trois simulateurs tournaient à côté (7 à 16 % d'images prédites, limite relevée à 30 %).
+// Dans la page, chaque mise à jour des avions distants est relevée (position montrée). Attendu, sur 12 s : l'avion montré
+// reste sur le cercle (écart au rayon), avance d'image en image sans recul ni bond (pas angulaire d'une image comparé à la
+// vitesse du cercle), peu de prédiction après le dernier état (un message perdu, 0,3 s sans état, dépasse le retard de
+// 0,2 s). Un pilote simulé plutôt qu'une seconde page de simulateur : sa trajectoire est connue exactement, et le poste n'a
+// qu'un simulateur à faire tourner.
 import { test, expect } from '@playwright/test';
-import mqtt from 'mqtt';
 import { startRelay } from './relais-local.js';
 import { waitPhase, waitStarted } from './sim-time.js';
 
 const CODE = 'ESMEFL';
 const PILOT = 'pilote0001';
-const topic = (id) => `esme-fs/v2/${CODE}/${id}`;
 const R = 1500, SPEED = 300, W = SPEED / R, CENTER = [0, 600, -3000];
+
+// Pilote simulé dans la page : client mqtt à lui, état publié toutes les 0,15 s et en réponse à chaque « hello »
+async function startPagePilot(page, url) {
+    await page.evaluate(async ({ url, code, pilot, R, SPEED, CENTER }) => {
+        const { default: mqtt } = await import('mqtt');
+        const client = mqtt.connect(url);
+        await new Promise((done) => client.on('connect', done));
+        const topic = (id) => `esme-fs/v2/${code}/${id}`;
+        const W = SPEED / R, clock0 = performance.now() - 777_000;   // (horloge du pilote : sa page tourne depuis 777 s)
+        let seq = 1;
+        const state = () => {
+            const sent = performance.now() - clock0, a = W * sent / 1000;
+            return { n: seq++, sent: Math.round(sent), name: 'Cercle', o: 1, cr: 'campagne', t: 0.7, a: 'c172',
+                p: [CENTER[0] + R * Math.cos(a), CENTER[1], CENTER[2] + R * Math.sin(a)],
+                v: [-SPEED * Math.sin(a), 0, SPEED * Math.cos(a)], q: [0, 0, 0, 1] };
+        };
+        const publish = () => client.publish(topic(pilot), JSON.stringify(state()));
+        client.subscribe(`esme-fs/v2/${code}/+`);
+        client.on('message', (t, payload) => {
+            if (t.endsWith(`/${pilot}`)) return;
+            try { if (JSON.parse(payload.toString()).hello) publish(); } catch { /* message illisible */ }
+        });
+        const beat = setInterval(publish, 150);
+        window.__pagePilot = { stop: () => { clearInterval(beat); client.end(true); } };
+    }, { url, code: CODE, pilot: PILOT, R, SPEED, CENTER });
+}
 
 test('avion distant fluide : relais avec latence, gigue et pertes', async ({ page }) => {
     const relay = await startRelay({ latency: 80, jitter: 120, drop: 0.05, seed: 7 });
-    const client = mqtt.connect(relay.url);
-    await new Promise((done) => client.on('connect', done));
-    const clock0 = performance.now() - 777_000;   // (horloge du pilote simulé : sa page tourne depuis 777 s)
-    let seq = 1;
-    const state = () => {
-        const sent = performance.now() - clock0, t = sent / 1000, a = W * t;
-        return { n: seq++, sent: Math.round(sent), name: 'Cercle', o: 1, cr: 'campagne', t: 0.7, a: 'c172',
-            p: [CENTER[0] + R * Math.cos(a), CENTER[1], CENTER[2] + R * Math.sin(a)],
-            v: [-SPEED * Math.sin(a), 0, SPEED * Math.cos(a)], q: [0, 0, 0, 1] };
-    };
-    client.subscribe(`esme-fs/v2/${CODE}/+`);
-    client.on('message', (t, payload) => {
-        if (t.endsWith(`/${PILOT}`)) return;
-        try { if (JSON.parse(payload.toString()).hello) client.publish(topic(PILOT), JSON.stringify(state())); } catch { /* */ }
-    });
-    const beat = setInterval(() => client.publish(topic(PILOT), JSON.stringify(state())), 150);
     try {
         const errors = [];
         page.on('pageerror', (error) => errors.push(error.message));
@@ -50,6 +61,7 @@ test('avion distant fluide : relais avec latence, gigue et pertes', async ({ pag
         await waitPhase(page, 'depart');
         await page.click('#depart-liste button');
         await waitPhase(page, 'vol');
+        await startPagePilot(page, relay.url);
         await page.evaluate((code) => window.esmeDebug.multiplayer.join(code, 'Observateur'), CODE);
         await expect.poll(() => page.evaluate((id) => window.esmeDebug.remotePlayers.planes.has(id), PILOT), { timeout: 60_000 }).toBe(true);
         // Relevé : position montrée après chaque mise à jour des avions distants (temps réel : le réseau l'est aussi)
@@ -83,9 +95,7 @@ test('avion distant fluide : relais avec latence, gigue et pertes', async ({ pag
         expect(radial, 'écart au cercle (m)').toBeLessThan(2.5);   // (prédiction d'avant le 03/12/2026 : 6,7 m)
         expect(backwards, 'images où l\'avion recule').toBe(0);
         expect(bound, 'images où l\'avion bondit ou s\'arrête').toBeLessThanOrEqual(Math.ceil(track.length * 0.01));
-        // (part des images prédites : banc d'essai, le pilote simulé publie par un setInterval de Node, en retard quand trois
-        // simulateurs tournent à côté : 7 à 16 % relevés le 03/12/2026 ; l'écart au cercle et les bonds jugent la qualité)
-        expect(extrapolated / track.length, 'part des images prédites après le dernier état').toBeLessThan(0.3);
+        expect(extrapolated / track.length, 'part des images prédites après le dernier état').toBeLessThan(0.15);
         // Qualité de la liaison (liste « En ligne », LinkQuality.js) : 5 % de pertes, 120 ms de gigue -> bonne ou moyenne
         const link = await page.evaluate((id) => window.esmeDebug.multiplayer.linkQuality(id), PILOT);
         console.log(`liaison : ${JSON.stringify(link)}`);
@@ -93,8 +103,7 @@ test('avion distant fluide : relais avec latence, gigue et pertes', async ({ pag
         expect(link.loss, 'pertes mesurées').toBeLessThan(0.15);
         expect(errors).toEqual([]);
     } finally {
-        clearInterval(beat);
-        client.end(true);
+        await page.evaluate(() => window.__pagePilot?.stop()).catch(() => {});
         await relay.close();
     }
 });
