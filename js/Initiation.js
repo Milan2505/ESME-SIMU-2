@@ -375,7 +375,7 @@ class Initiation {
         this._runway = null;   // piste du décollage, fixée à l'alignement : tout le tour de piste s'y rapporte
         this._owed = [];       // messages radio d'étapes passées sans avoir été faits (voir _owe)
         this.startedAt = performance.now();
-        this._startTime = this._time;   // (horloge de la leçon au départ : mise en place, voir update)
+        this._startTime = this._time;   // (horloge de la leçon au départ : mise en place, voir tick)
         this._settleFrames = 0;
         this.stats = { advice: 0 };
         if (def) {
@@ -455,7 +455,7 @@ class Initiation {
         this._setHtml([]);
         if (step.guide) this.guide.set(step.guide(this._context()));
         if (step.clearGuide) this.guide.clear();
-        this._render();   // le moniteur parle quand le moment de l'étape arrive (voir update)
+        this._render();   // le moniteur parle quand le moment de l'étape arrive (voir tick)
     }
 
     // Étape quittée avant que son message radio soit fait (en vol, l'avion arrive déjà à l'étape suivante) : le message
@@ -585,7 +585,7 @@ class Initiation {
         if (!this._state.spoken) this._enter();   // étape pas encore commencée : elle commence et se fait aussitôt
         this.voices.stopInstructor();
         this._state.speaking = false;
-        this._state.skipped = true;   // niveau 2 : la radio de l'étape se fait comme au niveau 1 (voir update)
+        this._state.skipped = true;   // niveau 2 : la radio de l'étape se fait comme au niveau 1 (voir tick)
         this._skipping = true;        // (démonstration du moniteur : critères notés « démontré »)
         try { this._autoDo(step); } catch (error) { console.error(error); } finally { this._skipping = false; }
         if (step.flight) return this._next();
@@ -736,12 +736,22 @@ class Initiation {
             name: this.atc.airport.aerodrome.name };
     }
 
-    // --- À chaque image ----------------------------------------------------------------------------
+    // --- À chaque image : ce qui se voit (cibles qui pulsent, balises de roulage, cadres du tour de piste), sur l'avion
+    // montré ----------------------------------------------------------------------------------------------------------
     update(delta) {
         if (!this.active) return;
+        this._frameTime = (this._frameTime ?? 0) + delta;
+        this.highlighter.update(this._frameTime);
+        this.guide.update(this.aircraft.position, this._frameTime);
+        this.path.update(this.aircraft.position, this._frameTime);
+    }
+
+    // --- Au pas de la physique (simulator.js : lessonTick, tous les 4 pas de 1/120 s ; une fois par image quand la
+    // physique est arrêtée) : étapes, conditions, mesures, radio du moniteur. Même suite de calculs à toute cadence
+    // d'images (avant le 03/12/2026, par image : à 15 i/s, la leçon voyait l'avion 8 fois moins souvent qu'à 120 i/s)
+    tick(delta) {
+        if (!this.active) return;
         this._time += delta;
-        this.highlighter.update(this._time);
-        this.guide.update(this.aircraft.position, this._time);
         const step = this.step;
         if (!step) return;
         // Tour de piste et leçon pilote automatique : un accident arrête l'étape en cours, et la leçon reprend du début
@@ -769,7 +779,7 @@ class Initiation {
             }
         }
         // Leçon du registre qui vient d'être placée : rien (consigne, enter, mesures, démonstration) pendant la première
-        // seconde et les trois premières images. Les instruments (cap, vitesse, hauteur) sont calculés au pas de physique
+        // seconde et les trois premiers appels. Les instruments (cap, vitesse, hauteur) sont calculés au pas de physique
         // (PlaneControls, 1/120 s) : avant le premier pas, ils datent d'avant la mise en place (cap d'avant, vitesse nulle)
         if (this.def && (this._time - this._startTime < 1 || (this._settleFrames = (this._settleFrames ?? 0) + 1) <= 3)) return;
         // Au décollage : la piste où l'avion est aligné devient celle de la leçon (cadres, virages), même si la piste
@@ -798,7 +808,6 @@ class Initiation {
         // leçons du registre)
         if (step.flight && !this.def && !this.path.shown && c.runway) this.path.set(c.runway, c.along, c.circuit.points);
         else if (!step.flight && this.path.shown) this.path.clear();
-        this.path.update(this.aircraft.position, this._time);
         // Conditions des étapes : une situation incomplète (avion crashé, hors de l'aérodrome…) vaut « pas encore »
         const safe = (fn) => { try { return fn(); } catch { return false; } };
         // En vol, la leçon ne s'arrête jamais : l'avion arrive au moment d'une étape suivante (virage, travers du

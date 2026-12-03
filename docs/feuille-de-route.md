@@ -396,9 +396,11 @@ par le moniteur dans le simulateur, note et progression).
 **Reste à faire** : le jeu ne juge pas un champ quelconque (panne en campagne : champ désigné, l'aérodrome) ; perte
 d'altitude aux décrochages non notée (pas de chiffre dans l'ACS) ; vrille notée sur le POH seulement (l'ACS PA.VII.D est
 une tâche de connaissances) ; gains des démonstrations réglés au banc (non relus) ; une étape avec `wait` déjà accomplie
-pendant l'attente est sautée (comportement du tour de piste, contourné dans les leçons) ; au-dessus de 120 images/s,
-certaines images n'ont pas de pas de physique (saccade possible à 144 Hz, interpolation de la pose rendue à faire) ;
-`updateJet`, `updateHeli`, `updateIls` et `Initiation.update` restent par image.
+pendant l'attente est sautée (comportement du tour de piste, contourné dans les leçons).
+Fait le 02/12/2026 : pose rendue interpolée entre les deux derniers pas (plus de saccade au-dessus de 120 images/s,
+`tests/interpolation.test.js`). Fait le 03/12/2026 : la leçon (`Initiation.tick`, un pas sur 4), l'état de l'ILS, la
+poussée et la masse du F-15, la poignée et le frein rotor du R44 au pas de la physique ; par image, seulement ce qui se
+voit et s'entend (`tests/lesson-tick.test.js`).
 
 ---
 

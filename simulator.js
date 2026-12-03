@@ -1284,13 +1284,18 @@ function savedHeliLivery() {
     }
 }
 
-// Chaque image, en R44 : poignée des gaz (touches Y / U), frein rotor (touche B, appareil posé), sons, alarmes
+// R44 : poignée des gaz (touches Y / U) et frein rotor (touche B, appareil posé) au pas de la physique ; sons et
+// alarmes à chaque image
 const GRIP_RATE = 0.35;   // part de la course de la poignée par seconde
-function updateHeli(delta) {
+// Au pas de la physique (controls.beforeTick) : poignée des gaz et frein rotor, sur l'état du calcul
+function heliTick(dt) {
     const sys = heliSystems, model = heliModel;
     const grip = mixtureKeys.KeyU - mixtureKeys.KeyY;
-    if (grip && !choosingSpawn) sys.setGrip(sys.grip + grip * GRIP_RATE * Math.min(delta, 0.1));
+    if (grip && !choosingSpawn) sys.setGrip(sys.grip + grip * GRIP_RATE * dt);
     model.rotorBrake = sys.rotorBrake = model.controls.brake > 0.5 && controls.isOnGround();
+}
+function updateHeli() {
+    const sys = heliSystems, model = heliModel;
     const quiet = controls.isCrashed() || choosingSpawn || inMenu;
     const volume = quiet ? 0 : (chaseView ? 1 : 0.7) * spawnFade * spawnFade;
     r44Sound.setCabin(!chaseView);
@@ -1310,12 +1315,18 @@ let jetCanopy = 0, jetCanopyOpen = false;
 let jetGearWas = 1, jetSpeedbrakeWas = false;
 const CANOPY_TIME = 5;
 
-// Chaque image, en F-15 : poussée des réacteurs et masse (carburant) pour le modèle de vol, animation de l'avion,
+// Chaque image, en F-15 : poussée des réacteurs et masse (carburant) aussi au pas de la physique (jetTick), animation de l'avion,
 // verrière, bruits du train et de l'aérofrein
-function updateJet(delta) {
+// (au pas de la physique, controls.afterTick, juste après les systèmes : poussée du pas suivant ; avant le 03/12/2026,
+// recopiées une fois par image, d'où une image de retard de la poussée sur la manette)
+function jetTick() {
     const model = controls.model;
     model.jetThrust = controls.isCrashed() ? 0 : jetSystems.thrust;
     model.mass = F15.emptyMass + jetSystems.fuelKg;
+}
+function updateJet(delta) {
+    const model = controls.model;
+    jetTick();
     // Verrière : la commande suit l'interrupteur des systèmes (ouverte au parking) ; refermée en roulant vite
     jetCanopyOpen = jetSystems.switches.canopy;
     if (jetCanopyOpen && (!controls.isOnGround() || controls.getSpeed() > 20)) jetSystems.switches.canopy = jetCanopyOpen = false;
@@ -5611,14 +5622,20 @@ function toggleIls() {
     }
     avionics.toggleNav1(nearestIlsKhz());
     ilsTimer = 0;
-    updateIls();
+    updateIls(0, true);
 }
 
-function updateIls(delta = 0) {
-    // ILS affiché sur la NAV 1, sinon celui de l'aérodrome le plus proche (bouton « ILS disponible »)
+// État de l'ILS (aiguilles, disponibilité) : au pas de la physique, avant le pilote automatique (controls.beforeTick),
+// sur l'état du calcul ; ILS affiché sur la NAV 1, sinon celui de l'aérodrome le plus proche (bouton « ILS disponible »)
+function ilsTick() {
     const tuned = ilsByKhz.get(avionics.nav1.active);
     const state = ils.update(aircraft.position, tuned ?? nearestAirport().ilsFrequency);
     ils.active = state.available && Boolean(tuned) && avionics.powered(systems).navcom1;
+    return state;
+}
+// Bouton et indicateur de l'ILS, à chaque image (et au réglage de la NAV 1 : état recalculé tout de suite)
+function updateIls(delta = 0, fresh = false) {
+    const state = fresh ? ilsTick() : ils.state;
     const showButton = chaseView && state.available && !controls.isCrashed();
     setHidden(ilsButton, !showButton);
     ilsButton.classList.toggle('actif', ils.active);
@@ -8248,13 +8265,31 @@ controls.beforeTick = (dt) => {
     if (TEST_MODE) windClock += dt;
     wind.update();
     updateAirMass();
+    ilsTick();
+    if (aircraftType === 'r44') heliTick(dt);
     updateAutopilot(dt);
 };
 controls.afterTick = (dt) => {
     systemsTick(dt);
+    if (aircraftType === 'f15') jetTick();
     updateLoad();
     recordSample(dt);
+    lessonTick(dt);
 };
+// Leçon (Initiation.tick) au pas de la physique, un pas sur LESSON_TICKS (30 fois par seconde de vol : conditions,
+// mesures et radio du moniteur voient l'avion aux mêmes instants à toute cadence d'images) ; sans physique (choix du
+// départ, crash, rejeu), une fois par image. Une erreur de la leçon ne fige jamais le simulateur
+const LESSON_TICKS = 4;
+let lessonTicks = 0, lessonTime = 0;
+function lessonTick(dt, now = false) {
+    lessonTime += dt;
+    if (!now && ++lessonTicks < LESSON_TICKS) return;
+    const step = lessonTime;
+    lessonTicks = 0;
+    lessonTime = 0;
+    try { initiation.tick(step); }
+    catch (error) { if (!initiationErrorShown) { initiationErrorShown = true; console.error('Initiation :', error); } }
+}
 // Vol d'une image : la physique par pas fixes (crochets ci-dessus) ; sans physique (choix du départ, crash, rejeu),
 // vent, pilote automatique et horloge du vol avancent quand même, une fois pour l'image
 function flightFrame(delta) {
@@ -8262,14 +8297,21 @@ function flightFrame(delta) {
         controls.update(delta);
         return;
     }
-    if (replay) { systemsTick(0); return; }   // (rejeu : physique figée, l'échantillon enregistré est posé, voir replayFrame)
     const dt = Math.min(delta, 0.1);
+    if (replay) {   // (rejeu : physique figée, l'échantillon enregistré est posé, voir replayFrame)
+        systemsTick(0);
+        lessonTick(dt, true);
+        return;
+    }
     if (TEST_MODE && !choosingSpawn) windClock += dt;
     wind.update();
     updateAirMass();
+    ilsTick();
     updateAutopilot(dt);
     recordSample(dt);
     systemsTick(dt);
+    if (aircraftType === 'f15') jetTick();
+    lessonTick(dt, true);
 }
 // Contrôles faits une fois par image hors des pas de physique : collisions avec les autres avions, eau, porte-avions
 // (coque, catapulte, brins). Sur l'état du calcul, pas sur l'avion montré entre deux pas (PlaneControls.physicsScope ;
@@ -8285,11 +8327,9 @@ function simulateStep(delta) {
     simClock += delta;
     flightFrame(delta);
     physicsChecks(delta);
-    try { initiation.update( delta ); }
-    catch (error) { if (!initiationErrorShown) { initiationErrorShown = true; console.error('Initiation :', error); } }
     updateAtc( delta );
     if (aircraftType === 'f15') updateJet(delta);
-    if (aircraftType === 'r44') updateHeli(delta);
+    if (aircraftType === 'r44') updateHeli();
     updateLoad();
 }
 
@@ -8377,12 +8417,13 @@ function drawFrame(time) {
         shake = Math.max(shake, Math.min(speed, 12) * wheelLoad * roughness);
     }
     updateHeadTarget( delta );
-    // (mode test : la leçon et la radio avancent au même pas que la physique, 0,1 s au plus, même sous forte charge)
+    // (mode test : la radio avance au même pas que la physique, 0,1 s au plus, même sous forte charge)
     // (0,1 s au plus, comme la physique, dans tous les modes : avant le 01/12/2026, hors mode test, téléphone verrouillé
     // 30 s pendant une leçon, l'étape « stable 5 s » passait sans voler et la note était faussée)
     const lessonDelta = Math.min(delta, 0.1);
+    // (leçon elle-même : au pas de la physique, lessonTick ; ici, ce qui se voit : cibles, balises, cadres)
     // Une erreur de la leçon ne doit jamais figer le simulateur (radio, caméra et rendu viennent après)
-    try { initiation.update( lessonDelta ); }
+    try { initiation.update( delta ); }
     catch (error) { if (!initiationErrorShown) { initiationErrorShown = true; console.error('Initiation :', error); } }
     updateSpawnMarkers();
     if (!replay) updateAtc( lessonDelta );
@@ -8415,7 +8456,7 @@ function drawFrame(time) {
     const jet = aircraftType === 'f15', heli = aircraftType === 'r44', cessna = aircraftType === 'c172';
     if (jet && !replay) updateJet(delta);
     else if (jet && jetModel) animateReplayJet(delta);
-    if (heli && !replay) updateHeli(delta);
+    if (heli && !replay) updateHeli();
     // R44 hors de son vol (autre appareil, rejeu) : son coupé ou celui du vol rejoué (avant le 01/12/2026, ses boucles
     // gardaient leur dernier volume : moteur et rotor du R44 entendus pendant tout un rejeu, et après)
     else replayHeliSound(heli);
