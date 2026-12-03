@@ -17,6 +17,7 @@ import {
     Vector3,
 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { repairObjectNormals } from './Normals.js';   // (normales nulles : points NaN)
 import { mergeStatic } from './MergeStatic.js';
 import { JET_MIL } from './JetSystems.js';
 import { isTablet } from './Device.js';
@@ -362,6 +363,8 @@ class F15Cockpit {
         // Poignée du manche (modèle de mrhers2, voir asset/blender/build_f15_stick.py) : chargée en même temps
         const [gltf, grip] = await Promise.all([loader.loadAsync(COCKPIT_URL), loader.loadAsync(STICK_URL).catch(() => null)]);
         const scene = gltf.scene;   // (ajouté au groupe après la fusion : le groupe peut être caché, voir mergeStatic)
+        repairObjectNormals(scene);
+        if (grip) repairObjectNormals(grip.scene);
         const byName = new Map();
         scene.traverse((o) => {
             if (o === scene) return;

@@ -3,6 +3,7 @@ import {
     SRGBColorSpace, TextureLoader, TorusGeometry, Vector3,
 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { repairObjectNormals } from './Normals.js';   // (normales nulles : points NaN)
 import { FGAnimator } from './FGAnimator.js';
 import { R44_KEY } from './R44Systems.js';
 import { isTablet } from './Device.js';
@@ -181,6 +182,8 @@ async function loadR44() {
         }),
     ]);
     animData = data;
+    repairObjectNormals(exterior.scene);
+    repairObjectNormals(cockpit.scene);
     // L'interrupteur ALT du modèle FlightGear manœuvre la propriété de l'embrayage (copier-coller dans son XML) :
     // remis sur l'alternateur
     for (const entry of [...data.animations, ...data.picks]) {

@@ -596,7 +596,11 @@ manqués), chargement (échec, lenteur, essais, CDN), multijoueur (messages refu
 Journal persistant (`Journal.anomaly`), instantané comme F9 pour une anomalie grave (un par minute), voyant, liste du
 panneau P, « Envoyer le rapport » (fichier) ; envoi automatique et anonyme sur réglage, proposé une fois
 (`js/ReportSender.js`, `js/AnomalyReport.js`, sujet MQTT retenu), récupéré et regroupé par `tools/rapports.mjs`.
-Coût mesuré : 0,04 à 0,06 ms par image. Tests : `anomalies.test.js`, `e2e/anomalies.spec.js` (anomalies provoquées),
+Premiers défauts trouvés par lui (03/12/2026) : points NaN de temps en temps sur le Cessna (sommets à normale nulle :
+nervures d'emplanture, verres des strobes, pièces du tableau et des fichiers d'origine ; réparés au chargement,
+`js/Normals.js`), lectures synchrones du jeu à zéro pendant la relecture de la sonde (tampon de lecture laissé lié par
+three.js), changement de carte qui perdait `?qualite=` en mode test. Reflet du soleil sur la mer : aucun point infini
+ni NaN (balayage de chaque point, `e2e/reflet-mer.spec.js`). Coût mesuré : 0,04 à 0,06 ms par image. Tests : `anomalies.test.js`, `e2e/anomalies.spec.js` (anomalies provoquées),
 `e2e/anomalies-vol.spec.js` (`npm run test:anomalies` : 10 min de vol par carte et préréglage sans alerte).
 
 ## 4. Idées plus légères (une demande chacune)

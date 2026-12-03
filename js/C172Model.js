@@ -29,6 +29,7 @@ import { releaseAfterUpload } from './CanvasMemory.js';
 import { isTablet } from './Device.js';
 import { frameBudget } from './FrameBudget.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { repairObjectNormals } from './Normals.js';   // (normales nulles : points NaN)
 
 // Cessna 172P du projet FlightGear (équipe c172p, licence GPL-2.0 : asset/c172p-LICENCE.txt), converti en GLB
 // (asset/c172p.glb : extérieur seulement, textures d'origine). Ici : mise en place dans le repère de l'avion,
@@ -85,6 +86,7 @@ const BASE_IMAGES = {};                          // images d'origine : fuselage,
 async function loadAircraft() {
     const gltf = await new GLTFLoader().loadAsync(MODEL_URL);
     const model = await prepare(gltf.scene);
+    repairObjectNormals(model);
     const template = model.clone();
     template.userData.textureSize = 1024;
     const parts = PARTS.get(model);
@@ -351,12 +353,17 @@ function closeWingRoot(meshes, scene) {
         const shape = new Shape();
         [...top, ...bottom.reverse()].forEach(([z, y], i) => (i ? shape.lineTo(z, y) : shape.moveTo(z, y)));
         const geometry = new ShapeGeometry(shape);
-        const position = geometry.attributes.position;
+        const position = geometry.attributes.position, normal = geometry.attributes.normal;
+        // Nervure plane : une seule normale, vers l'extérieur du fuselage. (Pas computeVertexNormals : le profil, un point
+        // par centimètre, est découpé en triangles dont certains n'ont que des points alignés ; les sommets qui n'en ont
+        // pas d'autre restaient à normale nulle, et le point de l'image qui tombait pile dessus valait NaN : relevé par le
+        // diagnostic en temps réel le 03/12/2026, tests/e2e/reflet-mer.spec.js)
+        const outward = new Vector3(side, 0, 0).transformDirection(toScene);
         for (let i = 0; i < position.count; i++) {
             a.set(x0, position.getY(i), position.getX(i)).applyMatrix4(toScene);
             position.setXYZ(i, a.x, a.y, a.z);
+            normal.setXYZ(i, outward.x, outward.y, outward.z);
         }
-        geometry.computeVertexNormals();
         const rib = new Mesh(geometry, material);
         rib.name = 'wingroot';
         rib.castShadow = rib.receiveShadow = true;
@@ -882,6 +889,7 @@ const CABIN_PARTS_URL = 'asset/cabin.glb';
 async function loadCabinParts(shell) {
     const gltf = await new GLTFLoader().loadAsync(CABIN_PARTS_URL);
     const parts = gltf.scene;
+    repairObjectNormals(parts);
     parts.position.copy(MODEL_OFFSET);
     shell.add(parts);
     shell.updateMatrixWorld(true);

@@ -20,6 +20,7 @@ import {
 import { flareTexture } from './LightFlare.js';
 import { AIRCRAFT_SCALE } from './C172Model.js';
 import { markOverlay } from './Overlay.js';   // (dessinés après les nuages volumiques)
+import { repairZeroNormals } from './Normals.js';
 
 // Feux extérieurs du Cessna, placés sur le modèle (repère avion : x à droite, y en haut, -z vers l'avant).
 // Feux de navigation directionnels (règles OACI) : rouge à gauche et vert à droite visibles de l'avant
@@ -82,6 +83,7 @@ function strobeFixture(group, position, side) {
         if (z > 0) position_.setZ(i, z * 1.5);
     }
     lens.geometry.computeVertexNormals();
+    repairZeroNormals(lens.geometry);   // (pôles de la sphère : triangles plats, normales nulles -> points NaN)
     base.position.x = -side * 0.003;
     fixture.add(base, lens);
     group.add(fixture);

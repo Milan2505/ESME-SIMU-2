@@ -43,6 +43,24 @@ void main() {
     gl_FragColor = vec4(mean / (1.0 + mean), nan, bad, peak / (1.0 + peak));
 }`;
 
+// Balayage complet (tests et enquêtes : scan) : chaque point de l'image, sans réduction. r : NaN, g : infini, b : valeur
+// aberrante (> uAberrant), a : luminance comprimée L / (1 + L)
+const SCAN_FRAGMENT = /* glsl */ `
+uniform sampler2D tSource;
+uniform float uAberrant;
+void main() {
+    vec3 c = texelFetch(tSource, ivec2(gl_FragCoord.xy), 0).rgb;
+    float nan = 0.0, inf = 0.0, l = 0.0;
+    for (int i = 0; i < 3; i++) {
+        uint bits = floatBitsToUint(c[i]);
+        if ((bits & 0x7f800000u) == 0x7f800000u) {
+            if ((bits & 0x007fffffu) != 0u) nan = 1.0; else inf = 1.0;
+        }
+    }
+    if (nan == 0.0 && inf == 0.0) l = max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.0);
+    gl_FragColor = vec4(nan, inf, l > uAberrant ? 1.0 : 0.0, l / (1.0 + l));
+}`;
+
 class OutputProbePass extends Pass {
     constructor() {
         super();
@@ -71,6 +89,7 @@ class OutputProbePass extends Pass {
         this.reads = 0;
         this.errors = 0;
         this.cpu = 0;                  // ms passées côté processeur (coût mesuré, tests/e2e/anomalies.spec.js)
+        this._scans = [];              // balayages complets demandés (scan), faits à l'image suivante
     }
 
     // Mouvement de la caméra depuis l'image précédente (°) : rotation, ou défilement du sol (déplacement rapporté à la
@@ -95,7 +114,53 @@ class OutputProbePass extends Pass {
         return turn;
     }
 
+    // Balayage complet de la prochaine image (lecture synchrone : tests et enquêtes seulement, jamais en jeu) ->
+    // { width, height, nan, inf, aberrant, peak (luminance la plus forte, finie), where: [x, y depuis le haut] des 8 premiers
+    // points NaN ou infinis, brightest: [x, y] }
+    scan() {
+        return new Promise((resolve) => this._scans.push(resolve));
+    }
+
+    _scan(renderer, readBuffer) {
+        const { width, height } = readBuffer;
+        const target = new WebGLRenderTarget(width, height, { type: UnsignedByteType, format: RGBAFormat, depthBuffer: false });
+        const material = new ShaderMaterial({
+            uniforms: { tSource: { value: readBuffer.texture }, uAberrant: { value: ABERRANT } },
+            vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
+            fragmentShader: SCAN_FRAGMENT, depthTest: false, depthWrite: false,
+        });
+        const quad = new FullScreenQuad(material);
+        const pixels = new Uint8Array(width * height * 4);
+        const previous = renderer.getRenderTarget();
+        try {
+            renderer.setRenderTarget(target);
+            quad.render(renderer);
+            renderer.readRenderTargetPixels(target, 0, 0, width, height, pixels);
+        } finally {
+            renderer.setRenderTarget(previous);
+            target.dispose();
+            material.dispose();
+            quad.dispose();
+        }
+        let nan = 0, inf = 0, aberrant = 0, best = 0, brightest = null;
+        const where = [];
+        for (let i = 0; i < width * height; i++) {
+            const o = i * 4, x = i % width, y = height - 1 - Math.floor(i / width);
+            if (pixels[o] > 127) nan++;
+            if (pixels[o + 1] > 127) inf++;
+            if (pixels[o + 2] > 127) aberrant++;
+            if ((pixels[o] > 127 || pixels[o + 1] > 127) && where.length < 8) where.push([x, y]);
+            if (pixels[o + 3] > best) { best = pixels[o + 3]; brightest = [x, y]; }
+        }
+        const c = Math.min(best / 255, 0.999);
+        return { width, height, nan, inf, aberrant, peak: c / (1 - c), where, brightest };
+    }
+
     render(renderer, writeBuffer, readBuffer) {
+        if (this._scans.length) {
+            const result = this._scan(renderer, readBuffer);
+            for (const resolve of this._scans.splice(0)) resolve(result);
+        }
         if (!this.onFrame) return;
         const start = performance.now();
         try {

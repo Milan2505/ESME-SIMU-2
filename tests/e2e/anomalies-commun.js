@@ -24,11 +24,12 @@ export async function startFlight(page, { map = 'campagne', query = '', altitude
     if (map === 'mer') {
         await page.evaluate(() => {
             const controls = window.__sim.controls, before = controls.beforeTick;
-            const target = window.__sim.state.altitude;
+            // (altitude tenue : celle du placement, ou window.__testTarget posée par un test)
+            const start = window.__sim.state.altitude;
             controls.beforeTick = (dt) => {
                 before?.(dt);
                 const st = window.__sim.state, clamp = (v, m) => Math.max(-m, Math.min(m, v));
-                window.__sim.setInput({ roll: clamp(-st.roll * 2, 0.5), pitch: clamp(0.05 - st.verticalSpeed * 0.05 - (st.altitude - target) * 0.002, 0.3) });
+                window.__sim.setInput({ roll: clamp(-st.roll * 2, 0.5), pitch: clamp(0.05 - st.verticalSpeed * 0.05 - (st.altitude - (window.__testTarget ?? start)) * 0.002, 0.3) });
             };
         });
         return;

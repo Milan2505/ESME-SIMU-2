@@ -29,6 +29,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeStatic } from './MergeStatic.js';
 import { isTablet } from './Device.js';
+import { repairObjectNormals } from './Normals.js';   // (normales nulles : points NaN)
 
 // F-15C Eagle du projet FlightGear (Richard Harrison ; modèle extérieur d'Enrique Laso « flying_toaster », cockpit
 // photo de geneb ; licence GPL-2.0), converti par asset/blender/build_f15.py : asset/f15/f15.glb (extérieur),
@@ -106,6 +107,7 @@ const FG_SIGN = 1;
 async function loadF15() {
     const gltf = await new GLTFLoader().loadAsync(MODEL_URL);
     const model = prepare(gltf.scene);
+    repairObjectNormals(model);
     return { model, parts: model.userData.parts };
 }
 

@@ -33,6 +33,7 @@ import { Panel172, PANEL_LAYOUT, panelPoint, panelLength, PANEL_FACE_Z } from '.
 import { PEDESTAL_LAYOUT, Hotspots, drawPedestal, drawFuelSelector } from './PanelControls.js';
 import { TANK_CAPACITY } from './Systems.js';
 import { buildCabin, ambient, CABIN_ORIGIN, SUN_VISOR_UP } from './C172Model.js';
+import { repairObjectNormals } from './Normals.js';   // (normales nulles : points NaN)
 
 // Cabine de Cessna 172 modélisée ici, vue depuis la place gauche (pilote). Le tableau de bord est dans Panel172.js.
 // Repère : origine à hauteur des yeux sur l'axe de l'avion, -z vers l'avant.
@@ -564,6 +565,7 @@ class Cockpit {
             pedestalLayout: PEDESTAL_LAYOUT,
         });
         this._controls3D.finalize();
+        repairObjectNormals(this.group);   // (extrusions à coins arrondis : quelques sommets à normale nulle)
         this.clickables.push(...this._controls3D.clickables);
         this._baseClickables = this.clickables;
         this.clickables = [...this._baseClickables, ...this._yokeClickables];
@@ -775,6 +777,7 @@ class Cockpit {
         if (models.some((model) => !model?.isMesh)) return;
         for (const model of models) {
             model.geometry = toCreasedNormals(model.geometry, MathUtils.degToRad(30));   // arêtes vives, surfaces lisses
+            repairObjectNormals(model);
             model.material.map.anisotropy = 8;
         }
         this._yokes.forEach((yoke, index) => {

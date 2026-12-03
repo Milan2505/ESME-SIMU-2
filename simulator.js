@@ -4263,7 +4263,7 @@ function continueMapChoice() {
             localStorage.setItem('carte', mapChoice);
             sessionStorage.setItem('esme-mise-a-jour', JSON.stringify({ volLibre: true, le: Date.now() }));
         } catch { /* stockage indisponible */ }
-        location.replace(`${location.pathname}?carte=${mapChoice}${TEST_MODE ? '&test=1' : ''}`);   // (mode test gardé)
+        location.replace(mapAddress(mapChoice));
         return;
     }
     newWind(TEST_MODE ? 1 : Math.floor(Math.random() * 2 ** 32));   // nouvelle partie solo : nouveau vent (mode test : toujours le même)
@@ -4308,7 +4308,7 @@ for (const [name, label] of Object.entries({ campagne: 'Campagne', ville: 'Ville
             localStorage.setItem('carte', name);
             sessionStorage.setItem('esme-mise-a-jour', JSON.stringify({ volLibre: true, le: Date.now() }));
         } catch { /* stockage indisponible */ }
-        location.replace(`${location.pathname}?carte=${name}${TEST_MODE ? '&test=1' : ''}`);   // (mode test gardé)
+        location.replace(mapAddress(name));
     });
     departMaps.appendChild(button);
 }
@@ -5336,6 +5336,14 @@ $('moniteur-quitter').addEventListener('click', keepFocus(() => {
 updateModes();
 
 // Lien d'invitation : index.html?partie=CODE rejoint directement la partie
+// Adresse rechargée au changement de carte. Mode test : tous ses paramètres gardés (test, qualite, relais, proposer…) ;
+// avant le 03/12/2026, seul ?test=1 l'était : une carte autre que Campagne revenait au préréglage Bas quel que soit ?qualite=
+function mapAddress(map) {
+    if (!TEST_MODE) return `${location.pathname}?carte=${map}`;
+    const params = new URLSearchParams(location.search);
+    params.set('carte', map);
+    return `${location.pathname}?${params}`;
+}
 const invitation = new URLSearchParams(location.search).get('partie');
 // Arrivée par le lien envoyé par un autre joueur : une seule chose à faire, cliquer « Rejoindre la partie » ; la
 // fenêtre se ferme toute seule une fois dans la partie et l'on passe au choix de l'aérodrome
@@ -7450,6 +7458,8 @@ const anomalyTestApi = {
     snapshots: () => anomalySnapshots.map((s) => ({ type: s.anomalie.type, image: s.capture.image.length, nuages: Boolean(s.capture.clouds), images: s.images.length, ms: s.ms })),
     sent: () => reportSender.log.slice(),
     report: () => { const r = anomalyReportData(); return { ...r, instantanes: r.instantanes.length }; },
+    // Balayage complet de la prochaine image (chaque point : NaN, infini, aberrant, luminance la plus forte)
+    scanImage: () => graphics.probe.scan(),
     probe: () => {
         const last = graphics.probe.last;
         return { lectures: graphics.probe.reads, erreurs: graphics.probe.errors, images: graphics.probe.index, scintillement: anomalies.lastFlickerScore ?? null,
