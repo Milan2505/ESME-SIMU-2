@@ -259,6 +259,15 @@ Appareils et physique (`js/`) :
   `ReportSender.js` (`AnomalyReport.js` : champs techniques en liste fermée, sujet MQTT retenu non annoncé) ; relais dans
   `Relays.js` ; `tools/rapports.mjs` les récupère et les regroupe (anomalie, appareil, version).
 - Relevé de diagnostic (F9, `Diagnostic.js`) : 8 s de données (poste, carte graphique, réglages, état du rendu dont la cible des nuages, images une par une, captures du jeu et des cibles brutes de la passe des nuages, journaux), enregistrées dans `esme-diagnostic-<version>-<date>.json` (dossier Téléchargements, rien sur le réseau) ; `tools/diagnostic.mjs lire` (dernier relevé du dossier Téléchargements : résumé et images dans `test-results/diagnostic/`) ou `essai` (relevé fait ici sur la vraie carte graphique) ; test `tests/e2e/diagnostic.spec.js`.
+  Erreurs WebGL relevées par le diagnostic continu (gl.getError toutes les 5 s) même quand le soleil change souvent en
+  Ultra : `tests/e2e/webgl-soleil.spec.js` (mer et campagne, INVALID_VALUE provoquée relevée, aucune due au jeu).
+- Équipe `/diagnostic` (03/12/2026, `.claude/skills/diagnostic/SKILL.md`, agents `.claude/agents/diagnostic-enqueteur.md`
+  et `diagnostic-verificateur.md`) : relevés (rapports des joueurs, `test:anomalies`, relevé F9, points ouverts de la
+  feuille de route), au plus 4 anomalies enquêtées en parallèle dans des worktrees, chaque correction relue par un
+  vérificateur indépendant, compte rendu dans `docs/diagnostic/<date>.md`, fusion par `npm run fusion` seulement.
+  De nuit : `tools/diagnostic-nuit.ps1` (`/diagnostic nuit` sans question, depuis la copie de main
+  `../ESME-SIMU-2-chantiers/fusion`, journal dans `test-results/diagnostic-nuit/`), tâche planifiée « ESME diagnostic de
+  nuit » posée par `tools/diagnostic-nuit-installer.ps1` (3 h, poste réveillé ; `-Heure`, `-Retirer`).
 - Interface : `Settings.js` (qualité, aides au pilotage ; `persist` ; `auto` : préréglage choisi par le jeu), `QualityAuto.js` (pur : préréglage du premier lancement d'après la carte graphique, baisse d'un cran en vol si les i/s restent bas, `FpsGovernor`), `TouchControls.js`, `TabletRegistry.js`,
   `TabletPanels.js`, `Draggable.js`, `Device.js` (`memoryLimited` : iPhone et iPad seulement ; `memoryLimitedPhone` : iPhone), `Loading.js` (écran de
   chargement, suivi des chargements, textures décodées hors du fil principal), `FrameBudget.js` (travail de fond par
