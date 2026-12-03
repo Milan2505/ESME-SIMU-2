@@ -207,12 +207,21 @@ let aircraftType = 'c172';
 // weightBalance : masse et centrage ; pistonEngine : moteur à pistons des systèmes (panne des leçons, régime rejoué) ;
 // mixtureLever : levier de mixture aux touches U / Y et à la manette ; carbHeat : réchauffe carburateur ; flaps (false :
 // pas de volets) ; key(event) : touches propres à l'appareil ; pad({ edges, axes, lever, crashed }) : boutons et axes
-// propres à l'appareil (manette, Gamepads.js) ; combat : appareil armé
+// propres à l'appareil (manette, Gamepads.js) ; combat : appareil armé ; carrier : catapulte et brins d'arrêt (carte Mer)
 const AIRCRAFT_LOOP = {
     c172: { engineRpm: () => controls.model.rpm, buffet: () => controls.model.buffet ?? 0, stallWarning: true, mixtureLever: true, carbHeat: true,
         bankAlarm: true, navRadios: true, weightBalance: true, pistonEngine: true,
+        // Porte-avions (Cessna, sans postcombustion) : gaz à 80 % (95 % en réaliste)
+        carrier: { launchSpeed: () => LAUNCH_SPEED_C172, launchPower: (realistic) => controls.throttle >= (realistic ? 0.95 : 0.8),
+            power: (realistic) => (realistic ? 'plein gaz (≥ 95 %)' : 'gaz à fond (≥ 80 %)'),
+            arcadeLaunch: 'Arcade : la catapulte lance l\'avion dès 80 % de gaz', powerFirst: 'Catapulte : poussez d\'abord les gaz (≥ 95 %)',
+            noseWheel: () => gear?.gear.spins[0] },
         hud: () => ({ carbHeat: systems.switches.carbHeat }) },
     f15: { afterTick: () => jetTick(), frame: (delta) => updateJet(delta), combat: true,
+        // Porte-avions : postcombustion allumée (manette au-delà du plein gaz sec, flammes visibles)
+        carrier: { launchSpeed: () => LAUNCH_SPEED, launchPower: () => controls.throttle > JET_MIL && jetSystems.afterburner > 0.05,
+            power: () => 'postcombustion', arcadeLaunch: 'Arcade : la catapulte lance l\'avion dès la postcombustion',
+            powerFirst: 'Catapulte : allumez d\'abord la postcombustion', noseWheel: () => jetModel?.userData.parts.noseSpin },
         // F-15 : Y sort / rentre le train, U sort / rentre l'aérofrein (pas de mixture sur un réacteur)
         key: (event) => { if (event.code === 'KeyY') toggleGear(); if (event.code === 'KeyU') toggleSpeedbrake(); },
         pad: ({ edges, crashed }) => {
@@ -784,19 +793,20 @@ const ARREST_DISTANCE = 85;     // m
 const carrierOps = { launch: null, arrest: null, hook: false, armed: false, hintAt: 0, onCat: null };
 // Puissance de lancement atteinte : F-15, postcombustion allumée (manette au-delà du plein gaz sec, flammes visibles),
 // comme sur un vrai porte-avions ; Cessna (sans postcombustion) : gaz à 80 % (95 % en réaliste)
+// (AIRCRAFT_LOOP, carrier : puissance, vitesse de lancement, messages, roulette de nez ; R44 : ni catapulte ni brins)
+const carrierAircraft = () => aircraftLoop().carrier ?? null;
 function launchPower(realistic) {
-    if (aircraftType === 'f15') return controls.throttle > JET_MIL && jetSystems.afterburner > 0.05;
-    return controls.throttle >= (realistic ? 0.95 : 0.8);
+    return Boolean(carrierAircraft()?.launchPower(realistic));
 }
 function carrierMessage(text, red = false) {
-    if (aircraftType === 'f15') weaponHud.message(text, red);
+    if (combatAircraft()) weaponHud.message(text, red);   // (aussi sur le HUD de l'avion armé)
     showRadioMessage(text);
 }
 // Roulette de nez : distance (m) devant l'origine de l'avion, le long de son axe. Sur une catapulte, c'est elle qui est
 // posée sur la navette (avant : l'origine de l'avion, la roulette du F-15 restait ~3 m derrière la navette)
 const noseWheelPoint = new THREE.Vector3();
 function noseWheelAhead() {
-    const wheel = aircraftType === 'f15' ? jetModel?.userData.parts.noseSpin : aircraftType === 'c172' ? gear?.gear.spins[0] : null;
+    const wheel = carrierAircraft()?.noseWheel() ?? null;
     if (!wheel) return 0;
     wheel.updateWorldMatrix(true, false);
     return -aircraft.worldToLocal(wheel.getWorldPosition(noseWheelPoint)).z;
@@ -829,7 +839,7 @@ function releaseShuttle() {
     cat?.carrier.releaseShuttle(cat.index);
 }
 function carrierTouchdown() {
-    if (!SEA || aircraftType === 'r44') return;   // (R44 : il se pose où il veut sur le pont, sans brin)
+    if (!SEA || !carrierAircraft()) return;   // (R44 : il se pose où il veut sur le pont, sans brin)
     // Déjà accroché (rebond, puis nouveau toucher) : le brin tient toujours. Avant, ce second toucher, au-delà des brins,
     // comptait comme un « bolter » et libérait l'avion, qui roulait jusqu'au bout du pont et tombait à l'eau
     if (carrierOps.arrest) return;
@@ -888,7 +898,7 @@ function updateCarrier(delta) {
         return;
     }
     // R44 : ni catapulte ni brins d'arrêt (il décolle et se pose à la verticale)
-    if (aircraftType === 'r44') {
+    if (!carrierAircraft()) {
         releaseShuttle();
         carrierOps.arrest = carrierOps.onCat = null;
         return;
@@ -931,7 +941,7 @@ function updateCarrier(delta) {
         // arrière (en multijoueur, le vent vient du code de la partie et de la météo du créateur), l'avion arrivait en
         // bout de rampe trop lent pour l'air, ne s'envolait pas et tombait du pont
         const headwind = -(wind.vector.x * cat.direction.x + wind.vector.z * cat.direction.z);
-        const target = Math.max(10, (aircraftType === 'f15' ? LAUNCH_SPEED : LAUNCH_SPEED_C172) - headwind);
+        const target = Math.max(10, carrierAircraft().launchSpeed() - headwind);
         model._groundYaw = yaw;
         const dx = aircraft.position.x - cat.start.x, dz = aircraft.position.z - cat.start.z;
         const along = dx * cat.direction.x + dz * cat.direction.z + noseWheelAhead();   // (course de la navette)
@@ -975,7 +985,7 @@ function updateCarrier(delta) {
         }
         carrierOps.onCat = found;
         carrierOps.armed = false;
-        const power = aircraftType === 'f15' ? 'postcombustion' : realistic ? 'plein gaz (≥ 95 %)' : 'gaz à fond (≥ 80 %)';
+        const power = carrierAircraft().power(realistic);
         carrierMessage(realistic ? `Catapulte ${found.cat.index} accrochée : ${power}, puis touche 0 pour le lancement`
             : `Catapulte ${found.cat.index} accrochée : ${power} pour être lancé`);
     }
@@ -1007,15 +1017,14 @@ controls.addEventListener('reset', () => {
 // caméra, quelles que soient les règles : avant, en arcade, 0 pour lancer la catapulte tournait la vue cabine à gauche
 // (caméra « Côté gauche »)
 function carrierKeys() {
-    return SEA && aircraftType !== 'r44';
+    return SEA && Boolean(carrierAircraft());
 }
 window.addEventListener('keydown', (event) => {
     if (!carrierKeys() || event.repeat || isTypingTarget(event.target) || choosingSpawn || inMenu) return;
     const nine = event.code === 'Digit9' || event.code === 'Numpad9', zero = event.code === 'Digit0' || event.code === 'Numpad0';
     if (carrierRules() !== 'realiste') {
         if (nine) carrierMessage('Arcade : la crosse sort toute seule avec le train');
-        if (zero) carrierMessage(aircraftType === 'f15' ? 'Arcade : la catapulte lance l\'avion dès la postcombustion'
-            : 'Arcade : la catapulte lance l\'avion dès 80 % de gaz');
+        if (zero) carrierMessage(carrierAircraft().arcadeLaunch);
         return;
     }
     if (nine) {
@@ -1024,8 +1033,7 @@ window.addEventListener('keydown', (event) => {
     }
     if (zero && carrierOps.onCat) {
         if (!launchPower(true)) {
-            carrierMessage(aircraftType === 'f15' ? 'Catapulte : allumez d\'abord la postcombustion'
-                : 'Catapulte : poussez d\'abord les gaz (≥ 95 %)', true);
+            carrierMessage(carrierAircraft().powerFirst, true);
         } else carrierOps.armed = true;
     }
 });
