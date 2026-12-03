@@ -147,9 +147,17 @@ import { installPeripherals } from './js/sim/Peripherals.js';
 import { installHudState } from './js/sim/HudState.js';
 import { installLessons } from './js/sim/Lessons.js';
 import { installSettingsUi } from './js/sim/SettingsUi.js';
+import { installCamera } from './js/sim/Camera.js';
+import { installCameraControls } from './js/sim/CameraControls.js';
 
 // S : variables du fichier lues par les modules de simulator.js (tools/extraire-module.mjs) : début
 const S = {
+    get _euler() { return views._euler; },
+    get _headQuaternion() { return views._headQuaternion; },
+    get _lookAt() { return views._lookAt; },
+    get _offset() { return views._offset; },
+    get _xAxis() { return views._xAxis; },
+    get _yAxis() { return views._yAxis; },
     get $() { return $; },
     get aircraft() { return aircraft; },
     get AIRCRAFT_PROFILES() { return AIRCRAFT_PROFILES; },
@@ -169,13 +177,22 @@ const S = {
     get atmosphereEffects() { return atmosphereEffects; }, set atmosphereEffects(v) { atmosphereEffects = v; },
     get autopilotSensors() { return autopilotSensors; },
     get avionics() { return avionics; },
+    get CABIN_SCALE() { return CABIN_SCALE; },
     get cabinPointer() { return cabinPointer; },
-    get cabinView() { return cabinView; },
+    get cabinView() { return views.cabinView; },
+    get CAM_FOV() { return CAM_FOV; },
     get camera() { return camera; },
+    get cameraRig() { return cameraRig; },
     get cancelCrashReturn() { return cancelCrashReturn; },
     get carrier() { return carrier; },
     get carrierRules() { return carrierRules; },
     get cessnaSystems() { return cessnaSystems; },
+    get CHASE_DISTANCE() { return CHASE_DISTANCE; },
+    get CHASE_PITCH() { return CHASE_PITCH; },
+    get CHASE_STIFFNESS() { return CHASE_STIFFNESS; },
+    get CHASE_TARGET() { return CHASE_TARGET; },
+    get chaseForward() { return views.chaseForward; },
+    get chaseHeading() { return views.chaseHeading; }, set chaseHeading(v) { views.chaseHeading = v; },
     get chaseView() { return chaseView; }, set chaseView(v) { chaseView = v; },
     get chat() { return chat; },
     get city() { return city; },
@@ -184,6 +201,9 @@ const S = {
     get cloudLayer() { return cloudLayer; },
     get clouds() { return clouds; },
     get cockpit() { return cockpit; },
+    get COCKPIT_FOV() { return COCKPIT_FOV; },
+    get COCKPIT_POSITION() { return COCKPIT_POSITION; },
+    get COCKPIT_TILT() { return COCKPIT_TILT; },
     get combat() { return combat; },
     get contextEvents() { return contextEvents; },
     get contextPanelTexts() { return contextPanelTexts; }, set contextPanelTexts(v) { contextPanelTexts = v; },
@@ -191,6 +211,8 @@ const S = {
     get controlAt() { return cabinPointer.controlAt; },
     get controls() { return controls; },
     get crashBanner() { return crashBanner; },
+    get crashCamera() { return views.crashCamera; },
+    get crashEffect() { return crashEffect; },
     get crashTimer() { return crashTimer; },
     get createMap() { return createMap; }, set createMap(v) { createMap = v; },
     get createRules() { return createRules; }, set createRules(v) { createRules = v; },
@@ -200,8 +222,8 @@ const S = {
     get decorDensity() { return decorDensity; }, set decorDensity(v) { decorDensity = v; },
     get decorStyle() { return decorStyle; }, set decorStyle(v) { decorStyle = v; },
     get diagnostic() { return diagnostic; },
-    get drag() { return drag; }, set drag(v) { drag = v; },
-    get dragDistance() { return dragDistance; },
+    get drag() { return views.drag; }, set drag(v) { views.drag = v; },
+    get dragDistance() { return views.dragDistance; },
     get enterGame() { return enterGame; },
     get f15Warnings() { return f15Warnings; },
     get flapsButton() { return flapsButton; },
@@ -219,8 +241,8 @@ const S = {
     get gpuName() { return gpuName; },
     get graphics() { return graphics; },
     get guard() { return freezes.guard; },
-    get head() { return head; },
-    get headTarget() { return headTarget; }, set headTarget(v) { headTarget = v; },
+    get head() { return views.head; },
+    get headTarget() { return views.headTarget; }, set headTarget(v) { views.headTarget = v; },
     get heliCockpit() { return heliCockpit; },
     get heliCommand() { return pilotKeys.heliCommand; },
     get heliModel() { return heliModel; },
@@ -240,7 +262,7 @@ const S = {
     get lessonEngineFailed() { return lessons.lessonEngineFailed; },
     get lessonProgress() { return lessons.lessonProgress; },
     get lessonRealistic() { return lessonRealistic; }, set lessonRealistic(v) { lessonRealistic = v; },
-    get LEVERS() { return LEVERS; },
+    get LEVERS() { return views.LEVERS; },
     get loadingScreen() { return loadingScreen; },
     get logbook() { return logbook; },
     get loopErrors() { return freezes.loopErrors; },
@@ -251,7 +273,7 @@ const S = {
     get mapPreviewCovers() { return mapPreviewCovers; }, set mapPreviewCovers(v) { mapPreviewCovers = v; },
     get markerLamps() { return markerLamps; },
     get markHeavyLoad() { return markHeavyLoad; },
-    get markSpawnView() { return markSpawnView; },
+    get markSpawnView() { return cameraRig.markSpawnView; },
     get MENU_COVER_FRAMES() { return MENU_COVER_FRAMES; },
     get MENU_COVER_GAP() { return MENU_COVER_GAP; },
     get MENU_COVER_STEADY() { return MENU_COVER_STEADY; },
@@ -273,7 +295,8 @@ const S = {
     get openMultiDialog() { return openMultiDialog; },
     get openSettings() { return settingsUi.openSettings; },
     get openTeamHangar() { return openTeamHangar; },
-    get orbit() { return orbit; },
+    get orbit() { return views.orbit; },
+    get ORBIT_SPEED() { return ORBIT_SPEED; },
     get ownSmoke() { return ownSmoke; },
     get pendingSnapshot() { return pendingSnapshot; }, set pendingSnapshot(v) { pendingSnapshot = v; },
     get perfPanel() { return perfPanel; },
@@ -288,7 +311,7 @@ const S = {
     get radioSync() { return radioSync; },
     get radioVoices() { return radioVoices; },
     get realisticModel() { return realisticModel; },
-    get recenterCamera() { return recenterCamera; },
+    get recenterCamera() { return views.recenterCamera; },
     get recorder() { return recorder; },
     get recoverFromFreeze() { return freezeWatch.recoverFromFreeze; },
     get remotePlayers() { return remotePlayers; },
@@ -302,27 +325,27 @@ const S = {
     get sceneObjects() { return sceneObjects; }, set sceneObjects(v) { sceneObjects = v; },
     get SEA() { return SEA; },
     get setAircraftType() { return setAircraftType; },
-    get setCabinViewPreset() { return setCabinViewPreset; },
+    get setCabinViewPreset() { return views.setCabinViewPreset; },
     get setHidden() { return setHidden; },
-    get setSpawnView() { return setSpawnView; },
+    get setSpawnView() { return cameraRig.setSpawnView; },
     get setText() { return setText; },
     get settings() { return settings; },
     get setWeather() { return setWeather; },
     get shaderWarmup() { return shaderWarmup; }, set shaderWarmup(v) { shaderWarmup = v; },
-    get shake() { return shake; }, set shake(v) { shake = v; },
+    get shake() { return views.shake; }, set shake(v) { views.shake = v; },
     get showFullscreenGuideOnce() { return showFullscreenGuideOnce; },
-    get showViewLabel() { return showViewLabel; },
+    get showViewLabel() { return views.showViewLabel; },
     get sightTransmittance() { return sightTransmittance; },
     get simClock() { return simClock; },
     get simTimeScale() { return simTimeScale; }, set simTimeScale(v) { simTimeScale = v; },
     get simulatorElement() { return simulatorElement; },
     get soloCarrierRules() { return soloCarrierRules; }, set soloCarrierRules(v) { soloCarrierRules = v; },
     get sounds() { return sounds; },
-    get SPAWN_VIEWS() { return SPAWN_VIEWS; },
-    get spawnCam() { return spawnCam; },
+    get SPAWN_VIEWS() { return cameraRig.SPAWN_VIEWS; },
+    get spawnCam() { return cameraRig.spawnCam; },
     get spawnCount() { return planeCollisions.spawnCount; },
     get spawnUi() { return spawnUi; },
-    get spawnViewState() { return spawnViewState; },
+    get spawnViewState() { return cameraRig.spawnViewState; },
     get sunLight() { return sunLight; },
     get syncPlaneModel() { return syncPlaneModel; },
     get systems() { return systems; },
@@ -335,17 +358,18 @@ const S = {
     get toggleFullscreen() { return toggleFullscreen; },
     get toggleGear() { return toggleGear; },
     get toggleSpeedbrake() { return toggleSpeedbrake; },
-    get toggleView() { return toggleView; },
+    get toggleView() { return views.toggleView; },
     get touchControls() { return touchUi.touchControls; },
     get touchPanels() { return touchPanels; },
     get updateAutoRudder() { return settingsUi.updateAutoRudder; },
-    get updateCamera() { return updateCamera; },
+    get updateCamera() { return cameraRig.updateCamera; },
     get updateCreateChoice() { return updateCreateChoice; },
     get updateFog() { return updateFog; },
     get updateView() { return updateView; },
     get updateViewReach() { return updateViewReach; },
     get view() { return view; },
-    get VIEW_ORDER() { return VIEW_ORDER; },
+    get VIEW_ORDER() { return views.VIEW_ORDER; },
+    get viewButton() { return viewButton; },
     get viewDistance() { return viewDistance; }, set viewDistance(v) { viewDistance = v; },
     get warmCheckUntil() { return warmCheckUntil; }, set warmCheckUntil(v) { warmCheckUntil = v; },
     get warmLog() { return warmup.warmLog; },
@@ -1209,12 +1233,12 @@ cessnaSystems.addEventListener('stop', () => {
     if (systems !== cessnaSystems || controls.isCrashed()) return;
     engineSound.playStop(chaseView ? 1 : 0.45);
     // Arrêt par givrage du carburateur (CarbIcing.js) : POH p. 3-4, réchauffe ON ; la glace fond, puis redémarrer
-    if (cessnaSystems.stopReason === 'givrage') showViewLabel('Moteur arrêté : carburateur givré. Tirez la réchauffe (²), puis redémarrez');
+    if (cessnaSystems.stopReason === 'givrage') views.showViewLabel('Moteur arrêté : carburateur givré. Tirez la réchauffe (²), puis redémarrez');
 });
-jetSystems.addEventListener('start', ({ detail }) => { if (systems === jetSystems) showViewLabel(`Réacteur ${detail.side ? 'droit' : 'gauche'} allumé`); });
+jetSystems.addEventListener('start', ({ detail }) => { if (systems === jetSystems) views.showViewLabel(`Réacteur ${detail.side ? 'droit' : 'gauche'} allumé`); });
 heliSystems.addEventListener('start', () => {
     if (systems !== heliSystems) return;
-    showViewLabel('Moteur démarré : embrayez (CLUTCH, touche T), puis montez le régime');
+    views.showViewLabel('Moteur démarré : embrayez (CLUTCH, touche T), puis montez le régime');
     r44Sound.play('starter', chaseView ? 0.8 : 0.5);
 });
 
@@ -1432,14 +1456,14 @@ let jetHook = 0;   // crosse d'appontage (0 rentrée -> 1 sortie)
 function toggleGear() {
     const model = controls.model;
     if (!model.setGear(!model.gearDown)) {
-        if (model.onGround) showViewLabel('Train : impossible de le rentrer au sol');
+        if (model.onGround) views.showViewLabel('Train : impossible de le rentrer au sol');
         return;
     }
-    showViewLabel(model.gearDown ? 'Train : sortie' : 'Train : rentrée');
+    views.showViewLabel(model.gearDown ? 'Train : sortie' : 'Train : rentrée');
 }
 function toggleSpeedbrake() {
     controls.model.speedbrakeOut = !controls.model.speedbrakeOut;
-    showViewLabel(controls.model.speedbrakeOut ? 'Aérofrein sorti' : 'Aérofrein rentré');
+    views.showViewLabel(controls.model.speedbrakeOut ? 'Aérofrein sorti' : 'Aérofrein rentré');
 }
 
 // Commandes du cockpit du F-15 (voir F15Cockpit.js : CONTROLS) et de la tablette
@@ -1453,7 +1477,7 @@ function jetCommand(name, step = 1) {
     else if (name === 'speedbrake') toggleSpeedbrake();
     else if (name === 'canopy') {
         if (!sys.switches.canopy && (!controls.isOnGround() || controls.getSpeed() > 20)) {
-            showViewLabel('Verrière : seulement au sol, presque arrêté');
+            views.showViewLabel('Verrière : seulement au sol, presque arrêté');
             return;
         }
         sys.toggle('canopy');
@@ -1469,7 +1493,7 @@ function jetCommand(name, step = 1) {
     else if (name === 'vsdRange') {
         // Écran radar : moitié gauche = échelle plus courte, droite = plus longue
         jetCockpit.displays.stepRange(step < 0 ? -1 : 1);
-        showViewLabel(`Radar : ${[10, 20, 40, 80, 160][jetCockpit.displays.range]} NM`);
+        views.showViewLabel(`Radar : ${[10, 20, 40, 80, 160][jetCockpit.displays.range]} NM`);
     }
     else if (name === 'strobe') {
         sys.switches.beacon = !sys.switches.strobe;
@@ -1545,10 +1569,10 @@ async function setAircraftType(type) {
     }
     jetGearWas = 1;
     // Caméras de la cabine
-    CABIN_VIEWS = jet ? F15_VIEWS : heli ? R44_VIEWS : CESSNA_VIEWS;
-    VIEW_ORDER = jet ? VIEW_ORDER_F15 : heli ? VIEW_ORDER_R44 : VIEW_ORDER_C172;
-    PILOT_EYE.copy(cockpit.eye);
-    if (changed) recenterCamera();
+    views.CABIN_VIEWS = jet ? views.F15_VIEWS : heli ? views.R44_VIEWS : views.CESSNA_VIEWS;
+    views.VIEW_ORDER = jet ? views.VIEW_ORDER_F15 : heli ? views.VIEW_ORDER_R44 : views.VIEW_ORDER_C172;
+    views.PILOT_EYE.copy(cockpit.eye);
+    if (changed) views.recenterCamera();
     // Contrôleurs, multijoueur, livrée
     atc.aircraftType = profile.atcType;
     multiplayer.aircraft = type;
@@ -1642,306 +1666,8 @@ function updateCabinOverlay() {
     for (const o of wanted) if (!cabinOverlay.has(o)) { markOverlay(o); cabinOverlay.add(o); }
 }
 
-function toggleView() {
-    if (game.inHangar || game.inMenu) return;   // au hangar et au menu : toujours en vue extérieure
-    chaseView = !chaseView;
-    updateView();
-    updateCamera(0, true);
-}
-
-viewButton.addEventListener('click', (event) => {
-    toggleView();
-    event.currentTarget.blur(); // garde le clavier pour le pilotage
-});
-window.addEventListener('keydown', (event) => {
-    if (mainMenuUi.isTypingTarget(event.target) || event.repeat) return;
-    if (event.code === 'KeyV') toggleView();
-    if (event.code === 'KeyC') recenterCamera();
-});
-updateView();
-
-// Caméra à la souris : glisser pour tourner autour de l'avion (ou regarder autour de soi en cabine),
-// molette pour zoomer, double-clic ou touche C pour revenir derrière l'avion
-const orbit = { yaw: 0, pitch: CHASE_PITCH, distance: CHASE_DISTANCE };
-const head = { yaw: 0, pitch: 0 };
-let drag = null;
-
-// Caméras de la cabine : touches 1 à 9 et 0, ou Tab / Maj + Tab pour passer à la suivante / précédente.
-// eye : position de l'œil (repère cabine, comme Cockpit.js ; par défaut : place du pilote) ; target : point visé
-// (sinon yaw / pitch : direction du regard) ; fov : champ de vision ; close : caméra rapprochée sur une partie du
-// tableau, comme un pilote qui se penche (manches cachés le temps de la vue)
-const PILOT_EYE = cockpit.eye.clone();
-const CESSNA_VIEWS = {
-    1: { label: 'Pilote', yaw: 0, pitch: 0, fov: COCKPIT_FOV },
-    2: { label: 'Instruments de vol', eye: [-0.17, -0.02, -0.25], target: [-0.153, -0.23, -0.75], fov: 50, close: true },
-    3: { label: 'Magnétos, master et disjoncteurs', eye: [-0.36, -0.12, -0.3], target: [-0.36, -0.43, -0.75], fov: 45, close: true },
-    4: { label: 'Interrupteurs et avionique', eye: [-0.25, -0.12, -0.3], target: [-0.25, -0.46, -0.75], fov: 45, close: true },
-    5: { label: 'Volets, aération, boîte à gants', eye: [0.2, -0.1, -0.3], target: [0.27, -0.45, -0.75], fov: 50, close: true },
-    6: { label: 'Radios, pilote automatique, ADF', eye: [0.0, -0.05, -0.3], target: [0.09, -0.27, -0.75], fov: 45, close: true },
-    7: { label: 'Réchauffe carbu, gaz, mixture, éclairage', eye: [-0.05, -0.12, -0.3], target: [0.02, -0.46, -0.75], fov: 45, close: true },
-    8: { label: 'Pupitre (trim, robinet)', eye: [-0.1, -0.2, -0.25], target: [0, -0.657, -0.744], fov: 50, close: true },
-    9: { label: 'Sélecteur de réservoir', eye: [-0.05, -0.3, -0.3], target: [0, -0.76, -0.64], fov: 50, close: true },
-    0: { label: 'Côté gauche', yaw: 1.0, pitch: 0.25, fov: 75 },
-};
-// F-15 (repère avion, œil du pilote en 0, 1,40, -5,0) : HUD, tableau, consoles gauche (gaz, train) et droite
-// (JFS, réacteurs, génératrices), et regard sur le côté
-const F15_VIEWS = {
-    1: { label: 'Pilote', yaw: 0, pitch: 0, fov: COCKPIT_FOV },
-    2: { label: 'HUD', eye: [0, 1.42, -5.2], target: [0, 1.39, -6.5], fov: 40, close: true },
-    3: { label: 'Instruments de vol (ADI, HSI, badin, altimètre)', eye: [0, 1.15, -5.35], target: [0, 0.94, -5.71], fov: 50, close: true },
-    4: { label: 'Moteurs et carburant', eye: [0.22, 1.12, -5.42], target: [0.27, 0.95, -5.71], fov: 42, close: true },
-    5: { label: 'Console gauche (gaz, train, phares)', eye: [-0.25, 1.15, -5.2], target: [-0.38, 0.72, -5.55], fov: 55, close: true },
-    6: { label: 'Console droite (JFS, réacteurs, génératrices)', eye: [0.25, 1.12, -5.25], target: [0.35, 0.68, -5.66], fov: 50, close: true },
-    7: { label: 'Écrans (radar, contre-mesures)', eye: [0, 1.2, -5.3], target: [0, 1.0, -5.71], fov: 60, close: true },
-    0: { label: 'Côté gauche', yaw: 1.2, pitch: 0.15, fov: 75 },
-};
-// R44 (repère appareil, œil du pilote à droite en 0,25, -0,12, -3,4) : tableau au milieu, entre les deux sièges
-const R44_VIEWS = {
-    1: { label: 'Pilote', yaw: 0, pitch: 0, fov: COCKPIT_FOV },
-    2: { label: 'Instruments (badin, horizon, altimètre, tachymètre)', eye: [0.12, -0.33, -3.75], target: [0, -0.54, -4.22], fov: 45, close: true },
-    3: { label: 'Interrupteurs, clé, moteur, carburant', eye: [0.1, -0.45, -3.72], target: [0, -0.69, -4.07], fov: 42, close: true },
-    4: { label: 'Radios (audio, NAV/COM, transpondeur)', eye: [0.1, -0.55, -3.62], target: [-0.03, -0.83, -3.96], fov: 45, close: true },
-    5: { label: 'Collectif et cyclique', eye: [0.3, -0.25, -3.3], target: [0.0, -0.85, -3.45], fov: 60 },
-    6: { label: 'Compas et fil de laine', eye: [0.15, -0.12, -3.6], target: [0, -0.2, -4.3], fov: 50, close: true },
-    0: { label: 'Côté gauche', yaw: 1.1, pitch: 0.05, fov: 75 },
-};
-let CABIN_VIEWS = CESSNA_VIEWS;
-const VIEW_ORDER_C172 = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0], VIEW_ORDER_F15 = [1, 2, 3, 4, 5, 6, 7, 0], VIEW_ORDER_R44 = [1, 2, 3, 4, 5, 6, 0];
-let VIEW_ORDER = VIEW_ORDER_C172;
-let cabinView = 1;
-let headTarget = null;               // regard en cours de rejointe (glissement doux)
-const eyeTarget = PILOT_EYE.clone(); // l'œil glisse vers sa place
-
-function setCabinViewPreset(number) {
-    const preset = CABIN_VIEWS[number];
-    if (!preset) return;
-    if (chaseView) toggleView();
-    cabinView = number;
-    cockpit.setYokesHiddenByView(Boolean(preset.close));
-    // (F-15 : positions données dans le repère avion, ramenées au repère de la cabine : même chose, échelle 1)
-    if (preset.eye) eyeTarget.fromArray(preset.eye);
-    else eyeTarget.copy(PILOT_EYE);
-    let { yaw, pitch } = preset;
-    if (preset.target) {
-        const [tx, ty, tz] = preset.target;
-        const dx = tx - eyeTarget.x, dy = ty - eyeTarget.y, dz = tz - eyeTarget.z;
-        yaw = Math.atan2(-dx, -dz);
-        pitch = Math.atan2(dy, Math.hypot(dx, dz)) - COCKPIT_TILT;
-    }
-    headTarget = { yaw, pitch, fov: preset.fov };
-    showViewLabel(preset.label);
-}
-
-// Nom de la caméra, affiché brièvement en haut de l'écran
-const viewLabel = document.getElementById('nom-vue');
-let viewLabelTimer = 0;
-function showViewLabel(text) {
-    viewLabel.textContent = text;
-    viewLabel.classList.add('visible');
-    clearTimeout(viewLabelTimer);
-    viewLabelTimer = setTimeout(() => viewLabel.classList.remove('visible'), 1500);
-}
-
-// Mode Initiation : la caméra se tourne vers une commande (centre et rayon dans le repère de la cabine) ; l'œil s'en
-// approche un peu, comme un pilote qui se penche, manches cachés le temps de la vue
-function focusCabin(target, radius) {
-    if (chaseView) toggleView();
-    const direction = target.clone().sub(PILOT_EYE);
-    const distance = direction.length();
-    const keep = THREE.MathUtils.clamp(radius * 9, 0.3, 0.55);
-    eyeTarget.copy(PILOT_EYE).addScaledVector(direction, Math.max(0, distance - keep) / distance);
-    cockpit.setYokesHiddenByView(true);
-    const dx = target.x - eyeTarget.x, dy = target.y - eyeTarget.y, dz = target.z - eyeTarget.z;
-    headTarget = { yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)) - COCKPIT_TILT, fov: 48 };
-}
-
-function updateHeadTarget(delta) {
-    if (chaseView) return;
-    const k = 1 - Math.exp(-8 * delta);
-    cockpit.eye.lerp(eyeTarget, k);
-    if (!headTarget) return;
-    head.yaw += (headTarget.yaw - head.yaw) * k;
-    head.pitch += (headTarget.pitch - head.pitch) * k;
-    camera.fov += (headTarget.fov - camera.fov) * k;
-    camera.updateProjectionMatrix();
-    if (Math.abs(headTarget.yaw - head.yaw) + Math.abs(headTarget.pitch - head.pitch) + Math.abs(headTarget.fov - camera.fov) / 100 < 0.002) headTarget = null;
-}
-
-window.addEventListener('keydown', (event) => {
-    if (mainMenuUi.isTypingTarget(event.target)) return;
-    if (event.code === 'Tab') {
-        // Hors du pilotage (menu, hangar, fenêtre ouverte, bouton ou champ choisi au clavier) : navigation normale du
-        // navigateur (avant le 01/12/2026, toujours interceptée : menus inaccessibles au clavier)
-        const element = event.target instanceof Element ? event.target : null;
-        if (game.inMenu || game.inHangar || game.choosingSpawn || document.querySelector('dialog[open]')
-            || (element && element !== view && element !== document.body && element.closest('button, select, input, a, [tabindex]'))) return;
-        // Caméra suivante (Maj : précédente) ; depuis la vue extérieure : place du pilote
-        event.preventDefault();
-        if (event.repeat) return;
-        const i = VIEW_ORDER.indexOf(cabinView);
-        const step = event.shiftKey ? -1 : 1;
-        setCabinViewPreset(chaseView ? 1 : VIEW_ORDER[(i + step + VIEW_ORDER.length) % VIEW_ORDER.length]);
-        return;
-    }
-    if (event.repeat) return;
-    const match = /^(?:Digit|Numpad)(\d)$/.exec(event.code);
-    // (porte-avions : 9 et 0 manœuvrent la crosse et la catapulte, voir carrierKeys ; avant, ils changeaient aussi de
-    // caméra et passaient en vue cabine)
-    if (match && !(carrier.carrierKeys() && (match[1] === '9' || match[1] === '0'))) setCabinViewPreset(Number(match[1]));
-});
-
-function recenterCamera() {
-    headTarget = null;
-    cabinView = 1;
-    cockpit.setYokesHiddenByView(false);
-    eyeTarget.copy(PILOT_EYE);
-    cockpit.eye.copy(PILOT_EYE);
-    Object.assign(orbit, { yaw: 0, pitch: CHASE_PITCH, distance: CHASE_DISTANCE });
-    Object.assign(head, { yaw: 0, pitch: 0 });
-    camera.fov = chaseView ? CAM_FOV : COCKPIT_FOV;
-    camera.updateProjectionMatrix();
-    updateCamera(0, true);
-}
-
-// Manettes des gaz et de la mixture : clic gauche maintenu, glisser vers le haut pour pousser, vers le bas pour tirer
-// (la tête ne tourne pas pendant ce temps)
-const LEVERS = new Set(['throttle', 'mixture']);
-const LEVER_TRAVEL = 220;   // px de glissement pour toute la course
-let leverDrag = null;
-let dragDistance = 0;
-// Écran tactile : deux doigts écartés ou rapprochés = zoom (comme la molette)
-const fingers = new Map();
-let pinch = null;
-const fingerSpread = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
-view.addEventListener('pointerdown', (event) => {
-    fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    if (fingers.size === 2) {
-        pinch = fingerSpread();
-        leverDrag = null;
-        dragDistance = Infinity;   // pas de clic sur une commande à la fin du geste
-        return;
-    }
-    drag = { x: event.clientX, y: event.clientY };
-    dragDistance = 0;
-    const lever = event.button === 0 ? cabinPointer.controlAt(event) : null;
-    leverDrag = lever && LEVERS.has(lever.id) ? { id: lever.id, y: event.clientY, notch: null } : null;
-    view.setPointerCapture(event.pointerId);
-    view.focus();
-});
-view.addEventListener('pointermove', (event) => {
-    if (fingers.has(event.pointerId)) fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    if (pinch !== null && fingers.size >= 2) {
-        const spread = fingerSpread();
-        if (spread > 0) applyZoom(pinch / spread - 1);
-        pinch = spread;
-        return;
-    }
-    if (!drag) return;
-    const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
-    drag = { x: event.clientX, y: event.clientY };
-    dragDistance += Math.abs(dx) + Math.abs(dy);
-    if (leverDrag) {
-        moveLever(leverDrag, -(event.clientY - leverDrag.y) / LEVER_TRAVEL);
-        leverDrag.y = event.clientY;
-        return;
-    }
-    if (dx || dy) headTarget = null;   // la souris reprend la main sur une vue préréglée
-    if ((game.choosingSpawn && !game.inHangar && !game.inMenu) || replay?.camera === 'libre') {
-        const goal = spawnCam.goal;
-        if (event.buttons & 2) {
-            // Bouton droit : déplace le point visé, dans le plan du sol (vitesse selon la distance)
-            const s = goal.distance * 0.0016, cos = Math.cos(goal.yaw), sin = Math.sin(goal.yaw);
-            goal.target.x -= (dx * cos + dy * sin) * s;
-            goal.target.z -= (-dx * sin + dy * cos) * s;
-        } else {
-            goal.yaw -= dx * 0.005;
-            goal.pitch = THREE.MathUtils.clamp(goal.pitch + dy * 0.004, 0.12, 1.5);
-        }
-        markSpawnView(null);
-        return;
-    }
-    if (chaseView) {
-        orbit.yaw -= dx * ORBIT_SPEED;
-        orbit.pitch = THREE.MathUtils.clamp(orbit.pitch + dy * ORBIT_SPEED, -0.35, 1.45);
-    } else {
-        head.yaw = THREE.MathUtils.clamp(head.yaw - dx * ORBIT_SPEED * 0.7, -2.6, 2.6);
-        head.pitch = THREE.MathUtils.clamp(head.pitch - dy * ORBIT_SPEED * 0.7, -1.0, 1.1);
-    }
-});
-for (const type of ['pointerup', 'pointercancel']) view.addEventListener(type, (event) => {
-    fingers.delete(event.pointerId);
-    if (fingers.size < 2) pinch = null;
-    // Un doigt levé après le pincement : l'autre reprend la caméra là où il est (sans saut)
-    const rest = fingers.size === 1 ? [...fingers.values()][0] : null;
-    drag = rest ? { ...rest } : null;
-    leverDrag = null;
-});
-// Manette glissée de amount (part de la course, + = pousser) ; un petit clic tous les dixièmes de course
-function moveLever(lever, amount) {
-    if (!amount) return;
-    let value;
-    if (lever.id === 'throttle') value = controls.throttle = THREE.MathUtils.clamp(controls.throttle + amount, 0, 1);
-    else {
-        systems.setMixture(systems.mixture + amount);
-        value = systems.mixture;
-    }
-    const notch = Math.round(value * 10);
-    if (lever.notch !== null && notch !== lever.notch) sounds.click();
-    lever.notch = notch;
-}
-view.addEventListener('dblclick', (event) => {
-    if (!cabinPointer.controlAt(event)) recenterCamera(); // double-clic sur une commande : pas de recentrage
-});
-view.addEventListener('wheel', (event) => {
-    event.preventDefault();
-    // En cabine, molette sur une commande (bouton, manette, molette de trim) : la tourne (au lieu du zoom)
-    const control = cabinPointer.controlAt(event);
-    if (control) {
-        const up = event.deltaY < 0 ? 1 : -1;
-        if (cabinPointer.useControl(control, control.id === 'trimWheel' ? -up : up, true, event.shiftKey)) return;
-    }
-    applyZoom(Math.sign(event.deltaY) * 0.1);
-}, { passive: false });
-// Zoom : zoom > 0 éloigne (molette vers soi, doigts rapprochés), en part de la distance ou du champ de vision
-function applyZoom(zoom) {
-    if ((game.choosingSpawn && !game.inHangar && !game.inMenu) || replay?.camera === 'libre') {
-        spawnCam.goal.distance = THREE.MathUtils.clamp(spawnCam.goal.distance * (1 + zoom * 1.5), replay ? 8 : 40, 1100);
-        markSpawnView(null);
-        return;
-    }
-    if (chaseView) {
-        orbit.distance = THREE.MathUtils.clamp(orbit.distance * (1 + zoom), 7, 90);
-    } else {
-        camera.fov = THREE.MathUtils.clamp(camera.fov * (1 + zoom), 30, 85);
-        camera.updateProjectionMatrix();
-    }
-}
-
-// Après une réinitialisation (bouton ou touche R), la caméra se replace d'un coup
-controls.addEventListener('reset', () => {
-    // Retour au point de départ : même état qu'au départ choisi (prêt à voler, ou éteint au parking)
-    spawnUi.applySpawnState();
-    aircraft.updateMatrixWorld();
-    updateCamera(0, true);
-    crashEffect.stop();
-    aircraft.visible = true;
-    updateView();
-    crashBanner.classList.remove('actif');
-    clearTimeout(crashTimer);
-});
-
-const _lookAt = new THREE.Vector3();
-const _offset = new THREE.Vector3();
-const chaseForward = new THREE.Vector3(0, 0, -1);   // caméra extérieure : axe de l'avion lissé (repère monde)
-let chaseHeading = 0;                                 // … et son cap (rad)
-const _headQuaternion = new THREE.Quaternion();
-const _euler = new THREE.Euler(0, 0, 0, 'YXZ');
-const _xAxis = new THREE.Vector3(1, 0, 0);
-const _yAxis = new THREE.Vector3(0, 1, 0);
-let shake = 0;
-const BUFFET_SHAKE = 0.02;   // secousses au buffet maxi (voir drawFrame)
-
-const crashCamera = { position: new THREE.Vector3(), target: new THREE.Vector3() };
+// Vues et regard : vues de cabine préréglées, orbite, souris, doigts, leviers, zoom : ./js/sim/CameraControls.js
+const views = installCameraControls(S);
 
 // État du jeu (js/GameState.js) : game.inMenu (menu principal affiché, voir openMainMenu), game.inHangar (avion présenté
 // au hangar, voir openHangar), game.choosingSpawn (choix du départ en cours : pas encore d'avion dans le monde ; la caméra
@@ -1974,155 +1700,8 @@ const menuCoverScreen = document.getElementById('chargement');
 const menuCover = { active: !menuCoverScreen.hidden && menuCoverScreen.classList.contains('demarrage'), since: performance.now(),
     firstDraw: null, steadySince: null, frames: 0, last: null, resets: 0, end: null, reason: null };
 if (menuCover.active) setTimeout(() => warmup.endMenuCover('délai maximal'), MENU_COVER_MAX);
-// Caméra du choix du départ : point visé, cap (0 : caméra au sud, regard vers le nord), hauteur angulaire, distance.
-// goal : vers où elle glisse (vues préréglées, souris)
-const SPAWN_VIEWS = {
-    ensemble: { label: 'Vue d\'ensemble', target: [250, 0, 20], yaw: 0.35, pitch: 1.05, distance: 720 },
-    rwy36:    { label: 'Piste 36 (sud)', target: [220, 0, 300], yaw: 0.5, pitch: 0.42, distance: 170 },
-    rwy18:    { label: 'Piste 18 (nord)', target: [220, 0, -300], yaw: Math.PI - 0.5, pitch: 0.42, distance: 170 },
-    parking:  { label: 'Parking et hangars', target: [360, 0, 35], yaw: -Math.PI / 2 - 0.4, pitch: 0.55, distance: 190 },
-};
-// Vues données dans le repère de l'aérodrome (piste nord-sud) : placées et tournées comme l'aérodrome choisi
-const spawnViewState = (view, field = airport.current) => {
-    // (porte-avions : ses propres vues, sous les mêmes noms)
-    const key = Object.keys(SPAWN_VIEWS).find((name) => SPAWN_VIEWS[name] === view);
-    view = field.spawnViews?.[key] ?? view;
-    const p = field.toWorld(view.target[0], view.target[2]);
-    // (cible au niveau du terrain : altitude réelle de LFMA sur la carte « Provence »)
-    return { target: new THREE.Vector3(p.x, view.target[1] + (field.spawnViews ? 0 : field.elevation ?? 0), p.z), yaw: view.yaw + field.rotation, pitch: view.pitch, distance: view.distance };
-};
-const spawnCam = { ...spawnViewState(SPAWN_VIEWS.ensemble), goal: spawnViewState(SPAWN_VIEWS.ensemble) };
-// Vue préréglée choisie (null : caméra déplacée à la souris) ; snap : sans glissement
-function setSpawnView(name, snap = false) {
-    spawnCam.goal = spawnViewState(SPAWN_VIEWS[name]);
-    if (snap) Object.assign(spawnCam, spawnViewState(SPAWN_VIEWS[name]));
-    markSpawnView(name);
-}
-function markSpawnView(name) {
-    for (const button of document.querySelectorAll('#depart-vues button')) button.classList.toggle('actif', button.dataset.vue === name);
-}
-
-function updateCamera(delta, snap = false) {
-    if (replay?.camera === 'libre') {
-        // Rejeu, caméra libre : orbite autour de l'avion rejoué (souris : tourner, molette : distance, comme au choix du départ)
-        const k = snap ? 1 : 1 - Math.exp(-4 * delta);
-        const c = spawnCam, goal = spawnCam.goal;
-        goal.target.copy(aircraft.position);
-        c.target.lerp(goal.target, Math.max(k, 0.5));
-        c.yaw += (goal.yaw - c.yaw) * k;
-        c.pitch += (goal.pitch - c.pitch) * k;
-        c.distance += (goal.distance - c.distance) * k;
-        camera.position.set(Math.sin(c.yaw) * Math.cos(c.pitch), Math.sin(c.pitch), Math.cos(c.yaw) * Math.cos(c.pitch))
-            .multiplyScalar(c.distance).add(c.target);
-        camera.up.set(0, 1, 0);
-        camera.lookAt(c.target);
-        if (camera.fov !== CAM_FOV) {
-            camera.fov = CAM_FOV;
-            camera.updateProjectionMatrix();
-        }
-        return;
-    }
-    if (game.inHangar) {
-        // Hangar : la caméra tourne lentement autour de l'avion, à hauteur d'homme (cercle de 11 m, dans les murs)
-        // (F-15, 19,5 m de long : cercle de 13 m, plus haut, champ plus large)
-        const view = aircraftLoop().hangarView ?? {};   // (AIRCRAFT_LOOP : F-15)
-        const angle = 2.2 + clock.elapsedTime * 0.06, radius = view.radius ?? 11;
-        const p = aircraft.position;
-        camera.position.set(p.x + Math.cos(angle) * radius, p.y + (view.height ?? 3), p.z + Math.sin(angle) * radius);
-        camera.up.set(0, 1, 0);
-        camera.lookAt(p.x, p.y + (view.target ?? 1), p.z);
-        const fov = view.fov ?? CAM_FOV;
-        if (camera.fov !== fov) {
-            camera.fov = fov;
-            camera.updateProjectionMatrix();
-        }
-        return;
-    }
-    if (game.inMenu) {
-        // Menu principal : survol lent autour de l'aérodrome (un tour en ~4 min)
-        const a = clock.elapsedTime * 0.026;
-        // (porte-avions : autour du navire ; ville : au-dessus des tours)
-        const around = airport.main.menuView ?? (city && { radius: 950, height: 300, target: [0, 90, 0] });
-        if (around) {
-            const c = airport.main.menuView ? airport.main.center : city.center;
-            camera.position.set(c.x + Math.cos(a) * around.radius, around.height, c.z + Math.sin(a) * around.radius);
-            camera.lookAt(c.x, around.target[1], c.z);
-        } else {
-            camera.position.set(215 + Math.cos(a) * 520, 140, 20 + Math.sin(a) * 520);
-            camera.lookAt(260, 10, 20);
-        }
-        camera.up.set(0, 1, 0);
-        if (camera.fov !== CAM_FOV) {
-            camera.fov = CAM_FOV;
-            camera.updateProjectionMatrix();
-        }
-        return;
-    }
-    if (game.choosingSpawn && !game.inHangar) {
-        // Choix du départ : caméra libre autour d'un point de l'aérodrome (vues préréglées, souris), glisse vers sa cible
-        const k = snap ? 1 : 1 - Math.exp(-4 * delta);
-        const c = spawnCam, goal = spawnCam.goal;
-        c.target.lerp(goal.target, k);
-        c.yaw += (goal.yaw - c.yaw) * k;
-        c.pitch += (goal.pitch - c.pitch) * k;
-        c.distance += (goal.distance - c.distance) * k;
-        camera.position.set(Math.sin(c.yaw) * Math.cos(c.pitch), Math.sin(c.pitch), Math.cos(c.yaw) * Math.cos(c.pitch))
-            .multiplyScalar(c.distance).add(c.target);
-        camera.up.set(0, 1, 0);
-        camera.lookAt(c.target);
-        if (camera.fov !== CAM_FOV) {
-            camera.fov = CAM_FOV;
-            camera.updateProjectionMatrix();
-        }
-        return;
-    }
-    if (controls.isCrashed()) {
-        // Crash : vue extérieure en retrait sur l'épave, quelle que soit la vue choisie
-        camera.position.lerp(crashCamera.position, snap ? 1 : 1 - Math.exp(-2 * delta));
-        camera.up.set(0, 1, 0);
-        camera.lookAt(crashCamera.target);
-    } else if (!chaseView) {
-        // Œil du pilote dans la cabine, la tête peut tourner
-        camera.position.copy(cockpit.eye).multiplyScalar(CABIN_SCALE).add(COCKPIT_POSITION).applyMatrix4(aircraft.matrixWorld);
-        _headQuaternion.setFromEuler(_euler.set(head.pitch + COCKPIT_TILT, head.yaw, 0));
-        camera.quaternion.copy(aircraft.quaternion).multiply(_headQuaternion);
-    } else {
-        // Caméra de poursuite en orbite autour de l'avion, reste au-dessus du sol. Elle suit exactement la position
-        // de l'avion ; seule sa direction autour de lui suit avec un peu de retard (virages, tangage). Lisser la position
-        // elle-même la laissait traîner derrière l'avion d'autant plus qu'il allait vite (zoomée à 7 m : ~20 m en vol),
-        // puis revenir d'un coup quand il ralentissait ou tournait
-        // Stable : elle suit le cap de l'avion (et un peu sa montée), lissés, mais jamais son inclinaison : l'horizon
-        // reste droit, l'avion s'incline devant elle. Avant, l'écart caméra-avion tournait avec toute l'orientation de
-        // l'avion (roulis compris) : en virage serré ou en boucle, la caméra balançait et se retournait
-        _offset.set(0, 0, -1).applyQuaternion(aircraft.quaternion);
-        if (snap) chaseForward.copy(_offset);
-        else chaseForward.lerp(_offset, 1 - Math.exp(-CHASE_STIFFNESS * 0.6 * delta)).normalize();
-        const horizontal = Math.hypot(chaseForward.x, chaseForward.z);
-        if (horizontal > 0.2) chaseHeading = Math.atan2(-chaseForward.x, -chaseForward.z);   // (à la verticale : cap gardé)
-        const climb = THREE.MathUtils.clamp(Math.atan2(chaseForward.y, horizontal), -1.2, 1.2) * 0.5;
-        const pitch = THREE.MathUtils.clamp(orbit.pitch - climb, -0.6, 1.45);
-        _offset.set(0, 0, orbit.distance).applyAxisAngle(_xAxis, -pitch).applyAxisAngle(_yAxis, chaseHeading + orbit.yaw);
-        camera.position.copy(aircraft.position).add(_offset);
-        camera.position.y = Math.max(camera.position.y, terrain.heightAt(camera.position.x, camera.position.z) + 2);
-        camera.up.set(0, 1, 0);
-        // Point visé : un peu devant l'avion (dans l'axe lissé), l'avion lui-même quand on tourne autour
-        _lookAt.copy(chaseForward).multiplyScalar(-CHASE_TARGET.z * Math.max(0, Math.cos(orbit.yaw)) * 0.5)
-            .add(aircraft.position);
-        _lookAt.y += CHASE_TARGET.y;
-        camera.lookAt(_lookAt);
-    }
-    // Secousses (atterrissage, roulage, crash)
-    // Vibration continue (sinusoïdes de fréquences non multiples) plutôt qu'un tirage au hasard à chaque image,
-    // qui faisait sauter la caméra d'autant plus que les i/s étaient élevées
-    if (shake > 0.001) {
-        // En cabine, le tableau de bord est à 50 cm de l'œil : quelques millimètres le font vibrer nettement
-        const amount = chaseView ? shake : shake * 0.3;
-        const t = clock.elapsedTime;
-        camera.position.x += amount * 0.5 * (Math.sin(t * 31) + Math.sin(t * 17.3 + 1.1)) * 0.5;
-        camera.position.y += amount * 0.5 * (Math.sin(t * 37.7 + 2.3) + Math.sin(t * 13.1)) * 0.5;
-        camera.position.z += amount * 0.5 * (Math.sin(t * 23.9 + 4.2) + Math.sin(t * 19.7 + 0.7)) * 0.5;
-    }
-}
+// Caméra : choix du départ, poursuite, cabine, crash (updateCamera) : ./js/sim/Camera.js
+const cameraRig = installCamera(S);
 
 // Le canvas est dimensionné par la grille CSS : on adapte le rendu à sa taille réelle
 let resizeWaiting = false;
@@ -2333,17 +1912,17 @@ function sharedMetar(host) {
 let realWeatherLoading = false;
 async function loadRealWeather() {
     if (realWeatherLoading) return;
-    if (TEST_MODE) { showViewLabel('Météo réelle : pas de réseau en mode test'); return; }
+    if (TEST_MODE) { views.showViewLabel('Météo réelle : pas de réseau en mode test'); return; }
     realWeatherLoading = true;
-    showViewLabel('Météo réelle : lecture du METAR…');
+    views.showViewLabel('Météo réelle : lecture du METAR…');
     try {
         const response = await fetch(METAR_URL, { signal: AbortSignal.timeout(6000), cache: 'no-store' });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const text = pickMetar(await response.json());
         if (!text || !applyRealMetar(text)) throw new Error('aucun METAR lisible');
-        showViewLabel(`Météo réelle : ${text}`);
+        views.showViewLabel(`Météo réelle : ${text}`);
     } catch (error) {
-        showViewLabel(`Météo réelle indisponible (${error.message}) : météo inchangée`);
+        views.showViewLabel(`Météo réelle indisponible (${error.message}) : météo inchangée`);
     } finally {
         realWeatherLoading = false;
     }
@@ -2496,7 +2075,7 @@ setWeather('jour');
 
 // Caméra placée directement derrière l'avion au démarrage
 aircraft.updateMatrixWorld();
-updateCamera(0, true);
+cameraRig.updateCamera(0, true);
 
 // Plein écran : tout le cockpit (écran de vol + panneaux), bouton ou touche F
 const simulatorElement = document.getElementById('simulator');
@@ -2717,7 +2296,7 @@ let crashTimer = 0;
 controls.addEventListener('touchdown', ({ impact }) => {
     if (!replay) recorder.event(flightClock, 'touchdown', 'Toucher', { x: aircraft.position.x, z: aircraft.position.z, impact, throttle: controls.getThrottle() });
     carrier.carrierTouchdown();
-    shake = Math.max(shake, Math.min(0.5, impact * 0.08));
+    views.shake = Math.max(views.shake, Math.min(0.5, impact * 0.08));
     // Bref "couic" des roues qui se mettent à tourner : extrait court du son de dérapage (7 s en boucle à l'origine),
     // plus long et plus fort si le toucher est dur
     const hard = THREE.MathUtils.clamp(impact / 3, 0, 1);
@@ -2749,14 +2328,14 @@ controls.addEventListener('crash', ({ reason }) => {
     // Caméra de crash : en retrait derrière le point d'impact, au-dessus du sol
     const back = new THREE.Vector3(0, 0, 1).applyQuaternion(aircraft.quaternion).setY(0);
     if (back.lengthSq() < 0.01) back.set(0, 0, 1);
-    crashCamera.position.copy(wreck).addScaledVector(back.normalize(), 35);
-    crashCamera.position.y = Math.max(wreck.y, terrain.heightAt(crashCamera.position.x, crashCamera.position.z)) + 14;
-    crashCamera.target.copy(wreck).setY(wreck.y + 4);
+    views.crashCamera.position.copy(wreck).addScaledVector(back.normalize(), 35);
+    views.crashCamera.position.y = Math.max(wreck.y, terrain.heightAt(views.crashCamera.position.x, views.crashCamera.position.z)) + 14;
+    views.crashCamera.target.copy(wreck).setY(wreck.y + 4);
     camera.fov = CAM_FOV;
     camera.updateProjectionMatrix();
     if (!sinking) {
         sounds.play('crash');
-        shake = 1.2;
+        views.shake = 1.2;
     }
     clearTimeout(crashTimer);
     // (seulement si l'on est encore devant l'épave : parti au hangar, au menu ou au choix du départ entre-temps, l'avion
@@ -3460,7 +3039,7 @@ var initiation = new Initiation({
         spawnUi.leaveHangar();
         if (game.choosingSpawn) spawnUi.closeSpawnDialog();
         spawnUi.spawnAt(spawn);
-        setCabinViewPreset(1);
+        views.setCabinViewPreset(1);
         spawnUi.setMenuBar(true);
     },
     // Leçon pilote automatique : en vol à 3 000 ft au-dessus d'ESME, cap de la piste en service, croisière ~100 kt, moteur
@@ -3491,7 +3070,7 @@ var initiation = new Initiation({
         model.trim = THREE.MathUtils.degToRad(14);
         controls.saveState();
         avionics.baro = Math.round(wind.qnh);
-        setCabinViewPreset(1);
+        views.setCabinViewPreset(1);
         spawnUi.setMenuBar(true);
     },
     // Leçons du registre (lot 6, js/lessons/index.js) : départ, fin, panne moteur, radionavigation, écarts, élève aux commandes
@@ -3511,8 +3090,8 @@ var initiation = new Initiation({
     kapPress: (button) => kap.press(button, autopilotSensors()),
     altimeterFt: () => hudState.altimeterIndicated() / 0.3048,
     dgHeading: () => autopilotSensors().heading,
-    focusCabin,
-    pilotView: () => setCabinViewPreset(1),
+    focusCabin: views.focusCabin,
+    pilotView: () => views.setCabinViewPreset(1),
     openAtc: (open) => { if (atcWindow.atcPanel.hidden === open) atcWindow.toggleAtc(open); },
     // Pendant la leçon : vent sans dérive lente, la piste en service reste celle de l'ATIS (Tour, anneaux, moniteur)
     onChange: () => {
@@ -3908,8 +3487,8 @@ function terrainViewpoints() {
     for (const field of airport.list) {
         for (const spawn of field.spawns) points.push(new THREE.Vector3(spawn.x, 0, spawn.z));
         for (const hangar of field.hangars) points.push(new THREE.Vector3(hangar.spot.x, 0, hangar.spot.z));
-        for (const view of Object.values(SPAWN_VIEWS)) {
-            const s = spawnViewState(view, field);
+        for (const view of Object.values(cameraRig.SPAWN_VIEWS)) {
+            const s = cameraRig.spawnViewState(view, field);
             points.push(s.target.clone(), new THREE.Vector3(s.target.x + Math.sin(s.yaw) * Math.cos(s.pitch) * s.distance, 0,
                 s.target.z + Math.cos(s.yaw) * Math.cos(s.pitch) * s.distance));
         }
@@ -4092,8 +3671,8 @@ function placeWarmView(kind, field) {
     updateView();
     aircraft.visible = kind !== 'ensemble';
     if (kind === 'ensemble') {
-        Object.assign(spawnCam, spawnViewState(SPAWN_VIEWS.ensemble, field));
-        spawnCam.goal = spawnViewState(SPAWN_VIEWS.ensemble, field);
+        Object.assign(cameraRig.spawnCam, cameraRig.spawnViewState(cameraRig.SPAWN_VIEWS.ensemble, field));
+        cameraRig.spawnCam.goal = cameraRig.spawnViewState(cameraRig.SPAWN_VIEWS.ensemble, field);
     } else if (kind === 'hangar') {
         const spot = field.hangars[0].spot;
         aircraft.position.set(spot.x, 0, spot.z);
@@ -4111,7 +3690,7 @@ function placeWarmView(kind, field) {
         landingLight.visible = taxiLight.visible = dark;
     }
     aircraft.updateMatrixWorld();
-    updateCamera(0, true);
+    cameraRig.updateCamera(0, true);
 }
 
 // Pièces de l'avion cachées au départ (flammes de postcombustion du F-15...) compilées elles aussi : three.js ne compile
@@ -4136,7 +3715,7 @@ async function warmUpWorld() {
     const warming = task('prechauffage', 'Images de préchauffage', { weight: views.length });
     const saved = { position: aircraft.position.clone(), quaternion: aircraft.quaternion.clone(), visible: aircraft.visible,
         chaseView, game: game.save(), markers: spawnUi.spawnMarkers.visible,
-        spawnCam: { ...spawnCam, target: spawnCam.target.clone() } };
+        spawnCam: { ...cameraRig.spawnCam, target: cameraRig.spawnCam.target.clone() } };
     spawnUi.spawnMarkers.visible = false;
     try {
         uploadTextures();
@@ -4169,7 +3748,7 @@ async function warmUpWorld() {
         chaseView = saved.chaseView;
         game.restore(saved.game);
         spawnUi.spawnMarkers.visible = saved.markers;
-        Object.assign(spawnCam, saved.spawnCam);
+        Object.assign(cameraRig.spawnCam, saved.spawnCam);
         updateView();
         applyLights();
         aircraft.updateMatrixWorld();
@@ -4185,7 +3764,7 @@ async function warmUpWorld() {
 async function drawStartFrames() {
     try {
         aircraft.updateMatrixWorld();
-        updateCamera(0, true);
+        cameraRig.updateCamera(0, true);
         updateWarmView();
         await compileScene();
         for (let frame = 0; frame < 2; frame++) {
@@ -4465,18 +4044,18 @@ function drawFrame(time) {
 
     // Secousses : s'amortissent, entretenues au roulage (plus fort dans l'herbe). Elles croissent avec la vitesse
     // jusqu'à ~40 km/h, puis diminuent : à l'approche du décollage, l'aile porte l'avion et déleste les roues
-    shake *= Math.exp(-4 * delta);
+    views.shake *= Math.exp(-4 * delta);
     // Buffet avant le décrochage (modèle réaliste du 172, RigidBodyModel : model.buffet de 0 à 1) : la cabine tremble, au
     // plus ~3 mm à l'œil (BUFFET_SHAKE × 0,3 × 0,5), rien en vol normal
     const buffet = aircraftLoop().buffet?.() ?? 0;
-    if (buffet && !controls.isCrashed()) shake = Math.max(shake, BUFFET_SHAKE * buffet);
+    if (buffet && !controls.isCrashed()) views.shake = Math.max(views.shake, views.BUFFET_SHAKE * buffet);
     if (controls.isOnGround() && !controls.isCrashed()) {
         const speed = controls.getSpeed();
         const wheelLoad = Math.max(0.15, 1 - (speed / (controls.rotateSpeed * 1.5)) ** 2);
         const roughness = { grass: 0.0015, water: 0.0022 }[controls.getSurface()] ?? 0.0003;
-        shake = Math.max(shake, Math.min(speed, 12) * wheelLoad * roughness);
+        views.shake = Math.max(views.shake, Math.min(speed, 12) * wheelLoad * roughness);
     }
-    updateHeadTarget( delta );
+    views.updateHeadTarget( delta );
     // (mode test : la radio avance au même pas que la physique, 0,1 s au plus, même sous forte charge)
     // (0,1 s au plus, comme la physique, dans tous les modes : avant le 01/12/2026, hors mode test, téléphone verrouillé
     // 30 s pendant une leçon, l'étape « stable 5 s » passait sans voler et la note était faussée)
@@ -4487,7 +4066,7 @@ function drawFrame(time) {
     catch (error) { if (!initiationErrorShown) { initiationErrorShown = true; console.error('Initiation :', error); } }
     spawnUi.updateSpawnMarkers();
     if (!replay) atcWindow.updateAtc( lessonDelta );
-    updateCamera( delta );
+    cameraRig.updateCamera( delta );
     freezes.lap('caméra, ATC, initiation');
     // Molette de trim (touches W / X, ou à la souris) : un cran entendu tous les 0,6°
     pilotKeys.trimTravel += Math.abs(controls.getTrim() - pilotKeys.lastTrim);
