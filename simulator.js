@@ -6112,6 +6112,7 @@ function updateGamepads(delta) {
     };
     lever(aircraftType, axes[PAD_THROTTLE[aircraftType]], (v) => { controls.throttle = v; });
     if (aircraftType === 'c172') lever('mixture', axes.mixture, (v) => systems.setMixture(v));
+    if (aircraftType === 'r44' && !choosingSpawn) lever('grip', axes.grip, (v) => heliSystems.setGrip(v));
     const crashed = controls.isCrashed();
     if (!crashed && aircraftType !== 'r44') {
         if (edges.pressed.has('flapsDown')) controls.setFlapLevel(controls.getFlapLevel() + 1);
@@ -6121,6 +6122,12 @@ function updateGamepads(delta) {
     if (edges.pressed.has('apDisc')) kap.press('disc', autopilotSensors());
     if (edges.pressed.has('view')) toggleView();
     if (aircraftType === 'f15' && edges.pressed.has('fire')) { padFiring = true; pullTrigger(true); }
+    if (aircraftType === 'f15' && !crashed) {
+        if (edges.pressed.has('weapon')) switchWeapon();
+        if (edges.pressed.has('flares')) dropFlares();
+        if (edges.pressed.has('gear')) jetCommand('gear');
+        if (edges.pressed.has('speedbrake')) jetCommand('speedbrake');
+    }
     if (padFiring && edges.released.has('fire')) { padFiring = false; pullTrigger(false); }
     // Regard libre : comme la souris (la tête en cabine, l'orbite en vue extérieure)
     const { x, y } = state.look;

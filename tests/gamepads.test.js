@@ -257,3 +257,24 @@ test('freins des pédales : roue par roue sur le modèle réaliste ; gaz et trim
     assert.ok(model.trim > trim);
     assert.equal(controls.getInputs().toeBrake, 0.8);
 });
+
+test('poignée des gaz du R44 et commandes du F-15 assignables (train, aérofrein, arme, leurres)', () => {
+    const ids = (a) => functionsFor(a).map((f) => f.id);
+    assert.ok(ids('r44').includes('grip') && !ids('c172').includes('grip') && !ids('f15').includes('grip'));
+    for (const id of ['gear', 'speedbrake', 'weapon', 'flares']) {
+        assert.ok(ids('f15').includes(id) && !ids('c172').includes(id) && !ids('r44').includes(id), id);
+    }
+    const profiles = new GamepadProfiles(storage());
+    // Yoke Saitek : levier bleu (axe 3) = poignée du R44, poussé (brut -1) = ouverte
+    const yoke = pad(YOKE);
+    yoke.axes[3] = -1;
+    near(readControls([yoke], (p) => profiles.bindingsFor(p), 'r44').axes.grip, 1);
+    assert.equal(readControls([yoke], (p) => profiles.bindingsFor(p), 'c172').axes.grip, undefined);
+    // Manette Xbox : clics des sticks = leurres et changement d'arme (F-15)
+    const x = pad('Xbox 360 Controller (XInput STANDARD GAMEPAD)', { axes: 4, buttons: 17, mapping: 'standard' });
+    x.buttons[10] = button(1);
+    x.buttons[11] = button(1);
+    const s = readControls([x], (p) => profiles.bindingsFor(p), 'f15');
+    assert.equal(s.buttons.flares, 1);
+    assert.equal(s.buttons.weapon, 1);
+});

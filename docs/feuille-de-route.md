@@ -227,8 +227,9 @@ main) ; freins roue par roue sur le modèle réaliste. Tests : `tests/gamepads.t
 (yoke et palonnier Saitek simulés : fenêtre, « Assigner », décollage et montée du C172 au yoke seul).
 **Reste à faire** : la disposition des préréglages (sens des leviers, numéros des boutons, axes du TFRP, chapeau chinois
 vu comme un axe hors plage au centre) vient des noms d'axes DirectInput et de l'usage courant, pas d'un essai sur le
-matériel : à relever sur de vrais périphériques (Chrome et Firefox). Poignée des gaz du R44 et commandes du F-15 (train,
-aérofrein, changement d'arme) non assignables.
+matériel : à relever sur de vrais périphériques (Chrome et Firefox), comme le levier bleu du yoke Saitek pris pour la
+poignée des gaz du R44. Fait le 03/12/2026 : poignée du R44 et commandes du F-15 (train, aérofrein, arme, leurres)
+assignables (`tests/gamepads.test.js`).
 
 ---
 

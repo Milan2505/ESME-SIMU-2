@@ -21,6 +21,8 @@ export const FUNCTIONS = [
 	{ id: 'throttleUp', label: 'Gaz : plus', hint: 'tenu (gâchette : selon la pression)', kind: 'button', aircraft: ALL },
 	{ id: 'throttleDown', label: 'Gaz : moins', hint: 'tenu', kind: 'button', aircraft: ALL },
 	{ id: 'mixture', label: 'Mixture', kind: 'axis', range: 'unit', aircraft: [ 'c172' ] },
+	// (03/12/2026 : poignée du R44 et commandes du F-15 assignables, lot 2)
+	{ id: 'grip', label: 'Poignée des gaz', hint: 'tournante, au bout du collectif', kind: 'axis', range: 'unit', aircraft: [ 'r44' ] },
 	{ id: 'brakeLeft', label: 'Frein gauche', hint: 'avec le frein droit : freinage différentiel', kind: 'axis', range: 'unit', aircraft: PLANES },
 	{ id: 'brakeRight', label: 'Frein droit', hint: 'seul : freine les deux roues', kind: 'axis', range: 'unit', aircraft: PLANES },
 	{ id: 'brake', label: 'Freins (bouton)', hint: 'R44 : frein rotor', kind: 'button', aircraft: ALL },
@@ -31,6 +33,10 @@ export const FUNCTIONS = [
 	{ id: 'carbHeat', label: 'Réchauffe carburateur', hint: 'tirer / repousser', kind: 'button', aircraft: [ 'c172' ] },
 	{ id: 'apDisc', label: 'Pilote automatique : A/P DISC', hint: 'bouton rouge du manche', kind: 'button', aircraft: [ 'c172' ] },
 	{ id: 'fire', label: 'Tir (arme choisie)', kind: 'button', aircraft: [ 'f15' ] },
+	{ id: 'weapon', label: 'Changer d’arme', hint: 'canon, AIM-9, AGM-65', kind: 'button', aircraft: [ 'f15' ] },
+	{ id: 'flares', label: 'Leurres', kind: 'button', aircraft: [ 'f15' ] },
+	{ id: 'gear', label: 'Train : sortir / rentrer', kind: 'button', aircraft: [ 'f15' ] },
+	{ id: 'speedbrake', label: 'Aérofrein : sortir / rentrer', kind: 'button', aircraft: [ 'f15' ] },
 	{ id: 'view', label: 'Vue cabine / extérieure', kind: 'button', aircraft: ALL },
 	{ id: 'look', label: 'Regard libre', hint: 'chapeau chinois', kind: 'hat', aircraft: ALL },
 ];
@@ -159,6 +165,7 @@ export const PRESETS = [
 			roll: { axis: 0 }, pitch: { axis: 1 },
 			...throttleAxis( { axis: 2, invert: true } ),   // levier noir (gaz) ; levier poussé = brut -1 (non relu)
 			mixture: { axis: 4, invert: true },              // 3e levier (rouge)
+			grip: { axis: 3, invert: true },                 // 2e levier (bleu) : poignée des gaz du R44 (non relu)
 			look: { hat: 9 },
 		},
 	},
@@ -188,6 +195,7 @@ export const PRESETS = [
 			throttleUp: { button: 7 }, throttleDown: { button: 6 },
 			fire: { button: 0 }, brake: { button: 1 }, flapsDown: { button: 2 }, flapsUp: { button: 3 },
 			trimDown: { button: 4 }, trimUp: { button: 5 }, view: { button: 8 }, look: { dpad: 12 },
+			flares: { button: 10 }, weapon: { button: 11 },   // clics des sticks gauche et droit (F-15)
 		},
 	},
 ];
