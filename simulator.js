@@ -7352,10 +7352,12 @@ graphics.probe.onFrame = (frame) => {
     anomalyCost.ms += performance.now() - start;
 };
 // Historique des nuages remis à zéro en vol : attendu après un saut de caméra, un changement de météo, de résolution ou de
-// taille de la fenêtre (settle), pas autrement
+// taille de l'image (rendu redimensionné dans les 3 s : Graphics.resizedAt ; au début du vol, la mise en page change la
+// taille du canvas sans événement de la fenêtre), pas autrement : nuages redimensionnés sans que le rendu le soit
 graphics.clouds3d.onHistoryReset = (reason) => {
     if (gamePhase() !== 'vol' || replay) return;
-    anomalies.cloudReset(reason !== 'taille' || anomalies._seconds() < anomalies._settleUntil, reason);
+    const resized = performance.now() - (graphics.resizedAt ?? -1e9) < 3000;
+    anomalies.cloudReset(reason !== 'taille' || resized || anomalies._seconds() < anomalies._settleUntil, reason);
 };
 // Changements de résolution et de préréglage en rafale
 graphics.onPixelRatio = () => {

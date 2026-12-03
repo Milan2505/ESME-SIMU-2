@@ -807,7 +807,10 @@ class Graphics {
     }
 
     setPixelRatio(ratio) {
-        if (ratio !== this.renderer.getPixelRatio()) this.onPixelRatio?.(ratio);   // (diagnostic : changements en rafale)
+        if (ratio !== this.renderer.getPixelRatio()) {
+            this.onPixelRatio?.(ratio);   // (diagnostic : changements en rafale)
+            this.resizedAt = performance.now();
+        }
         // (part des nuages d'abord : le composeur leur redonne ensuite la taille une seule fois)
         this._updateCloudResolution(ratio, false);
         this.renderer.setPixelRatio(ratio);
@@ -918,6 +921,8 @@ class Graphics {
     }
 
     setSize(width, height) {
+        // (diagnostic : une remise à zéro de l'historique des nuages pour cause de taille est attendue juste après)
+        this.resizedAt = performance.now();
         const grew = width * height > this._cssSize.width * this._cssSize.height * 1.2;
         this._cssSize = { width, height };
         if (this.autoResolution) {
