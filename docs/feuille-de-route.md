@@ -546,6 +546,13 @@ Avant de commencer : écris les tests e2e manquants qui couvrent ce que tu vas d
 lignes par fichier, et liste de ce que tu n'as pas déplacé et pourquoi.
 ```
 
+**Fait** (03/12/2026, point 1, sous forme d'une table plutôt que de classes) : `AIRCRAFT_LOOP` dans simulator.js, une
+entrée par appareil (fonctions et drapeaux : pas de physique, image, HUD, cabine, combat, touches, manette, porte-avions,
+départ, hangar, livrées, réseau), lue par `aircraftLoop()`. Tests `aircraftType === / !==` : 64 -> 3, en 9 étapes
+commitées une par une, `npm run check` vert à chacune, `check:full` en fin. Restent : les trois moteurs de son mis à
+jour à chaque image (chacun se tait quand il n'est pas l'appareil piloté : le test est ce silence) et l'interface
+tablette (`tabletApi.jet()` / `heli()` : contrat de TabletRegistry.js). Points 2 à 5 à faire.
+
 ---
 
 ### Lot 10. Multijoueur et combat : fiabilité

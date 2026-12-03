@@ -212,10 +212,13 @@ let aircraftType = 'c172';
 // avant, éteints train rentré ; airStartFloor : départ en vol jamais sous airStartSpeed ; skids : patins (ni frein de parc
 // ni phare de roulage) ; reset() : après chaque remise au départ ; canopy : verrière (fermée sous les yeux au hangar) ;
 // registrationTitle : bulle de l'immatriculation ; hangarView : caméra du hangar (rayon, hauteur, visée, champ) ;
-// liveries : livrées (liste, validité, livrée par défaut, clé localStorage, peinture du modèle)
+// liveries : livrées (liste, validité, livrée par défaut, clé localStorage, peinture du modèle) ; body() : carrosserie
+// compilée au préchauffage ; warnings : voyants et alarmes du F-15 (F15Warnings.js) ; sentThrottle() : gaz envoyés aux
+// autres joueurs (sinon gaz × puissance) ; network() : état propre à l'appareil envoyé aux autres (champ jet)
 const AIRCRAFT_LOOP = {
     c172: { engineRpm: () => controls.model.rpm, buffet: () => controls.model.buffet ?? 0, stallWarning: true, mixtureLever: true, carbHeat: true,
         bankAlarm: true, navRadios: true, weightBalance: true, pistonEngine: true, planeAircraft: () => CESSNA_172,
+        body: () => airframe,
         liveries: { list: LIVERIES, valid: isLivery, fallback: DEFAULT_LIVERY, key: 'livree',
             paint: (id) => { if (aircraftModel) paintAircraft(aircraftModel, id); } },
         // Porte-avions (Cessna, sans postcombustion) : gaz à 80 % (95 % en réaliste)
@@ -228,7 +231,10 @@ const AIRCRAFT_LOOP = {
         gearLights: true, airStartFloor: true, canopy: true,
         registrationTitle: 'Indicatif radio (le numéro peint est celui de la livrée)',
         // (hangar : 19,5 m de long, cercle de 13 m, plus haut, champ plus large)
-        hangarView: { radius: 13, height: 4.5, target: 0.5, fov: 72 },
+        hangarView: { radius: 13, height: 4.5, target: 0.5, fov: 72 }, body: () => jetFrame, warnings: true,
+        // (gaz envoyés aux autres : la manette, réacteurs en marche ; état du train, de l'aérofrein, de la verrière)
+        sentThrottle: () => (systems.running ? controls.getThrottle() : 0),
+        network: () => ({ gear: controls.model.gearPosition, speedbrake: controls.model.speedbrake, flaps: controls.getFlaps(), ab: jetSystems.afterburner, canopy: jetCanopy }),
         liveries: { list: F15_LIVERIES, valid: isF15Livery, fallback: F15_DEFAULT_LIVERY, key: 'livree-f15',
             paint: (id) => { if (jetModel) paintF15(jetModel, id); } },
         // Porte-avions : postcombustion allumée (manette au-delà du plein gaz sec, flammes visibles)
@@ -248,7 +254,7 @@ const AIRCRAFT_LOOP = {
         recordedRpm: () => jetSystems.engines.reduce((a, e) => a + (e.n2 ?? 0), 0) / Math.max(1, jetSystems.engines.length),
         hud: () => ({ n2: jetSystems.engines.map((e) => e.n2), ab: jetSystems.afterburner }),
         cockpit: () => ({ jet: jetCockpitState() }) },
-    r44: { beforeTick: (dt) => heliTick(dt), frame: () => updateHeli(), flaps: false, key: heliKey, skids: true, reset: () => heliReset(),
+    r44: { beforeTick: (dt) => heliTick(dt), frame: () => updateHeli(), flaps: false, key: heliKey, skids: true, reset: () => heliReset(), body: () => heliFrame,
         liveries: { list: R44_LIVERIES, valid: isR44Livery, fallback: R44_DEFAULT_LIVERY, key: 'livree-r44',
             paint: (id) => { if (heliCockpit.ready) paintR44(heliCockpit.model, id); } },
         pad: ({ axes, lever }) => { if (!choosingSpawn) lever('grip', axes.grip, (v) => heliSystems.setGrip(v)); },
@@ -8201,7 +8207,7 @@ const f15AlarmPanel = document.getElementById('alarmes-f15');
 let f15AlarmText = '';
 function updateF15Warnings(frameDelta) {
     const delta = Math.min(frameDelta, 0.1);
-    const active = aircraftType === 'f15' && !choosingSpawn && !inMenu && !inHangar;
+    const active = Boolean(aircraftLoop().warnings) && !choosingSpawn && !inMenu && !inHangar;
     f15Warnings.volume = chaseView ? 0.8 : 1;
     f15Warnings.update(delta, active ? {
         powered: jetSystems.busPowered, airborne: !controls.isOnGround(), crashed: controls.isCrashed(),
@@ -8544,7 +8550,7 @@ async function warmUpWorld() {
         for (const [i, [kind, field]] of views.entries()) {
             placeWarmView(kind, field);
             updateWarmView();
-            const body = aircraftType === 'f15' ? jetFrame : aircraftType === 'r44' ? heliFrame : airframe;
+            const body = aircraftLoop().body();
             await (kind === 'piste' && i < 4 ? compileWithHiddenParts(body) : compileScene());   // (une fois : premier terrain)
             compiling.progress((i + 1) / views.length);
             // Quelques images dessinées derrière l'écran de chargement : ombres, post-traitement, variantes de shaders
@@ -8797,11 +8803,11 @@ function sendNetworkState() {
     controls.physicsScope(sendNetworkStateNow);
 }
 function sendNetworkStateNow() {
-    const jet = aircraftType === 'f15';
-    guard('réseau', () => multiplayer.update( aircraft, jet ? (systems.running ? controls.getThrottle() : 0) : controls.getThrottle() * systems.power, {
+    const own = aircraftLoop();
+    guard('réseau', () => multiplayer.update( aircraft, own.sentThrottle?.() ?? controls.getThrottle() * systems.power, {
         crashed: controls.isCrashed() || choosingSpawn || Boolean(replay), crashes: crashCount, spawns: spawnCount, lights: systems.lights, rpm: systems.rpm, weather: weatherName,
         metar: weatherName === 'reel' ? realMetar?.raw ?? null : null,
-        jet: jet ? { gear: controls.model.gearPosition, speedbrake: controls.model.speedbrake, flaps: controls.getFlaps(), ab: jetSystems.afterburner, canopy: jetCanopy } : null,
+        jet: own.network?.() ?? null,   // (F-15 : train, aérofrein, volets, postcombustion, verrière)
         // (dégâts envoyés comme épaisseur de fumée × 70 : voir RemotePlayers)
         combat: { firing: weapons.firing, damage: controls.isCrashed() ? 0 : damage.smoke * 70, burning: damage.onFire && !controls.isCrashed(),
             lock: weapons.lockId, locked: weapons.locked, shield: shieldLeft() },

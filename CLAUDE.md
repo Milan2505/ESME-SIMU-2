@@ -137,7 +137,10 @@ mesures de l'arrivée au menu principal sur la vraie carte graphique : `mesure-*
 
 `simulator.js` tient la scène three.js, la boucle d'images (`drawFrame`), les menus (principal, carte, aérodrome, hangar,
 départ), les caméras, les fenêtres (paramètres, météo, carte, tour, en ligne, profil, masse et centrage), le mode test
-(`TEST_MODE`, `window.__sim`), le branchement de tout ce qui suit, et les branches par appareil (`aircraftType`).
+(`TEST_MODE`, `window.__sim`), le branchement de tout ce qui suit, et ce qui est propre à chaque appareil : table `AIRCRAFT_LOOP` (juste après la
+déclaration de `aircraftType`, lot 9 étape 1 : boucle de simulation, HUD et cabine, combat, touches et manette, porte-avions,
+départ, hangar, livrées, réseau ; drapeaux et fonctions décrits en tête), lue par `aircraftLoop()` ; plus que 3 tests
+`aircraftType ===` (sons, interface tablette).
 Travail par image évité sans changer l'image : au choix de la carte, sous la vidéo, seul le réseau tourne (physique,
 sons, décor reprennent quand elle s'efface) ; avion caché sans feu allumé, seule sa propre matrice est recalculée ; DOM
 écrit seulement quand la valeur change (`setHidden`, `setText`). Plafonniers des hangars rangés hors du groupe de leur
