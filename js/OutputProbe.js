@@ -122,7 +122,13 @@ class OutputProbePass extends Pass {
         this._row = 0;
         this._pending = true;
         const meta = this._meta.slice();
-        renderer.readRenderTargetPixelsAsync(this.target, 0, 0, COLS, ROWS * GROUP, this._buffer).then(() => {
+        const read = renderer.readRenderTargetPixelsAsync(this.target, 0, 0, COLS, ROWS * GROUP, this._buffer);
+        // (three.js laisse son tampon de lecture lié jusqu'à la fin de l'attente : toute lecture synchrone faite entretemps,
+        // readRenderTargetPixels du jeu ou des tests, échouait sans bruit et rendait des zéros. Délié ici ; three.js le relie
+        // lui-même avant d'en lire le contenu)
+        const gl = renderer.getContext();
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+        read.then(() => {
             this._pending = false;
             this.reads++;
             for (let r = 0; r < GROUP; r++) {

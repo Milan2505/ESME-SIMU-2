@@ -8982,7 +8982,9 @@ function drawFrame(time) {
     if (drawing && !holdUncompiled()) {
         graphics.render();
         if (menuCover.active && inMenu) menuCover.firstDraw ??= performance.now();
-        if (pendingSnapshot) takeAnomalySnapshot();
+        // (contexte perdu, ou rendu mais pas encore restauré : image vide, et la capture gênerait les textures à redessiner ;
+        // instantané une fois la restauration vérifiée)
+        if (pendingSnapshot && !renderer.getContext().isContextLost() && !/^(perdu|rendu)$/.test(contextEvents.at(-1)?.type)) takeAnomalySnapshot();
     }
     lap('rendu');
     anomalyFrame(delta);

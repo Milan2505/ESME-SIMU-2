@@ -19,7 +19,10 @@ const lose = (page) => page.evaluate(() => {
 });
 // (échec de la restauration : sa raison avec, pour le message d'échec du test)
 const contextTypes = (page) => page.evaluate(() => window.__sim.contextEvents.map((e) => (e.type === 'echec' && !/simulé/.test(e.raison) ? `echec : ${e.raison}` : e.type)));
-const journalTypes = (page) => page.evaluate(() => window.__sim.journal.current.evenements.map((e) => e.type));
+// (événements du contexte et du rechargement ; l'instantané de l'anomalie grave « contexte-perdu » (diagnostic en temps réel)
+// est vérifié à part)
+const journalTypes = (page) => page.evaluate(() => window.__sim.journal.current.evenements.map((e) => e.type).filter((t) => t !== 'instantane'));
+const snapshots = (page) => page.evaluate(() => window.__sim.journal.current.evenements.filter((e) => e.type === 'instantane').length);
 const spreads = (page) => page.evaluate((names) => names.map((n) => window.__sim.textureSpread(n)[0] ?? -1), PANEL);
 
 // Perte à l'instant : bandeau, journal, événement ; mémoire de l'instant lisible sans carte graphique
@@ -63,6 +66,9 @@ test('ordinateur : contexte WebGL perdu en vol puis rendu, vol gardé, tableau d
     await expect(page.locator('#contexte-perdu')).toBeHidden();
     await expect.poll(() => contextTypes(page)).toEqual(['perdu', 'rendu', 'restaure']);
     expect(await journalTypes(page)).toEqual(['contexte-perdu', 'contexte-rendu', 'contexte-restaure']);
+    // Instantané de l'anomalie pris une fois le contexte revenu (pas d'image vide)
+    await expect.poll(() => snapshots(page)).toBe(1);
+    expect(await page.evaluate(() => window.__sim.anomalies.snapshots()[0].image)).toBeGreaterThan(10_000);
     expect(await page.evaluate(() => window.__sim.contextEvents.at(-1).textures)).toBeGreaterThan(0);
 
     // Après : tableau de bord non uni, même contenu ; aucun rechargement demandé, toujours en vol
