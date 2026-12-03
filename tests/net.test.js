@@ -162,3 +162,101 @@ test('lot : relancé seul jusqu\'à LOT_ATTEMPTS essais avant d\'être en échec
     assert.equal(m, Loading.LOT_ATTEMPTS);
     assert.equal(Loading.describeError(failing.item.error), 'asset/h.glb (HTTP 404, 3 essais)');
 });
+
+// Corps encodé (rapport iPhone v587, 03/12/2026) : GitHub Pages sert batiments.bin (déjà en zlib, incompressible) en
+// gzip ; le navigateur rend le corps décodé (1 815 969 octets) mais Content-Length est la taille compressée (plus grande)
+const BATIMENTS = 'data/provence/sol/batiments.bin';
+async function realFile(path) {
+    const { readFileSync } = await import('node:fs');
+    return new Uint8Array(readFileSync(new URL(`../${path}`, import.meta.url)));
+}
+async function gzipped(content) {
+    const { gzipSync } = await import('node:zlib');
+    return gzipSync(content).length;
+}
+// Réponse telle que le navigateur la rend : corps décodé, en-têtes du serveur (taille compressée)
+function decodedResponse(content, encodedLength, extra = {}) {
+    const parts = [];
+    for (let i = 0; i < content.length; i += 65536) parts.push(content.slice(i, i + 65536));
+    return new Response(body(parts), { status: 200, headers: { 'content-length': String(encodedLength), 'content-encoding': 'gzip', etag: '"g1"', ...extra } });
+}
+
+test('corps gzip d\'un fichier incompressible : accepté (empreinte juste), pas de « réponse incomplète »', async () => {
+    const content = await realFile(BATIMENTS);
+    const encodedLength = await gzipped(content);
+    assert.ok(encodedLength > content.length, 'fichier incompressible : gzip le grossit');
+    let calls = 0;
+    const original = async () => { calls++; return decodedResponse(content, encodedLength); };
+    const before = Net.summary().hashed;
+    const response = await Net._fetchManaged(original, BASE + BATIMENTS, BATIMENTS);
+    const out = new Uint8Array(await response.arrayBuffer());
+    assert.equal(calls, 1);
+    assert.equal(out.length, content.length);
+    assert.deepEqual(out, content);
+    assert.equal(response.headers.get('content-length'), String(content.length));
+    assert.equal(response.headers.get('content-encoding'), null);
+    assert.equal(Net.summary().hashed, before + 1);
+    // Même chose quand l'en-tête Content-Encoding est invisible (service worker, cache) : l'empreinte tranche
+    const hidden = async () => new Response(body([content.slice()]), { status: 200, headers: { 'content-length': String(encodedLength) } });
+    assert.equal((await (await Net._fetchManaged(hidden, BASE + BATIMENTS, BATIMENTS)).arrayBuffer()).byteLength, content.length);
+});
+
+test('corps non encodé coupé avant la fin : toujours « réponse incomplète », puis réessayé', async () => {
+    let n = 0;
+    const original = async () => (++n === 1
+        ? new Response(body([bytes('ABC')]), { status: 200, headers: { 'content-length': '10' } })
+        : ok('ABCDEFGHIJ'));
+    const response = await Net._fetchManaged(original, `${BASE}asset/coupe.glb`, 'asset/coupe.glb');
+    assert.equal(await response.text(), 'ABCDEFGHIJ');
+    assert.equal(n, 2);
+    assert.match(Net.summary().attemptsFailed.at(-1).message, /réponse incomplète \(3 \/ 10 octets\)/);
+});
+
+test('corps encodé à l\'empreinte fausse : rejeté, redemandé en entier sans Range, puis accepté', async () => {
+    const content = await realFile(BATIMENTS);
+    const encodedLength = await gzipped(content);
+    const damaged = content.slice();
+    damaged[1000] ^= 0xff;
+    const seen = [];
+    const original = async (url, init) => {
+        seen.push(init.headers.get('range'));
+        return decodedResponse(seen.length === 1 ? damaged : content, encodedLength);
+    };
+    const response = await Net._fetchManaged(original, BASE + BATIMENTS, BATIMENTS);
+    assert.deepEqual(new Uint8Array(await response.arrayBuffer()), content);
+    assert.deepEqual(seen, [null, null]);
+    const failed = Net.summary().attemptsFailed.at(-1);
+    assert.equal(failed.status, -2);
+    assert.match(failed.message, /empreinte .* au lieu de 34f27d56a0/);
+});
+
+test('corps encodé coupé en cours de transfert : jamais de Range (décalages des octets décodés), fichier entier', async () => {
+    const content = await realFile(BATIMENTS);
+    const encodedLength = await gzipped(content);
+    const seen = [];
+    const original = async (url, init) => {
+        seen.push(init.headers.get('range'));
+        if (seen.length === 1) {
+            return new Response(body([content.slice(0, 500000)], { cut: true }), { status: 200, headers: { 'content-length': String(encodedLength), 'content-encoding': 'gzip', etag: '"g1"' } });
+        }
+        return decodedResponse(content, encodedLength);
+    };
+    const response = await Net._fetchManaged(original, BASE + BATIMENTS, BATIMENTS);
+    assert.equal((await response.arrayBuffer()).byteLength, content.length);
+    assert.deepEqual(seen, [null, null]);
+});
+
+test('mise en ligne pendant la partie : même empreinte différente deux fois, fichier plus récent accepté et noté', async () => {
+    const newer = bytes('contenu publié après le chargement de la page');
+    const events = [];
+    const saved = Net._state.onEvent;
+    Net._state.onEvent = (type, detail) => events.push({ type, detail });
+    let n = 0;
+    const original = async () => { n++; return decodedResponse(newer, newer.length + 20); };
+    const response = await Net._fetchManaged(original, BASE + BATIMENTS, BATIMENTS);
+    assert.equal(await response.text(), 'contenu publié après le chargement de la page');
+    assert.equal(n, 2);
+    assert.ok(Net.summary().newer >= 1);
+    assert.ok(events.some((e) => e.type === 'reseau-version' && e.detail.url === BATIMENTS && e.detail.attendue === '34f27d56a0'));
+    Net._state.onEvent = saved;
+});

@@ -13,7 +13,7 @@ const KT = 0.514444, FT = 0.3048;
 // revient au choix de l'aérodrome). Rend les erreurs de la console et le relevé des téléchargements de data/provence/
 async function openProvence(page) {
     const errors = [];
-    const provence = { campagne: 0, requests: 0, bytes: 0 };
+    const provence = { campagne: 0, requests: 0, bytes: 0, gzip: 0 };
     let choosing = false;
     page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
     page.on('pageerror', (error) => errors.push(`pageerror : ${error.message}`));
@@ -22,6 +22,7 @@ async function openProvence(page) {
         if (!choosing) provence.campagne++;
         provence.requests++;
         provence.bytes += Number(response.headers()['content-length'] ?? 0);
+        if (response.headers()['content-encoding'] === 'gzip') provence.gzip++;
     });
     await page.route('**/*', (route) => (new URL(route.request().url()).hostname === 'localhost' ? route.continue() : route.abort()));
     await page.goto('/?test=1&carte=campagne');
@@ -35,6 +36,13 @@ async function openProvence(page) {
     await waitPhase(page, 'aerodrome');
     expect(await page.evaluate(() => window.__sim.map)).toBe('provence');
     expect(await page.evaluate(() => window.__sim.provence?.loaded), 'relief et sol réels chargés').toBe(true);
+    // Fichiers .bin servis en gzip comme par GitHub Pages (tests/e2e/server.js ; Content-Length = taille compressée) :
+    // aucun essai raté (« réponse incomplète », rapport iPhone v587), contenu vérifié par son empreinte
+    const net = await page.evaluate(() => window.esmeNet.summary());
+    expect(provence.gzip, 'batiments.bin et lignes.bin servis en gzip').toBeGreaterThanOrEqual(2);
+    expect(net.attemptsFailed, 'aucun essai raté au chargement').toEqual([]);
+    expect(net.failures).toEqual([]);
+    expect(net.hashed, 'corps encodés vérifiés par leur empreinte').toBeGreaterThanOrEqual(2);
     return { errors, provence };
 }
 

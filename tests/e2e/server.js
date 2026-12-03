@@ -4,6 +4,8 @@
 // réseau. Seuls node_modules/three et node_modules/mqtt sont servis. Lancement à la main : node tests/e2e/server.js
 import { createServer } from 'node:http';
 import { createReadStream, promises as fs } from 'node:fs';
+import { Readable } from 'node:stream';
+import { gzipSync } from 'node:zlib';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -38,6 +40,10 @@ function localize(html) {
 // 20 % en 503 (fichiers absents ou serveur occupé pendant une publication), et l'en-tête x-esme-deploy change.
 // GET /__net/log -> requêtes servies (adresse, code, octets, coupure) ; GET /__net/reset -> relevé vidé.
 // (aléa à graine : ESME_NET_SEED, mêmes coupures d'un lancement à l'autre)
+// Compression comme GitHub Pages (rapport iPhone v587, 03/12/2026) : les .bin (data/provence/sol/, déjà en zlib) servis
+// en gzip quand le navigateur l'accepte, Content-Length = taille compressée (plus grande que le fichier : incompressible).
+// Net.js ne doit pas les prendre pour des réponses incomplètes (tests/e2e/provence.spec.js). ESME_NET_GZIP=0 : coupé
+const GZIP = process.env.ESME_NET_GZIP !== '0';
 const NET = {
     rate: Number(process.env.ESME_NET_RATE) || 0, latency: Number(process.env.ESME_NET_LATENCY) || 0,
     drop: Number(process.env.ESME_NET_DROP) || 0, error: Number(process.env.ESME_NET_ERROR) || 0,
@@ -134,6 +140,15 @@ const server = createServer(async (request, response) => {
             entry.status = 206;
             if (NET.rate || NET.drop) return sendThrough(createReadStream(file, { start, end }), response, end - start + 1, entry);
             return createReadStream(file, { start, end }).pipe(response);
+        }
+        if (GZIP && extname(file).toLowerCase() === '.bin' && /gzip/.test(request.headers['accept-encoding'] ?? '')) {
+            const packed = gzipSync(await fs.readFile(file));
+            response.writeHead(200, { ...headers, 'Content-Encoding': 'gzip', 'Content-Length': packed.length, 'Vary': 'Accept-Encoding' });
+            entry.status = 200;
+            entry.gzip = true;
+            if (request.method === 'HEAD') return response.end();
+            if (NET.rate || NET.drop) return sendThrough(Readable.from([packed]), response, packed.length, entry);
+            return response.end(packed);
         }
         response.writeHead(200, { ...headers, 'Content-Length': stat.size });
         entry.status = 200;
