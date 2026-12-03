@@ -5437,13 +5437,10 @@ function updateHud(delta) {
         verticalSpeed: controls.getVerticalSpeed(),
         heading: controls.getHeading(),
         rpm: systems.rpm,
-        carbHeat: aircraftType === 'c172' && systems.switches.carbHeat,
-        n2: aircraftType === 'f15' ? jetSystems.engines.map((e) => e.n2) : undefined,
-        ab: aircraftType === 'f15' ? jetSystems.afterburner : 0,
+        // (réchauffe du Cessna, réacteurs du F-15, collectif du R44 : AIRCRAFT_LOOP, hud)
+        carbHeat: false, n2: undefined, ab: 0, collective: undefined, collectivePitch: 0,
+        ...aircraftLoop().hud?.(),
         throttle: controls.getThrottle(),   // (F-15 : case « GAZ % » du cadran des réacteurs)
-        // R44 : pas collectif (0 en bas -> 1 en haut) et son angle de pale (deg), à la place des volets et du trim
-        collective: aircraftType === 'r44' ? heliModel.throttle : undefined,
-        collectivePitch: aircraftType === 'r44' ? THREE.MathUtils.radToDeg(heliModel.collective) : 0,
         fuel: systems.fuelFraction,
         alpha: controls.isOnGround() ? 0 : THREE.MathUtils.radToDeg(controls.model.alpha),
         stallAlpha: THREE.MathUtils.radToDeg(controls.model.stallAlpha()),
@@ -5479,7 +5476,7 @@ function cockpitState() {
         onGround: controls.isOnGround(),
         crashed: controls.isCrashed(),
         stallWarning: controls.isNearStall(),
-        buffet: aircraftType === 'c172' && !controls.isCrashed() ? controls.model.buffet ?? 0 : 0,   // manche qui tremble (Cockpit.js)
+        buffet: controls.isCrashed() ? 0 : aircraftLoop().buffet?.() ?? 0,   // manche qui tremble (Cockpit.js, Cessna)
         systems,
         avionics,
         ...navInstruments(),
@@ -5493,37 +5490,47 @@ function cockpitState() {
         gloveboxOpen,
         parkingBrake: controls.parkingBrake,
         flapLevel: controls.getFlapLevel(),
-        // R44 : rotor et commandes (cockpit animé, voir R44Model.js)
-        heli: aircraftType === 'r44' ? {
-            // (rejeu : régime du rotor enregistré ; avant le 03/12/2026, le rotor tournait à sa vitesse d'avant le rejeu)
-            rotorRpm: replay ? replayRegime.rotor / 100 * heliModel.aircraft.rotorRpm : heliModel.rotorRpm, collective: controls.model.throttle,
-            cyclicPitch: heliModel.cyclic.pitch, cyclicRoll: heliModel.cyclic.roll, pedal: heliModel.pedal,
-            bladePitchDeg: THREE.MathUtils.radToDeg(heliModel.collective),
-            coningDeg: THREE.MathUtils.clamp(heliModel.rotorThrust / 9000 * 2.2, 0, 5),
-            slipDeg: THREE.MathUtils.radToDeg(heliModel.beta),
-        } : null,
-        jet: aircraftType === 'f15' ? {
-            g: controls.model.loadFactor,
-            mach: controls.model.mach,
-            alpha: controls.isOnGround() ? 0 : THREE.MathUtils.radToDeg(controls.model.alpha),
-            beta: THREE.MathUtils.radToDeg(controls.model.beta),
-            gear: controls.model.gearPosition,
-            canopy: jetCanopy,
-            // Écrans : autres avions de la partie (radar, alerte radar), radars des aérodromes
-            radar: {
-                position: aircraft.position,
-                // (avion sous bouclier : absent du radar, comme du viseur)
-                targets: remotePlayers.list().filter((p) => !p.crashed && !p.offline && !p.shielded),
-                sites: airport.list.map((field) => ({ x: field.center.x, z: field.center.z })),
-            },
-            fuelFlowKgH: jetSystems.engines.map((e) => (e.running ? jetSystems.fuelFlow / Math.max(1, jetSystems.engines.filter((x) => x.running).length) : 0)),
-            alarms: f15Warnings.alarms,   // voyants d'alarme (F15Warnings.js)
-            // MPCD : armement réel (avant le 01/12/2026, toujours « NO STORES » et « SAFE ») ; missiles sur les pylônes
-            armed: weaponsArmed(),
-            stores: { aa: (weapons.stores?.aa ?? []).map((m) => Boolean(m?.visible)), ag: (weapons.stores?.ag ?? []).map((m) => Boolean(m?.visible)) },
-            // HUD : symboles des armes (cabine, WeaponHud.hudSymbols), œil et attitude de l'avion pour les placer sur le verre
-            weaponSymbols: weaponHud.hudSymbols, eye: camera.getWorldPosition(_hudEye), attitude: aircraft.quaternion,
-        } : null,
+        // R44 : rotor et commandes (cockpit animé, voir R44Model.js) ; F-15 : HUD, écrans, voyants (AIRCRAFT_LOOP, cockpit)
+        heli: null, jet: null,
+        ...aircraftLoop().cockpit?.(),
+    };
+}
+
+// Instruments de la cabine propres au R44 (cockpitState)
+function heliCockpitState() {
+    return {
+        // (rejeu : régime du rotor enregistré ; avant le 03/12/2026, le rotor tournait à sa vitesse d'avant le rejeu)
+        rotorRpm: replay ? replayRegime.rotor / 100 * heliModel.aircraft.rotorRpm : heliModel.rotorRpm, collective: controls.model.throttle,
+        cyclicPitch: heliModel.cyclic.pitch, cyclicRoll: heliModel.cyclic.roll, pedal: heliModel.pedal,
+        bladePitchDeg: THREE.MathUtils.radToDeg(heliModel.collective),
+        coningDeg: THREE.MathUtils.clamp(heliModel.rotorThrust / 9000 * 2.2, 0, 5),
+        slipDeg: THREE.MathUtils.radToDeg(heliModel.beta),
+    };
+}
+
+// Instruments de la cabine propres au F-15 (cockpitState)
+function jetCockpitState() {
+    return {
+        g: controls.model.loadFactor,
+        mach: controls.model.mach,
+        alpha: controls.isOnGround() ? 0 : THREE.MathUtils.radToDeg(controls.model.alpha),
+        beta: THREE.MathUtils.radToDeg(controls.model.beta),
+        gear: controls.model.gearPosition,
+        canopy: jetCanopy,
+        // Écrans : autres avions de la partie (radar, alerte radar), radars des aérodromes
+        radar: {
+            position: aircraft.position,
+            // (avion sous bouclier : absent du radar, comme du viseur)
+            targets: remotePlayers.list().filter((p) => !p.crashed && !p.offline && !p.shielded),
+            sites: airport.list.map((field) => ({ x: field.center.x, z: field.center.z })),
+        },
+        fuelFlowKgH: jetSystems.engines.map((e) => (e.running ? jetSystems.fuelFlow / Math.max(1, jetSystems.engines.filter((x) => x.running).length) : 0)),
+        alarms: f15Warnings.alarms,   // voyants d'alarme (F15Warnings.js)
+        // MPCD : armement réel (avant le 01/12/2026, toujours « NO STORES » et « SAFE ») ; missiles sur les pylônes
+        armed: weaponsArmed(),
+        stores: { aa: (weapons.stores?.aa ?? []).map((m) => Boolean(m?.visible)), ag: (weapons.stores?.ag ?? []).map((m) => Boolean(m?.visible)) },
+        // HUD : symboles des armes (cabine, WeaponHud.hudSymbols), œil et attitude de l'avion pour les placer sur le verre
+        weaponSymbols: weaponHud.hudSymbols, eye: camera.getWorldPosition(_hudEye), attitude: aircraft.quaternion,
     };
 }
 
@@ -8662,11 +8669,17 @@ let simClock = 0;   // temps simulé (mode test : window.__sim.simTime)
 // buffet() : vibrations avant le décrochage, 0 à 1 (cabine qui tremble) ; stallFlash : écran qui clignote au décrochage ;
 // mixtureLever : levier de mixture aux touches U / Y
 const AIRCRAFT_LOOP = {
-    c172: { engineRpm: () => controls.model.rpm, buffet: () => controls.model.buffet ?? 0, stallFlash: true, mixtureLever: true },
+    c172: { engineRpm: () => controls.model.rpm, buffet: () => controls.model.buffet ?? 0, stallFlash: true, mixtureLever: true,
+        hud: () => ({ carbHeat: systems.switches.carbHeat }) },
     f15: { afterTick: () => jetTick(), frame: (delta) => updateJet(delta),
-        recordedRpm: () => jetSystems.engines.reduce((a, e) => a + (e.n2 ?? 0), 0) / Math.max(1, jetSystems.engines.length) },
+        recordedRpm: () => jetSystems.engines.reduce((a, e) => a + (e.n2 ?? 0), 0) / Math.max(1, jetSystems.engines.length),
+        hud: () => ({ n2: jetSystems.engines.map((e) => e.n2), ab: jetSystems.afterburner }),
+        cockpit: () => ({ jet: jetCockpitState() }) },
     r44: { beforeTick: (dt) => heliTick(dt), frame: () => updateHeli(),
-        recordedRpm: () => heliModel.rotorPercent ?? 0, rotor: () => heliModel.rotorPercent ?? null },
+        recordedRpm: () => heliModel.rotorPercent ?? 0, rotor: () => heliModel.rotorPercent ?? null,
+        // (pas collectif, 0 en bas -> 1 en haut, et son angle de pale en degrés, à la place des volets et du trim)
+        hud: () => ({ collective: heliModel.throttle, collectivePitch: THREE.MathUtils.radToDeg(heliModel.collective) }),
+        cockpit: () => ({ heli: heliCockpitState() }) },
 };
 const aircraftLoop = () => AIRCRAFT_LOOP[aircraftType] ?? {};
 function systemsTick(dt) {
