@@ -363,8 +363,8 @@ géométrie (`finalSegments` : avant le seuil, dans un cône de 10° autour de l
 **Reste à faire** : seuils encore « non relu » (toucher ferme 300 ft/min, axe 5 m au toucher, inclinaison > 30° sous
 500 ft, gaz au toucher, +3,0 g volets sortis, réglages de détection de la finale) ; VNE tranchée le 25/11/2026 : 158 kt
 (POH 172P section 2, supplément FAA Air Plains 1987), repères du badin du 172P partout (js/data/C172pSpeeds.js) ; rejeu du
-F-15 et du R44 : pose, commandes et HUD rejoués, mais réacteurs et rotor gardent leur état d'avant le rejeu ; vol d'une
-autre carte : débriefing seulement.
+F-15 et du R44 : pose, commandes, HUD, sons des réacteurs et du rotor (01/12/2026), train, tuyères et rotor dessiné
+(03/12/2026) d'après l'enregistrement ; vol d'une autre carte : débriefing seulement.
 
 ---
 

@@ -5457,7 +5457,8 @@ function cockpitState() {
         flapLevel: controls.getFlapLevel(),
         // R44 : rotor et commandes (cockpit animé, voir R44Model.js)
         heli: aircraftType === 'r44' ? {
-            rotorRpm: heliModel.rotorRpm, collective: controls.model.throttle,
+            // (rejeu : régime du rotor enregistré ; avant le 03/12/2026, le rotor tournait à sa vitesse d'avant le rejeu)
+            rotorRpm: replay ? replayRegime.rotor / 100 * heliModel.aircraft.rotorRpm : heliModel.rotorRpm, collective: controls.model.throttle,
             cyclicPitch: heliModel.cyclic.pitch, cyclicRoll: heliModel.cyclic.roll, pedal: heliModel.pedal,
             bladePitchDeg: THREE.MathUtils.radToDeg(heliModel.collective),
             coningDeg: THREE.MathUtils.clamp(heliModel.rotorThrust / 9000 * 2.2, 0, 5),
