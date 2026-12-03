@@ -143,7 +143,8 @@ const importPath = `./${posix.normalize(relative(dirname(FILE), moduleFile).spli
 let sim = out.slice(0, newStart) + `// ${title} : ${importPath}\nconst ${handle} = ${fnName}(S);` + out.slice(newEnd);
 const S_OPEN = '// S : variables du fichier lues par les modules de simulator.js (tools/extraire-module.mjs) : début\n';
 const S_CLOSE = '// S : fin\n';
-const getter = (name, written) => `    get ${name}() { return ${name}; },${written ? ` set ${name}(v) { ${name} = v; },` : ''}`;
+// (expr : la variable, ou `<poignée>.nom` quand une extraction précédente l'a déplacée dans un module)
+const getter = (name, { expr, written }) => `    get ${name}() { return ${expr}; },${written ? ` set ${name}(v) { ${expr} = v; },` : ''}`;
 if (!sim.includes(S_OPEN)) {
     // (après le dernier import)
     const lastImport = [...sim.matchAll(/^import [^;]*;\n/gms)].at(-1);
@@ -152,9 +153,14 @@ if (!sim.includes(S_OPEN)) {
 }
 const sOpen = sim.indexOf(S_OPEN), sClose = sim.indexOf(S_CLOSE);
 const sBlock = sim.slice(sOpen, sClose);
-const present = new Map([...sBlock.matchAll(/^ {4}get (\w+)\(\) \{ return \w+; \},( set)?/gm)].map((m) => [m[1], Boolean(m[2])]));
-for (const [name, written] of needS) present.set(name, present.get(name) || written);
-const sText = `${S_OPEN}const S = {\n${[...present].sort(([a], [b]) => a.localeCompare(b)).map(([n, w]) => getter(n, w)).join('\n')}\n};\n`;
+const entries = [...sBlock.matchAll(/^ {4}get (\w+)\(\) \{ return ([\w.]+); \},( set)?/gm)];
+if (entries.length !== (sBlock.match(/^ {4}get /gm) ?? []).length) fail('bloc S : accesseur de forme inattendue');
+const present = new Map(entries.map((m) => [m[1], { expr: m[2], written: Boolean(m[3]) }]));
+for (const [name, written] of needS) {
+    const p = present.get(name) ?? { expr: name, written: false };
+    present.set(name, { expr: p.expr, written: p.written || written });
+}
+const sText = `${S_OPEN}const S = {\n${[...present].sort(([a], [b]) => a.localeCompare(b)).map(([n, e]) => getter(n, e)).join('\n')}\n};\n`;
 sim = sim.slice(0, sOpen) + sText + sim.slice(sClose);
 const lastImport = [...sim.matchAll(/^import [^;]*;\n/gms)].at(-1);
 sim = sim.slice(0, lastImport.index + lastImport[0].length) + `import { ${fnName} } from '${importPath}';\n` + sim.slice(lastImport.index + lastImport[0].length);

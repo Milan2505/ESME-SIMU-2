@@ -24,8 +24,7 @@ import { lfmaAirportConfig, loadProvence, COVER_LOOK, EXTENT as PROVENCE_EXTENT,
 import { Roads } from './js/Roads.js';
 import { NightSky } from './js/NightSky.js';
 import { Storm } from './js/Storm.js';
-import { Cockpit, vorIndicator } from './js/Cockpit.js';
-import { VOR } from './js/VOR.js';
+import { Cockpit } from './js/Cockpit.js';
 import { Systems, MAGNETOS, FUEL_SELECTOR } from './js/Systems.js';
 import { tabletRegistry } from './js/TabletRegistry.js';
 import { TabletPanels } from './js/TabletPanels.js';
@@ -36,7 +35,6 @@ import { pickPreset, FpsGovernor } from './js/QualityAuto.js';
 import { transmittance, densityAt as cloudFieldDensity, cloudBase, cloudThickness } from './js/CloudField.js';
 import { rasterizeClouds } from './js/CloudMap.js';
 import { AircraftLights, beaconOn } from './js/AircraftLights.js';
-import { ILS } from './js/ILS.js';
 import { Radio } from './js/Radio.js';
 import { ATC, METARS } from './js/ATC.js';
 import { isaTemperature, altimeterReading, casToTas } from './js/Atmosphere.js';
@@ -148,6 +146,7 @@ import { installAtcWindow } from './js/sim/AtcWindow.js';
 import { installMainMenu } from './js/sim/MainMenu.js';
 import { installSpawnChoice } from './js/sim/SpawnChoice.js';
 import { installCarrierOps } from './js/sim/Carrier.js';
+import { installNavRadios } from './js/sim/NavRadios.js';
 
 // S : variables du fichier lues par les modules de simulator.js (tools/extraire-module.mjs) : début
 const S = {
@@ -197,8 +196,8 @@ const S = {
     get heliModel() { return heliModel; },
     get heliSystems() { return heliSystems; },
     get holdUncompiled() { return holdUncompiled; },
-    get ils() { return ils; },
-    get ilsByKhz() { return ilsByKhz; },
+    get ils() { return nav.ils; },
+    get ilsByKhz() { return nav.ilsByKhz; },
     get initiation() { return initiation; },
     get jetCanopy() { return jetCanopy; }, set jetCanopy(v) { jetCanopy = v; },
     get jetModel() { return jetModel; },
@@ -248,6 +247,7 @@ const S = {
     get setAircraftType() { return setAircraftType; },
     get setHidden() { return setHidden; },
     get setSpawnView() { return setSpawnView; },
+    get setText() { return setText; },
     get settings() { return settings; },
     get setWeather() { return setWeather; },
     get shake() { return shake; }, set shake(v) { shake = v; },
@@ -2586,7 +2586,7 @@ const markerLamps = { o: false, m: false, a: false };
 function updateNavAudio(delta) {
     const powered = avionics.powered(systems);
     const cessna = aircraftLoop().navRadios && !game.choosingSpawn && !game.inMenu && !game.inHangar;
-    const marker = cessna && powered.navcom1 ? ils.marker(aircraft.position) : null;
+    const marker = cessna && powered.navcom1 ? nav.ils.marker(aircraft.position) : null;
     const ndb = cessna && powered.adf ? airport.ndbByKhz(avionics.adf.active, aircraft.position.x, aircraft.position.z) : null;
     const heard = ndb && adfBearing(aircraft.position, 0, ndb, 'ADF') !== null ? ndb.ident : null;
     navAudio.update(Math.min(delta, 0.1), { marker, mkrOn: avionics.audio.mkr, ndbIdent: heard, adfOn: avionics.audio.adf, volume: chaseView ? 0.6 : 1 });
@@ -3423,7 +3423,7 @@ var initiation = new Initiation({
     endLesson: () => endLessonSetup(),
     setEngineFailure: (on) => { lessonEngineFailed = Boolean(on); },
     engineFailed: () => lessonEngineFailed,
-    navState: () => ({ vor: vor.state, obs: vor.course, nav1: navReceiver(avionics.nav1.active, avionics.powered(systems).navcom1, vor, true), ils: ils.state }),
+    navState: () => ({ vor: nav.vor.state, obs: nav.vor.course, nav1: nav.navReceiver(avionics.nav1.active, avionics.powered(systems).navcom1, nav.vor, true), ils: nav.ils.state }),
     reviewFlight: () => (recorder.recording ? reviewFlight(recorder.flight, { runways: airport.allRunways }) : []),
     pilotInput: () => {
         const r = controls._rotationVector, pad = controls._pad;
@@ -3530,7 +3530,7 @@ function startLessonSetup(setup = {}) {
         controls.saveState();
     }
     if (setup.nav1) avionics.nav1.active = parseFrequency(String(setup.nav1));
-    if (setup.obs !== undefined) vor.setCourse(setup.obs);
+    if (setup.obs !== undefined) nav.vor.setCourse(setup.obs);
     avionics.baro = Math.round(wind.qnh);
     setCabinViewPreset(1);
     spawnUi.setMenuBar(true);
@@ -3782,14 +3782,14 @@ function cockpitState() {
         buffet: controls.isCrashed() ? 0 : aircraftLoop().buffet?.() ?? 0,   // manche qui tremble (Cockpit.js, Cessna)
         systems,
         avionics,
-        ...navInstruments(),
+        ...nav.navInstruments(),
         // KAP 140, ADF KR 87, voyants des radiobornes (boîte audio)
         kap: kap.display(),
         adfRadio: { powered: avionics.powered(systems).adf, ...avionics.adf },
         markers: markerLamps,
         oat: atc.metar.temp - 2 * Math.max(0, controls.getAltitude() - WHEEL_HEIGHT) / 0.3048 / 1000,
-        transmitting: radioTransmit.pilot,
-        receiving: radioTransmit.other,
+        transmitting: nav.radioTransmit.pilot,
+        receiving: nav.radioTransmit.other,
         gloveboxOpen,
         parkingBrake: controls.parkingBrake,
         flapLevel: controls.getFlapLevel(),
@@ -3837,192 +3837,8 @@ function jetCockpitState() {
     };
 }
 
-// Émission en cours (voyants T / R des NAV/COM)
-const radioTransmit = { pilot: false, other: false };
-atc.addEventListener('transmit', ({ from, on }) => {
-    if (from === 'pilot') radioTransmit.pilot = on;
-    else radioTransmit.other = on;
-});
-
-// Radionavigation : NAV 1 / NAV 2 (VOR ou ILS selon la fréquence affichée), DME (sur la NAV 1), ADF (balise NDB
-// fixe au milieu des pistes, rose réglée au bouton HDG)
-// Chaque aérodrome a son VOR et son ILS (fréquences : voir AIRPORTS dans Airport.js) ; l'ADF pointe la balise NDB
-// de l'aérodrome le plus proche
-const vorByKhz = new Map(airport.vors.map((station) => [parseFrequency(station.frequency), station]));
-const ilsByKhz = new Map(airport.list.filter((a) => a.ilsFrequency).map((a) => [parseFrequency(a.ilsFrequency), a.ilsFrequency]));
-const nearestAirport = () => airport.nearest(aircraft.position.x, aircraft.position.z);
-const nearestIlsKhz = () => parseFrequency(nearestAirport().ilsFrequency);
-const dmeTrack = { distance: null, kt: 0 };
-function navReceiver(khz, powered, receiver, glide) {
-    if (!powered) return { available: false };
-    if (vorByKhz.has(khz) && receiver.station === vorByKhz.get(khz)) {
-        const s = receiver.state;
-        return { available: s.available && !s.overhead, deviation: s.deviation, to: s.to, glide: false, distance: s.distance };
-    }
-    if (ilsByKhz.has(khz) && ils.state.available && ils.state.frequency === ilsByKhz.get(khz)) {
-        const s = ils.state;
-        return { available: true, deviation: s.localizer, to: null, glide: glide && s.distance > 0, glideslope: s.glideslope, distance: s.distance };
-    }
-    return { available: false };
-}
-function navInstruments() {
-    const powered = avionics.powered(systems);
-    const nav1 = navReceiver(avionics.nav1.active, powered.navcom1, vor, true);
-    const nav2 = navReceiver(avionics.nav2.active, powered.navcom2, vor2, false);
-    let dme = null;
-    if (powered.dme && nav1.available && dmeTrack.distance !== null) {
-        const nm = nav1.distance / 1852;
-        dme = { nm, kt: dmeTrack.kt, min: dmeTrack.kt > 30 ? nm / dmeTrack.kt * 60 : 999 };
-    }
-    // ADF : balise accordée sur le KR 87 (fréquence active), à portée ; mode ANT ou pas de signal : aiguille à 90°
-    const adfNdb = airport.ndbByKhz(avionics.adf.active, aircraft.position.x, aircraft.position.z);
-    const adf = (powered.adf ? adfBearing(aircraft.position, controls.getHeading(), adfNdb, avionics.adf.mode) : null) ?? 90;
-    return {
-        nav1, nav2, dme, adf, obs1: vor.course, adfNdb,
-        navcom1Powered: powered.navcom1, navcom2Powered: powered.navcom2, dmePowered: powered.dme, xpdrPowered: powered.xpdr,
-    };
-}
-// Vitesse sol du DME : variation de la distance à la balise (lissée)
-function updateDme(delta) {
-    const nav1 = navReceiver(avionics.nav1.active, true, vor, false);
-    if (!nav1.available || delta <= 0) {
-        dmeTrack.distance = null;
-        return;
-    }
-    if (dmeTrack.distance !== null) {
-        const kt = Math.abs(nav1.distance - dmeTrack.distance) / delta * 3600 / 1852;
-        // (téléportation : touche R, départ de leçon ; avant le 01/12/2026, 999 kt affichés plusieurs secondes)
-        if (kt > 1000) dmeTrack.kt = 0;
-        else dmeTrack.kt += (kt - dmeTrack.kt) * (1 - Math.exp(-delta / 2));
-    }
-    dmeTrack.distance = nav1.distance;
-}
-
-// ILS : disponible près de la piste, dans l'axe d'approche. Bouton sur le tableau de bord en cabine,
-// bouton à l'écran en vue extérieure, touche I dans les deux cas.
-const ils = new ILS(airport.allRunways, airport.runwayLength);
-
-// VOR (NAV1) : balise de l'aérodrome. Indicateur au tableau de bord ; en vue extérieure, touche O.
-// OBS : J / K (Maj : 10° par appui), H : centrer l'aiguille sur la route directe vers la balise
-const vor = new VOR(airport.vor);
-const vor2 = new VOR(airport.vor);       // NAV 2 (même balise, son propre OBS)
-const vorPanel = document.getElementById('vor-panneau');
-const vorCanvas = document.getElementById('vor-canvas');
-let vorShown = false, vorTimer = 0;
-// Indicateurs VOR et ILS en vue extérieure : affichés ou masqués ensemble par le bouton « VOR / ILS » (menu Commandes,
-// commandes tactiles : sur tablette, sans clavier, le VOR n'était accessible qu'avec la touche O) ; touche O : VOR seul.
-// L'ILS n'apparaît que réglé sur la NAV 1 (bouton « ILS disponible », touche I)
-let ilsShown = true;
-const navPanelsButton = document.getElementById('nav-panneaux');
-// État du bouton : celui du VOR (masqué au départ ; l'ILS, lui, s'affiche d'office dès qu'il est réglé)
-function updateNavPanelsButton() {
-    const shown = vorShown;
-    navPanelsButton.textContent = `VOR / ILS : ${shown ? 'affichés' : 'masqués'}`;
-    navPanelsButton.classList.toggle('actif', shown);
-    document.querySelector('[data-tactile="nav"]')?.classList.toggle('allume', shown);
-}
-function toggleNavPanels() {
-    const show = !vorShown;
-    vorShown = ilsShown = show;
-    vorTimer = ilsTimer = 0;
-    updateNavPanelsButton();
-}
-navPanelsButton.addEventListener('click', (event) => {
-    toggleNavPanels();
-    event.currentTarget.blur(); // garde le clavier pour le pilotage
-});
-window.addEventListener('keydown', (event) => {
-    if (mainMenuUi.isTypingTarget(event.target)) return;
-    if (event.code === 'KeyJ' || event.code === 'KeyK') vor.turnCourse((event.code === 'KeyJ' ? -1 : 1) * (event.shiftKey ? 10 : 1));
-    if (event.code === 'KeyH' && !event.repeat) vor.centerTo();
-    if (event.code === 'KeyO' && !event.repeat) {
-        vorShown = !vorShown;
-        updateNavPanelsButton();
-    }
-});
-
-// Boutons du panneau VOR en vue extérieure
-for (const [id, action] of [['vor-moins', () => vor.turnCourse(-1)], ['vor-plus', () => vor.turnCourse(1)], ['vor-to', () => vor.centerTo()]]) {
-    document.getElementById(id).addEventListener('click', (event) => {
-        action();
-        vorTimer = 0;
-        event.currentTarget.blur();
-    });
-}
-
-function updateVor(delta) {
-    // Balise reçue : celle de la fréquence affichée sur chaque NAV (sinon la dernière)
-    vor.station = vorByKhz.get(avionics.nav1.active) ?? vor.station;
-    vor2.station = vorByKhz.get(avionics.nav2.active) ?? vor2.station;
-    vor.update(aircraft.position);
-    vor2.setCourse(avionics.obs2);
-    vor2.update(aircraft.position);
-    avionics.update(delta, { airborne: !controls.isOnGround(), vacuum: systems.vacuum });
-    updateDme(delta);
-    setHidden(vorPanel, !(chaseView && vorShown));
-    if (vorPanel.hidden || (vorTimer -= delta) > 0) return;
-    vorTimer = 0.1;
-    const ctx = vorCanvas.getContext('2d');
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#25272b';
-    ctx.fillRect(0, 0, vorCanvas.width, vorCanvas.height);
-    vorIndicator(ctx, vorCanvas.width / 2, 112, 92, vor.state);
-}
-const ilsButton = document.getElementById('ils-bouton');
-const ilsPanel = document.getElementById('ils-panneau');
-const ilsCanvas = document.getElementById('ils-canvas');
-const ilsText = document.getElementById('ils-texte');
-let ilsTimer = 0;
-
-// ILS : affiché sur la NAV 1 (fréquence 110.30) ; touche I et bouton en vue extérieure : y passer ou en revenir
-function toggleIls() {
-    // (aérodrome sans ILS, LFMA : la NAV 1 n'est pas réglée sur 0,00)
-    if (!nearestAirport().ilsFrequency) {
-        showViewLabel('Pas d’ILS sur cet aérodrome');
-        return;
-    }
-    avionics.toggleNav1(nearestIlsKhz());
-    ilsTimer = 0;
-    updateIls(0, true);
-}
-
-// État de l'ILS (aiguilles, disponibilité) : au pas de la physique, avant le pilote automatique (controls.beforeTick),
-// sur l'état du calcul ; ILS affiché sur la NAV 1, sinon celui de l'aérodrome le plus proche (bouton « ILS disponible »)
-function ilsTick() {
-    const tuned = ilsByKhz.get(avionics.nav1.active);
-    const state = ils.update(aircraft.position, tuned ?? nearestAirport().ilsFrequency);
-    ils.active = state.available && Boolean(tuned) && avionics.powered(systems).navcom1;
-    return state;
-}
-// Bouton et indicateur de l'ILS, à chaque image (et au réglage de la NAV 1 : état recalculé tout de suite)
-function updateIls(delta = 0, fresh = false) {
-    const state = fresh ? ilsTick() : ils.state;
-    const showButton = chaseView && state.available && !controls.isCrashed();
-    setHidden(ilsButton, !showButton);
-    ilsButton.classList.toggle('actif', ils.active);
-    if (showButton) setText(ilsButton, ils.active ? `ILS ${state.runway} ✓` : `ILS ${state.runway} disponible`);
-
-    setHidden(ilsPanel, !(chaseView && ils.active && ilsShown));
-    if (ilsPanel.hidden || (ilsTimer -= delta) > 0) return;
-    ilsTimer = 0.1;
-    // Même indicateur que le VOR (touche O), route de la piste en haut, aiguille de pente en plus
-    const ctx = ilsCanvas.getContext('2d');
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#25272b';
-    ctx.fillRect(0, 0, ilsCanvas.width, ilsCanvas.height);
-    vorIndicator(ctx, ilsCanvas.width / 2, 112, 92, { ...state, ils: true, glide: state.distance > 0 });
-    // Unités aéronautiques : distance en milles nautiques, hauteurs en pieds
-    ilsText.textContent = `Piste ${state.runway} · ${(state.distance / 1852).toFixed(1)} NM\n`
-        + `Hauteur ${Math.round(state.height / 0.3048)} ft (idéal ${Math.round(state.glideHeight / 0.3048)} ft)\n${ils.advice()}`;
-}
-
-ilsButton.addEventListener('click', (event) => {
-    toggleIls();
-    event.currentTarget.blur(); // garde le clavier pour le pilotage
-});
-window.addEventListener('keydown', (event) => {
-    if (event.code === 'KeyI' && !event.repeat && !mainMenuUi.isTypingTarget(event.target)) toggleIls();
-});
+// Radios de navigation : VOR, ILS, DME, voyants d'émission, panneaux VOR et ILS : ./js/sim/NavRadios.js
+const nav = installNavRadios(S);
 
 // Commande de la cabine sous le pointeur : { id, side, vertical } (voir Cockpit.controlAt)
 const raycaster = new THREE.Raycaster();
@@ -4092,7 +3908,7 @@ function useControl(control, step, wheel = false, fine = false) {
     }
     if (id === 'r44') return useR44Control(control.pick, wheel ? (step > 0 ? 3 : 4) : step > 0 ? 0 : 2);
     const trimStep = THREE.MathUtils.degToRad(fine ? 5 : 1);
-    if (id === 'obs') vor.turnCourse(step * (fine ? 10 : 1));
+    if (id === 'obs') nav.vor.turnCourse(step * (fine ? 10 : 1));
     else if (id === 'yokes') {
         if (wheel) return false;
         cockpit.setYokesVisible(!cockpit.yokesVisible);
@@ -5318,7 +5134,7 @@ document.addEventListener('aircraft-change', ({ detail }) => {
     for (const row of document.querySelectorAll('#commandes [data-aide]')) row.hidden = (row.dataset.aide === 'r44') !== heli;
     flapsButton.hidden = heli;
 });
-updateNavPanelsButton();
+nav.updateNavPanelsButton();
 
 // Interface tablette (boutons SOL / SYSTÈMES, panneaux de tuiles déplaçables) : sur tablette seulement, en vol, en plus de
 // la barre de menus. Le contenu est décrit dans TabletRegistry.js ; tabletApi lui donne accès aux fonctions existantes
@@ -5326,7 +5142,7 @@ const tabletApi = {
     get systems() { return systems; },
     jetSystems, jet: () => aircraftType === 'f15', jetCommand, jetGear: () => controls.model.gearDown, jetSpeedbrake: () => controls.model.speedbrakeOut,
     heliSystems, heliModel, heliCommand, heli: () => aircraftType === 'r44',
-    controls, vor, atc, MAGNETOS, FUEL_SELECTOR,
+    controls, vor: nav.vor, atc, MAGNETOS, FUEL_SELECTOR,
     click: (id) => document.getElementById(id)?.click(),
     // Contenu d'un menu de la barre (Météo, Profil, En ligne), affiché dans un panneau sur iPad
     menuContent: (id) => menuContent.get(document.getElementById(id)),
@@ -5340,8 +5156,8 @@ const tabletApi = {
     },
     trimDegrees: () => THREE.MathUtils.radToDeg(controls.trim),
     setBrakes: (on) => { touchControls.holdBrake = on; },
-    toggleNavPanels, navPanelsShown: () => vorShown,
-    toggleIls, ilsLabel: () => (ils.active ? 'RÉGLÉ' : 'NON RÉGLÉ'),
+    toggleNavPanels: nav.toggleNavPanels, navPanelsShown: () => nav.vorShown,
+    toggleIls: nav.toggleIls, ilsLabel: () => (nav.ils.active ? 'RÉGLÉ' : 'NON RÉGLÉ'),
     toggleMap: () => mainMenuUi.toggleMap(), mapOpen: () => !mainMenuUi.mapPanel.hidden,
     toggleAtc: () => atcWindow.toggleAtc(), atcOpen: () => !atcWindow.atcPanel.hidden,
     setAtcVoice: atcWindow.setAtcVoice, setAtcLanguage: atcWindow.setAtcLanguage,
@@ -5905,8 +5721,8 @@ let dgHeadingRaw = 0;
 function autopilotSensors() {
     if (systems.vacuum) dgHeadingRaw = controls.getHeading();
     const powered = avionics.powered(systems);
-    const nav = navReceiver(avionics.nav1.active, powered.navcom1, vor, true);
-    nav.isIls = ilsByKhz.has(avionics.nav1.active);
+    const nav = nav.navReceiver(avionics.nav1.active, powered.navcom1, nav.vor, true);
+    nav.isIls = nav.ilsByKhz.has(avionics.nav1.active);
     nav.groundSpeed = Math.hypot(controls.model.velocity.x, controls.model.velocity.z);
     const A = controls.model.aircraft;
     return {
@@ -5974,7 +5790,7 @@ controls.beforeTick = (dt) => {
     if (TEST_MODE) windClock += dt;
     wind.update();
     updateAirMass();
-    ilsTick();
+    nav.ilsTick();
     aircraftLoop().beforeTick?.(dt);
     updateAutopilot(dt);
 };
@@ -6016,7 +5832,7 @@ function flightFrame(delta) {
     if (TEST_MODE && !game.choosingSpawn) windClock += dt;
     wind.update();
     updateAirMass();
-    ilsTick();
+    nav.ilsTick();
     updateAutopilot(dt);
     logbook.recordSample(dt);
     systemsTick(dt);
@@ -6244,8 +6060,8 @@ function drawFrame(time) {
     lap('relief, aérodromes, décor');
     crashEffect.update( delta );
     aircraftLights.update( camera, clock.elapsedTime );
-    updateIls(delta);
-    updateVor( delta );
+    nav.updateIls(delta);
+    nav.updateVor( delta );
     if (cessna) controlSurfaces?.update( delta, controls.getInputs(), controls.getFlaps(), controls.getTrim() );
     if (gear && cessna) {
         const inputs = controls.getInputs();
