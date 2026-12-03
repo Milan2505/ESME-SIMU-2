@@ -148,8 +148,10 @@ test('simulator.js : collisions, eau, porte-avions et état réseau dans physics
     const checks = source.match(/function physicsChecks\(delta\) \{\s*controls\.physicsScope\(\(\) => \{([\s\S]*?)\}\);/);
     assert.ok(checks, 'physicsChecks dans physicsScope');
     for (const call of ['checkPlaneCollisions()', 'updateWaterSink( delta )', 'updateCarrier( delta )']) assert.ok(checks[1].includes(call), call);
-    // (appelés ailleurs seulement par physicsChecks)
-    assert.equal(source.match(/^\s*checkPlaneCollisions\(\);/gm).length, 1);
+    // (appelés ailleurs seulement par physicsChecks ; simulator.js et ses modules js/sim/, lot 9)
+    const { readdirSync } = await import('node:fs');
+    const all = [source, ...readdirSync(new URL('../js/sim/', import.meta.url)).map((f) => readFileSync(new URL(`../js/sim/${f}`, import.meta.url), 'utf8'))].join('\n');
+    assert.equal(all.match(/^\s*(planeCollisions\.)?checkPlaneCollisions\(\);/gm).length, 1);
     assert.match(source, /function sendNetworkState\(\) \{\s*controls\.physicsScope\(sendNetworkStateNow\);/);
     // Enregistreur de vol : échantillonné à chaque pas (afterTick), donc sur l'état du calcul
     assert.match(source, /controls\.afterTick = \(dt\) => \{[^}]*recordSample\(dt\);[^}]*\};/);

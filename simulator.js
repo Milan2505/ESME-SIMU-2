@@ -25,9 +25,7 @@ import { Roads } from './js/Roads.js';
 import { NightSky } from './js/NightSky.js';
 import { Storm } from './js/Storm.js';
 import { Cockpit } from './js/Cockpit.js';
-import { Systems, MAGNETOS, FUEL_SELECTOR } from './js/Systems.js';
-import { tabletRegistry } from './js/TabletRegistry.js';
-import { TabletPanels } from './js/TabletPanels.js';
+import { Systems } from './js/Systems.js';
 import { CrashEffect } from './js/CrashEffect.js';
 import { ControlSurfaces, Gear } from './js/ControlSurfaces.js';
 import { Settings, PRESETS } from './js/Settings.js';
@@ -55,15 +53,13 @@ import { FlightHud } from './js/FlightHud.js';
 import { WeightBalance, WB_GALLON, computeLoad } from './js/WeightBalance.js';
 import { Scenery } from './js/Scenery.js';
 import { Avionics, parseFrequency } from './js/Avionics.js';
-import { TouchControls } from './js/TouchControls.js';
 import { GamepadProfiles, autoRudderEnabled, brakeCommands, deviceName, presetFor } from './js/GamepadMapping.js';
 import { Gamepads } from './js/Gamepads.js';
 import { DevicesWindow } from './js/DevicesWindow.js';
 import { isTablet, isPhone, isStandalone, isIOS, memoryLimited, memoryLimitedPhone } from './js/Device.js';
-import { track, task, progress, decodedImage, LoadingScreen, summary as loadingSummary, setLoadingJournal } from './js/Loading.js';
+import { track, task, progress, LoadingScreen, summary as loadingSummary, setLoadingJournal } from './js/Loading.js';
 import { Journal, describe } from './js/Journal.js';
 import { LoadMark } from './js/LoadMark.js';
-import { allowReload, resetReloads, MAX_RELOADS } from './js/ReloadGuard.js';
 import { inventoryMB, formatInventory } from './js/MemoryInventory.js';
 import { releasedTextures, enableEagerUpload, keepForRestore, restoreReleased, capTextureSize } from './js/CanvasMemory.js';
 import { frameBudget } from './js/FrameBudget.js';
@@ -108,7 +104,6 @@ if (isTablet()) {
     document.addEventListener('contextmenu', (event) => { if (!textField(event.target)) event.preventDefault(); });
     document.addEventListener('selectstart', (event) => { if (!textField(event.target)) event.preventDefault(); });
 }
-import { planesCollide } from './js/PlaneCollision.js';
 import { BankAngleWarning, alarmBank } from './js/BankAngleWarning.js';
 import { TerrainWarning } from './js/TerrainWarning.js';
 import { loadAircraft, loadCabinParts, buildCabinShell, setRegistration, setDaylight, GROUND_Y, CABIN_ORIGIN, AIRCRAFT_SCALE } from './js/C172Model.js';
@@ -149,6 +144,11 @@ import { installNavRadios } from './js/sim/NavRadios.js';
 import { installCabinPointer } from './js/sim/CabinPointer.js';
 import { installTestApi } from './js/sim/TestApi.js';
 import { installFreezeRecorder } from './js/sim/FreezeRecorder.js';
+import { installPlaneCollisions } from './js/sim/PlaneCollisions.js';
+import { installTouchUi } from './js/sim/TouchUi.js';
+import { installWarmup } from './js/sim/Warmup.js';
+import { installPilotKeys } from './js/sim/PilotKeys.js';
+import { installFreezeWatch } from './js/sim/FreezeWatch.js';
 
 // S : variables du fichier lues par les modules de simulator.js (tools/extraire-module.mjs) : début
 const S = {
@@ -166,8 +166,11 @@ const S = {
     get atcWindow() { return atcWindow; },
     get autopilotSensors() { return autopilotSensors; },
     get avionics() { return avionics; },
+    get cabinPointer() { return cabinPointer; },
+    get cabinView() { return cabinView; },
     get camera() { return camera; },
     get cancelCrashReturn() { return cancelCrashReturn; },
+    get carrier() { return carrier; },
     get carrierRules() { return carrierRules; },
     get chaseView() { return chaseView; }, set chaseView(v) { chaseView = v; },
     get chat() { return chat; },
@@ -194,10 +197,13 @@ const S = {
     get dragDistance() { return dragDistance; },
     get enterGame() { return enterGame; },
     get f15Warnings() { return f15Warnings; },
+    get flapsButton() { return flapsButton; },
     get flightClock() { return flightClock; }, set flightClock(v) { flightClock = v; },
     get flightHud() { return flightHud; },
     get flightStore() { return flightStore; },
     get freezeLog() { return freezes.freezeLog; },
+    get freezes() { return freezes; },
+    get fullscreenElement() { return fullscreenElement; },
     get game() { return game; },
     get gamepadProfiles() { return gamepadProfiles; },
     get gamepads() { return gamepads; },
@@ -207,9 +213,10 @@ const S = {
     get graphics() { return graphics; },
     get guard() { return freezes.guard; },
     get heliCockpit() { return heliCockpit; },
+    get heliCommand() { return pilotKeys.heliCommand; },
     get heliModel() { return heliModel; },
     get heliSystems() { return heliSystems; },
-    get holdUncompiled() { return holdUncompiled; },
+    get holdUncompiled() { return warmup.holdUncompiled; },
     get ils() { return nav.ils; },
     get ilsByKhz() { return nav.ilsByKhz; },
     get initiation() { return initiation; },
@@ -219,6 +226,7 @@ const S = {
     get jetModel() { return jetModel; },
     get jetSystems() { return jetSystems; },
     get journal() { return journal; },
+    get journalReloading() { return journalReloading; }, set journalReloading(v) { journalReloading = v; },
     get kap() { return kap; },
     get lessonEngineFailed() { return lessonEngineFailed; },
     get lessonProgress() { return lessonProgress; },
@@ -233,6 +241,10 @@ const S = {
     get mapPreviewCovers() { return mapPreviewCovers; }, set mapPreviewCovers(v) { mapPreviewCovers = v; },
     get markHeavyLoad() { return markHeavyLoad; },
     get markSpawnView() { return markSpawnView; },
+    get MENU_COVER_FRAMES() { return MENU_COVER_FRAMES; },
+    get MENU_COVER_GAP() { return MENU_COVER_GAP; },
+    get MENU_COVER_STEADY() { return MENU_COVER_STEADY; },
+    get MENU_SEEN_KEY() { return MENU_SEEN_KEY; },
     get menuContent() { return menuContent; },
     get menuCover() { return menuCover; },
     get menus() { return menus; },
@@ -243,6 +255,7 @@ const S = {
     get nav() { return nav; },
     get navAudio() { return navAudio; },
     get newWind() { return newWind; },
+    get nextWarmCheck() { return nextWarmCheck; }, set nextWarmCheck(v) { nextWarmCheck = v; },
     get nightLightsState() { return nightLightsState; },
     get openDevices() { return openDevices; },
     get openInitiation() { return openInitiation; },
@@ -252,6 +265,7 @@ const S = {
     get ownSmoke() { return ownSmoke; },
     get pendingSnapshot() { return pendingSnapshot; }, set pendingSnapshot(v) { pendingSnapshot = v; },
     get perfPanel() { return perfPanel; },
+    get planeCollisions() { return planeCollisions; },
     get PROVENCE() { return PROVENCE; },
     get provenceGround() { return provenceGround; },
     get provenceReady() { return provenceReady; },
@@ -259,8 +273,9 @@ const S = {
     get radio() { return radio; },
     get radioSync() { return radioSync; },
     get radioVoices() { return radioVoices; },
+    get recenterCamera() { return recenterCamera; },
     get recorder() { return recorder; },
-    get recoverFromFreeze() { return recoverFromFreeze; },
+    get recoverFromFreeze() { return freezeWatch.recoverFromFreeze; },
     get remotePlayers() { return remotePlayers; },
     get renderer() { return renderer; },
     get replay() { return replay; }, set replay(v) { replay = v; },
@@ -268,13 +283,16 @@ const S = {
     get replayRegime() { return replayRegime; },
     get saveWeaponHelp() { return saveWeaponHelp; },
     get scene() { return scene; },
+    get sceneObjects() { return sceneObjects; }, set sceneObjects(v) { sceneObjects = v; },
     get SEA() { return SEA; },
     get setAircraftType() { return setAircraftType; },
+    get setCabinViewPreset() { return setCabinViewPreset; },
     get setHidden() { return setHidden; },
     get setSpawnView() { return setSpawnView; },
     get setText() { return setText; },
     get settings() { return settings; },
     get setWeather() { return setWeather; },
+    get shaderWarmup() { return shaderWarmup; }, set shaderWarmup(v) { shaderWarmup = v; },
     get shake() { return shake; }, set shake(v) { shake = v; },
     get showFullscreenGuideOnce() { return showFullscreenGuideOnce; },
     get showViewLabel() { return showViewLabel; },
@@ -286,26 +304,32 @@ const S = {
     get sounds() { return sounds; },
     get SPAWN_VIEWS() { return SPAWN_VIEWS; },
     get spawnCam() { return spawnCam; },
-    get spawnCount() { return spawnCount; },
+    get spawnCount() { return planeCollisions.spawnCount; },
     get spawnUi() { return spawnUi; },
     get spawnViewState() { return spawnViewState; },
+    get sunLight() { return sunLight; },
     get syncPlaneModel() { return syncPlaneModel; },
     get systems() { return systems; },
-    get tabletPanels() { return tabletPanels; },
+    get tabletPanels() { return touchUi.tabletPanels; },
     get teams() { return teams; },
     get terrain() { return terrain; },
     get TEST_MODE() { return TEST_MODE; },
     get textureSpread() { return textureSpread; },
     get thermalsEnabled() { return thermalsEnabled; }, set thermalsEnabled(v) { thermalsEnabled = v; },
+    get toggleFullscreen() { return toggleFullscreen; },
+    get toggleGear() { return toggleGear; },
+    get toggleSpeedbrake() { return toggleSpeedbrake; },
     get toggleView() { return toggleView; },
-    get touchControls() { return touchControls; },
+    get touchControls() { return touchUi.touchControls; },
     get touchPanels() { return touchPanels; },
     get updateCamera() { return updateCamera; },
     get updateCreateChoice() { return updateCreateChoice; },
     get updateView() { return updateView; },
     get view() { return view; },
-    get warmLog() { return warmLog; },
-    get watchNewShaders() { return watchNewShaders; },
+    get VIEW_ORDER() { return VIEW_ORDER; },
+    get warmCheckUntil() { return warmCheckUntil; }, set warmCheckUntil(v) { warmCheckUntil = v; },
+    get warmLog() { return warmup.warmLog; },
+    get watchNewShaders() { return warmup.watchNewShaders; },
     get weaponHelp() { return weaponHelp; },
     get weaponHelpSpawn() { return weaponHelpSpawn; }, set weaponHelpSpawn(v) { weaponHelpSpawn = v; },
     get weaponHud() { return weaponHud; },
@@ -425,7 +449,7 @@ const AIRCRAFT_LOOP = {
         recordedRpm: () => jetSystems.engines.reduce((a, e) => a + (e.n2 ?? 0), 0) / Math.max(1, jetSystems.engines.length),
         hud: () => ({ n2: jetSystems.engines.map((e) => e.n2), ab: jetSystems.afterburner }),
         cockpit: () => ({ jet: jetCockpitState() }) },
-    r44: { beforeTick: (dt) => heliTick(dt), frame: () => updateHeli(), flaps: false, key: heliKey, skids: true, reset: () => spawnUi.heliReset(), body: () => heliFrame,
+    r44: { beforeTick: (dt) => heliTick(dt), frame: () => updateHeli(), flaps: false, key: (...a) => pilotKeys.heliKey(...a), skids: true, reset: () => spawnUi.heliReset(), body: () => heliFrame,
         liveries: { list: R44_LIVERIES, valid: isR44Livery, fallback: R44_DEFAULT_LIVERY, key: 'livree-r44',
             paint: (id) => { if (heliCockpit.ready) paintR44(heliCockpit.model, id); } },
         pad: ({ axes, lever }) => { if (!game.choosingSpawn) lever('grip', axes.grip, (v) => heliSystems.setGrip(v)); },
@@ -527,7 +551,7 @@ view.addEventListener('webglcontextlost', (event) => {
     document.getElementById('contexte-perdu').hidden = false;
     // Pas revenue d'elle-même en 4 s : rechargement automatique, retour dans la partie (voir recoverFromFreeze). Mode
     // test : délai dépassé sans effet (timed), sous la charge des tests en parallèle il ne prouve rien
-    setTimeout(() => { if (renderer.getContext().isContextLost()) recoverFromFreeze('carte graphique perdue', { timed: true }); }, 4000);
+    setTimeout(() => { if (renderer.getContext().isContextLost()) freezeWatch.recoverFromFreeze('carte graphique perdue', { timed: true }); }, 4000);
 });
 view.addEventListener('webglcontextrestored', () => {
     document.getElementById('contexte-perdu').hidden = true;
@@ -539,7 +563,7 @@ view.addEventListener('webglcontextrestored', () => {
         const released = releasedTextures();
         journal.event('contexte-rendu', released ? `${released} textures dessinées à refaire : rechargement` : 'reprise');
         if (released) {
-            recoverFromFreeze('contexte WebGL rendu sans les textures dessinées');
+            freezeWatch.recoverFromFreeze('contexte WebGL rendu sans les textures dessinées');
             return;
         }
         // Textures calculées une seule fois (ciel, imposteurs d'arbres) : revenues vides, on les redessine (sinon ciel
@@ -589,7 +613,7 @@ function restoreContext() {
     const fail = (reason) => {
         journal.event('contexte-non-restaure', reason);
         contextEvents.push({ type: 'echec', simTime: simClock, raison: reason });
-        recoverFromFreeze(`contexte WebGL non restauré : ${reason}`);
+        freezeWatch.recoverFromFreeze(`contexte WebGL non restauré : ${reason}`);
     };
     if (problem) { fail(problem); return; }
     const check = () => {
@@ -1286,7 +1310,7 @@ const GRIP_RATE = 0.35;   // part de la course de la poignée par seconde
 // Au pas de la physique (controls.beforeTick) : poignée des gaz et frein rotor, sur l'état du calcul
 function heliTick(dt) {
     const sys = heliSystems, model = heliModel;
-    const grip = mixtureKeys.KeyU - mixtureKeys.KeyY;
+    const grip = pilotKeys.mixtureKeys.KeyU - pilotKeys.mixtureKeys.KeyY;
     if (grip && !game.choosingSpawn) sys.setGrip(sys.grip + grip * GRIP_RATE * dt);
     model.rotorBrake = sys.rotorBrake = model.controls.brake > 0.5 && controls.isOnGround();
 }
@@ -1928,7 +1952,7 @@ const MENU_COVER_FRAMES = 3;      // images au moins dans ce temps
 const menuCoverScreen = document.getElementById('chargement');
 const menuCover = { active: !menuCoverScreen.hidden && menuCoverScreen.classList.contains('demarrage'), since: performance.now(),
     firstDraw: null, steadySince: null, frames: 0, last: null, resets: 0, end: null, reason: null };
-if (menuCover.active) setTimeout(() => endMenuCover('délai maximal'), MENU_COVER_MAX);
+if (menuCover.active) setTimeout(() => warmup.endMenuCover('délai maximal'), MENU_COVER_MAX);
 // Caméra du choix du départ : point visé, cap (0 : caméra au sud, regard vers le nord), hauteur angulaire, distance.
 // goal : vers où elle glisse (vues préréglées, souris)
 const SPAWN_VIEWS = {
@@ -2104,7 +2128,7 @@ function resize() {
     camera.updateProjectionMatrix();
     // Le canvas redimensionné est vide : on redessine tout de suite (sinon éclair noir jusqu'à l'image suivante). Pas
     // avant la première compilation des shaders en arrière-plan
-    if (weather && sceneObjects >= 0 && !holdUncompiled()) graphics.render();
+    if (weather && sceneObjects >= 0 && !warmup.holdUncompiled()) graphics.render();
 }
 new ResizeObserver(resize).observe(view);
 resize();
@@ -3893,10 +3917,10 @@ function updateSounds() {
     // Moteur des volets : seulement pendant qu'ils bougent, clac de fin de course à l'arrêt ; plus fort en cabine
     // (il est dans l'aile, au-dessus)
     const flaps = controls.getFlaps();
-    const moving = Math.abs(flaps - lastFlaps) > 1e-5 && !game.choosingSpawn;
-    if (flapsMoving && !moving) sounds.play('flapsStop', { volume: chaseView ? 0.06 : 0.15 });
-    flapsMoving = moving;
-    lastFlaps = flaps;
+    const moving = Math.abs(flaps - pilotKeys.lastFlaps) > 1e-5 && !game.choosingSpawn;
+    if (pilotKeys.flapsMoving && !moving) sounds.play('flapsStop', { volume: chaseView ? 0.06 : 0.15 });
+    pilotKeys.flapsMoving = moving;
+    pilotKeys.lastFlaps = flaps;
     // (fichier enregistré bas, -25 dBFS ; volontairement discret)
     sounds.setLoop('flapMotor', moving ? (chaseView ? 0.08 : 0.2) : 0, 1);
     // Pompe à carburant électrique (pompe auxiliaire du c182s) : bourdonnement tant qu'elle tourne, bruit de
@@ -4033,7 +4057,7 @@ function dimInteriors() {
 }
 const INTERIOR_IBL = 0.2;
 function applySettings(values) {
-    watchNewShaders();
+    warmup.watchNewShaders();
     fpsLimit = values.fps;
     graphics.targetFps = values.fps || 60;
     graphics.setResolution(values.resolution);
@@ -4164,7 +4188,7 @@ function updateGamepads(delta) {
         if (edges.pressed.has('flapsDown')) controls.setFlapLevel(controls.getFlapLevel() + 1);
         if (edges.pressed.has('flapsUp')) controls.setFlapLevel(controls.getFlapLevel() - 1);
     }
-    if (edges.pressed.has('carbHeat')) toggleCarbHeat();
+    if (edges.pressed.has('carbHeat')) pilotKeys.toggleCarbHeat();
     if (edges.pressed.has('apDisc')) kap.press('disc', autopilotSensors());
     if (edges.pressed.has('view')) toggleView();
     aircraftLoop().pad?.({ edges, axes, lever, crashed });   // (poignée du R44 ; tir, armes, train, aérofrein du F-15)
@@ -4218,693 +4242,21 @@ const freezes = installFreezeRecorder(S);
 // window.__sim : état du jeu et commandes pour les tests automatiques et la console (mode test) : ./js/sim/TestApi.js
 installTestApi(S);
 
-// --- Filet de sécurité contre le jeu figé pour de bon -----------------------------------------------------------------
-// Page visible, code libre (le contrôle ci-dessous tourne à l'heure), mais plus aucune image depuis FREEZE_STALL ms :
-// l'affichage est bloqué (carte graphique plantée ou perdue, image figée sans fin). La page se recharge alors d'elle-
-// même, ce qui libère toute la mémoire (le « vidage » le plus complet), et propose de revenir dans la partie en cours
-// (lien d'invitation, un clic). Le rapport d'à-coups d'avant est gardé : esmeFreezes().avantRechargement
-// (Un blocage du code lui-même empêche tout contrôle : seul le navigateur peut alors arrêter la page)
-// Trop de rechargements automatiques : le jeu ne recharge plus seul, le joueur choisit (recharger, ou recharger en
-// qualité « Très bas »)
-function showReloadLimit(reason) {
-    if (document.getElementById('rechargement-limite')) return;
-    const box = document.createElement('section');
-    box.id = 'rechargement-limite';
-    box.setAttribute('role', 'alertdialog');
-    box.style.cssText = 'position:fixed;inset:0;z-index:100000;display:flex;flex-direction:column;align-items:center;justify-content:center;'
-        + 'gap:12px;padding:16px;background:rgba(8,16,28,0.92);color:#fff;font:16px/1.4 system-ui,sans-serif;text-align:center';
-    const title = document.createElement('h2');
-    title.textContent = 'Le jeu a dû redémarrer plusieurs fois';
-    const text = document.createElement('p');
-    text.style.maxWidth = '32em';
-    text.textContent = `${MAX_RELOADS} redémarrages automatiques en quelques minutes (${reason}). Pour ne pas tourner en rond, `
-        + 'le jeu ne redémarre plus tout seul. Une qualité graphique plus basse demande moins à l\'appareil.';
-    const buttons = document.createElement('div');
-    buttons.style.cssText = 'display:flex;gap:12px;flex-wrap:wrap;justify-content:center';
-    const reload = (lower) => () => {
-        resetReloads(() => sessionStorage);
-        if (lower) settings.applyPreset('tresbas', { auto: false });
-        location.reload();
-    };
-    for (const [label, lower] of [['Recharger en qualité « Très bas »', true], ['Recharger', false]]) {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.textContent = label;
-        button.style.cssText = 'font:inherit;padding:10px 16px;border-radius:8px;border:0;cursor:pointer';
-        button.addEventListener('click', reload(lower));
-        buttons.append(button);
-    }
-    box.append(title, text, buttons);
-    document.body.append(box);
-}
-const FREEZE_STALL = 8000;
-let lastLoopAt = performance.now(), lastWatch = performance.now(), stalledChecks = 0, recovering = false;
-// timed : déclenché par un délai (image qui tarde, contexte pas encore rendu) ; en mode test, sous la charge des tests en
-// parallèle (WebGL logiciel), un délai dépassé ne prouve rien : rien n'est noté (ni rechargé)
-function recoverFromFreeze(reason, { timed = false } = {}) {
-    if (recovering) return;
-    if (TEST_MODE && timed) { lastLoopAt = performance.now(); return; }
-    recovering = true;
-    const code = multiplayer.code;
-    try {
-        sessionStorage.setItem('esme-freeze-precedent', JSON.stringify({ raison: reason, le: new Date().toISOString(), partie: code,
-            score: code ? multiplayer.score : null, erreurs: freezes.loopErrors.slice(-20), aCoups: freezes.freezeLog.slice(-20), tachesLongues: freezes.longTasks.slice(-20), messagesLents: multiplayer.slowMessages.slice(-20) }));
-    } catch { /* stockage indisponible */ }
-    console.warn('Jeu figé, rechargement automatique :', reason);
-    journal.memory(inventoryMB(freezes.currentMemory()), { write: false });
-    journal.event('rechargement', reason);
-    // Au plus MAX_RELOADS rechargements automatiques en quelques minutes, puis un message (ReloadGuard.js) ; recovering
-    // reste vrai : plus d'autre essai
-    if (!allowReload(() => sessionStorage)) {
-        showReloadLimit(reason);
-        return;
-    }
-    // Mode test : pas de rechargement (il ferait quitter le mode test : l'adresse rechargée n'a plus ?test=1)
-    if (TEST_MODE) { recovering = false; lastLoopAt = performance.now(); return; }
-    journalReloading = true;
-    location.href = code ? `${location.pathname}?partie=${code}` : location.pathname;
-}
-setInterval(() => {
-    const now = performance.now();
-    const onTime = now - lastWatch < 1500;   // contrôle à l'heure : le code n'est pas bloqué
-    lastWatch = now;
-    if (document.hidden || !onTime || now - lastLoopAt < FREEZE_STALL) {
-        stalledChecks = 0;
-        return;
-    }
-    if (++stalledChecks >= 3) recoverFromFreeze('affichage bloqué (plus aucune image)', { timed: true });
-}, 1000);
-document.addEventListener('visibilitychange', () => { lastLoopAt = performance.now(); });
-
-// Ménage régulier (toutes les 2 min) : listes de dessin de three.js refaites, explosions de réserve au-delà de 4
-// libérées, suivi des joueurs partis oublié
-setInterval(() => {
-    renderer.renderLists.dispose();
-    while (mainMenuUi.spareCrashes.length > 4) mainMenuUi.spareCrashes.pop().dispose();
-    for (const id of playerTrack.keys()) if (!multiplayer.players.has(id)) playerTrack.delete(id);
-}, 120000);
+// Filet de sécurité contre le jeu figé pour de bon : ./js/sim/FreezeWatch.js
+const freezeWatch = installFreezeWatch(S);
 
 let nextFrameTime = 0;
-let lastTrim = controls.getTrim(), trimTravel = 0, lastFlaps = 0, flapsMoving = false;
-// Mixture au clavier : U enrichit (pousse), Y appauvrit (tire), tant que la touche est tenue (course entière en ~2,5 s)
-const MIXTURE_RATE = 0.4;
-const mixtureKeys = { KeyU: 0, KeyY: 0 };
-window.addEventListener('keydown', (event) => {
-    if (event.code in mixtureKeys && !mainMenuUi.isTypingTarget(event.target)) mixtureKeys[event.code] = 1;
-    // Touches propres à l'appareil (AIRCRAFT_LOOP, key : train et aérofrein du F-15, interrupteurs du R44)
-    if (event.repeat || mainMenuUi.isTypingTarget(event.target) || game.choosingSpawn || controls.isCrashed()) return;
-    aircraftLoop().key?.(event);
-});
-window.addEventListener('keyup', (event) => {
-    if (event.code in mixtureKeys) mixtureKeys[event.code] = 0;
-});
-// Réchauffe carburateur (Cessna) : tirette CARB HEAT à gauche de la manette des gaz, touche ² (Backquote) ou périphérique
-// (CarbIcing.js : air chaud moins dense, chute de ~100 tr/min ; fond la glace du carburateur)
-function toggleCarbHeat() {
-    if (!aircraftLoop().carbHeat || game.choosingSpawn || controls.isCrashed()) return;
-    systems.toggle('carbHeat');
-    sounds.click(0.5);
-    showViewLabel(systems.switches.carbHeat ? 'Réchauffe carburateur : tirée (CARB HEAT)' : 'Réchauffe carburateur : repoussée');
-}
-window.addEventListener('keydown', (event) => {
-    if (event.code === 'Backquote' && !event.repeat && !mainMenuUi.isTypingTarget(event.target)) toggleCarbHeat();
-    // A/P DISC (bouton rouge du manche) : touche ù (Quote)
-    if (event.code === 'Quote' && !event.repeat && !mainMenuUi.isTypingTarget(event.target)) kap.press('disc', autopilotSensors());
-});
-window.addEventListener('blur', () => { mixtureKeys.KeyU = mixtureKeys.KeyY = 0; panelLightsKey = 0; });
-// R44 au clavier (en plus des commandes du cockpit, à la souris) : Y / U ferment / ouvrent la poignée des gaz (voir
-// updateHeli) ; T embraye ou débraye le rotor (CLUTCH), Maj + T : MASTER BATT ; G : régulateur (GOVERNOR), Maj + G :
-// alternateur ; X tourne la clé vers START (démarreur), Maj + X en arrière (portes : clic sur leur poignée).
-// (W / X, trim des avions, et G / T, volets : sans objet sur le R44 ; écoute du clavier : AIRCRAFT_LOOP, key)
-function heliKey(event) {
-    const name = event.code === 'KeyT' ? (event.shiftKey ? 'masterBat' : 'clutch')
-        : event.code === 'KeyG' ? (event.shiftKey ? 'alternator' : 'governor') : event.code === 'KeyX' ? 'key' : null;
-    if (name) heliCommand(name, event.shiftKey ? -1 : 1);
-}
-// Commandes du R44 (clavier, tablette) : interrupteurs (masterBat, clutch, alternator, governor, nav, strobe, land),
-// clé (key, step : +1 vers START, -1 vers OFF), mixture ; message affiché, déclic
-function heliCommand(name, step = 1) {
-    const sys = heliSystems;
-    let text;
-    if (name === 'key') {
-        sys.turnMagnetos(step);
-        text = `Clé : ${['OFF', 'R', 'L', 'BOTH', 'START'][sys.key]}${sys.key === 4 ? ' (démarreur)' : ''}`;
-    } else if (name === 'mixture') {
-        sys.setMixture(sys.mixture > 0.5 ? 0 : 1);
-        text = `Mixture : ${sys.mixture > 0.5 ? 'riche (poussée)' : 'coupée (tirée)'}`;
-    } else {
-        sys.toggle(name);
-        const on = sys.switches[name];
-        text = {
-            masterBat: `MASTER BATT : ${on ? 'marche' : 'arrêt'}`,
-            clutch: on ? 'CLUTCH : embrayage (tension des courroies ~20 s)' : 'CLUTCH : débrayage',
-            alternator: `Alternateur (ALT) : ${on ? 'marche' : 'arrêt'}`,
-            governor: on ? 'Régulateur (GOVERNOR) : marche (actif au-dessus de 80 %)' : 'Régulateur (GOVERNOR) : arrêt',
-        }[name] ?? null;
-    }
-    r44Sound.play('click', chaseView ? 0.4 : 0.8);
-    if (text) showViewLabel(text);
-}
-// Éclairage des instruments au clavier : L éclaircit, Maj + L assombrit, tant que la touche est tenue (course entière en ~2 s)
-const PANEL_LIGHTS_RATE = 0.5;
-let panelLightsKey = 0, panelLightsTravel = 0;
-window.addEventListener('keydown', (event) => {
-    if (event.code === 'KeyL' && !mainMenuUi.isTypingTarget(event.target)) panelLightsKey = event.shiftKey ? -1 : 1;
-});
-window.addEventListener('keyup', (event) => {
-    if (event.code === 'KeyL') panelLightsKey = 0;
-});
+// Touches du pilote : trim et volets (suivi), mixture, réchauffe carburateur, R44, éclairage du tableau : ./js/sim/PilotKeys.js
+const pilotKeys = installPilotKeys(S);
 
-// Shaders compilés en arrière-plan (compileAsync, KHR_parallel_shader_compile) quand de nouveaux objets arrivent dans la
-// scène : sinon, la première image qui les montre fige la page le temps de les compiler (plusieurs secondes sur un
-// portable). Pendant les phases de chargement (lancement, départ, autre aérodrome, réglages), une fois par seconde :
-// nombre d'objets changé -> compilation ; l'image n'est pas redessinée tant qu'elle dure (8 s au plus)
-function watchNewShaders(seconds = 30) {
-    warmCheckUntil = Math.max(warmCheckUntil, performance.now() + seconds * 1000);
-}
-// Objets dessinés de la scène, sans les objets passagers (missiles, fumées, explosions, leurres, avions des autres
-// joueurs : marqués userData.transient, leurs shaders sont prêts d'avance ou compilés à part, voir prepareForDisplay).
-// Avant, ils étaient comptés : en combat, leur nombre changeait sans cesse, et pendant les 30 s qui suivent chaque
-// apparition (départ, touche R, retour après avoir été abattu) toute la scène était recompilée chaque seconde, le
-// dessin suspendu pendant ce temps : le jeu se figeait par à-coups, plusieurs secondes d'affilée
-function countSceneObjects() {
-    let objects = 0;
-    const visit = (o) => {
-        if (o.userData.transient) return;
-        if (o.isMesh || o.isPoints || o.isLine || o.isSprite) objects++;
-        for (const child of o.children) visit(child);
-    };
-    visit(scene);
-    return objects;
-}
-const MAX_RENDER_PAUSE = 250;
-const MENU_FPS = 30;            // images/s au plus derrière le menu principal   // ms : le dessin n'attend jamais plus longtemps une compilation en arrière-plan
-let shaderWarmupStart = 0;
-function checkNewShaders(now) {
-    if (shaderWarmup || now > warmCheckUntil || now < nextWarmCheck) return;
-    nextWarmCheck = now + 1000;
-    const objects = countSceneObjects();
-    if (objects === sceneObjects) return;
-    sceneObjects = objects;
-    // (menu principal : ce qui arrive est retenu jusqu'à ce que ses shaders soient prêts, sans suspendre le dessin, voir
-    // holdUncompiled)
-    if (game.inMenu) return;
-    const timeout = new Promise((resolve) => setTimeout(resolve, 8000));
-    // Compilés pour la cible où la scène est vraiment dessinée (post-traitement, voir Graphics) : sinon, autre variante
-    // des shaders (espace de couleur, tone mapping), recompilée quand même à la première image
-    const previous = renderer.getRenderTarget();
-    renderer.setRenderTarget(graphics.composer.renderTarget1);
-    const compiling = renderer.compileAsync(scene, camera);
-    renderer.setRenderTarget(previous);
-    shaderWarmupStart = now;
-    shaderWarmup = Promise.race([compiling, timeout]).catch(() => {}).finally(() => { shaderWarmup = null; });
-}
-watchNewShaders(120);
+// Préparation hors de l'image : shaders, ombres, textures, couverture du menu, préchauffage : ./js/sim/Warmup.js
+const warmup = installWarmup(S);
 
-// Menu principal : rien n'est dessiné avant d'être prêt. Pendant le menu, tout se charge derrière lui et entre dans la
-// scène au fil de l'eau (aérodromes, avions garés, maisons, rochers, fleurs, arbres...). Dessiné tout de suite, un objet
-// neuf figeait la page (relevé du 26/11/2026, RTX 5070 Ti, qualité Haut : 180 à 700 ms, dans les 3 s qui suivent
-// l'affichage du menu) : au premier usage d'un programme, three.js lit son état et ses uniformes, et la carte graphique
-// finit d'abord tout ce qu'on lui a demandé avant, dont la compilation des autres programmes arrivés en même temps
-// (même un programme déjà prêt attendait ainsi les autres) ; ses textures étaient décodées et envoyées d'un coup. La
-// compilation de toute la scène (checkNewShaders), elle, suspendait le dessin (image figée jusqu'à 700 ms).
-// Ici, à chaque image : maillages visibles jamais vus -> leurs programmes lancés (compile, en arrière-plan avec
-// KHR_parallel_shader_compile ; beaucoup d'un coup : par tranches). Tant qu'un de leurs programmes n'a pas servi ou
-// qu'une de leurs textures n'est pas envoyée, ils passent sur un calque que la caméra ne voit pas (ni l'image ni la passe
-// d'ombre). Quand les programmes en attente sont compilés (état lu sans attendre), leur premier usage est fait hors du
-// dessin (la carte graphique n'a alors plus rien en cours : rapide), puis les textures sont envoyées, le tout par
-// tranches entre les images (FrameBudget) ; les maillages reviennent alors sur leur calque. L'image une fois tout chargé
-// ne change pas ; un objet qui arrive apparaît seulement quelques images plus tard. Première image du menu : rien n'est
-// dessiné avant que ce qui est déjà dans la scène soit prêt (comme avant : pas de scène à moitié dessinée). Hors du
-// menu : rien n'est retenu (l'écran de chargement prépare tout, voir warmUpWorld)
-const HELD_LAYER = 31;
-const RELEASE_PER_FRAME = 6;          // maillages remis en place au plus par image (après la première image du menu)
-const seenMeshes = new WeakSet();
-const heldMeshes = new Map();         // maillage retenu -> son masque de calques
-const usedPrograms = new WeakSet();   // programmes dont le premier usage est fait
-const toCompile = [];                 // maillages retenus, programmes pas encore lancés
-const warmBatches = [];               // { meshes, programs, textures, started }
-let firstMenuMeshes = null;           // (maillages de la première image du menu, pas encore prêts)
-let warming = false;                  // (warmUp en cours)
-let frameRan = true;                  // (la dernière image a été faite ; faux : sautée par la limite d'images, voir drawFrame)
-// Reprise après une image que la limite d'images a sautée (menu : une sur deux) : l'intervalle qui suit n'a pas de dessin
-// à porter en plus du travail qu'on y met (au plus trois images d'attente)
-// (préparation interrompue hors du menu, l'écran de chargement prépare tout, et sans carte graphique : contexte perdu)
-function menuWarmable() {
-    return game.inMenu && !loadingScreen.active && !renderer.getContext().isContextLost();
-}
-async function afterIdleFrame() {
-    for (let i = 0; i < 3; i++) {
-        await frameBudget.afterFrame();
-        if (!frameRan) return;
-    }
-}
-const warmLog = [];                   // (lots remis en place : esmeDebug.menuWarm, pour les mesures de tools/mesure-menu.mjs)
-function releaseHeld(meshes) {
-    for (const mesh of meshes) {
-        firstMenuMeshes?.delete(mesh);
-        if (!heldMeshes.has(mesh)) continue;
-        mesh.layers.mask = heldMeshes.get(mesh);
-        heldMeshes.delete(mesh);
-    }
-}
-// (copie d'un maillage retenu faite pendant qu'il l'était : clone() et mergeStatic recopient son calque caché ; le jeu ne
-// range rien ailleurs que sur le calque 0, rendu alors à la copie : sinon, elle resterait cachée pour toujours)
-function holdMesh(mesh) {
-    if (heldMeshes.has(mesh)) return;
-    heldMeshes.set(mesh, mesh.layers.mask === 1 << HELD_LAYER ? 1 : mesh.layers.mask);
-    mesh.layers.set(HELD_LAYER);
-}
-// Programmes d'une matière (toutes ses variantes : faces arrière et avant d'une matière transparente, objets instanciés...)
-function materialPrograms(material) {
-    const properties = renderer.properties.get(material);
-    return properties.programs ? [...properties.programs.values()] : [properties.currentProgram].filter(Boolean);
-}
-// Textures d'une matière pas encore envoyées à la carte graphique (image arrivée)
-function unsentTextures(material, into) {
-    for (const value of [...Object.values(material), ...Object.values(material.uniforms ?? {}).map((u) => u?.value)]) {
-        if (!value?.isTexture || value.isRenderTargetTexture || value.version === 0) continue;
-        if (renderer.properties.get(value).__version !== value.version) into.add(value);
-    }
-}
-// Matières de la passe d'ombre de ces maillages, comme three.js les fait à son rendu (WebGLShadowMap.getDepthMaterial :
-// matière d'ombre propre à l'objet, ou profondeur RGBA, copiée avec sa texture quand la matière coupe par alphaTest) ;
-// compilées d'avance sur la cible de l'ombre, le programme de même clé sert ensuite à three.js (même cache). Sans elles,
-// le premier rendu d'un objet arrivé dans le menu faisait encore le premier usage de ces programmes : ~15 ms par
-// programme (arbres, 2,5 s après le menu, relevé du 29/11/2026). Une clé qui ne correspond pas ne change rien à l'image
-// (le programme est alors fait au rendu, comme avant)
-const SHADOW_SIDE = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.FrontSide, [THREE.DoubleSide]: THREE.DoubleSide };
-const shadowDepth = new WeakMap();    // matière -> sa copie pour la passe d'ombre (gardée : son programme reste en cache)
-const SIDE_KEYS = [{}, {}, {}];       // (matière commune de three.js : une copie par face dessinée, la face entre dans la clé)
-function shadowMaterial(mesh, material) {
-    const own = (material.alphaMap && material.alphaTest > 0) || (material.map && material.alphaTest > 0)
-        || (material.displacementMap && material.displacementScale !== 0);
-    const side = material.shadowSide ?? SHADOW_SIDE[material.side];
-    const key = own ? material : SIDE_KEYS[side];
-    let depth = mesh.customDepthMaterial ?? shadowDepth.get(key);
-    if (!depth) {
-        depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
-        shadowDepth.set(key, depth);
-    }
-    // (réglages recopiés de la matière comme le fait three.js, matière d'ombre propre à l'objet comprise)
-    depth.side = side;
-    depth.alphaMap = material.alphaMap;
-    depth.alphaTest = material.alphaTest;
-    depth.map = material.map;
-    depth.displacementMap = material.displacementMap;
-    depth.displacementScale = material.displacementScale;
-    depth.displacementBias = material.displacementBias;
-    return depth;
-}
-function compileShadows(meshes) {
-    // (carte d'ombre pas encore faite avant la première image : une autre cible, même variante des programmes : three.js
-    // les compile en espace linéaire, sans tone mapping, pour toute cible hors écran)
-    const target = sunLight.shadow.map ?? graphics.composer.renderTarget1;
-    if (!renderer.shadowMap.enabled) return [];
-    const proxies = [];
-    for (const mesh of meshes) {
-        if (!mesh.isMesh || !mesh.castShadow) continue;
-        for (const material of [mesh.material].flat()) {
-            if (!material?.visible) continue;
-            const proxy = Object.create(mesh);   // (même géométrie, instances, matrices ; seule la matière change)
-            proxy.material = shadowMaterial(mesh, material);
-            proxies.push(proxy);
-        }
-    }
-    if (!proxies.length) return [];
-    // (lumières de la scène comme au rendu ; sans brouillard : la passe d'ombre est dessinée sans scène, donc sans lui)
-    const previous = renderer.getRenderTarget(), fog = scene.fog;
-    try {
-        renderer.setRenderTarget(target);
-        scene.fog = null;
-        const batch = { traverse: (fn) => proxies.forEach(fn), traverseVisible: (fn) => proxies.forEach(fn) };
-        return [...renderer.compile(batch, sunLight.shadow.camera, scene)];
-    } catch (error) {
-        freezes.recordError('shaders', error);
-        return [];
-    } finally {
-        scene.fog = fog;
-        renderer.setRenderTarget(previous);
-    }
-}
-// Lance les programmes de ces maillages (et ceux de leur passe d'ombre) et range ceux qui ne sont pas prêts dans un lot
-// d'attente (les autres sont rendus tout de suite). extra : programmes à préparer en plus (post-traitement)
-function prepareMeshes(meshes, extra = []) {
-    const batch = { traverse: (fn) => { for (const mesh of meshes) fn(mesh); }, traverseVisible: (fn) => { for (const mesh of meshes) fn(mesh); } };
-    const previous = renderer.getRenderTarget();
-    let materials = null;
-    try {
-        renderer.setRenderTarget(graphics.composer.renderTarget1);   // (variante des shaders du rendu réel, voir checkNewShaders)
-        materials = renderer.compile(batch, camera, scene);   // (compile accepte tout objet qui sait se parcourir)
-    } catch (error) {
-        freezes.recordError('shaders', error);
-    } finally {
-        renderer.setRenderTarget(previous);
-    }
-    const programs = new Set(), textures = new Set(), held = [], ready = [];
-    for (const material of [...extra, ...compileShadows(meshes)]) for (const program of materialPrograms(material)) if (!usedPrograms.has(program)) programs.add(program);
-    for (const mesh of meshes) {
-        let waits = false;
-        for (const material of materials ? [mesh.material].flat() : []) {
-            if (!material || !materials.has(material)) continue;
-            for (const program of materialPrograms(material)) {
-                if (usedPrograms.has(program)) continue;
-                programs.add(program);
-                waits = true;
-            }
-            const before = textures.size;
-            unsentTextures(material, textures);
-            if (textures.size > before) waits = true;
-        }
-        (waits ? held : ready).push(mesh);
-    }
-    releaseHeld(ready);
-    for (const mesh of held) holdMesh(mesh);
-    if (held.length || programs.size) warmBatches.push({ meshes: held, programs, textures, started: performance.now() });
-}
-// Vrai : la première image du menu n'est pas encore prête (on ne la dessine pas)
-function holdUncompiled() {
-    if (!game.inMenu || loadingScreen.active) {
-        if (heldMeshes.size) releaseHeld([...heldMeshes.keys()]);
-        warmBatches.length = toCompile.length = 0;
-        firstMenuMeshes = new Set();
-        return false;
-    }
-    const fresh = [];
-    const visit = (o) => {
-        if (!o.visible || o.userData.transient) return;
-        if ((o.isMesh || o.isPoints || o.isLine || o.isSprite) && !seenMeshes.has(o)) {
-            seenMeshes.add(o);
-            fresh.push(o);
-        }
-        for (const child of o.children) visit(child);
-    };
-    visit(scene);
-    if (fresh.length) {
-        const first = firstMenuMeshes === null;
-        if (first) firstMenuMeshes = new Set(fresh);
-        // Peu de maillages : préparés tout de suite (ceux dont tout est prêt sont dessinés dès cette image) ; beaucoup
-        // (première image, arrivée d'un aérodrome...) : retenus, préparés par tranches (voir warmUp)
-        if (fresh.length <= 24 && !first) prepareMeshes(fresh);
-        else {
-            for (const mesh of fresh) holdMesh(mesh);
-            toCompile.push(...fresh);
-        }
-        // (première image : programmes du post-traitement aussi, voir Graphics.precompilePasses)
-        if (first) {
-            try {
-                prepareMeshes([], graphics.precompilePasses());
-            } catch (error) {
-                freezes.recordError('shaders', error);
-            }
-        }
-        if ((toCompile.length || warmBatches.length) && !warming) {
-            warming = true;
-            setTimeout(warmUp, 0);
-        }
-    }
-    return Boolean(firstMenuMeshes?.size);
-}
-// Écran de chargement du lancement (voir menuCover) : vérifié à chaque image (time : instant de l'image, comme
-// requestAnimationFrame)
-function watchMenuCover(time) {
-    const c = menuCover;
-    if (loadingScreen.active || !game.inMenu) {
-        endMenuCover(loadingScreen.active ? 'partie lancée' : 'menu quitté');
-        return;
-    }
-    const gap = c.last === null ? 0 : time - c.last;
-    c.last = time;
-    if (c.firstDraw === null) return;
-    // (préparation en cours, ou image trop longue : on recommence à compter)
-    if (gap > MENU_COVER_GAP || toCompile.length || warmBatches.length || firstMenuMeshes?.size) {
-        if (c.steadySince !== null) c.resets++;
-        c.steadySince = null;
-        c.frames = 0;
-        return;
-    }
-    c.steadySince ??= time;
-    c.frames++;
-    if (c.frames >= MENU_COVER_FRAMES && time - c.steadySince >= MENU_COVER_STEADY) endMenuCover('prêt');
-}
-function endMenuCover(reason) {
-    if (!menuCover.active) return;
-    menuCover.active = false;
-    menuCover.end = performance.now();
-    menuCover.reason = reason;
-    // (menu prêt une fois : les lancements suivants l'affichent tout de suite, voir MENU_SEEN_KEY)
-    if (reason === 'prêt') {
-        try { localStorage.setItem(MENU_SEEN_KEY, '1'); } catch { /* stockage indisponible : écran à chaque lancement */ }
-    }
-    const screen = document.getElementById('chargement');
-    screen.classList.remove('demarrage');
-    spawnUi.mainMenu.inert = false;
-    // (partie lancée entre-temps : l'écran sert maintenant à son chargement, voir LoadingScreen.open)
-    if (!loadingScreen.active) screen.hidden = true;
-    if (game.inMenu && !spawnUi.mainMenu.hidden && !document.activeElement?.closest?.('dialog[open]')) document.getElementById('mp-vol-libre').focus();
-}
+// Commandes tactiles et panneaux de la tablette : ./js/sim/TouchUi.js
+const touchUi = installTouchUi(S);
 
-// Préparation de ce qui est retenu, par tranches entre les images (voir FrameBudget) : programmes lancés, puis, une fois
-// compilés tous ceux des lots déjà là (les lots arrivés entre-temps attendent le tour suivant ; au plus 8 s : un shader
-// en erreur ne garde rien caché pour toujours), leur premier usage ; textures envoyées (décodées d'abord hors du fil
-// principal) ; maillages remis sur leur calque
-async function warmUp() {
-    try {
-        while ((toCompile.length || warmBatches.length) && game.inMenu) {
-            await frameBudget.nextSlice();
-            while (toCompile.length && !frameBudget.overBudget()) prepareMeshes(toCompile.splice(0, 12));
-            if (toCompile.length) continue;
-            const batches = warmBatches.slice();
-            if (!batches.length) continue;
-            const programs = new Set(batches.flatMap((b) => [...b.programs]));
-            const late = performance.now() - batches[0].started > 8000;
-            if (!late && [...programs].some((program) => !usedPrograms.has(program) && !program.isReady())) {
-                await new Promise((resolve) => setTimeout(resolve, 10));
-                continue;
-            }
-            warmLog.push({ at: Math.round(performance.now()), lots: batches.length, maillages: batches.reduce((n, b) => n + b.meshes.length, 0),
-                programmes: programs.size, attente: Math.round(performance.now() - batches[0].started), enRetard: late,
-                pasPrets: late ? [...programs].filter((p) => !usedPrograms.has(p) && !p.isReady()).map((p) => p.name) : [] });
-            if (warmLog.length > 200) warmLog.shift();
-            // (après la première image du menu : un premier usage par image, au début de l'intervalle : même compilé, il
-            // attend que la carte graphique ait fini ce qu'on lui a demandé avant, jusqu'à 25 ms ; ajouté au dessin de
-            // l'image dans le même intervalle, une image de 63 ms : relevé du 29/11/2026)
-            for (const program of programs) {
-                if (usedPrograms.has(program)) continue;
-                if (!firstMenuMeshes?.size) await afterIdleFrame();
-                if (!menuWarmable()) break;
-                try {
-                    program.getUniforms();
-                    program.getAttributes();
-                } catch (error) {
-                    freezes.recordError('shaders', error);
-                }
-                usedPrograms.add(program);
-                await frameBudget.pause();
-            }
-            for (const texture of new Set(batches.flatMap((b) => [...b.textures]))) {
-                if (renderer.properties.get(texture).__version === texture.version) continue;
-                await afterIdleFrame();   // (une texture par image sans dessin : un gros envoi peut attendre la carte graphique)
-                if (!menuWarmable()) break;
-                const decoded = await decodedImage(texture, texture.image);
-                if (decoded !== texture.image) {
-                    texture.image = decoded;
-                    texture.needsUpdate = true;
-                }
-                await frameBudget.nextSlice();
-                if (!menuWarmable()) break;
-                try { renderer.initTexture(texture); } catch { /* envoyée à son premier rendu */ }
-            }
-            await frameBudget.afterFrame();   // (remis en place au début d'une image : celle-ci a tout son temps)
-            for (const batch of batches) {
-                const index = warmBatches.indexOf(batch);
-                if (index >= 0) warmBatches.splice(index, 1);
-            }
-            // Première image du menu : tout d'un coup (rien n'est dessiné avant). Ensuite, RELEASE_PER_FRAME maillages par
-            // image : leur premier rendu fait encore le premier usage des programmes de la passe d'ombre (three.js ne les
-            // prépare qu'en la dessinant) ; tout d'un coup, une image de 55 ms (arbres, 2,5 s après le menu : 29/11/2026)
-            const meshes = batches.flatMap((batch) => batch.meshes);
-            if (firstMenuMeshes?.size) releaseHeld(meshes);
-            else {
-                for (let i = 0; i < meshes.length && game.inMenu; i += RELEASE_PER_FRAME) {
-                    if (i) await frameBudget.afterFrame();
-                    releaseHeld(meshes.slice(i, i + RELEASE_PER_FRAME));
-                }
-            }
-        }
-    } finally {
-        warming = false;
-    }
-}
-
-// Commandes tactiles (tablettes) : manche, gaz et boutons sur l'écran de vol (voir TouchControls.js)
-const touchControls = new TouchControls(document.getElementById('tactile'), controls, {
-    view: () => toggleView(),
-    recenter: () => recenterCamera(),
-    menu: () => spawnUi.setMenuBar(!simulatorElement.classList.contains('barre')),
-    flaps: (step) => controls.setFlapLevel(controls.getFlapLevel() + step),
-    train: () => toggleGear(),
-    aerofrein: () => toggleSpeedbrake(),
-    feu: (on) => combat.pullTrigger(on),
-    arme: () => combat.switchWeapon(),
-    leurres: () => combat.dropFlares(),
-});
-// Boutons propres au F-15 (train, aérofrein) : montrés seulement en F-15 ; allumés train sorti / aérofrein sorti
-document.addEventListener('aircraft-change', ({ detail }) => {
-    for (const button of document.querySelectorAll('#tactile [data-jet]')) button.hidden = detail !== 'f15';
-    // Menu Commandes : aide du clavier de l'avion ou du R44 (collectif, cyclique, mise en route) ; pas de volets sur le R44
-    const heli = detail === 'r44';
-    for (const row of document.querySelectorAll('#commandes [data-aide]')) row.hidden = (row.dataset.aide === 'r44') !== heli;
-    flapsButton.hidden = heli;
-});
-nav.updateNavPanelsButton();
-
-// Interface tablette (boutons SOL / SYSTÈMES, panneaux de tuiles déplaçables) : sur tablette seulement, en vol, en plus de
-// la barre de menus. Le contenu est décrit dans TabletRegistry.js ; tabletApi lui donne accès aux fonctions existantes
-const tabletApi = {
-    get systems() { return systems; },
-    jetSystems, jet: () => aircraftType === 'f15', jetCommand, jetGear: () => controls.model.gearDown, jetSpeedbrake: () => controls.model.speedbrakeOut,
-    heliSystems, heliModel, heliCommand, heli: () => aircraftType === 'r44',
-    controls, vor: nav.vor, atc, MAGNETOS, FUEL_SELECTOR,
-    click: (id) => document.getElementById(id)?.click(),
-    // Contenu d'un menu de la barre (Météo, Profil, En ligne), affiché dans un panneau sur iPad
-    menuContent: (id) => menuContent.get(document.getElementById(id)),
-    atcStation: () => atcWindow.atcButton.textContent.toUpperCase(),
-    useControl: (control, step, wheel = false) => cabinPointer.useControl(control, step, wheel),
-    // Menu de la barre (Profil…) : barre affichée, menu déroulé
-    openBarMenu: (id) => {
-        spawnUi.setMenuBar(true);
-        const title = document.querySelector(`#${id} .menu-titre`);
-        if (title?.getAttribute('aria-expanded') !== 'true') title?.click();
-    },
-    trimDegrees: () => THREE.MathUtils.radToDeg(controls.trim),
-    setBrakes: (on) => { touchControls.holdBrake = on; },
-    toggleNavPanels: nav.toggleNavPanels, navPanelsShown: () => nav.vorShown,
-    toggleIls: nav.toggleIls, ilsLabel: () => (nav.ils.active ? 'RÉGLÉ' : 'NON RÉGLÉ'),
-    toggleMap: () => mainMenuUi.toggleMap(), mapOpen: () => !mainMenuUi.mapPanel.hidden,
-    toggleAtc: () => atcWindow.toggleAtc(), atcOpen: () => !atcWindow.atcPanel.hidden,
-    setAtcVoice: atcWindow.setAtcVoice, setAtcLanguage: atcWindow.setAtcLanguage,
-    setTalking: (on) => radio.setTalking(on),
-    toggleView, recenterCamera, chaseView: () => chaseView,
-    cabinView: () => (chaseView ? '—' : cabinView),
-    stepCabinView: (step) => {
-        const i = VIEW_ORDER.indexOf(cabinView);
-        setCabinViewPreset(chaseView ? 1 : VIEW_ORDER[(i + step + VIEW_ORDER.length) % VIEW_ORDER.length]);
-    },
-    togglePhotoMode: () => {
-        tabletPanels?.closeAll();
-        mainMenuUi.setPhotoMode(!simulatorElement.classList.contains('photo'));
-    },
-    photoMode: () => simulatorElement.classList.contains('photo'),
-    toggleFullscreen, fullscreen: () => Boolean(fullscreenElement()),
-    setting: (key) => settings.values[key],
-    toggleSetting: (key) => settings.set(key, key === 'hud' ? settings.values.hud === false : !settings.values[key]),
-    weatherLabel: () => WEATHERS[weatherName]?.label ?? weatherName,
-    stepWeather: (step) => {
-        const names = Object.keys(WEATHERS);
-        setWeather(names[(names.indexOf(weatherName) + step + names.length) % names.length]);
-    },
-    openSettings: () => openSettings(),
-    openDevices: () => openDevices(),
-    kap, hdgBug: () => avionics.hdgBug,
-};
-const tabletPanels = isTablet() ? new TabletPanels(document.getElementById('tablette-ui'), tabletRegistry(tabletApi), {
-    // Panneaux posés à droite de la rose des caps (HUD) et du panneau du moniteur (Initiation), en haut à gauche
-    leftReserve: () => tabletLeftReserve(),
-    // Ne pas poser un panneau, par défaut, sur les jauges, la rose des caps, le moniteur ou les commandes tactiles
-    obstacles: () => {
-        const rects = [];
-        const hud = document.getElementById('hud');
-        if (!hud.hidden && flightHud.boxes) {
-            const r = hud.getBoundingClientRect();
-            for (const b of flightHud.boxes) rects.push({ x: r.left + b.x, y: r.top + b.y, w: b.w, h: b.h });
-        }
-        for (const node of [document.getElementById('moniteur'), ...document.getElementById('tactile').children]) {
-            if (!node || node.hidden || !node.offsetWidth) continue;
-            const r = node.getBoundingClientRect();
-            rects.push({ x: r.left, y: r.top, w: r.width, h: r.height });
-        }
-        return rects;
-    },
-    // Un seul panneau flottant à la fois sur iPad : fenêtre radio et carte refermées
-    onOpen: () => {
-        if (!atcWindow.atcPanel.hidden) atcWindow.toggleAtc(false);
-        if (!mainMenuUi.mapPanel.hidden) mainMenuUi.toggleMap(false);
-    },
-}) : null;
-// Largeur occupée en haut à gauche (px) : rose des caps, panneau du moniteur
-function tabletLeftReserve() {
-    const cap = flightHud.boxes?.find((b) => b.name === 'CAP');
-    const monitor = document.getElementById('moniteur');
-    const area = simulatorElement.getBoundingClientRect();
-    const monitorRight = monitor && !monitor.hidden && monitor.offsetWidth ? monitor.getBoundingClientRect().right - area.left : 0;
-    return Math.max(cap && !document.getElementById('hud').hidden ? cap.x + cap.w : 0, monitorRight) + 8;
-}
-if (touchControls.enabled) spawnUi.escapeHint.textContent = '☰ Menus : afficher les menus';
-
-// Collision avec les autres avions : garés (aérodromes) et ceux des autres joueurs, à leur forme (voir PlaneCollision.js)
-const _unitScale = new THREE.Vector3(1, 1, 1);
-const otherPlanes = [], remoteMatrices = [];   // (matrices des autres joueurs réutilisées d'une image à l'autre)
-// Deux joueurs qui apparaissent l'un sur l'autre (même départ choisi, touche R, retour au départ après un crash) :
-// avant, ils s'écrasaient tous les deux à l'instant même. Un joueur qui apparaît en touchant déjà l'autre devient
-// traversable pour lui ; la collision revient dès qu'ils ne se touchent plus. Même règle des deux côtés :
-// - nous apparaissons : remise au départ (événement reset) ;
-// - un autre joueur apparaît : son compteur d'apparitions change (envoyé avec sa position, voir Multiplayer.js). Son
-//   avion peut glisser quelques images jusqu'à sa nouvelle place (RemotePlayers ne le replace d'un coup qu'au-delà de
-//   60 m) : l'apparition compte pendant APPEAR_WINDOW. Joueur d'une ancienne version (sans compteur) : un saut de plus
-//   de PLAYER_JUMP d'une image à l'autre compte comme une apparition
-// Un avion qui nous rattrape ou nous percute en vol n'est jamais concerné : il n'apparaît pas, il arrive
-const APPEAR_WINDOW = 1500;                 // ms
-const PLAYER_JUMP = 30;                     // m (en vol : ~1 m par image au plus)
-const ghostPlayers = new Set();             // joueurs traversables tant qu'ils nous touchent (identifiants)
-const playerTrack = new Map();              // identifiant -> { position, spawns, appearUntil } au dernier contrôle
-const _oneMatrix = [];
-let spawnCount = 0, ownAppearUntil = 0;
-controls.addEventListener('reset', () => {
-    spawnCount++;
-    ownAppearUntil = performance.now() + APPEAR_WINDOW;
-});
-function checkPlaneCollisions() {
-    if (game.choosingSpawn || controls.isCrashed()) return;
-    otherPlanes.length = 0;
-    otherPlanes.push(...airport.parkedPlanes);
-    if (multiplayer.code) {
-        const now = performance.now();
-        let i = 0;
-        for (const player of remotePlayers.list()) {
-            if (player.offline || player.crashed || !player.quaternion) {
-                playerTrack.delete(player.id);   // (son retour sera une apparition)
-                ghostPlayers.delete(player.id);
-                continue;
-            }
-            const matrix = remoteMatrices[i++] ??= new THREE.Matrix4();
-            matrix.compose(player.position, player.quaternion, _unitScale);
-            _oneMatrix[0] = matrix;
-            matrix.planeType = player.type;
-            const touching = planesCollide(aircraft, _oneMatrix, aircraftType);
-            const spawns = multiplayer.players.get(player.id)?.spawns ?? null;
-            let seen = playerTrack.get(player.id);
-            if (!seen) {
-                seen = { position: player.position.clone(), spawns, appearUntil: now + APPEAR_WINDOW };
-                playerTrack.set(player.id, seen);
-            } else if (spawns !== seen.spawns || seen.position.distanceTo(player.position) > PLAYER_JUMP) {
-                seen.appearUntil = now + APPEAR_WINDOW;
-            }
-            seen.spawns = spawns;
-            seen.position.copy(player.position);
-            // (catapulte : accroché, lancé, et 3 s après : un autre joueur sur le pont, sur la même catapulte ou juste
-            // devant, se traverse ; avant, l'avion lancé explosait contre lui au bout de la rampe)
-            const catapulting = carrier.carrierOps.launch || carrier.carrierOps.onCat || now < carrier.launchGhostUntil;
-            if (touching && (now < seen.appearUntil || now < ownAppearUntil || catapulting)) ghostPlayers.add(player.id);
-            else if (!touching) ghostPlayers.delete(player.id);
-            if (!ghostPlayers.has(player.id)) otherPlanes.push(matrix);
-        }
-    } else {
-        ghostPlayers.clear();
-        playerTrack.clear();
-    }
-    if (planesCollide(aircraft, otherPlanes, aircraftType)) controls.collide('Collision avec un autre avion');
-}
+// Collisions avec les autres avions : garés et autres joueurs : ./js/sim/PlaneCollisions.js
+const planeCollisions = installPlaneCollisions(S);
 
 // --- Combat (F-15) : canon M61, missiles air-sol AGM-65, dégâts (voir Weapons.js, Damage.js, WeaponHud.js) ---------
 // Touches : ↑ (tenir) canon ; ↓ mode air-sol (croix rouge au sol, qui suit la souris ; clic : la poser) ;
@@ -5264,7 +4616,7 @@ async function warmUpWorld() {
         applyLights();
         aircraft.updateMatrixWorld();
         // Objets déjà compilés : pas de nouvelle compilation au prochain contrôle (voir checkNewShaders)
-        sceneObjects = countSceneObjects();
+        sceneObjects = warmup.countSceneObjects();
     }
 }
 
@@ -5283,7 +4635,7 @@ async function drawStartFrames() {
             graphics.render();
             await nextFrame();
         }
-        sceneObjects = countSceneObjects();   // (déjà compilé : pas de pause du dessin à la première image visible)
+        sceneObjects = warmup.countSceneObjects();   // (déjà compilé : pas de pause du dessin à la première image visible)
     } catch (error) {
         console.error('Premières images :', error);   // (on entre quand même dans la partie)
     }
@@ -5467,7 +4819,7 @@ function flightFrame(delta) {
 // jusqu'à 2 m de retard en F-15 à 250 m/s)
 function physicsChecks(delta) {
     controls.physicsScope(() => {
-        checkPlaneCollisions();
+        planeCollisions.checkPlaneCollisions();
         if (!game.choosingSpawn) updateWaterSink( delta );
         if (SEA && !game.choosingSpawn) carrier.updateCarrier( delta );
     });
@@ -5489,7 +4841,7 @@ function sendNetworkState() {
 function sendNetworkStateNow() {
     const own = aircraftLoop();
     freezes.guard('réseau', () => multiplayer.update( aircraft, own.sentThrottle?.() ?? controls.getThrottle() * systems.power, {
-        crashed: controls.isCrashed() || game.choosingSpawn || Boolean(replay), crashes: crashCount, spawns: spawnCount, lights: systems.lights, rpm: systems.rpm, weather: weatherName,
+        crashed: controls.isCrashed() || game.choosingSpawn || Boolean(replay), crashes: crashCount, spawns: planeCollisions.spawnCount, lights: systems.lights, rpm: systems.rpm, weather: weatherName,
         metar: weatherName === 'reel' ? realMetar?.raw ?? null : null,
         jet: own.network?.() ?? null,   // (F-15 : train, aérofrein, volets, postcombustion, verrière)
         // (dégâts envoyés comme épaisseur de fumée × 70 : voir RemotePlayers)
@@ -5499,8 +4851,8 @@ function sendNetworkStateNow() {
 }
 
 function drawFrame(time) {
-    lastLoopAt = performance.now();   // (filet de sécurité : la boucle tourne, voir watchFreeze)
-    if (menuCover.active) watchMenuCover(time);
+    freezeWatch.lastLoopAt = performance.now();   // (filet de sécurité : la boucle tourne, voir watchFreeze)
+    if (menuCover.active) warmup.watchMenuCover(time);
     // Écran de chargement : rien n'est dessiné derrière lui (sauf les images du préchauffage, voir warmUpWorld) ; toute
     // la puissance va au chargement
     if (loadingScreen.active) return;
@@ -5508,14 +4860,14 @@ function drawFrame(time) {
     // Menu principal : décor du fond (survol lent de l'aérodrome) à MENU_FPS images/s au plus. Avant, il était redessiné
     // à pleine vitesse pendant que tout le reste se chargeait derrière lui (relief, arbres, avions, sons) : la moitié du
     // temps de l'ordinateur y passait, le chargement et le menu en étaient ralentis
-    const limit = game.inMenu ? (fpsLimit > 0 ? Math.min(fpsLimit, MENU_FPS) : MENU_FPS) : fpsLimit;
+    const limit = game.inMenu ? (fpsLimit > 0 ? Math.min(fpsLimit, warmup.MENU_FPS) : warmup.MENU_FPS) : fpsLimit;
     if (limit > 0) {
         const interval = 1000 / limit;
-        frameRan = false;
+        warmup.frameRan = false;
         if (time < nextFrameTime - 1.5) return;
         nextFrameTime = Math.max(nextFrameTime + interval, time); // rattrape le retard sans s'emballer
     }
-    frameRan = true;
+    warmup.frameRan = true;
     const frameStart = performance.now();
     freezes.freezeFrameStart(frameStart);
     const delta = clock.getDelta();
@@ -5580,24 +4932,24 @@ function drawFrame(time) {
     updateCamera( delta );
     freezes.lap('caméra, ATC, initiation');
     // Molette de trim (touches W / X, ou à la souris) : un cran entendu tous les 0,6°
-    trimTravel += Math.abs(controls.getTrim() - lastTrim);
-    lastTrim = controls.getTrim();
-    if (trimTravel >= 0.6) {
-        trimTravel = 0;
+    pilotKeys.trimTravel += Math.abs(controls.getTrim() - pilotKeys.lastTrim);
+    pilotKeys.lastTrim = controls.getTrim();
+    if (pilotKeys.trimTravel >= 0.6) {
+        pilotKeys.trimTravel = 0;
         sounds.click(0.22);
     }
 
     updatePropeller( delta );
     // Systèmes : moteur, carburant, électricité ; le modèle de vol en reçoit la puissance et l'alimentation des volets
-    const mixtureInput = aircraftLoop().mixtureLever ? mixtureKeys.KeyU - mixtureKeys.KeyY : 0;
-    if (mixtureInput && !game.choosingSpawn) systems.setMixture(systems.mixture + mixtureInput * MIXTURE_RATE * Math.min(delta, 0.1));
-    if (panelLightsKey && !game.choosingSpawn) {
+    const mixtureInput = aircraftLoop().mixtureLever ? pilotKeys.mixtureKeys.KeyU - pilotKeys.mixtureKeys.KeyY : 0;
+    if (mixtureInput && !game.choosingSpawn) systems.setMixture(systems.mixture + mixtureInput * pilotKeys.MIXTURE_RATE * Math.min(delta, 0.1));
+    if (pilotKeys.panelLightsKey && !game.choosingSpawn) {
         const before = systems.panelLights;
-        systems.setPanelLights(before + panelLightsKey * PANEL_LIGHTS_RATE * Math.min(delta, 0.1));
+        systems.setPanelLights(before + pilotKeys.panelLightsKey * pilotKeys.PANEL_LIGHTS_RATE * Math.min(delta, 0.1));
         // Un cran du rhéostat entendu tous les 10 %
-        panelLightsTravel += Math.abs(systems.panelLights - before);
-        if (panelLightsTravel >= 0.1) {
-            panelLightsTravel = 0;
+        pilotKeys.panelLightsTravel += Math.abs(systems.panelLights - before);
+        if (pilotKeys.panelLightsTravel >= 0.1) {
+            pilotKeys.panelLightsTravel = 0;
             sounds.click(chaseView ? 0.15 : 0.3);
         }
     }
@@ -5704,41 +5056,41 @@ function drawFrame(time) {
     graphics.update( shadowCenter, !chaseView, decorShadowCenter );
     graphics.setAlarm( aircraftLoop().stallWarning && controls.isStalled() ? 0.5 + 0.3 * Math.sin(clock.elapsedTime * 10) : 0 );
     touchPanels.updateF15Warnings( delta );
-    touchControls.update(!game.inMenu && !game.inHangar && !game.choosingSpawn && !replay && !simulatorElement.classList.contains('photo'));
-    tabletPanels?.update(delta, !game.inMenu && !game.inHangar && !game.choosingSpawn && !replay && !simulatorElement.classList.contains('photo'));
-    flightHud.bottomInset = touchControls.inset;   // jauges du HUD au-dessus des commandes tactiles
+    touchUi.touchControls.update(!game.inMenu && !game.inHangar && !game.choosingSpawn && !replay && !simulatorElement.classList.contains('photo'));
+    touchUi.tabletPanels?.update(delta, !game.inMenu && !game.inHangar && !game.choosingSpawn && !replay && !simulatorElement.classList.contains('photo'));
+    flightHud.bottomInset = touchUi.touchControls.inset;   // jauges du HUD au-dessus des commandes tactiles
     // Bouton et panneau ILS (bas gauche) : au-dessus des jauges, qui montent elles-mêmes au-dessus du manche tactile
-    if (tabletPanels) {
-        const reserve = Math.round(tabletLeftReserve());
+    if (touchUi.tabletPanels) {
+        const reserve = Math.round(touchUi.tabletLeftReserve());
         if (reserve !== lastLeftReserve) {
             lastLeftReserve = reserve;
             simulatorElement.style.setProperty('--reserve-gauche', `${reserve}px`);
         }
     }
-    const insetKey = `${touchControls.inset.left}/${touchControls.inset.right}/${touchControls.insetWidth.left}/${touchControls.insetWidth.right}`;
+    const insetKey = `${touchUi.touchControls.inset.left}/${touchUi.touchControls.inset.right}/${touchUi.touchControls.insetWidth.left}/${touchUi.touchControls.insetWidth.right}`;
     if (insetKey !== lastTouchInset) {
         lastTouchInset = insetKey;
-        simulatorElement.style.setProperty('--tactile-gauche', `${touchControls.inset.left}px`);
-        simulatorElement.style.setProperty('--tactile-droite', `${touchControls.inset.right}px`);
-        simulatorElement.style.setProperty('--tactile-largeur-gauche', `${touchControls.insetWidth.left}px`);
-        simulatorElement.style.setProperty('--tactile-largeur-droite', `${touchControls.insetWidth.right}px`);
+        simulatorElement.style.setProperty('--tactile-gauche', `${touchUi.touchControls.inset.left}px`);
+        simulatorElement.style.setProperty('--tactile-droite', `${touchUi.touchControls.inset.right}px`);
+        simulatorElement.style.setProperty('--tactile-largeur-gauche', `${touchUi.touchControls.insetWidth.left}px`);
+        simulatorElement.style.setProperty('--tactile-largeur-droite', `${touchUi.touchControls.insetWidth.right}px`);
     }
     freezes.lap('ombres, alarmes, tactile');
-    checkNewShaders(performance.now());
+    warmup.checkNewShaders(performance.now());
     if (freezes.gamePhase() === 'vol' && !replay) precompileNightLights(performance.now());
     // Compilation en arrière-plan : le dessin l'attend au plus MAX_RENDER_PAUSE ms (avant : jusqu'à 8 s, et sans fin si
     // three.js ne signalait jamais la fin, par exemple après une erreur dans un shader)
     // (en vol seulement ; au menu, au hangar et au choix du départ, l'image attend la fin de la compilation comme avant :
     // dessiner plus tôt forçait toute la compilation d'un coup, la page figeait jusqu'à 3,5 s pendant le chargement)
-    const renderPause = game.inMenu || game.inHangar || game.choosingSpawn ? 8000 : MAX_RENDER_PAUSE;
+    const renderPause = game.inMenu || game.inHangar || game.choosingSpawn ? 8000 : warmup.MAX_RENDER_PAUSE;
     // (choix de la carte : la vidéo du fond couvre l'écran, rien à dessiner derrière)
-    const drawing = (!shaderWarmup || performance.now() - shaderWarmupStart > renderPause) && !(mapPreviewCovers && !mainMenuUi.mapChoicePanel.hidden);
+    const drawing = (!shaderWarmup || performance.now() - warmup.shaderWarmupStart > renderPause) && !(mapPreviewCovers && !mainMenuUi.mapChoicePanel.hidden);
     // Changement de résolution juste avant de dessiner, et seulement si l'on dessine : redimensionner le canvas l'efface.
     // Fait après le dessin, l'image affichée était vide (éclair noir) jusqu'à l'image suivante ; fait dans une image
     // non dessinée (dessin suspendu par une compilation de shaders, fréquente juste après un départ), l'écran restait
     // noir plusieurs secondes, le temps de la compilation (F-15 sur porte-avions surtout : le plus lourd)
     graphics.adaptResolution(drawing);
-    if (drawing && !holdUncompiled()) {
+    if (drawing && !warmup.holdUncompiled()) {
         graphics.render();
         if (menuCover.active && game.inMenu) menuCover.firstDraw ??= performance.now();
         // (contexte perdu, ou rendu mais pas encore restauré : image vide, et la capture gênerait les textures à redessiner ;
