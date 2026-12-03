@@ -7337,6 +7337,7 @@ function anomalyLongTask(ms) {
 
 // Sonde de l'image : chaque vignette relue ; scintillement jugé en vol, caméra sans saut depuis 0,5 s
 graphics.probe.judged = () => gamePhase() === 'vol' && !replay && performance.now() - (graphics.temporalResetAt ?? -1e9) > 500;
+graphics.probe.groundHeight = (x, z) => controls.groundHeight(x, z);
 graphics.probe.onFrame = (frame) => {
     const start = performance.now();
     anomalies.output(frame);

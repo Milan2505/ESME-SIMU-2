@@ -584,6 +584,21 @@ le nom de chaque joueur dans « En ligne », pertes et gigue en bulle d'aide (`j
 
 ---
 
+### Diagnostic en temps réel (03/12/2026, fait)
+
+Le jeu relève seul toute anomalie, chez chaque joueur : `js/AnomalyMonitor.js` (détecteurs, purs), seuils dans
+`js/AnomalyThresholds.js` seulement (non relus : réglés sur le jeu), sonde de l'image `js/OutputProbe.js` (vignette
+32 × 18 de l'image en lumière linéaire, réduite dans la carte graphique, relue sans attente : NaN, valeurs aberrantes,
+scintillement à caméra stable). Performance (image > 50 ms, chute d'i/s durable, tâches longues, fuite de mémoire JS et
+GPU, résolution ou préréglage en rafale), rendu (contexte perdu, erreurs WebGL, sortie, scintillement, historique des
+nuages remis à zéro), physique au pas fixe (NaN, vitesse, accélération, charge, téléportation, sous le sol, pas
+manqués), chargement (échec, lenteur, essais, CDN), multijoueur (messages refusés, saccades, débit), erreurs JS.
+Journal persistant (`Journal.anomaly`), instantané comme F9 pour une anomalie grave (un par minute), voyant, liste du
+panneau P, « Envoyer le rapport » (fichier) ; envoi automatique et anonyme sur réglage, proposé une fois
+(`js/ReportSender.js`, `js/AnomalyReport.js`, sujet MQTT retenu), récupéré et regroupé par `tools/rapports.mjs`.
+Coût mesuré : 0,04 à 0,06 ms par image. Tests : `anomalies.test.js`, `e2e/anomalies.spec.js` (anomalies provoquées),
+`e2e/anomalies-vol.spec.js` (`npm run test:anomalies` : 10 min de vol par carte et préréglage sans alerte).
+
 ## 4. Idées plus légères (une demande chacune)
 
 - Mode « vol de nuit » avec éclairage de piste piloté par le pilote (PCL, clics radio sur la fréquence).

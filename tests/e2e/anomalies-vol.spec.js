@@ -25,6 +25,9 @@ for (const [map, altitudeFt] of Object.entries(MAPS)) {
                 await page.evaluate((h) => { window.__sim.avionics.hdgBug = h; }, heading);
                 const state = await page.evaluate(() => window.__sim.state);
                 expect(state.crashed, `crash à la minute ${minute + 1}`).toBe(false);
+                // (toujours en vol : un avion remis au départ après un crash, posé sur le pont, ne vole plus)
+                expect(state.onGround, `au sol à la minute ${minute + 1}`).toBe(false);
+                expect(state.altitude, `altitude à la minute ${minute + 1}`).toBeGreaterThan(altitudeFt * 0.3048 * 0.6);
             }
             const entries = await page.evaluate(() => window.__sim.anomalies.entries);
             const cost = await page.evaluate(() => window.__sim.anomalies.cost());

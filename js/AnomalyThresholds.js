@@ -28,7 +28,7 @@ export const THRESHOLDS = {
     flicker: { score: 0.12, frames: 24, share: 0.5, turn: 0.6, minLuma: 0.02 },
                                    // scintillement : écart d'une image à la moyenne de ses deux voisines (vignette, relatif
                                    // à la luminance moyenne) > 0,12 sur plus de la moitié des 24 dernières images jugées,
-                                   // caméra tournant de moins de 0,6° par image ; image trop sombre (< 0,02) pas jugée
+                                   // caméra tournant de moins de 0,6° par image, sol défilant de moins de 0,6° (déplacement / hauteur) ; image trop sombre (< 0,02) pas jugée
     webgl: { every: 5 },           // erreurs WebGL (gl.getError) relevées toutes les 5 s
     cloudReset: { settle: 2 },     // historique des nuages remis à zéro en vol sans changement de vue, de réglage ou de saut
 

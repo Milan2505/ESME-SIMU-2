@@ -65,6 +65,7 @@ class OutputProbePass extends Pass {
         this._lastCamera = new Matrix4();
         this._hasCamera = false;
         this.camera = null;            // caméra du jeu (rotation d'une image à l'autre)
+        this.groundHeight = null;      // (x, z) -> hauteur du sol (m) : défilement du sol (simulator.js)
         this.judged = () => true;      // scintillement jugé pour cette image (simulator.js : vol ou menu, sans saut de caméra)
         this.onFrame = null;           // ({ luma, nan, aberrant, peak, index, turn, judged }) pour chaque image relue
         this.reads = 0;
@@ -72,7 +73,9 @@ class OutputProbePass extends Pass {
         this.cpu = 0;                  // ms passées côté processeur (coût mesuré, tests/e2e/anomalies.spec.js)
     }
 
-    // Rotation de la caméra depuis l'image précédente (°)
+    // Mouvement de la caméra depuis l'image précédente (°) : rotation, ou défilement du sol (déplacement rapporté à la
+    // hauteur au-dessus du sol), le plus grand des deux. Un passage bas et rapide fait défiler vagues et relief d'une image à
+    // l'autre sans rotation : mouvement réel, pas scintillement (carte Mer, 187 kt à 50 ft, 03/12/2026)
     _turn() {
         const camera = this.camera;
         if (!camera) return 0;
@@ -82,6 +85,10 @@ class OutputProbePass extends Pass {
             // (angle entre les deux axes de visée, -z de la caméra)
             const dot = m[8] * p[8] + m[9] * p[9] + m[10] * p[10];
             turn = Math.acos(Math.min(1, Math.max(-1, dot))) * 180 / Math.PI;
+            const moved = Math.hypot(m[12] - p[12], m[13] - p[13], m[14] - p[14]);
+            const ground = this.groundHeight?.(m[12], m[14]);
+            const height = Math.max(1, m[13] - (Number.isFinite(ground) ? ground : 0));
+            turn = Math.max(turn, Math.atan(moved / height) * 180 / Math.PI);
         }
         this._lastCamera.copy(camera.matrixWorld);
         this._hasCamera = true;

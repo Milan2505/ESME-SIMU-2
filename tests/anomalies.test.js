@@ -250,3 +250,26 @@ test('envoi automatique (ReportSender) puis récupération groupée (tools/rappo
         await relay.close();
     }
 });
+
+test('sonde de l\'image : défilement du sol compté comme mouvement de la caméra (passage bas et rapide : pas de scintillement jugé)', async () => {
+    const { OutputProbePass } = await import('../js/OutputProbe.js');
+    const { PerspectiveCamera } = await import('three');
+    const motion = (height, step) => {
+        const probe = new OutputProbePass();
+        probe.camera = new PerspectiveCamera();
+        probe.groundHeight = () => 0;
+        probe.camera.position.set(0, height, 0);
+        probe.camera.updateMatrixWorld();
+        probe._turn();
+        probe.camera.position.z -= step;
+        probe.camera.updateMatrixWorld();
+        const turn = probe._turn();
+        probe.dispose();
+        return turn;
+    };
+    const limit = THRESHOLDS.flicker.turn;
+    // 187 kt à 30 images/s (3,2 m par image) à 16 m au-dessus de la mer : le sol défile, jugement suspendu
+    assert.ok(motion(16, 3.2) > limit);
+    // 100 kt à 60 images/s à 4 500 ft : sol presque immobile, jugé
+    assert.ok(motion(1370, 0.86) < limit);
+});
