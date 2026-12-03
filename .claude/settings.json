@@ -14,14 +14,37 @@
       "PowerShell(npm install:*)",
       "PowerShell(npx playwright:*)",
       "PowerShell(npx eslint:*)",
-      "PowerShell(node:*)",
-      "Bash(git merge --ff-only:*)",
+      "PowerShell(node:*)"
+    ],
+    "deny": [
       "Bash(git merge:*)",
-      "Bash(git push origin main)",
       "Bash(git -C * merge:*)",
-      "Bash(git -C * push origin main)",
+      "Bash(git pull:*)",
+      "Bash(git -C * pull:*)",
+      "Bash(git push:*)",
+      "Bash(git -C * push:*)",
+      "Bash(git update-ref:*)",
+      "Bash(git -C * update-ref:*)",
+      "Bash(git branch -f main:*)",
+      "Bash(git branch --force main:*)",
+      "Bash(git branch -M main:*)",
+      "Bash(git -C * branch -f main:*)",
+      "Bash(gh pr merge:*)",
       "PowerShell(git merge:*)",
-      "PowerShell(git push origin main)"
+      "PowerShell(git -C * merge:*)",
+      "PowerShell(git pull:*)",
+      "PowerShell(git -C * pull:*)",
+      "PowerShell(git push:*)",
+      "PowerShell(git -C * push:*)",
+      "PowerShell(git update-ref:*)",
+      "PowerShell(git -C * update-ref:*)",
+      "PowerShell(git branch -f main:*)",
+      "PowerShell(git branch --force main:*)",
+      "PowerShell(git branch -M main:*)",
+      "PowerShell(git -C * branch -f main:*)",
+      "PowerShell(gh pr merge:*)",
+      "Edit(.git/**)",
+      "Write(.git/**)"
     ]
   }
 }

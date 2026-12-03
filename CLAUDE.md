@@ -17,7 +17,8 @@ Le site reste statique : `package.json` ne sert qu'aux vérifications, rien de `
 | `npm test` | tests Node (`tests/*.test.js`) : modèles de vol, atmosphère, moteur et hélice, comportements réglés en jeu (non-régression), ILS, VOR, vent, masse et centrage, import map, performances C172P, décrochage du modèle réaliste | ~3 s |
 | `npm run check` | lint + tests Node : **à lancer après chaque modification** | ~5 s |
 | `npm run test:e2e` | Playwright (`tests/e2e/`, sauf l'initiation complète) : le vrai simulateur dans Chromium sans fenêtre, sur la carte graphique détectée (sinon WebGL logiciel SwiftShader ; `ESME_E2E_GPU=0` l'impose), sans réseau ; 3 simulateurs en parallèle au plus, à priorité basse, en temps accéléré ; les leçons du lot 6 jouées en entier ; projet `webkit-iphone` : parcours iPhone dans WebKit (profil iPhone 13, cartes Campagne et Provence), mémoire sous le budget iPhone à chaque étape | ~10 min (carte graphique), ~40 min (SwiftShader) |
-| `npm run check:full` | check + test:e2e | ~10 min (carte graphique), ~40 min (SwiftShader) |
+| `npm run check:full` | check + test:e2e (`tools/check-full.mjs`), résultat enregistré pour le commit vérifié (verrou de fusion) | ~10 min (carte graphique), ~40 min (SwiftShader) |
+| `npm run fusion -- <branche>` | fusion dans main (avance rapide) et push, seulement si le dernier check:full enregistré est vert et porte exactement sur ce commit (`tools/fusion.mjs`) | quelques s |
 | `npm run test:chargement` | Playwright : chargement robuste, 50 parties chargées d'affilée à travers le réseau simulé du serveur de test (4G partagée 1,1 Mo/s, latence 60 ms, 1 % de réponses coupées, 0,5 % de 503 ; `ESME_NET_*`, `ESME_LOADS`), mise en ligne simulée au milieu, cache vide et plein (`?sw=1`) : aucun message d'erreur toléré ; relevé dans `test-results/chargement-robuste.json` ; quand lancer : modification de `Net.js`, `Loading.js`, `sw.js`, des chargeurs ou de `lib/` | ~40 min |
 | `npm run test:anomalies` | Playwright : diagnostic en temps réel, aucune fausse alerte sur 10 min de vol en temps réel par carte (4) et par préréglage (5), Cessna en vol au KAP 140 (carte Mer : pilote de test) (`tests/e2e/anomalies-vol.spec.js`, `ESME_ANOMALIES_MINUTES`) ; quand lancer : modification de `AnomalyThresholds.js`, `AnomalyMonitor.js`, `OutputProbe.js` ou des branchements du diagnostic | ~75 min |
 | `npm run test:initiation` | Playwright : initiation complète sur le modèle réaliste, chaque étape validée par sa condition, carte Campagne (`tests/e2e/initiation.spec.js`) et carte Provence à LFMA (`tests/e2e/initiation-provence.spec.js`, tour de piste publié), même pilote de test `initiation-driver.js` ; quand lancer : voir les règles ci-dessous ; en temps accéléré ×8 | ~4 min |
@@ -95,7 +96,14 @@ boutons du menu ; `tests/e2e/server.js` sert `index.html` avec three et mqtt pri
 ## Git
 
 - Quand check:full est vert, fusionne la branche du chantier dans main et pousse sans attendre ma confirmation (règle du
-  02/12/2026 ; autorisé dans `.claude/settings.json` : `git merge`, `git push origin main`).
+  02/12/2026), **seulement par `npm run fusion -- <branche>`** (verrou du 03/12/2026, après une fusion poussée sur un
+  check:full rouge). `npm run check:full` enregistre son résultat pour le commit vérifié (`tools/check-full.mjs` :
+  copie de travail propre au départ et à l'arrivée, même commit, check complet sans argument ; relevés dans
+  `<.git commun>/esme-verifications/<commit>.json`, le dernier lancement fait foi) ; `npm run fusion` (`tools/fusion.mjs`)
+  refuse tout commit sans relevé vert à lui, fusionne en avance rapide dans la copie où main est extraite
+  (`../ESME-SIMU-2-chantiers/fusion`) et pousse. `.claude/settings.json` interdit `git merge`, `git pull`, `git push`,
+  `git update-ref`, `git branch -f main`, `gh pr merge` et l'écriture dans `.git/` : un chantier se met à jour par
+  `git rebase main`. Testé par `tests/fusion-verrou.test.js` (check rouge : fusion refusée, main et origin inchangées).
 - Message de commit : une ligne au format `type(zone): résumé` (ex. `fix(carrier): brin d'arrêt tient plein gaz`),
   puis une ligne vide et le détail (ce qui change, pourquoi, tests qui le couvrent). Types : `feat`, `fix`, `perf`,
   `refactor`, `test`, `docs`, `chore`. Zones : `flight`, `heli`, `f15`, `carrier`, `atc`, `ui`, `audio`, `multi`,

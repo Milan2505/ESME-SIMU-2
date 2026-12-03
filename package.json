@@ -13,7 +13,8 @@
     "test:initiation": "playwright test -c playwright.initiation.config.js",
     "test:chargement": "playwright test -c playwright.chargement.config.js",
     "test:anomalies": "playwright test -c playwright.anomalies.config.js",
-    "check:full": "npm run check && npm run test:e2e"
+    "check:full": "node tools/check-full.mjs",
+    "fusion": "node tools/fusion.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
