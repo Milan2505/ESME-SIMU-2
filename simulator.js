@@ -2261,11 +2261,12 @@ function weatherMetar(name) {
 // Météo réelle (lot 3) : METAR brut -> ambiance et bulletin (Metar.js) ; source : VATSIM (CORS ouvert, sans clé ; LFMA
 // n'émet pas de METAR, LFML sert de repli). Une seule requête par clic, 6 s au plus ; en cas d'échec, la météo reste
 // celle d'avant. Mode test : jamais de réseau (window.__sim.setMetar donne un METAR)
+const realWeatherOf = (parsed) => metarToWeather(parsed, WEATHER_BASE, { overcastScale: WEATHERS.nuageux.overcast.scale,
+    overcastLook: WEATHERS.nuageux, stormLook: WEATHERS.tempete });
 function applyRealMetar(text) {
     const parsed = parseMetar(text);
     if (!parsed) return false;
-    const { weather: w, metar } = metarToWeather(parsed, WEATHER_BASE, { overcastScale: WEATHERS.nuageux.overcast.scale,
-        overcastLook: WEATHERS.nuageux, stormLook: WEATHERS.tempete });
+    const { weather: w, metar } = realWeatherOf(parsed);
     for (const key of Object.keys(WEATHERS.reel)) delete WEATHERS.reel[key];
     Object.assign(WEATHERS.reel, w);
     realMetar = metar;
@@ -2275,6 +2276,20 @@ function applyRealMetar(text) {
     }
     setWeather('reel');
     return true;
+}
+// METAR qui donne le vent de la partie : celui de la météo du créateur. Météo réelle : son METAR brut, lu ici (gardé tant
+// que le texte ne change pas : Wind.setShared compare les objets). Avant le 03/12/2026, rien pour la météo réelle :
+// chaque joueur avait le vent de sa propre météo
+let hostMetarText = null, hostMetar = null;
+function sharedMetar(host) {
+    if (!host?.weather) return null;
+    if (host.weather !== 'reel') return METARS[host.weather] ?? null;
+    if (host.metar !== hostMetarText) {
+        hostMetarText = host.metar ?? null;
+        const parsed = hostMetarText ? parseMetar(hostMetarText) : null;
+        hostMetar = parsed ? realWeatherOf(parsed).metar : null;
+    }
+    return hostMetar;
 }
 let realWeatherLoading = false;
 async function loadRealWeather() {
@@ -8377,6 +8392,7 @@ function sendNetworkStateNow() {
     const jet = aircraftType === 'f15';
     guard('réseau', () => multiplayer.update( aircraft, jet ? (systems.running ? controls.getThrottle() : 0) : controls.getThrottle() * systems.power, {
         crashed: controls.isCrashed() || choosingSpawn || Boolean(replay), crashes: crashCount, spawns: spawnCount, lights: systems.lights, rpm: systems.rpm, weather: weatherName,
+        metar: weatherName === 'reel' ? realMetar?.raw ?? null : null,
         jet: jet ? { gear: controls.model.gearPosition, speedbrake: controls.model.speedbrake, flaps: controls.getFlaps(), ab: jetSystems.afterburner, canopy: jetCanopy } : null,
         // (dégâts envoyés comme épaisseur de fumée × 70 : voir RemotePlayers)
         combat: { firing: weapons.firing, damage: controls.isCrashed() ? 0 : damage.smoke * 70, burning: damage.onFire && !controls.isCrashed(),
@@ -8517,9 +8533,10 @@ function drawFrame(time) {
     // rien ne partait tant que le joueur n'avait pas choisi son départ, et personne ne pouvait rejoindre sa partie
     // (« Aucune partie avec le code… » alors que le code était bon)
     sendNetworkState();
-    // Multijoueur : le vent suit la météo du créateur de la partie (tous les joueurs ont le même vent)
+    // Multijoueur : le vent suit la météo du créateur de la partie (tous les joueurs ont le même vent ; météo réelle : celui
+    // de son METAR, lot 3)
     const host = multiplayer.code && !multiplayer.isHost ? [...multiplayer.players.values()].find((p) => p.owner) : null;
-    wind.setShared(host?.weather ? METARS[host.weather] ?? null : null);
+    wind.setShared(sharedMetar(host));
     camera.updateMatrixWorld();
     engineSound.setListener( camera );
     jetSound.setListener( camera );

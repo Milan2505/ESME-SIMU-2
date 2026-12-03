@@ -113,6 +113,7 @@ function cleanState(state) {
         // Régime du moteur (tr/min) ; absent (ancienne version du jeu) : null, déduit des gaz
         rpm: Number.isFinite(state.r) ? Math.min(3000, Math.max(0, state.r)) : null,
         weather: typeof state.w === 'string' ? state.w.slice(0, 20) : null,
+        metar: typeof state.mt === 'string' ? state.mt.slice(0, MAX_METAR) : null,
         // Avion : Cessna 172 (absent : ancienne version du jeu) ou F-15 ; F-15 : train, aérofrein, volets,
         // postcombustion, verrière (0 -> 1)
         aircraft: state.a === 'f15' || state.a === 'r44' ? state.a : 'c172',
@@ -175,6 +176,7 @@ function scoreFrom(value) {
 // Coups au but envoyés par un tireur (codes des parties touchées, voir Damage.js)
 const HIT_ZONES = new Set(['f', 'c', 'eL', 'eR', 'wL', 'wR', 't']);
 const MAX_HITS = 30;
+const MAX_METAR = 200;          // caractères d'un METAR brut (un METAR fait ~80 caractères)
 
 class Multiplayer extends EventTarget {
     constructor() {
@@ -358,7 +360,7 @@ class Multiplayer extends EventTarget {
     // À appeler à chaque image avec l'objet piloté, la position des gaz et l'état de crash
     // jet (F-15) : { gear, speedbrake, flaps, ab, canopy } (0 -> 1)
     // combat : { firing, damage (0 -> 100), burning }
-    update(object, throttle, { crashed = false, crashes = 0, spawns = 0, lights = null, rpm = null, weather = null, jet = null, combat = null } = {}) {
+    update(object, throttle, { crashed = false, crashes = 0, spawns = 0, lights = null, rpm = null, weather = null, metar = null, jet = null, combat = null } = {}) {
         if (!this.code) return;
         const now = performance.now();
         this.track.record(now, object.position);   // (coups reçus vérifiés sur notre trajectoire, HitCheck.js)
@@ -387,6 +389,8 @@ class Multiplayer extends EventTarget {
             t: round(throttle),
             r: rpm === null ? undefined : Math.round(rpm / 10) * 10,
             w: weather ?? undefined,   // météo choisie (celle du créateur donne le vent de la partie)
+            // météo réelle : METAR brut lu par ce joueur (celui du créateur donne le vent de la partie, lot 3)
+            mt: weather === 'reel' && typeof metar === 'string' ? metar.slice(0, MAX_METAR) : undefined,
             c: this.livery,
             g: this.registration || undefined,
             x: crashes,

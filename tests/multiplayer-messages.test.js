@@ -147,3 +147,33 @@ test('plafond de joueurs, débit par joueur, taille des messages, radio vide', (
     send(radio, OTHER, { atc: { f: 'tower', w: 'pilot', t: 'x', s: 'Aix Tour, bonjour', l: 'fr' } });
     assert.equal(atc, 1);
 });
+
+// Lot 3, 03/12/2026 : météo réelle en multijoueur, le METAR brut du créateur part avec son état ; le vent de la partie
+// en est tiré chez les autres (simulator.js, sharedMetar -> Wind.setShared)
+test('météo réelle : METAR brut envoyé (borné), seulement en météo réelle ; reçu chez les autres', async () => {
+    const { Wind } = await import('../js/Wind.js');
+    const { parseMetar, metarToWeather } = await import('../js/Metar.js');
+    const m = create();
+    m.code = 'ABC123';
+    m._send = () => {};
+    const object = { position: { x: 0, y: 100, z: 0, toArray() { return [this.x, this.y, this.z]; } }, quaternion: { toArray: () => [0, 0, 0, 1] } };
+    const RAW = 'LFML 031200Z 31018G28KT 9999 FEW040 14/02 Q1021';
+    m.update(object, 0.5, { weather: 'reel', metar: RAW });
+    assert.equal(m._state.mt, RAW);
+    m.update(object, 0.5, { weather: 'beau', metar: RAW });
+    assert.equal(m._state.mt, undefined, 'météo préréglée : pas de METAR');
+    m.update(object, 0.5, { weather: 'reel', metar: 'X'.repeat(5000) });
+    assert.equal(m._state.mt.length, 200);
+    // Chez un autre joueur : METAR lu, bornes appliquées
+    const other = create();
+    other.code = 'ABC123';
+    other._onMessage(`esme-fs/v2/ABC123/${OTHER}`, Buffer.from(JSON.stringify({ n: 1, name: 'Créateur', o: 1, w: 'reel', mt: RAW, p: [0, 0, 0], q: [0, 0, 0, 1], v: [0, 0, 0] })));
+    const host = other.players.get(OTHER);
+    assert.equal(host.metar, RAW);
+    // Vent de la partie : celui de son METAR (310° 18 kt, rafales 28)
+    const wind = new Wind();
+    wind.setShared(metarToWeather(parseMetar(host.metar), {}, {}).metar);
+    assert.equal(wind.metarBase, 310);
+    assert.equal(wind.knots, 18);
+    assert.equal(wind.gust, 28);
+});

@@ -279,8 +279,9 @@ Tests : `altimeter.test.js`, `meteo.test.js`, `metar.test.js`, `turbulence.test.
   fonte de la glace, perte de puissance par la glace, échauffement de l'air de la réchauffe (calé sur la chute du POH),
   correspondance zones de l'abaque / sévérité ; position de la tirette (POH fig. 7-2 non lue) ; thermiques (ordre de
   grandeur du vol à voile) ; au-dessus de 2 000 ft, Dryden prend σ constant au lieu de la table de la norme.
-- Météo réelle en multijoueur : seul le nom de la météo est partagé ; chaque joueur lit lui-même le METAR (le vent du
-  créateur n'est pas imposé pour la météo réelle).
+- Météo réelle en multijoueur : faite le 03/12/2026, le METAR brut du créateur part avec son état (`mt`, 200 caractères
+  au plus) ; le vent de la partie en est tiré chez les autres (`sharedMetar`, `tests/multiplayer-messages.test.js`). Le
+  ciel reste celui que chaque joueur choisit (comme pour les météos préréglées).
 - Scan du POH D1251-13 à relire pour les pages citées (texte lu sur l'édition 1980 par OCR).
 
 ---
