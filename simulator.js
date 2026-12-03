@@ -7562,7 +7562,9 @@ function updateShield(delta) {
 
 // En vol, prêt au combat (leurres) ; armes : en plus, hors bouclier. Jamais pendant un rejeu (avant le 01/12/2026, le F-15
 // tirait pendant le rejeu, et les flèches du rejeu affichaient « Armes : seulement sur le F-15 » en Cessna)
-const combatReady = () => aircraftType === 'f15' && !replay && !choosingSpawn && !inHangar && !inMenu && !controls.isCrashed()
+// Appareil armé (canon, missiles, leurres, alerte radar) : AIRCRAFT_LOOP, combat ; les autres sont fragiles (dégâts)
+const combatAircraft = () => Boolean(aircraftLoop().combat);
+const combatReady = () => combatAircraft() && !replay && !choosingSpawn && !inHangar && !inMenu && !controls.isCrashed()
     && !controls.isOnGround();
 const weaponsArmed = () => combatReady() && shieldLeft() === 0;
 function weaponsBlocked() {
@@ -7617,7 +7619,7 @@ view.addEventListener('pointerup', (event) => {
 });
 
 function switchWeapon() {
-    if (aircraftType !== 'f15') return weaponHud.message('Armes : seulement sur le F-15');
+    if (!combatAircraft()) return weaponHud.message('Armes : seulement sur le F-15');
     mouseFiring = false;
     weapons.select();
 }
@@ -7632,13 +7634,13 @@ weapons.addEventListener('overheat', () => {
 });
 function setTrigger(on) {
     weapons.trigger = on;
-    if (on && aircraftType === 'f15' && !weaponsArmed() && inFlightScreen()) {
+    if (on && combatAircraft() && !weaponsArmed() && inFlightScreen()) {
         weaponHud.message(weaponsBlocked());
     }
 }
 // Missile sur le point visé à l'écran (ndc ; null : là où est la croix, sous la souris ou au centre)
 function fireMissile(ndc = null) {
-    if (aircraftType !== 'f15') return weaponHud.message('Armes : seulement sur le F-15');
+    if (!combatAircraft()) return weaponHud.message('Armes : seulement sur le F-15');
     if (!weaponsArmed()) return weaponHud.message(weaponsBlocked());
     if (weapons.selected !== 'missile') weapons.select('missile');
     camera.updateMatrixWorld();
@@ -7669,7 +7671,7 @@ weapons.addEventListener('aamissile', ({ detail }) => {
 });
 // Leurres (←) : envoyés aux autres (ils les voient, et les missiles leurrés le sont chez tous)
 function dropFlares() {
-    if (aircraftType !== 'f15') return weaponHud.message('Leurres : seulement sur le F-15');
+    if (!combatAircraft()) return weaponHud.message('Leurres : seulement sur le F-15');
     if (!combatReady()) return weaponHud.message("Leurres : seulement en vol (décollez d'abord)");
     weapons.dropFlares(aircraft, controls.model.velocity, multiplayer.id, { afterburner: jetSystems.afterburner });
 }
@@ -7696,7 +7698,7 @@ window.addEventListener('keydown', (event) => {
     if (!inFlightScreen()) return;
     event.preventDefault();
     if (event.repeat) return;
-    if (aircraftType !== 'f15') return weaponHud.message('Armes : seulement sur le F-15');
+    if (!combatAircraft()) return weaponHud.message('Armes : seulement sur le F-15');
     // → (ou ↑) : tire avec l'arme choisie, comme le clic gauche (canon : tant qu'on la tient ; AIM-9 : sur l'avion
     // verrouillé ; AGM-65 : sur la croix rouge). Avant, → tirait toujours au canon, quelle que soit l'arme choisie
     if (event.code === 'ArrowUp' || event.code === 'ArrowRight') pullTrigger(true);
@@ -7738,7 +7740,7 @@ weapons.addEventListener('explosion', ({ detail }) => {
     if (controls.isOnGround() || shieldLeft() > 0) return;   // au sol ou sous bouclier : intouchable (anti spawn-kill)
     if (!detail.own && !isEnemy(detail.ownerId)) return;   // (Wardog : missile d'un équipier, sans effet sur nous)
     const attacker = detail.own ? { id: null, name: 'votre propre missile' } : { id: detail.ownerId, name: detail.ownerName };
-    damage.applyBlast(aircraft.position.distanceTo(detail.position), attacker, aircraftType !== 'f15');
+    damage.applyBlast(aircraft.position.distanceTo(detail.position), attacker, !combatAircraft());
 });
 multiplayer.addEventListener('missile', ({ detail }) => {
     weapons.addRemoteMissile({
@@ -7750,7 +7752,7 @@ multiplayer.addEventListener('missile', ({ detail }) => {
 multiplayer.addEventListener('hit', ({ detail }) => {
     // Au sol : intouchable (pas d'avion abattu au départ, au parking ou en roulant) ; Wardog : pas de tir ami
     if (controls.isCrashed() || choosingSpawn || inHangar || controls.isOnGround() || shieldLeft() > 0 || !isEnemy(detail.id)) return;
-    damage.applyHits(detail.zones, { id: detail.id, name: detail.name }, aircraftType !== 'f15');
+    damage.applyHits(detail.zones, { id: detail.id, name: detail.name }, !combatAircraft());
 });
 damage.addEventListener('hit', () => {
     weaponHud.flash = 1;
@@ -8179,7 +8181,7 @@ function updateF15Warnings(frameDelta) {
 let lastCombatTargets = [];   // (diagnostic : cibles de la dernière image, voir esmeDebug.cibles)
 function updateCombat(frameDelta) {
     const delta = Math.min(frameDelta, 0.1);   // même pas maximal que le modèle de vol (onglet en arrière-plan, à-coup)
-    const jet = aircraftType === 'f15';
+    const jet = combatAircraft();
     updateShield(delta);
     const armed = weaponsArmed();
     // (vol où l'aide des armes est à l'écran : compté une fois, voir WeaponHelp.js)
@@ -8210,7 +8212,7 @@ function updateCombat(frameDelta) {
     }
     // (alerte radar et conseil « ← : LEURRES » seulement sur le F-15, le seul équipé : avant le 01/12/2026, le Cessna et le
     // R44 l'entendaient sans rien afficher)
-    weapons.threat = aircraftType === 'f15' ? threat.state : 'off';
+    weapons.threat = combatAircraft() ? threat.state : 'off';
     weapons.threatName = threat.name;   // (RWR : nouvelle menace, « new guy »)
     camera.updateMatrixWorld();
     // Mode missile : la croix rouge suit la souris au sol (au centre de l'écran sans souris)
@@ -8671,7 +8673,7 @@ let simClock = 0;   // temps simulé (mode test : window.__sim.simTime)
 const AIRCRAFT_LOOP = {
     c172: { engineRpm: () => controls.model.rpm, buffet: () => controls.model.buffet ?? 0, stallFlash: true, mixtureLever: true,
         hud: () => ({ carbHeat: systems.switches.carbHeat }) },
-    f15: { afterTick: () => jetTick(), frame: (delta) => updateJet(delta),
+    f15: { afterTick: () => jetTick(), frame: (delta) => updateJet(delta), combat: true,
         recordedRpm: () => jetSystems.engines.reduce((a, e) => a + (e.n2 ?? 0), 0) / Math.max(1, jetSystems.engines.length),
         hud: () => ({ n2: jetSystems.engines.map((e) => e.n2), ab: jetSystems.afterburner }),
         cockpit: () => ({ jet: jetCockpitState() }) },
