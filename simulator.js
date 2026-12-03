@@ -145,6 +145,7 @@ import { RigidBodyModel } from './js/RigidBodyModel.js';
 import { timeScale as gameTimeScale } from './js/TimeScale.js';
 import { R44Systems, R44_RATIO } from './js/R44Systems.js';
 import { R44Sound } from './js/R44Sound.js';
+import { GameState } from './js/GameState.js';
 import { R44Cockpit, cloneR44, paintR44, R44_LIVERIES, R44_DEFAULT_LIVERY, isR44Livery, R44_LIGHT_LAYOUT, R44_SKID_HEIGHT } from './js/R44Model.js';
 
 // Mode test (?test=1) : tests automatiques (tests/e2e, Playwright) et essais reproductibles. Sans réseau ni hasard :
@@ -257,7 +258,7 @@ const AIRCRAFT_LOOP = {
     r44: { beforeTick: (dt) => heliTick(dt), frame: () => updateHeli(), flaps: false, key: heliKey, skids: true, reset: () => heliReset(), body: () => heliFrame,
         liveries: { list: R44_LIVERIES, valid: isR44Livery, fallback: R44_DEFAULT_LIVERY, key: 'livree-r44',
             paint: (id) => { if (heliCockpit.ready) paintR44(heliCockpit.model, id); } },
-        pad: ({ axes, lever }) => { if (!choosingSpawn) lever('grip', axes.grip, (v) => heliSystems.setGrip(v)); },
+        pad: ({ axes, lever }) => { if (!game.choosingSpawn) lever('grip', axes.grip, (v) => heliSystems.setGrip(v)); },
         recordedRpm: () => heliModel.rotorPercent ?? 0, rotor: () => heliModel.rotorPercent ?? null,
         // (pas collectif, 0 en bas -> 1 en haut, et son angle de pale en degrés, à la place des volets et du trim)
         hud: () => ({ collective: heliModel.throttle, collectivePitch: THREE.MathUtils.radToDeg(heliModel.collective) }),
@@ -1041,7 +1042,7 @@ function carrierKeys() {
     return SEA && Boolean(carrierAircraft());
 }
 window.addEventListener('keydown', (event) => {
-    if (!carrierKeys() || event.repeat || isTypingTarget(event.target) || choosingSpawn || inMenu) return;
+    if (!carrierKeys() || event.repeat || isTypingTarget(event.target) || game.choosingSpawn || game.inMenu) return;
     const nine = event.code === 'Digit9' || event.code === 'Numpad9', zero = event.code === 'Digit0' || event.code === 'Numpad0';
     if (carrierRules() !== 'realiste') {
         if (nine) carrierMessage('Arcade : la crosse sort toute seule avec le train');
@@ -1374,12 +1375,12 @@ const GRIP_RATE = 0.35;   // part de la course de la poignée par seconde
 function heliTick(dt) {
     const sys = heliSystems, model = heliModel;
     const grip = mixtureKeys.KeyU - mixtureKeys.KeyY;
-    if (grip && !choosingSpawn) sys.setGrip(sys.grip + grip * GRIP_RATE * dt);
+    if (grip && !game.choosingSpawn) sys.setGrip(sys.grip + grip * GRIP_RATE * dt);
     model.rotorBrake = sys.rotorBrake = model.controls.brake > 0.5 && controls.isOnGround();
 }
 function updateHeli() {
     const sys = heliSystems, model = heliModel;
-    const quiet = controls.isCrashed() || choosingSpawn || inMenu;
+    const quiet = controls.isCrashed() || game.choosingSpawn || game.inMenu;
     const volume = quiet ? 0 : (chaseView ? 1 : 0.7) * spawnFade * spawnFade;
     r44Sound.setCabin(!chaseView);
     const warn = sys.warnings;
@@ -1416,9 +1417,9 @@ function updateJet(delta) {
     // Hangar, menu, choix du départ, arrivée sur le départ (son qui monte) : verrière, train et aérofrein prennent
     // directement leur position, sans bruit (avant : à l'arrivée au hangar, la verrière s'ouvrait en jouant le vérin)
     // (au hangar, la verrière s'anime quand même, en silence : elle se ferme après le choix du F-15, voir openHangar)
-    const quiet = choosingSpawn || inMenu || spawnFade < 1 || controls.isCrashed();
+    const quiet = game.choosingSpawn || game.inMenu || spawnFade < 1 || controls.isCrashed();
     const canopyBefore = jetCanopy;
-    jetCanopy = quiet && !inHangar ? (jetCanopyOpen ? 1 : 0)
+    jetCanopy = quiet && !game.inHangar ? (jetCanopyOpen ? 1 : 0)
         : THREE.MathUtils.clamp(jetCanopy + (jetCanopyOpen ? 1 : -1) * delta / CANOPY_TIME, 0, 1);
     const volume = quiet ? 0 : chaseView ? 0.8 : 0.6;
     if ((canopyBefore === 0 && jetCanopy > 0) || (canopyBefore === 1 && jetCanopy < 1)) jetSound.play('canopy-trans', volume * 0.6);
@@ -1685,7 +1686,7 @@ function updateCabinOverlay() {
 }
 
 function toggleView() {
-    if (inHangar || inMenu) return;   // au hangar et au menu : toujours en vue extérieure
+    if (game.inHangar || game.inMenu) return;   // au hangar et au menu : toujours en vue extérieure
     chaseView = !chaseView;
     updateView();
     updateCamera(0, true);
@@ -1815,7 +1816,7 @@ window.addEventListener('keydown', (event) => {
         // Hors du pilotage (menu, hangar, fenêtre ouverte, bouton ou champ choisi au clavier) : navigation normale du
         // navigateur (avant le 01/12/2026, toujours interceptée : menus inaccessibles au clavier)
         const element = event.target instanceof Element ? event.target : null;
-        if (inMenu || inHangar || choosingSpawn || document.querySelector('dialog[open]')
+        if (game.inMenu || game.inHangar || game.choosingSpawn || document.querySelector('dialog[open]')
             || (element && element !== view && element !== document.body && element.closest('button, select, input, a, [tabindex]'))) return;
         // Caméra suivante (Maj : précédente) ; depuis la vue extérieure : place du pilote
         event.preventDefault();
@@ -1888,7 +1889,7 @@ view.addEventListener('pointermove', (event) => {
         return;
     }
     if (dx || dy) headTarget = null;   // la souris reprend la main sur une vue préréglée
-    if ((choosingSpawn && !inHangar && !inMenu) || replay?.camera === 'libre') {
+    if ((game.choosingSpawn && !game.inHangar && !game.inMenu) || replay?.camera === 'libre') {
         const goal = spawnCam.goal;
         if (event.buttons & 2) {
             // Bouton droit : déplace le point visé, dans le plan du sol (vitesse selon la distance)
@@ -1946,7 +1947,7 @@ view.addEventListener('wheel', (event) => {
 }, { passive: false });
 // Zoom : zoom > 0 éloigne (molette vers soi, doigts rapprochés), en part de la distance ou du champ de vision
 function applyZoom(zoom) {
-    if ((choosingSpawn && !inHangar && !inMenu) || replay?.camera === 'libre') {
+    if ((game.choosingSpawn && !game.inHangar && !game.inMenu) || replay?.camera === 'libre') {
         spawnCam.goal.distance = THREE.MathUtils.clamp(spawnCam.goal.distance * (1 + zoom * 1.5), replay ? 8 : 40, 1100);
         markSpawnView(null);
         return;
@@ -1985,12 +1986,10 @@ const BUFFET_SHAKE = 0.02;   // secousses au buffet maxi (voir drawFrame)
 
 const crashCamera = { position: new THREE.Vector3(), target: new THREE.Vector3() };
 
-// Choix du départ en cours : pas encore d'avion dans le monde ; la caméra survole lentement l'aérodrome
-let choosingSpawn = false;
-// Au lancement, avant le choix du départ : l'avion présenté au hangar (voir openHangar)
-let inHangar = false;
-// Menu principal affiché (voir openMainMenu)
-let inMenu = false;
+// État du jeu (js/GameState.js) : game.inMenu (menu principal affiché, voir openMainMenu), game.inHangar (avion présenté
+// au hangar, voir openHangar), game.choosingSpawn (choix du départ en cours : pas encore d'avion dans le monde ; la caméra
+// survole lentement l'aérodrome)
+const game = new GameState();
 // Lancement : l'écran de chargement (index.html, #chargement, classe « demarrage ») couvre le menu principal jusqu'à ce
 // que ses premières images soient là : première image 3D dessinée (elle attend la compilation de ce qui est déjà dans la
 // scène, voir holdUncompiled), plus rien en préparation (warmUp), puis MENU_COVER_STEADY ms d'images d'affilée sans trou
@@ -2066,7 +2065,7 @@ function updateCamera(delta, snap = false) {
         }
         return;
     }
-    if (inHangar) {
+    if (game.inHangar) {
         // Hangar : la caméra tourne lentement autour de l'avion, à hauteur d'homme (cercle de 11 m, dans les murs)
         // (F-15, 19,5 m de long : cercle de 13 m, plus haut, champ plus large)
         const view = aircraftLoop().hangarView ?? {};   // (AIRCRAFT_LOOP : F-15)
@@ -2082,7 +2081,7 @@ function updateCamera(delta, snap = false) {
         }
         return;
     }
-    if (inMenu) {
+    if (game.inMenu) {
         // Menu principal : survol lent autour de l'aérodrome (un tour en ~4 min)
         const a = clock.elapsedTime * 0.026;
         // (porte-avions : autour du navire ; ville : au-dessus des tours)
@@ -2102,7 +2101,7 @@ function updateCamera(delta, snap = false) {
         }
         return;
     }
-    if (choosingSpawn && !inHangar) {
+    if (game.choosingSpawn && !game.inHangar) {
         // Choix du départ : caméra libre autour d'un point de l'aérodrome (vues préréglées, souris), glisse vers sa cible
         const k = snap ? 1 : 1 - Math.exp(-4 * delta);
         const c = spawnCam, goal = spawnCam.goal;
@@ -2706,7 +2705,7 @@ const _wingAxis = new THREE.Vector3();
 const markerLamps = { o: false, m: false, a: false };
 function updateNavAudio(delta) {
     const powered = avionics.powered(systems);
-    const cessna = aircraftLoop().navRadios && !choosingSpawn && !inMenu && !inHangar;
+    const cessna = aircraftLoop().navRadios && !game.choosingSpawn && !game.inMenu && !game.inHangar;
     const marker = cessna && powered.navcom1 ? ils.marker(aircraft.position) : null;
     const ndb = cessna && powered.adf ? airport.ndbByKhz(avionics.adf.active, aircraft.position.x, aircraft.position.z) : null;
     const heard = ndb && adfBearing(aircraft.position, 0, ndb, 'ADF') !== null ? ndb.ident : null;
@@ -2720,7 +2719,7 @@ function updateNavAudio(delta) {
 function updateStallWarning(delta) {
     // (hors du vol : menu, hangar, choix du départ, physique figée ; l'avertisseur et le buffet gardaient l'état du moment
     // où l'on avait quitté le vol et sonnaient au menu ; audit du 30/11/2026. Rejeu compris : il donne l'état rejoué)
-    const cessna = aircraftLoop().stallWarning && !choosingSpawn && !inMenu && !inHangar;
+    const cessna = aircraftLoop().stallWarning && !game.choosingSpawn && !game.inMenu && !game.inHangar;
     alarme.classList.toggle('actif', cessna && controls.isStalled());
     // (buffet : modèle réaliste seulement, 0 au simplifié)
     stallWarning.update(cessna && controls.isNearStall(), cessna && !controls.isCrashed() ? aircraftLoop().buffet?.() ?? 0 : 0);
@@ -2731,11 +2730,11 @@ function updateStallWarning(delta) {
     const wingTilt = Math.asin(THREE.MathUtils.clamp(_wingAxis.set(1, 0, 0).applyQuaternion(aircraft.quaternion).y, -1, 1));
     const bank = alarmBank(deg(controls.getRoll()), deg(Math.atan(controls.getPitchRate())), deg(wingTilt));
     // (pas d'alarme d'inclinaison sur le F-15 : un chasseur vire couramment à plus de 45°)
-    bankAngleWarning.update(bank, Boolean(aircraftLoop().bankAlarm) && !controls.isOnGround() && !controls.isCrashed() && !choosingSpawn, height);
+    bankAngleWarning.update(bank, Boolean(aircraftLoop().bankAlarm) && !controls.isOnGround() && !controls.isCrashed() && !game.choosingSpawn, height);
     bankAlarm.classList.toggle('actif', bankAngleWarning.active);
     // Proximité du sol (EGPWS) : SINK RATE, TERRAIN TERRAIN, PULL UP
     terrainWarning.update(delta, {
-        airborne: cessna && !controls.isOnGround() && !controls.isCrashed() && !choosingSpawn,
+        airborne: cessna && !controls.isOnGround() && !controls.isCrashed() && !game.choosingSpawn,
         position: p, velocity: controls.model.velocity, height,
         ground: (x, z) => terrain.heightAt(x, z), offset: WHEEL_HEIGHT,
     });
@@ -3155,8 +3154,8 @@ function renderTeams() {
     // en vol, en Wardog : « Changer d'équipe ». Seulement une fois la partie confirmée : avant, pendant les quelques secondes
     // de connexion, le mode n'était pas encore connu et le bouton menait au choix de l'aérodrome comme en vol libre (puis
     // le choix de l'équipe s'ouvrait par-dessus en apprenant que c'était du Wardog)
-    enterButton.hidden = !(multiplayer.joined && (inMenu || wardog));
-    enterButton.textContent = inMenu ? 'Rejoindre la partie →' : 'Changer d’équipe →';
+    enterButton.hidden = !(multiplayer.joined && (game.inMenu || wardog));
+    enterButton.textContent = game.inMenu ? 'Rejoindre la partie →' : 'Changer d’équipe →';
     updateAircraftChoice();
     if (!wardog) return;
     for (const team of ['bleu', 'rouge']) {
@@ -3171,7 +3170,7 @@ function renderTeams() {
 for (const team of ['bleu', 'rouge']) {
     document.getElementById(`equipe-${team}`).addEventListener('click', () => {
         // En vol, sa propre équipe : rien ne change, la fenêtre se ferme (avant : retour au hangar, avion perdu en plein vol)
-        if (!inMenu && multiplayer.team === team && !teamChosenEarly) {
+        if (!game.inMenu && multiplayer.team === team && !teamChosenEarly) {
             multiDialog.close();
             return;
         }
@@ -3205,7 +3204,7 @@ function enterMultiplayerGame() {
     const team = wardog();
     if (team && !multiplayer.team) return;   // (l'équipe d'abord)
     if (multiDialog.open) multiDialog.close();
-    if (inMenu) {
+    if (game.inMenu) {
         closeMainMenu();
         enterGame(team ? openTeamHangar : openAirportChoice);
     } else if (team) openTeamHangar();
@@ -3247,7 +3246,7 @@ for (const type of ['players', 'mode', 'team', 'status']) multiplayer.addEventLi
 // Fenêtre fermée en vol, en Wardog, sans équipe (partie révélée Wardog après coup) : l'équipe qui a le moins de pilotes.
 // Au menu, on peut la refermer sans choisir : on n'entre dans la partie qu'une fois l'équipe choisie
 multiDialog.addEventListener('close', () => {
-    if (!inMenu && multiplayer.code && multiplayer.mode === 'wardog' && !multiplayer.team) {
+    if (!game.inMenu && multiplayer.code && multiplayer.mode === 'wardog' && !multiplayer.team) {
         const counts = multiplayer.teamCounts();
         multiplayer.setTeam(counts.bleu <= counts.rouge ? 'bleu' : 'rouge');
     }
@@ -3330,7 +3329,7 @@ multiplayer.addEventListener('joined', ({ detail }) => {
         return;
     }
     // (vol libre : on entre tout de suite, au choix de l'aérodrome)
-    setTimeout(() => { if (multiDialog.open && multiplayer.code === detail.code && inMenu) enterMultiplayerGame(); }, 1200);
+    setTimeout(() => { if (multiDialog.open && multiplayer.code === detail.code && game.inMenu) enterMultiplayerGame(); }, 1200);
 });
 
 // Retour dans la partie après un rechargement pour mise à jour (voir installUpdate) : rejointe d'office, sans
@@ -3468,7 +3467,7 @@ const chat = new Chat({
     root: document.getElementById('tchat'),
     canType: (event) => !isTypingTarget(event.target) && !document.querySelector('dialog[open]')
         && !event.target.closest?.('button, a, select, [role=button]')   // Entrée sur un bouton : le bouton seul
-        && !inMenu && !inHangar && spawnDialog.hidden && airportPanel.hidden,
+        && !game.inMenu && !game.inHangar && spawnDialog.hidden && airportPanel.hidden,
     onClose: () => view.focus(),   // le clavier repart au pilotage
 });
 
@@ -3567,7 +3566,7 @@ function updateSpawnMarkers() {
 // Case jaune sous le pointeur, dans la vue 3D
 const spawnRaycaster = new THREE.Raycaster();
 function spawnUnderPointer(event) {
-    if (!choosingSpawn || inHangar) return null;
+    if (!game.choosingSpawn || game.inHangar) return null;
     const rect = view.getBoundingClientRect();
     const ndc = new THREE.Vector2(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
     spawnRaycaster.setFromCamera(ndc, camera);
@@ -3718,7 +3717,7 @@ function openSpawnDialog() {
     spawnDialog.hidden = false;
     // L'avion disparaît du monde (ni visible, ni physique, ni son, ni envoyé aux autres joueurs) jusqu'au choix ;
     // vue en temps réel au-dessus de l'aérodrome, cases jaunes sur les départs possibles
-    choosingSpawn = true;
+    game.spawnChoice();
     aircraft.visible = false;
     spawnMarkers.visible = true;
     for (const marker of spawnMarkers.children) marker.visible = marker.userData.spawn.airport === airport.current;
@@ -3770,7 +3769,7 @@ labelSpawnViews();
 function closeSpawnDialog() {
     leaveHangar();
     spawnDialog.hidden = true;
-    choosingSpawn = false;
+    game.fly();
     spawnHover = null;
     spawnMarkers.visible = false;
     aircraft.visible = true;
@@ -3855,7 +3854,7 @@ window.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || event.repeat) return;
     if (event.target?.id === 'tchat-saisie') return;   // Échap ferme le champ du tchat (voir Chat.js)
     if (replay && !document.querySelector('dialog[open]')) { stopReplay(); return; }
-    if (inMenu || inHangar || !spawnDialog.hidden || !airportPanel.hidden || document.querySelector('dialog[open]')) return;
+    if (game.inMenu || game.inHangar || !spawnDialog.hidden || !airportPanel.hidden || document.querySelector('dialog[open]')) return;
     if (menus.some((menu) => menu.contains(menuContent.get(menu)) && !menuContent.get(menu).hidden)) return;   // Échap referme d'abord le menu
     const visible = !simulatorElement.classList.contains('barre');
     setMenuBar(visible);
@@ -3863,7 +3862,7 @@ window.addEventListener('keydown', (event) => {
 }, true);
 
 view.addEventListener('pointermove', (event) => {
-    if (!choosingSpawn) return;
+    if (!game.choosingSpawn) return;
     spawnHover = spawnUnderPointer(event);
     view.style.cursor = spawnHover ? 'pointer' : '';
 });
@@ -3932,10 +3931,10 @@ const airportPanel = document.getElementById('aerodrome-panneau');
 const airportList = document.getElementById('aerodrome-liste');
 function openAirportChoice() {
     cancelCrashReturn();
-    inHangar = false;
+    game.leaveHangar();
     hangarPanel.hidden = true;
     spawnDialog.hidden = true;
-    choosingSpawn = true;
+    game.airportChoice();
     aircraft.visible = false;
     spawnMarkers.visible = false;
     airportPanel.hidden = false;
@@ -3979,8 +3978,8 @@ let viewBeforeHangar = null;
 let hangarCanopyTimer = 0;
 function openHangar() {
     const hangar = airport.hangars[0];   // (aérodrome choisi)
-    const entering = !inHangar;   // (changement d'avion au hangar : rouvert sans en sortir)
-    inHangar = choosingSpawn = true;
+    const entering = !game.inHangar;   // (changement d'avion au hangar : rouvert sans en sortir)
+    game.hangar();
     airportPanel.hidden = true;
     hangarPanel.hidden = false;
     systems.reset();
@@ -3998,7 +3997,7 @@ function openHangar() {
     if (aircraftLoop().canopy) {
         jetCanopy = 1;
         hangarCanopyTimer = setTimeout(() => {
-            if (inHangar && aircraftLoop().canopy) jetSystems.switches.canopy = false;
+            if (game.inHangar && aircraftLoop().canopy) jetSystems.switches.canopy = false;
         }, 1200);
     }
     // Vue extérieure (en vue cabine, la carrosserie est masquée)
@@ -4010,8 +4009,8 @@ function openHangar() {
     }
 }
 function leaveHangar() {
-    if (!inHangar) return;
-    inHangar = false;
+    if (!game.inHangar) return;
+    game.leaveHangar();
     hangarPanel.hidden = true;
     if (viewBeforeHangar === false) {
         chaseView = false;
@@ -4054,7 +4053,7 @@ for (const button of aircraftButtons) {
         if ((type === 'f15' && !jetModel) || (type === 'r44' && !heliCockpit.ready)) button.textContent = 'Chargement…';
         try {
             await setAircraftType(type);
-            if (inHangar) openHangar();   // l'avion choisi, éteint, au milieu du hangar
+            if (game.inHangar) openHangar();   // l'avion choisi, éteint, au milieu du hangar
         } catch (error) {
             console.error(error);
             showRadioMessage(`${type === 'r44' ? 'R44' : 'F-15'} : chargement impossible (vérifiez la connexion), réessayez`);
@@ -4085,7 +4084,7 @@ function openMainMenu() {
     document.getElementById('atc').hidden = true;
     document.getElementById('atc-bouton').setAttribute('aria-pressed', 'false');
     document.getElementById('atc-sous-titre').hidden = true;
-    inHangar = false;
+    game.leaveHangar();
     hangarPanel.hidden = true;
     airportPanel.hidden = true;
     document.getElementById('carte-panneau').hidden = true;
@@ -4097,7 +4096,7 @@ function openMainMenu() {
     preview.hidden = true;
     spawnDialog.hidden = true;
     spawnMarkers.visible = false;
-    choosingSpawn = inMenu = true;
+    game.menu();
     aircraft.visible = false;
     mainMenu.hidden = false;
     showFullscreenGuideOnce();
@@ -4148,7 +4147,7 @@ setInterval(() => { if (!document.hidden) checkVersion(); }, UPDATE_CHECK_EVERY)
 function calmMoment() {
     if (document.querySelector('dialog[open]')) return false;          // (fenêtre ouverte : saisie en cours, réglages…)
     if (!document.getElementById('troll')?.hidden) return false;       // (Wardog troll : on laisse la musique)
-    return inMenu || inHangar || choosingSpawn || controls.isCrashed();
+    return game.inMenu || game.inHangar || game.choosingSpawn || controls.isCrashed();
 }
 // Rechargement vers la nouvelle version ; false : déjà tenté pour cette version il y a moins de 5 min (ancien code
 // encore servi), pas de boucle de rechargements. force : clic sur « Installer maintenant », on recharge quand même
@@ -4190,8 +4189,8 @@ updateBanner.querySelector('button').addEventListener('click', () => {
     installUpdate(true);   // (clic : on recharge quoi qu'il arrive)
 });
 function closeMainMenu() {
-    if (!inMenu) return;
-    inMenu = false;
+    if (!game.inMenu) return;
+    game.closeMenu();
     mainMenu.hidden = true;
     holdUncompiled();   // (plus rien de retenu hors du menu : l'écran de chargement prépare tout, voir warmUpWorld)
     frameBudget.setSpread(false);   // (décodages en attente lancés tout de suite : voir FrameBudget.oneByFrame)
@@ -4663,7 +4662,7 @@ window.addEventListener('keydown', (event) => {
     if (!(target instanceof HTMLElement) || target === view || isTypingTarget(target) || target.isContentEditable) return;
     if (!/^(Key|Digit)|^(Space|ControlLeft|ShiftLeft|Arrow|Backquote|Quote)/.test(event.code) || event.altKey || event.metaKey) return;
     if (!target.matches('button, select, input, [tabindex]') || target.closest('dialog[open]')) return;
-    if (inMenu || inHangar || !spawnDialog.hidden || !airportPanel.hidden) return;   // écrans sans pilotage : clavier libre
+    if (game.inMenu || game.inHangar || !spawnDialog.hidden || !airportPanel.hidden) return;   // écrans sans pilotage : clavier libre
     if (event.code === 'Space' || target instanceof HTMLSelectElement || target instanceof HTMLInputElement) event.preventDefault();
     target.blur();
     view.focus();
@@ -4994,7 +4993,7 @@ function renderAtc() {
             button.addEventListener('click', () => { atc.setFrequency(target.id); view.focus(); });
             children.unshift(button);
         }
-        if (!children.length) children.push(note(choosingSpawn ? 'Choisissez un point de départ.'
+        if (!children.length) children.push(note(game.choosingSpawn ? 'Choisissez un point de départ.'
             : 'Rien à transmettre pour le moment : les messages proposés suivent la phase du vol.'));
         atcChoices.replaceChildren(...children);
     }
@@ -5068,7 +5067,7 @@ atc.addEventListener('transmit', ({ from, text, station, label, on }) => {
         atcSubtitle.hidden = false;
     } else {
         atcSubtitleTimer = setTimeout(() => { atcSubtitle.hidden = true; }, 1500);
-        if (from === 'atc' && atcPanel.hidden && atc.pending && !inMenu) toggleAtc(true);
+        if (from === 'atc' && atcPanel.hidden && atc.pending && !game.inMenu) toggleAtc(true);
     }
 });
 
@@ -5094,7 +5093,7 @@ function syncRadios() {
     if (atc.freq !== radioSync.freq) avionics.showOnCom(micCom, parseFrequency(airport.aerodrome.frequencies[atc.freq]));
     if (atc.transponder !== radioSync.code) avionics.xpdr.code = atc.transponder;
     else if (avionics.xpdr.code !== atc.transponder) atc.setTransponder(avionics.xpdr.code);
-    if (!choosingSpawn) followTunedAirport(com.active);
+    if (!game.choosingSpawn) followTunedAirport(com.active);
     const station = stationOn(com.active);
     if (station && station !== atc.freq) atc.setFrequency(station);
     atc.setRadio(Boolean(avionics.powered(systems)[micCom === 'com1' ? 'navcom1' : 'navcom2']), Boolean(station), (com.active / 1000).toFixed(3));
@@ -5113,7 +5112,7 @@ function updateAtc(delta) {
         agl: Math.max(0, aircraft.position.y - WHEEL_HEIGHT - ground) / 0.3048,
         speed: controls.getSpeed(),
         engine: systems.running,
-        active: !choosingSpawn && !controls.isCrashed(),
+        active: !game.choosingSpawn && !controls.isCrashed(),
         traffic: multiplayer.code ? remotePlayers.list().map((p) => ({ ...p, callsign: registrationFor(p.id) })) : [],
     });
 }
@@ -5141,7 +5140,7 @@ var initiation = new Initiation({
         const spawn = airport.spawns.find((sp) => sp.id === 'stand4') ?? airport.spawns.find((sp) => sp.cold);
         closeMainMenu();
         leaveHangar();
-        if (choosingSpawn) closeSpawnDialog();
+        if (game.choosingSpawn) closeSpawnDialog();
         spawnAt(spawn);
         setCabinViewPreset(1);
         setMenuBar(true);
@@ -5160,7 +5159,7 @@ var initiation = new Initiation({
         const spawn = airport.spawns.find((sp) => !sp.cold && sp.runway) ?? airport.spawns.find((sp) => !sp.cold) ?? airport.spawns[0];
         closeMainMenu();
         leaveHangar();
-        if (choosingSpawn) closeSpawnDialog();
+        if (game.choosingSpawn) closeSpawnDialog();
         spawnAt(spawn);
         const model = controls.model, forward = new THREE.Vector3(0, 0, -1).applyQuaternion(aircraft.quaternion);
         aircraft.position.addScaledVector(forward, -4000);
@@ -5237,7 +5236,7 @@ function startLessonSetup(setup = {}) {
     airportPanel.hidden = true;
     closeMainMenu();
     leaveHangar();
-    if (choosingSpawn) closeSpawnDialog();
+    if (game.choosingSpawn) closeSpawnDialog();
     const runways = atc.airport.runways;
     const named = setup.runway && setup.runway !== 'active' ? runways.find((r) => r.name === String(setup.runway)) : null;
     const rw = named ?? atc.departureRunway;
@@ -5487,7 +5486,7 @@ function altimeterIndicated() {
 }
 
 function updateHud(delta) {
-    const visible = chaseView && !choosingSpawn && !controls.isCrashed() && settings.values.hud !== false;
+    const visible = chaseView && !game.choosingSpawn && !controls.isCrashed() && settings.values.hud !== false;
     simulatorElement.classList.toggle('sans-hud', !visible);   // panneaux ILS : remis en bas sans les infos de vol
     const levels = controls.model.aircraft.flapLevels, flapMax = levels[levels.length - 1];
     const [trimMin, trimMax] = controls.getTrimLimits();
@@ -5788,7 +5787,7 @@ window.addEventListener('keydown', (event) => {
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
 function controlAt(event) {
-    if (chaseView || choosingSpawn) return null;
+    if (chaseView || game.choosingSpawn) return null;
     const rect = view.getBoundingClientRect();
     pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
     raycaster.setFromCamera(pointer, camera);
@@ -5945,7 +5944,7 @@ function updateSounds() {
     sounds.setLoop('rainCockpit', rain * (chaseView ? 0 : 0.9));
     // (menu, hangar, choix du départ : vol figé, mais l'avion peut être resté « au sol en roulant » si on a quitté
     // en pleine course : sans ce test, le roulement des pneus continuait au menu)
-    const rolling = controls.isOnGround() && !controls.isCrashed() && !choosingSpawn
+    const rolling = controls.isOnGround() && !controls.isCrashed() && !game.choosingSpawn
         ? Math.min(1, controls.getSpeed() / 20) * 0.6 : 0;
     const surface = controls.getSurface(), grass = surface === 'grass', water = surface === 'water';
     const rate = 0.7 + controls.getSpeed() / 40;
@@ -5955,7 +5954,7 @@ function updateSounds() {
     // Moteur des volets : seulement pendant qu'ils bougent, clac de fin de course à l'arrêt ; plus fort en cabine
     // (il est dans l'aile, au-dessus)
     const flaps = controls.getFlaps();
-    const moving = Math.abs(flaps - lastFlaps) > 1e-5 && !choosingSpawn;
+    const moving = Math.abs(flaps - lastFlaps) > 1e-5 && !game.choosingSpawn;
     if (flapsMoving && !moving) sounds.play('flapsStop', { volume: chaseView ? 0.06 : 0.15 });
     flapsMoving = moving;
     lastFlaps = flaps;
@@ -5963,8 +5962,8 @@ function updateSounds() {
     sounds.setLoop('flapMotor', moving ? (chaseView ? 0.08 : 0.2) : 0, 1);
     // Pompe à carburant électrique (pompe auxiliaire du c182s) : bourdonnement tant qu'elle tourne, bruit de
     // ralentissement à l'arrêt (sous le plancher, à peine audible dehors ; fichiers enregistrés bas, -34 dBFS)
-    const pumpOn = systems.fuelPumpRunning && !choosingSpawn;
-    if (fuelPumpOn && !pumpOn && !choosingSpawn) sounds.play('fuelPumpStop', { volume: chaseView ? 0.04 : 0.25 });
+    const pumpOn = systems.fuelPumpRunning && !game.choosingSpawn;
+    if (fuelPumpOn && !pumpOn && !game.choosingSpawn) sounds.play('fuelPumpStop', { volume: chaseView ? 0.04 : 0.25 });
     fuelPumpOn = pumpOn;
     sounds.setLoop('fuelPump', pumpOn ? (chaseView ? 0.04 : 0.25) : 0, 1);
     // Gyroscope électrique de l'indicateur de virage (gyro.wav du c172p) : sous tension, la toupie monte en régime
@@ -5973,16 +5972,16 @@ function updateSounds() {
     const now = performance.now();
     const dt = Math.min(0.1, (now - lastGyroTime) / 1000);
     lastGyroTime = now;
-    if (choosingSpawn) gyroSpin = 0;
+    if (game.choosingSpawn) gyroSpin = 0;
     else gyroSpin = systems.turnCoordinatorPowered
         ? Math.min(1, gyroSpin + dt / 3)
         : Math.max(0, gyroSpin - dt / 45);
-    const gyroLevel = choosingSpawn ? 0 : Math.sqrt(gyroSpin) * (chaseView ? 0.02 : 0.13);
+    const gyroLevel = game.choosingSpawn ? 0 : Math.sqrt(gyroSpin) * (chaseView ? 0.02 : 0.13);
     sounds.setLoop('gyro', gyroLevel, Math.max(0.05, gyroSpin));
     // Ambiance extérieure : léger souffle d'air et oiseaux, avion au sol seulement, très étouffée en cabine. Couverte
     // par le moteur : presque plus rien dès le ralenti (~800 tr/min). Pas d'oiseaux la nuit ni sous la pluie ; le
     // souffle suit le vent de la météo
-    const onGround = controls.isOnGround() && !controls.isCrashed() && !choosingSpawn;
+    const onGround = controls.isOnGround() && !controls.isCrashed() && !game.choosingSpawn;
     const engineMask = THREE.MathUtils.clamp(1 - systems.rpm / 700, 0.06, 1);
     const ambience = onGround ? engineMask : 0;
     const day = 1 - (weather?.night ?? 0);
@@ -5990,7 +5989,7 @@ function updateSounds() {
     sounds.setLoop('breeze', ambience * (0.4 + 0.6 * (weather?.wind ?? 0.3)) * (chaseView ? 0.15 : 0.03));
     // Feu anticollision : petit tic à chaque allumage (double éclat, en phase avec AircraftLights), rien à l'extinction.
     // Entendu de l'extérieur seulement
-    const beaconLit = systems.lights.beacon && !choosingSpawn && beaconOn(clock.elapsedTime);
+    const beaconLit = systems.lights.beacon && !game.choosingSpawn && beaconOn(clock.elapsedTime);
     if (beaconLit && !beaconWasOn && chaseView) sounds.click(0.1, 1300 + Math.random() * 200);
     beaconWasOn = beaconLit;
 }
@@ -6133,7 +6132,7 @@ function applySettings(values) {
     autoRudderSetting = values.autoRudder ?? true;   // (appliqué avec les périphériques : updateAutoRudder)
     updateAutoRudder();
     // Modèle de vol du Cessna : tout de suite au menu, au hangar et au choix du départ ; sinon au prochain départ
-    if (inMenu || inHangar || choosingSpawn) syncPlaneModel();
+    if (game.inMenu || game.inHangar || game.choosingSpawn) syncPlaneModel();
     controls.inputRamp.setScale(values.controlRamp ?? 1);
     atmosphereEffects = ATMOSPHERE_EFFECTS[values.atmosphere] ?? ATMOSPHERE_EFFECTS.doux;
     cessnaSystems.icingScale = atmosphereEffects.icing;
@@ -6147,7 +6146,7 @@ const fpsGovernor = new FpsGovernor();
 graphics.onSecond = (fps, atFloor) => {
     if (TEST_MODE) return;
     const next = fpsGovernor.sample({ fps, target: graphics.targetFps, preset: settings.preset, auto: settings.auto,
-        flying: !inMenu && !inHangar && !choosingSpawn && !replay, atFloor });
+        flying: !game.inMenu && !game.inHangar && !game.choosingSpawn && !replay, atFloor });
     if (!next) return;
     settings.applyPreset(next, { auto: true });
     showViewLabel(`Qualité ajustée à « ${PRESETS[next].label} » : images trop lentes (Paramètres pour la choisir)`);
@@ -6182,7 +6181,7 @@ document.getElementById('mp-peripheriques').addEventListener('click', () => open
 // Périphérique branché en vol : son nom et son préréglage, un instant à l'écran
 gamepads.addEventListener('change', ({ detail }) => {
     for (const pad of detail.added) {
-        if (inMenu) continue;
+        if (game.inMenu) continue;
         const preset = presetFor(pad);
         showViewLabel(`${deviceName(pad.id)} : ${preset ? preset.label : 'à régler dans Commandes > Périphériques'}`);
     }
@@ -6199,7 +6198,7 @@ function updateGamepads(delta) {
     updateAutoRudder();
     const edges = gamepads.takeEdges();
     // Pas de pilotage au menu, au hangar, au choix du départ, ni fenêtre ouverte (« Assigner » : l'axe bougé ne pilote pas)
-    const active = gamepads.pads.length > 0 && !inMenu && !inHangar && !choosingSpawn && !document.querySelector('dialog[open]');
+    const active = gamepads.pads.length > 0 && !game.inMenu && !game.inHangar && !game.choosingSpawn && !document.querySelector('dialog[open]');
     if (!active) {
         controls.setAxisInput(null);
         if (padFiring) { padFiring = false; pullTrigger(false); }
@@ -6397,11 +6396,11 @@ window.esmeJournal = () => {
 // Où en est le jeu : 'chargement', 'menu', 'carte', 'aerodrome', 'hangar', 'depart', 'vol', 'rejeu' ou 'crash'
 function gamePhase() {
     if (loadingScreen.active || menuCover.active) return 'chargement';
-    if (inMenu && !mainMenu.hidden) return 'menu';
+    if (game.inMenu && !mainMenu.hidden) return 'menu';
     if (!mapChoicePanel.hidden) return 'carte';
     if (!airportPanel.hidden) return 'aerodrome';
-    if (inHangar) return 'hangar';
-    if (choosingSpawn) return 'depart';
+    if (game.inHangar) return 'hangar';
+    if (game.choosingSpawn) return 'depart';
     if (replay) return 'rejeu';
     return controls.isCrashed() ? 'crash' : 'vol';
 }
@@ -6633,7 +6632,7 @@ const mixtureKeys = { KeyU: 0, KeyY: 0 };
 window.addEventListener('keydown', (event) => {
     if (event.code in mixtureKeys && !isTypingTarget(event.target)) mixtureKeys[event.code] = 1;
     // Touches propres à l'appareil (AIRCRAFT_LOOP, key : train et aérofrein du F-15, interrupteurs du R44)
-    if (event.repeat || isTypingTarget(event.target) || choosingSpawn || controls.isCrashed()) return;
+    if (event.repeat || isTypingTarget(event.target) || game.choosingSpawn || controls.isCrashed()) return;
     aircraftLoop().key?.(event);
 });
 window.addEventListener('keyup', (event) => {
@@ -6642,7 +6641,7 @@ window.addEventListener('keyup', (event) => {
 // Réchauffe carburateur (Cessna) : tirette CARB HEAT à gauche de la manette des gaz, touche ² (Backquote) ou périphérique
 // (CarbIcing.js : air chaud moins dense, chute de ~100 tr/min ; fond la glace du carburateur)
 function toggleCarbHeat() {
-    if (!aircraftLoop().carbHeat || choosingSpawn || controls.isCrashed()) return;
+    if (!aircraftLoop().carbHeat || game.choosingSpawn || controls.isCrashed()) return;
     systems.toggle('carbHeat');
     sounds.click(0.5);
     showViewLabel(systems.switches.carbHeat ? 'Réchauffe carburateur : tirée (CARB HEAT)' : 'Réchauffe carburateur : repoussée');
@@ -6729,7 +6728,7 @@ function checkNewShaders(now) {
     sceneObjects = objects;
     // (menu principal : ce qui arrive est retenu jusqu'à ce que ses shaders soient prêts, sans suspendre le dessin, voir
     // holdUncompiled)
-    if (inMenu) return;
+    if (game.inMenu) return;
     const timeout = new Promise((resolve) => setTimeout(resolve, 8000));
     // Compilés pour la cible où la scène est vraiment dessinée (post-traitement, voir Graphics) : sinon, autre variante
     // des shaders (espace de couleur, tone mapping), recompilée quand même à la première image
@@ -6772,7 +6771,7 @@ let frameRan = true;                  // (la dernière image a été faite ; fau
 // à porter en plus du travail qu'on y met (au plus trois images d'attente)
 // (préparation interrompue hors du menu, l'écran de chargement prépare tout, et sans carte graphique : contexte perdu)
 function menuWarmable() {
-    return inMenu && !loadingScreen.active && !renderer.getContext().isContextLost();
+    return game.inMenu && !loadingScreen.active && !renderer.getContext().isContextLost();
 }
 async function afterIdleFrame() {
     for (let i = 0; i < 3; i++) {
@@ -6905,7 +6904,7 @@ function prepareMeshes(meshes, extra = []) {
 }
 // Vrai : la première image du menu n'est pas encore prête (on ne la dessine pas)
 function holdUncompiled() {
-    if (!inMenu || loadingScreen.active) {
+    if (!game.inMenu || loadingScreen.active) {
         if (heldMeshes.size) releaseHeld([...heldMeshes.keys()]);
         warmBatches.length = toCompile.length = 0;
         firstMenuMeshes = new Set();
@@ -6950,7 +6949,7 @@ function holdUncompiled() {
 // requestAnimationFrame)
 function watchMenuCover(time) {
     const c = menuCover;
-    if (loadingScreen.active || !inMenu) {
+    if (loadingScreen.active || !game.inMenu) {
         endMenuCover(loadingScreen.active ? 'partie lancée' : 'menu quitté');
         return;
     }
@@ -6982,7 +6981,7 @@ function endMenuCover(reason) {
     mainMenu.inert = false;
     // (partie lancée entre-temps : l'écran sert maintenant à son chargement, voir LoadingScreen.open)
     if (!loadingScreen.active) screen.hidden = true;
-    if (inMenu && !mainMenu.hidden && !document.activeElement?.closest?.('dialog[open]')) document.getElementById('mp-vol-libre').focus();
+    if (game.inMenu && !mainMenu.hidden && !document.activeElement?.closest?.('dialog[open]')) document.getElementById('mp-vol-libre').focus();
 }
 
 // Préparation de ce qui est retenu, par tranches entre les images (voir FrameBudget) : programmes lancés, puis, une fois
@@ -6991,7 +6990,7 @@ function endMenuCover(reason) {
 // principal) ; maillages remis sur leur calque
 async function warmUp() {
     try {
-        while ((toCompile.length || warmBatches.length) && inMenu) {
+        while ((toCompile.length || warmBatches.length) && game.inMenu) {
             await frameBudget.nextSlice();
             while (toCompile.length && !frameBudget.overBudget()) prepareMeshes(toCompile.splice(0, 12));
             if (toCompile.length) continue;
@@ -7047,7 +7046,7 @@ async function warmUp() {
             const meshes = batches.flatMap((batch) => batch.meshes);
             if (firstMenuMeshes?.size) releaseHeld(meshes);
             else {
-                for (let i = 0; i < meshes.length && inMenu; i += RELEASE_PER_FRAME) {
+                for (let i = 0; i < meshes.length && game.inMenu; i += RELEASE_PER_FRAME) {
                     if (i) await frameBudget.afterFrame();
                     releaseHeld(meshes.slice(i, i + RELEASE_PER_FRAME));
                 }
@@ -7186,7 +7185,7 @@ controls.addEventListener('reset', () => {
     ownAppearUntil = performance.now() + APPEAR_WINDOW;
 });
 function checkPlaneCollisions() {
-    if (choosingSpawn || controls.isCrashed()) return;
+    if (game.choosingSpawn || controls.isCrashed()) return;
     otherPlanes.length = 0;
     otherPlanes.push(...airport.parkedPlanes);
     if (multiplayer.code) {
@@ -7601,7 +7600,7 @@ controls.addEventListener('reset', () => {
 });
 const shieldLeft = () => Math.max(0, (shieldUntil - performance.now()) / 1000);
 function updateShield(delta) {
-    if (!multiplayer.code || controls.isCrashed() || choosingSpawn || inHangar) {
+    if (!multiplayer.code || controls.isCrashed() || game.choosingSpawn || game.inHangar) {
         shieldUntil = 0;
         shieldGroundTime = SHIELD_GROUND;
     } else if (controls.isOnGround()) {
@@ -7618,7 +7617,7 @@ function updateShield(delta) {
 // tirait pendant le rejeu, et les flèches du rejeu affichaient « Armes : seulement sur le F-15 » en Cessna)
 // Appareil armé (canon, missiles, leurres, alerte radar) : AIRCRAFT_LOOP, combat ; les autres sont fragiles (dégâts)
 const combatAircraft = () => Boolean(aircraftLoop().combat);
-const combatReady = () => combatAircraft() && !replay && !choosingSpawn && !inHangar && !inMenu && !controls.isCrashed()
+const combatReady = () => combatAircraft() && !replay && !game.choosingSpawn && !game.inHangar && !game.inMenu && !controls.isCrashed()
     && !controls.isOnGround();
 const weaponsArmed = () => combatReady() && shieldLeft() === 0;
 function weaponsBlocked() {
@@ -7626,7 +7625,7 @@ function weaponsBlocked() {
     const left = shieldLeft();
     return left > 0 ? `Armes bloquées encore ${Math.ceil(left)} s après le décollage (bouclier)` : 'Armes indisponibles';
 }
-const inFlightScreen = () => !replay && !choosingSpawn && !inHangar && !inMenu && !document.querySelector('dialog[open]');
+const inFlightScreen = () => !replay && !game.choosingSpawn && !game.inHangar && !game.inMenu && !document.querySelector('dialog[open]');
 function screenNdc(event) {
     const r = view.getBoundingClientRect();
     return { x: (event.clientX - r.left) / r.width * 2 - 1, y: -((event.clientY - r.top) / r.height) * 2 + 1 };
@@ -7789,7 +7788,7 @@ weapons.addEventListener('explosion', ({ detail }) => {
     const blastVolume = THREE.MathUtils.clamp(150 / distance, 0.08, 1), blastDelay = Math.min(4, distance / 343);
     if (!weapons.sounds.explosion(blastVolume, blastDelay)) sounds.play('crash', { volume: blastVolume, delay: blastDelay });
     if (distance < 400) shake = Math.max(shake, 0.8 * (1 - distance / 400));
-    if (controls.isCrashed() || choosingSpawn || inHangar) return;
+    if (controls.isCrashed() || game.choosingSpawn || game.inHangar) return;
     if (detail.kind === 'aa') return;   // (missile air-air : les dégâts viennent du tireur, voir Weapons.js)
     if (controls.isOnGround() || shieldLeft() > 0) return;   // au sol ou sous bouclier : intouchable (anti spawn-kill)
     if (!detail.own && !isEnemy(detail.ownerId)) return;   // (Wardog : missile d'un équipier, sans effet sur nous)
@@ -7805,7 +7804,7 @@ multiplayer.addEventListener('missile', ({ detail }) => {
 // Obus d'un autre joueur sur notre avion
 multiplayer.addEventListener('hit', ({ detail }) => {
     // Au sol : intouchable (pas d'avion abattu au départ, au parking ou en roulant) ; Wardog : pas de tir ami
-    if (controls.isCrashed() || choosingSpawn || inHangar || controls.isOnGround() || shieldLeft() > 0 || !isEnemy(detail.id)) return;
+    if (controls.isCrashed() || game.choosingSpawn || game.inHangar || controls.isOnGround() || shieldLeft() > 0 || !isEnemy(detail.id)) return;
     damage.applyHits(detail.zones, { id: detail.id, name: detail.name }, !combatAircraft());
 });
 damage.addEventListener('hit', () => {
@@ -7950,7 +7949,7 @@ function refereeTick() {
     }
     // Pilotes en vol : nous, et les autres joueurs (position reçue), avec leur équipe
     const pilots = [];
-    if (multiplayer.team && !controls.isCrashed() && !choosingSpawn && !inHangar) {
+    if (multiplayer.team && !controls.isCrashed() && !game.choosingSpawn && !game.inHangar) {
         const p = aircraft.position;
         pilots.push({ team: multiplayer.team, x: p.x, z: p.z, agl: p.y - WHEEL_HEIGHT - terrain.heightAt(p.x, p.z) });
     }
@@ -8003,7 +8002,7 @@ function teamPoints(capture) {
     return points;
 }
 function updateWardog() {
-    const show = wardog() && !inMenu && !inHangar;
+    const show = wardog() && !game.inMenu && !game.inHangar;
     setHidden(wardogPanel, !show);
     if (!wardog()) {
         previousCapture = lastCapture = null;
@@ -8063,7 +8062,7 @@ function flashScore(id) {
 }
 function updateScores() {
     // (en Wardog : toujours, même seul dans la partie, avec les points des équipes et les terrains en tête)
-    const show = Boolean(multiplayer.code) && (multiplayer.players.size > 0 || wardog()) && !inMenu && !inHangar;
+    const show = Boolean(multiplayer.code) && (multiplayer.players.size > 0 || wardog()) && !game.inMenu && !game.inHangar;
     setHidden(scoresPanel, !show);
     if (!show) return;
     const rows = [{ id: multiplayer.id, name: multiplayer.name, ...multiplayer.score, me: true },
@@ -8207,7 +8206,7 @@ const f15AlarmPanel = document.getElementById('alarmes-f15');
 let f15AlarmText = '';
 function updateF15Warnings(frameDelta) {
     const delta = Math.min(frameDelta, 0.1);
-    const active = Boolean(aircraftLoop().warnings) && !choosingSpawn && !inMenu && !inHangar;
+    const active = Boolean(aircraftLoop().warnings) && !game.choosingSpawn && !game.inMenu && !game.inHangar;
     f15Warnings.volume = chaseView ? 0.8 : 1;
     f15Warnings.update(delta, active ? {
         powered: jetSystems.busPowered, airborne: !controls.isOnGround(), crashed: controls.isCrashed(),
@@ -8257,7 +8256,7 @@ function updateCombat(frameDelta) {
     // Alerte radar : un autre joueur nous accroche ou nous a verrouillés
     let threat = { state: 'off', name: '' };
     // (sous bouclier : personne ne peut nous accrocher, pas d'alerte même si un joueur d'une ancienne version le fait)
-    if (multiplayer.code && !controls.isCrashed() && !choosingSpawn && shieldLeft() === 0) {
+    if (multiplayer.code && !controls.isCrashed() && !game.choosingSpawn && shieldLeft() === 0) {
         for (const player of multiplayer.players.values()) {
             if (player.lockOn !== multiplayer.id || player.crashed) continue;
             if (player.lockOnLocked) threat = { state: 'lock', name: player.name };
@@ -8272,17 +8271,17 @@ function updateCombat(frameDelta) {
     // Mode missile : la croix rouge suit la souris au sol (au centre de l'écran sans souris)
     if (armed && weapons.selected === 'missile') weapons.aim(camera, pointerNdc);
     weapons.update(delta, {
-        own: { aircraft, velocity: controls.model.velocity, armed, id: multiplayer.id, alive: !controls.isCrashed() && !choosingSpawn },
+        own: { aircraft, velocity: controls.model.velocity, armed, id: multiplayer.id, alive: !controls.isCrashed() && !game.choosingSpawn },
         camera, targets, cabin: !chaseView,
         // (traçantes du canon de tous les autres joueurs, équipiers compris : purement visuelles, sans dégâts)
         shooters: planes.filter((t) => t.firing && t.type === 'f15').map((t) => ({ id: t.id, matrix: t.group.matrixWorld, velocity: t.velocity })),
     });
     // Fumée et flammes derrière notre avion touché
     const crashed = controls.isCrashed();
-    if (!choosingSpawn && !crashed) damage.update(delta, controls.model, jet);
+    if (!game.choosingSpawn && !crashed) damage.update(delta, controls.model, jet);
     _smokeSource.copy(OWN_SMOKE_SOURCE[aircraftType] ?? OWN_SMOKE_SOURCE.c172).applyQuaternion(aircraft.quaternion).add(aircraft.position);
-    ownSmoke.update(delta, _smokeSource, crashed || choosingSpawn ? 0 : damage.smoke, damage.onFire && !crashed && !choosingSpawn, controls.model.velocity);
-    const visible = !inMenu && !inHangar && !choosingSpawn && !simulatorElement.classList.contains('photo');
+    ownSmoke.update(delta, _smokeSource, crashed || game.choosingSpawn ? 0 : damage.smoke, damage.onFire && !crashed && !game.choosingSpawn, controls.model.velocity);
+    const visible = !game.inMenu && !game.inHangar && !game.choosingSpawn && !simulatorElement.classList.contains('photo');
     weaponHud.update(delta, visible, {
         camera, aircraft, velocity: controls.model.velocity, weapons, damage, jet, armed, targets, touch: touchControls.enabled, threat, cabin: !chaseView,
         shield: shieldLeft(),
@@ -8492,9 +8491,7 @@ function updateWarmView() {
 // extérieure), cabine. De nuit, en piste, tous les feux de l'avion allumés (les lumières changent les shaders)
 function placeWarmView(kind, field) {
     const dark = (weather?.night ?? 0) >= 0.5;
-    inMenu = false;
-    inHangar = kind === 'hangar';
-    choosingSpawn = kind === 'ensemble' || kind === 'hangar';
+    game.warmView(kind);
     chaseView = kind !== 'cabine';
     updateView();
     aircraft.visible = kind !== 'ensemble';
@@ -8542,7 +8539,7 @@ async function warmUpWorld() {
     const compiling = task('shaders', 'Shaders', { weight: views.length });
     const warming = task('prechauffage', 'Images de préchauffage', { weight: views.length });
     const saved = { position: aircraft.position.clone(), quaternion: aircraft.quaternion.clone(), visible: aircraft.visible,
-        chaseView, inHangar, inMenu, choosingSpawn, markers: spawnMarkers.visible,
+        chaseView, game: game.save(), markers: spawnMarkers.visible,
         spawnCam: { ...spawnCam, target: spawnCam.target.clone() } };
     spawnMarkers.visible = false;
     try {
@@ -8573,7 +8570,8 @@ async function warmUpWorld() {
         aircraft.position.copy(saved.position);
         aircraft.quaternion.copy(saved.quaternion);
         aircraft.visible = saved.visible;
-        ({ chaseView, inHangar, inMenu, choosingSpawn } = saved);
+        chaseView = saved.chaseView;
+        game.restore(saved.game);
         spawnMarkers.visible = saved.markers;
         Object.assign(spawnCam, saved.spawnCam);
         updateView();
@@ -8665,7 +8663,7 @@ function autopilotSensors() {
     nav.groundSpeed = Math.hypot(controls.model.velocity.x, controls.model.velocity.z);
     const A = controls.model.aircraft;
     return {
-        powered: Boolean(aircraftLoop().navRadios) && controls.model.realistic && powered.autopilot && !choosingSpawn,
+        powered: Boolean(aircraftLoop().navRadios) && controls.model.realistic && powered.autopilot && !game.choosingSpawn,
         heading: ((dgHeadingRaw + avionics.dgOffset) % 360 + 360) % 360, bug: avionics.hdgBug,
         altitude: altimeterIndicated() / 0.3048, vs: controls.getVerticalSpeed() / 0.3048 * 60,
         bank: controls.model.bankAngle ?? 0, pitch: controls.model.pitchAttitude ?? 0,
@@ -8681,7 +8679,7 @@ function updateAutopilot(delta) {
     // Leçons du lot 6 : le moniteur a les commandes (bouton Montrer, InstructorPilot.js) : sa sortie remplace celle du
     // KAP 140 sur le même canal (cap vrai, pas celui du conservateur : les consignes des leçons sont en cap vrai)
     let demo = null;
-    if (initiation?.demonstrating && dt > 0 && !choosingSpawn && !replay) {
+    if (initiation?.demonstrating && dt > 0 && !game.choosingSpawn && !replay) {
         demo = initiation.instructorOutput(dt, { ...sensors, heading: controls.getHeading(), side: controls.model.sideAcceleration ?? 0, throttle: controls.getThrottle() });
     }
     controls.setAutopilotOutput(demo ?? output);
@@ -8704,7 +8702,7 @@ function updateAirMass() {
     const height = Math.max(0, p.y - terrain.heightAt(p.x, p.z));
     controls.model.wind.copy(wind.vector).multiplyScalar(shearFactor(height, { cap: atmosphereEffects.shearCap }));
     const sunny = weather.night === 0 && weather.sun >= 1.5 && !weather.overcast && !weather.rain;
-    controls.model.thermal = thermalsEnabled && sunny && !choosingSpawn && controls.getSurface() !== 'water'
+    controls.model.thermal = thermalsEnabled && sunny && !game.choosingSpawn && controls.getSurface() !== 'water'
         ? thermalAt(p.x, p.z, height, wind.now(), { seed: airSeed, strength: (weather.sun >= 2.2 ? 1.2 : 1) * atmosphereEffects.thermals }) : 0;
 }
 // Mode test : temps accéléré (window.__sim.setTimeScale). Le temps de jeu avance de simTimeScale fois le temps réel : avant
@@ -8718,7 +8716,7 @@ let simClock = 0;   // temps simulé (mode test : window.__sim.simTime)
 // d'air, pilote automatique ou moniteur ; après : systèmes (moteur, carburant, volets) transmis au modèle, masse,
 // échantillon de l'enregistreur (instants exacts, 10 par seconde)
 function systemsTick(dt) {
-    if (!controls.isCrashed() && !choosingSpawn && !replay) systems.update(dt, controls.getThrottle(), controls.getSpeed(), aircraftLoop().engineRpm?.() ?? null);
+    if (!controls.isCrashed() && !game.choosingSpawn && !replay) systems.update(dt, controls.getThrottle(), controls.getSpeed(), aircraftLoop().engineRpm?.() ?? null);
     controls.model.enginePower = systems.power;
     controls.model.mixture = systems.mixture ?? 1;
     controls.model.intakeDensity = systems.intakeDensity ?? 1;   // (réchauffe carburateur : air chaud admis)
@@ -8758,7 +8756,7 @@ function lessonTick(dt, now = false) {
 // Vol d'une image : la physique par pas fixes (crochets ci-dessus) ; sans physique (choix du départ, crash, rejeu),
 // vent, pilote automatique et horloge du vol avancent quand même, une fois pour l'image
 function flightFrame(delta) {
-    if (!replay && !choosingSpawn && controls.enabled !== false && !controls.isCrashed()) {
+    if (!replay && !game.choosingSpawn && controls.enabled !== false && !controls.isCrashed()) {
         controls.update(delta);
         return;
     }
@@ -8768,7 +8766,7 @@ function flightFrame(delta) {
         lessonTick(dt, true);
         return;
     }
-    if (TEST_MODE && !choosingSpawn) windClock += dt;
+    if (TEST_MODE && !game.choosingSpawn) windClock += dt;
     wind.update();
     updateAirMass();
     ilsTick();
@@ -8784,8 +8782,8 @@ function flightFrame(delta) {
 function physicsChecks(delta) {
     controls.physicsScope(() => {
         checkPlaneCollisions();
-        if (!choosingSpawn) updateWaterSink( delta );
-        if (SEA && !choosingSpawn) updateCarrier( delta );
+        if (!game.choosingSpawn) updateWaterSink( delta );
+        if (SEA && !game.choosingSpawn) updateCarrier( delta );
     });
 }
 function simulateStep(delta) {
@@ -8805,7 +8803,7 @@ function sendNetworkState() {
 function sendNetworkStateNow() {
     const own = aircraftLoop();
     guard('réseau', () => multiplayer.update( aircraft, own.sentThrottle?.() ?? controls.getThrottle() * systems.power, {
-        crashed: controls.isCrashed() || choosingSpawn || Boolean(replay), crashes: crashCount, spawns: spawnCount, lights: systems.lights, rpm: systems.rpm, weather: weatherName,
+        crashed: controls.isCrashed() || game.choosingSpawn || Boolean(replay), crashes: crashCount, spawns: spawnCount, lights: systems.lights, rpm: systems.rpm, weather: weatherName,
         metar: weatherName === 'reel' ? realMetar?.raw ?? null : null,
         jet: own.network?.() ?? null,   // (F-15 : train, aérofrein, volets, postcombustion, verrière)
         // (dégâts envoyés comme épaisseur de fumée × 70 : voir RemotePlayers)
@@ -8824,7 +8822,7 @@ function drawFrame(time) {
     // Menu principal : décor du fond (survol lent de l'aérodrome) à MENU_FPS images/s au plus. Avant, il était redessiné
     // à pleine vitesse pendant que tout le reste se chargeait derrière lui (relief, arbres, avions, sons) : la moitié du
     // temps de l'ordinateur y passait, le chargement et le menu en étaient ralentis
-    const limit = inMenu ? (fpsLimit > 0 ? Math.min(fpsLimit, MENU_FPS) : MENU_FPS) : fpsLimit;
+    const limit = game.inMenu ? (fpsLimit > 0 ? Math.min(fpsLimit, MENU_FPS) : MENU_FPS) : fpsLimit;
     if (limit > 0) {
         const interval = 1000 / limit;
         frameRan = false;
@@ -8906,8 +8904,8 @@ function drawFrame(time) {
     updatePropeller( delta );
     // Systèmes : moteur, carburant, électricité ; le modèle de vol en reçoit la puissance et l'alimentation des volets
     const mixtureInput = aircraftLoop().mixtureLever ? mixtureKeys.KeyU - mixtureKeys.KeyY : 0;
-    if (mixtureInput && !choosingSpawn) systems.setMixture(systems.mixture + mixtureInput * MIXTURE_RATE * Math.min(delta, 0.1));
-    if (panelLightsKey && !choosingSpawn) {
+    if (mixtureInput && !game.choosingSpawn) systems.setMixture(systems.mixture + mixtureInput * MIXTURE_RATE * Math.min(delta, 0.1));
+    if (panelLightsKey && !game.choosingSpawn) {
         const before = systems.panelLights;
         systems.setPanelLights(before + panelLightsKey * PANEL_LIGHTS_RATE * Math.min(delta, 0.1));
         // Un cran du rhéostat entendu tous les 10 %
@@ -8928,17 +8926,17 @@ function drawFrame(time) {
     else replayHeliSound(heli);
     // Au départ (choix du spawn, touche R), le moteur qui tourne déjà monte en ~1 s au lieu d'arriver d'un coup :
     // ses graves, relevés, faisaient un "boum" comme un coup de tonnerre
-    spawnFade = choosingSpawn ? 0 : Math.min(1, spawnFade + delta / 1.2);
+    spawnFade = game.choosingSpawn ? 0 : Math.min(1, spawnFade + delta / 1.2);
     // En cabine : plus faible et étouffé (passe-bas)
     engineSound.setCabin(!chaseView);
-    const engineVolume = controls.isCrashed() || choosingSpawn ? 0 : (chaseView ? 1 : 0.45) * spawnFade * spawnFade;
+    const engineVolume = controls.isCrashed() || game.choosingSpawn ? 0 : (chaseView ? 1 : 0.45) * spawnFade * spawnFade;
     engineSound.update(cessna ? systems.rpm : 0, cessna ? engineVolume : 0, { running: cessna && systems.running, cranking: cessna && systems.cranking, roughness: cessna ? systems.roughness : 0 });
     jetSound.setCabin(!chaseView);
     jetSound.update({
         engines: jet && replay ? replayJetEngines() : jetSystems.engines, jfs: jet && jetSystems.jfsRunning, jfsLevel: jetSystems.jfs, speed: controls.getSpeed(),
-        aoaWarning: jet && controls.isNearStall() && !choosingSpawn,
+        aoaWarning: jet && controls.isNearStall() && !game.choosingSpawn,
         gearMoving: jet && controls.model.gearPosition > 0 && controls.model.gearPosition < 1,
-    }, jet ? (controls.isCrashed() || choosingSpawn ? 0 : (chaseView ? 0.6 : 0.4) * spawnFade * spawnFade) : 0);   // (avant 1 / 0,7 : couvrait les alarmes)
+    }, jet ? (controls.isCrashed() || game.choosingSpawn ? 0 : (chaseView ? 0.6 : 0.4) * spawnFade * spawnFade) : 0);   // (avant 1 / 0,7 : couvrait les alarmes)
     updateSounds();
     waterSpray.update(delta, controls.getSurface() === 'water' && controls.isOnGround() && !controls.isCrashed());
     updateLoad();
@@ -8970,10 +8968,10 @@ function drawFrame(time) {
         onlineTimer = 1;
         if (!menuContent.get(onlineMenu).hidden) updateOnlineList();
     }
-    clouds.setSeeThrough( choosingSpawn && !inHangar ); // choix de l'aérodrome / du départ, vu d'en haut
+    clouds.setSeeThrough( game.choosingSpawn && !game.inHangar ); // choix de l'aérodrome / du départ, vu d'en haut
     // (nuages volumiques aussi : la caméra du choix du départ, ~625 m, est à hauteur des nuages ; ils cachaient le terrain)
-    graphics.clouds3d.hidden = choosingSpawn && !inHangar;
-    cloudLayer.setSeeThrough(choosingSpawn && !inHangar);
+    graphics.clouds3d.hidden = game.choosingSpawn && !game.inHangar;
+    cloudLayer.setSeeThrough(game.choosingSpawn && !game.inHangar);
     clouds.update( camera );
     cloudLayer.update( delta, camera, weather.wind );
     for (const object of detailedObjects) {
@@ -8987,7 +8985,7 @@ function drawFrame(time) {
     // Dessin limité à ce qui est visible : dalles du terrain et aérodromes au-delà du brouillard cachés
     const drawRange = updateViewReach();
     // (menu : aucune dalle construite dans l'image, elles le sont en arrière-plan ; voir Terrain.update)
-    terrain.update( camera.position, drawRange, false, inMenu ? 0 : undefined );
+    terrain.update( camera.position, drawRange, false, game.inMenu ? 0 : undefined );
     // Ombre du relief lointain (éclairage complet, ombres actives, soleil levé ; voir Terrain.updateReliefShadow)
     terrain.updateReliefShadow(camera.position, graphics.sunDirection, graphics.lightingLevel === 'complet' && graphics.sunDirection.y > 0.02);
     roads?.update(camera.position, drawRange);
@@ -9020,8 +9018,8 @@ function drawFrame(time) {
     graphics.update( shadowCenter, !chaseView, decorShadowCenter );
     graphics.setAlarm( aircraftLoop().stallWarning && controls.isStalled() ? 0.5 + 0.3 * Math.sin(clock.elapsedTime * 10) : 0 );
     updateF15Warnings( delta );
-    touchControls.update(!inMenu && !inHangar && !choosingSpawn && !replay && !simulatorElement.classList.contains('photo'));
-    tabletPanels?.update(delta, !inMenu && !inHangar && !choosingSpawn && !replay && !simulatorElement.classList.contains('photo'));
+    touchControls.update(!game.inMenu && !game.inHangar && !game.choosingSpawn && !replay && !simulatorElement.classList.contains('photo'));
+    tabletPanels?.update(delta, !game.inMenu && !game.inHangar && !game.choosingSpawn && !replay && !simulatorElement.classList.contains('photo'));
     flightHud.bottomInset = touchControls.inset;   // jauges du HUD au-dessus des commandes tactiles
     // Bouton et panneau ILS (bas gauche) : au-dessus des jauges, qui montent elles-mêmes au-dessus du manche tactile
     if (tabletPanels) {
@@ -9046,7 +9044,7 @@ function drawFrame(time) {
     // three.js ne signalait jamais la fin, par exemple après une erreur dans un shader)
     // (en vol seulement ; au menu, au hangar et au choix du départ, l'image attend la fin de la compilation comme avant :
     // dessiner plus tôt forçait toute la compilation d'un coup, la page figeait jusqu'à 3,5 s pendant le chargement)
-    const renderPause = inMenu || inHangar || choosingSpawn ? 8000 : MAX_RENDER_PAUSE;
+    const renderPause = game.inMenu || game.inHangar || game.choosingSpawn ? 8000 : MAX_RENDER_PAUSE;
     // (choix de la carte : la vidéo du fond couvre l'écran, rien à dessiner derrière)
     const drawing = (!shaderWarmup || performance.now() - shaderWarmupStart > renderPause) && !(mapPreviewCovers && !mapChoicePanel.hidden);
     // Changement de résolution juste avant de dessiner, et seulement si l'on dessine : redimensionner le canvas l'efface.
@@ -9056,7 +9054,7 @@ function drawFrame(time) {
     graphics.adaptResolution(drawing);
     if (drawing && !holdUncompiled()) {
         graphics.render();
-        if (menuCover.active && inMenu) menuCover.firstDraw ??= performance.now();
+        if (menuCover.active && game.inMenu) menuCover.firstDraw ??= performance.now();
         // (contexte perdu, ou rendu mais pas encore restauré : image vide, et la capture gênerait les textures à redessiner ;
         // instantané une fois la restauration vérifiée)
         if (pendingSnapshot && !renderer.getContext().isContextLost() && !/^(perdu|rendu)$/.test(contextEvents.at(-1)?.type)) takeAnomalySnapshot();
@@ -9110,7 +9108,7 @@ function flightSample() {
 
 // Un pas de physique : temps de vol, échantillon (10 par seconde), messages ATC, arrêt au parking
 function recordSample(delta) {
-    if (replay || inMenu || inHangar || choosingSpawn || loadingScreen.active) return;
+    if (replay || game.inMenu || game.inHangar || game.choosingSpawn || loadingScreen.active) return;
     if (!recorder.recording) {
         recorder.start({ aircraft: aircraftType, map: MAP, airport: airport.current?.aerodrome?.icao ?? airport.current?.aerodrome?.name ?? '',
             spawn: currentSpawn?.name ?? currentSpawn?.id ?? '', cold: Boolean(currentSpawn?.cold), flightModel: controls.model.realistic ? 'realiste' : 'simplifie',
@@ -9188,7 +9186,7 @@ async function startReplay(flight, t = 0, id = null) {
     document.querySelector('dialog[open]')?.close();
     // (nouveau rejeu lancé pendant un rejeu : retour et vue de celui d'avant gardés ; avant le 01/12/2026, la sortie ne
     // ramenait plus au menu ni à la vue d'avant)
-    const fromMenu = replay ? replay.from === 'menu' : inMenu;
+    const fromMenu = replay ? replay.from === 'menu' : game.inMenu;
     const chaseBefore = replay ? replay.chaseBefore : chaseView;
     const begin = async () => {
         endFlight('rejeu', { propose: false });
@@ -9196,9 +9194,9 @@ async function startReplay(flight, t = 0, id = null) {
         if (weapons) Object.assign(weapons, { trigger: false, gunKey: false });
         if (initiation?.active) initiation.stop();
         if (['c172', 'f15', 'r44'].includes(flight.meta?.aircraft) && flight.meta.aircraft !== aircraftType) await setAircraftType(flight.meta.aircraft);
-        if (inMenu) closeMainMenu();
-        if (inHangar) leaveHangar();
-        if (choosingSpawn) closeSpawnDialog();
+        if (game.inMenu) closeMainMenu();
+        if (game.inHangar) leaveHangar();
+        if (game.choosingSpawn) closeSpawnDialog();
         endCard && (endCard.hidden = true);
         clearTimeout(crashTimer);
         crashBanner.classList.remove('actif');
@@ -9215,7 +9213,7 @@ async function startReplay(flight, t = 0, id = null) {
         updateReplayBar(true);
         updateCamera(0, true);
     };
-    if (inMenu) await enterGame(begin);
+    if (game.inMenu) await enterGame(begin);
     else await begin();
     return true;
 }
@@ -9285,7 +9283,7 @@ function replayHeliSound(heli) {
     r44Sound.update({
         engineRpm: rotorRpm * R44_RATIO, running: rotorRpm > 0.6 * heliModel.aircraft.rotorRpm, cranking: false, rotorRpm,
         load: playing ? 0.6 : 0, slap: 0, speed: playing ? controls.model.airspeed : 0, horn: false,
-    }, playing && !inMenu ? (chaseView ? 1 : 0.7) : 0);
+    }, playing && !game.inMenu ? (chaseView ? 1 : 0.7) : 0);
 }
 
 function replayFrame(delta) {
