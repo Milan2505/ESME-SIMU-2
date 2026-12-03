@@ -29,15 +29,13 @@ import { Systems } from './js/Systems.js';
 import { CrashEffect } from './js/CrashEffect.js';
 import { ControlSurfaces, Gear } from './js/ControlSurfaces.js';
 import { Settings, PRESETS } from './js/Settings.js';
-import { pickPreset, FpsGovernor } from './js/QualityAuto.js';
+import { pickPreset } from './js/QualityAuto.js';
 import { transmittance, cloudBase, cloudThickness } from './js/CloudField.js';
 import { rasterizeClouds } from './js/CloudMap.js';
 import { AircraftLights, beaconOn } from './js/AircraftLights.js';
 import { Radio } from './js/Radio.js';
 import { ATC, METARS } from './js/ATC.js';
-import { isaTemperature, altimeterReading, casToTas } from './js/Atmosphere.js';
-import { LESSONS } from './js/lessons/index.js';
-import { loadProgress } from './js/LessonGrade.js';
+import { isaTemperature } from './js/Atmosphere.js';
 import { shearFactor, thermalAt } from './js/Turbulence.js';
 import { parseMetar, metarToWeather, pickMetar, METAR_URL } from './js/Metar.js';
 import { KAP140 } from './js/KAP140.js';
@@ -49,13 +47,9 @@ import { review as reviewFlight } from './js/FlightReview.js';
 import { Wind } from './js/Wind.js';
 import { RadioVoices } from './js/RadioVoices.js';
 import { Initiation } from './js/Initiation.js';
-import { FlightHud } from './js/FlightHud.js';
 import { WeightBalance, WB_GALLON, computeLoad } from './js/WeightBalance.js';
 import { Scenery } from './js/Scenery.js';
-import { Avionics, parseFrequency } from './js/Avionics.js';
-import { GamepadProfiles, autoRudderEnabled, brakeCommands, deviceName, presetFor } from './js/GamepadMapping.js';
-import { Gamepads } from './js/Gamepads.js';
-import { DevicesWindow } from './js/DevicesWindow.js';
+import { Avionics } from './js/Avionics.js';
 import { isTablet, isPhone, isStandalone, isIOS, memoryLimited, memoryLimitedPhone } from './js/Device.js';
 import { track, task, progress, LoadingScreen, summary as loadingSummary, setLoadingJournal } from './js/Loading.js';
 import { Journal, describe } from './js/Journal.js';
@@ -149,21 +143,30 @@ import { installTouchUi } from './js/sim/TouchUi.js';
 import { installWarmup } from './js/sim/Warmup.js';
 import { installPilotKeys } from './js/sim/PilotKeys.js';
 import { installFreezeWatch } from './js/sim/FreezeWatch.js';
+import { installPeripherals } from './js/sim/Peripherals.js';
+import { installHudState } from './js/sim/HudState.js';
+import { installLessons } from './js/sim/Lessons.js';
+import { installSettingsUi } from './js/sim/SettingsUi.js';
 
 // S : variables du fichier lues par les modules de simulator.js (tools/extraire-module.mjs) : début
 const S = {
+    get $() { return $; },
     get aircraft() { return aircraft; },
     get AIRCRAFT_PROFILES() { return AIRCRAFT_PROFILES; },
     get aircraftLoop() { return aircraftLoop; },
     get aircraftModel() { return aircraftModel; },
     get aircraftType() { return aircraftType; },
     get airport() { return airport; },
-    get altimeterIndicated() { return altimeterIndicated; },
+    get altimeterIndicated() { return hudState.altimeterIndicated; },
     get anomalies() { return anomalies; },
+    get applyDecorDensity() { return applyDecorDensity; },
     get applyLights() { return applyLights; },
+    get applyLoad() { return applyLoad; },
     get applyRealMetar() { return applyRealMetar; },
     get atc() { return atc; },
     get atcWindow() { return atcWindow; },
+    get ATMOSPHERE_EFFECTS() { return ATMOSPHERE_EFFECTS; },
+    get atmosphereEffects() { return atmosphereEffects; }, set atmosphereEffects(v) { atmosphereEffects = v; },
     get autopilotSensors() { return autopilotSensors; },
     get avionics() { return avionics; },
     get cabinPointer() { return cabinPointer; },
@@ -172,6 +175,7 @@ const S = {
     get cancelCrashReturn() { return cancelCrashReturn; },
     get carrier() { return carrier; },
     get carrierRules() { return carrierRules; },
+    get cessnaSystems() { return cessnaSystems; },
     get chaseView() { return chaseView; }, set chaseView(v) { chaseView = v; },
     get chat() { return chat; },
     get city() { return city; },
@@ -190,8 +194,11 @@ const S = {
     get crashTimer() { return crashTimer; },
     get createMap() { return createMap; }, set createMap(v) { createMap = v; },
     get createRules() { return createRules; }, set createRules(v) { createRules = v; },
+    get currentLoad() { return currentLoad; },
     get currentMemory() { return freezes.currentMemory; },
     get damage() { return damage; },
+    get decorDensity() { return decorDensity; }, set decorDensity(v) { decorDensity = v; },
+    get decorStyle() { return decorStyle; }, set decorStyle(v) { decorStyle = v; },
     get diagnostic() { return diagnostic; },
     get drag() { return drag; }, set drag(v) { drag = v; },
     get dragDistance() { return dragDistance; },
@@ -199,19 +206,21 @@ const S = {
     get f15Warnings() { return f15Warnings; },
     get flapsButton() { return flapsButton; },
     get flightClock() { return flightClock; }, set flightClock(v) { flightClock = v; },
-    get flightHud() { return flightHud; },
+    get flightHud() { return hudState.flightHud; },
     get flightStore() { return flightStore; },
     get freezeLog() { return freezes.freezeLog; },
     get freezes() { return freezes; },
     get fullscreenElement() { return fullscreenElement; },
     get game() { return game; },
-    get gamepadProfiles() { return gamepadProfiles; },
-    get gamepads() { return gamepads; },
+    get gamepadProfiles() { return peripherals.gamepadProfiles; },
+    get gamepads() { return peripherals.gamepads; },
     get gamePhase() { return freezes.gamePhase; },
     get gloveboxOpen() { return gloveboxOpen; }, set gloveboxOpen(v) { gloveboxOpen = v; },
     get gpuName() { return gpuName; },
     get graphics() { return graphics; },
     get guard() { return freezes.guard; },
+    get head() { return head; },
+    get headTarget() { return headTarget; }, set headTarget(v) { headTarget = v; },
     get heliCockpit() { return heliCockpit; },
     get heliCommand() { return pilotKeys.heliCommand; },
     get heliModel() { return heliModel; },
@@ -228,8 +237,9 @@ const S = {
     get journal() { return journal; },
     get journalReloading() { return journalReloading; }, set journalReloading(v) { journalReloading = v; },
     get kap() { return kap; },
-    get lessonEngineFailed() { return lessonEngineFailed; },
-    get lessonProgress() { return lessonProgress; },
+    get lessonEngineFailed() { return lessons.lessonEngineFailed; },
+    get lessonProgress() { return lessons.lessonProgress; },
+    get lessonRealistic() { return lessonRealistic; }, set lessonRealistic(v) { lessonRealistic = v; },
     get LEVERS() { return LEVERS; },
     get loadingScreen() { return loadingScreen; },
     get logbook() { return logbook; },
@@ -239,6 +249,7 @@ const S = {
     get MAP_LABELS() { return MAP_LABELS; },
     get mapAddress() { return mapAddress; },
     get mapPreviewCovers() { return mapPreviewCovers; }, set mapPreviewCovers(v) { mapPreviewCovers = v; },
+    get markerLamps() { return markerLamps; },
     get markHeavyLoad() { return markHeavyLoad; },
     get markSpawnView() { return markSpawnView; },
     get MENU_COVER_FRAMES() { return MENU_COVER_FRAMES; },
@@ -257,15 +268,18 @@ const S = {
     get newWind() { return newWind; },
     get nextWarmCheck() { return nextWarmCheck; }, set nextWarmCheck(v) { nextWarmCheck = v; },
     get nightLightsState() { return nightLightsState; },
-    get openDevices() { return openDevices; },
-    get openInitiation() { return openInitiation; },
+    get openDevices() { return peripherals.openDevices; },
+    get openInitiation() { return lessons.openInitiation; },
     get openMultiDialog() { return openMultiDialog; },
-    get openSettings() { return openSettings; },
+    get openSettings() { return settingsUi.openSettings; },
     get openTeamHangar() { return openTeamHangar; },
+    get orbit() { return orbit; },
     get ownSmoke() { return ownSmoke; },
     get pendingSnapshot() { return pendingSnapshot; }, set pendingSnapshot(v) { pendingSnapshot = v; },
     get perfPanel() { return perfPanel; },
+    get pilotKeys() { return pilotKeys; },
     get planeCollisions() { return planeCollisions; },
+    get planeModel() { return planeModel; },
     get PROVENCE() { return PROVENCE; },
     get provenceGround() { return provenceGround; },
     get provenceReady() { return provenceReady; },
@@ -273,6 +287,7 @@ const S = {
     get radio() { return radio; },
     get radioSync() { return radioSync; },
     get radioVoices() { return radioVoices; },
+    get realisticModel() { return realisticModel; },
     get recenterCamera() { return recenterCamera; },
     get recorder() { return recorder; },
     get recoverFromFreeze() { return freezeWatch.recoverFromFreeze; },
@@ -281,6 +296,7 @@ const S = {
     get replay() { return replay; }, set replay(v) { replay = v; },
     get replayEngines() { return replayEngines; },
     get replayRegime() { return replayRegime; },
+    get rudderPads() { return settingsUi.rudderPads; }, set rudderPads(v) { settingsUi.rudderPads = v; },
     get saveWeaponHelp() { return saveWeaponHelp; },
     get scene() { return scene; },
     get sceneObjects() { return sceneObjects; }, set sceneObjects(v) { sceneObjects = v; },
@@ -322,13 +338,18 @@ const S = {
     get toggleView() { return toggleView; },
     get touchControls() { return touchUi.touchControls; },
     get touchPanels() { return touchPanels; },
+    get updateAutoRudder() { return settingsUi.updateAutoRudder; },
     get updateCamera() { return updateCamera; },
     get updateCreateChoice() { return updateCreateChoice; },
+    get updateFog() { return updateFog; },
     get updateView() { return updateView; },
+    get updateViewReach() { return updateViewReach; },
     get view() { return view; },
     get VIEW_ORDER() { return VIEW_ORDER; },
+    get viewDistance() { return viewDistance; }, set viewDistance(v) { viewDistance = v; },
     get warmCheckUntil() { return warmCheckUntil; }, set warmCheckUntil(v) { warmCheckUntil = v; },
     get warmLog() { return warmup.warmLog; },
+    get warmup() { return warmup; },
     get watchNewShaders() { return warmup.watchNewShaders; },
     get weaponHelp() { return weaponHelp; },
     get weaponHelpSpawn() { return weaponHelpSpawn; }, set weaponHelpSpawn(v) { weaponHelpSpawn = v; },
@@ -439,7 +460,7 @@ const AIRCRAFT_LOOP = {
         // F-15 : Y sort / rentre le train, U sort / rentre l'aérofrein (pas de mixture sur un réacteur)
         key: (event) => { if (event.code === 'KeyY') toggleGear(); if (event.code === 'KeyU') toggleSpeedbrake(); },
         pad: ({ edges, crashed }) => {
-            if (edges.pressed.has('fire')) { padFiring = true; combat.pullTrigger(true); }
+            if (edges.pressed.has('fire')) { peripherals.padFiring = true; combat.pullTrigger(true); }
             if (crashed) return;
             if (edges.pressed.has('weapon')) combat.switchWeapon();
             if (edges.pressed.has('flares')) combat.dropFlares();
@@ -448,7 +469,7 @@ const AIRCRAFT_LOOP = {
         },
         recordedRpm: () => jetSystems.engines.reduce((a, e) => a + (e.n2 ?? 0), 0) / Math.max(1, jetSystems.engines.length),
         hud: () => ({ n2: jetSystems.engines.map((e) => e.n2), ab: jetSystems.afterburner }),
-        cockpit: () => ({ jet: jetCockpitState() }) },
+        cockpit: () => ({ jet: hudState.jetCockpitState() }) },
     r44: { beforeTick: (dt) => heliTick(dt), frame: () => updateHeli(), flaps: false, key: (...a) => pilotKeys.heliKey(...a), skids: true, reset: () => spawnUi.heliReset(), body: () => heliFrame,
         liveries: { list: R44_LIVERIES, valid: isR44Livery, fallback: R44_DEFAULT_LIVERY, key: 'livree-r44',
             paint: (id) => { if (heliCockpit.ready) paintR44(heliCockpit.model, id); } },
@@ -456,7 +477,7 @@ const AIRCRAFT_LOOP = {
         recordedRpm: () => heliModel.rotorPercent ?? 0, rotor: () => heliModel.rotorPercent ?? null,
         // (pas collectif, 0 en bas -> 1 en haut, et son angle de pale en degrés, à la place des volets et du trim)
         hud: () => ({ collective: heliModel.throttle, collectivePitch: THREE.MathUtils.radToDeg(heliModel.collective) }),
-        cockpit: () => ({ heli: heliCockpitState() }) },
+        cockpit: () => ({ heli: hudState.heliCockpitState() }) },
 };
 const aircraftLoop = () => AIRCRAFT_LOOP[aircraftType] ?? {};
 let WHEEL_HEIGHT = AIRCRAFT_PROFILES.c172.wheelHeight;
@@ -3475,10 +3496,10 @@ var initiation = new Initiation({
     },
     // Leçons du registre (lot 6, js/lessons/index.js) : départ, fin, panne moteur, radionavigation, écarts, élève aux commandes
     endAirborne: () => { lessonRealistic = false; },   // (modèle du réglage au prochain départ)
-    startLesson: (setup) => startLessonSetup(setup),
-    endLesson: () => endLessonSetup(),
-    setEngineFailure: (on) => { lessonEngineFailed = Boolean(on); },
-    engineFailed: () => lessonEngineFailed,
+    startLesson: (setup) => lessons.startLessonSetup(setup),
+    endLesson: () => lessons.endLessonSetup(),
+    setEngineFailure: (on) => { lessons.lessonEngineFailed = Boolean(on); },
+    engineFailed: () => lessons.lessonEngineFailed,
     navState: () => ({ vor: nav.vor.state, obs: nav.vor.course, nav1: nav.navReceiver(avionics.nav1.active, avionics.powered(systems).navcom1, nav.vor, true), ils: nav.ils.state }),
     reviewFlight: () => (recorder.recording ? reviewFlight(recorder.flight, { runways: airport.allRunways }) : []),
     pilotInput: () => {
@@ -3488,7 +3509,7 @@ var initiation = new Initiation({
     persistProgress: !TEST_MODE,   // (mode test : progression gardée en mémoire seulement)
     getKap: () => kap,
     kapPress: (button) => kap.press(button, autopilotSensors()),
-    altimeterFt: () => altimeterIndicated() / 0.3048,
+    altimeterFt: () => hudState.altimeterIndicated() / 0.3048,
     dgHeading: () => autopilotSensors().heading,
     focusCabin,
     pilotView: () => setCabinViewPreset(1),
@@ -3507,182 +3528,8 @@ var initiation = new Initiation({
     },
 });
 
-// --- Leçons du registre (lot 6) : départ par rapport à une piste d'ESME (voir js/lessons/index.js, format de setup) ------
-const LESSON_FT = 0.3048, LESSON_KT = 0.514444;
-let lessonSaved = null;            // chargement et vent d'avant la leçon, rendus à la fin
-let lessonEngineFailed = false;    // panne moteur de la leçon : moteur arrêté, démarreur sans effet
-// Chargement utilitaire (POH 172P p. 2-8 et fig. 6-5 : 2 100 lb au plus, banquette arrière et soute vides) : moniteur et
-// élève à l'avant, carburant réduit jusqu'à tenir dans le domaine utilitaire (WeightBalance.js, computeLoad().utility)
-function utilityLoad() {
-    for (let fuel = 70; fuel >= 20; fuel -= 5) {
-        const load = { ...currentLoad, pilot: 80, copilot: 80, rear: 0, baggage: 0, fuelLeft: fuel, fuelRight: fuel };
-        if (computeLoad(load).utility) return load;
-    }
-    return { ...currentLoad, pilot: 80, copilot: 80, rear: 0, baggage: 0, fuelLeft: 20, fuelRight: 20 };
-}
-function startLessonSetup(setup = {}) {
-    multiplayer.leave();
-    logbook.endFlight('leçon', { propose: false });
-    lessonSaved ??= { load: { ...currentLoad }, wind: wind.local };
-    lessonRealistic = true;
-    lessonEngineFailed = setup.engine === false;
-    newWind(TEST_MODE ? 1 : Math.floor(Math.random() * 2 ** 32));
-    if (setup.wind === 'calm') wind.set({ wind: 360, knots: 0, variation: 0, gust: 0, real: true });
-    atc.clearLog();
-    spawnUi.selectAirport(airport.main);
-    spawnUi.airportPanel.hidden = true;
-    mainMenuUi.closeMainMenu();
-    spawnUi.leaveHangar();
-    if (game.choosingSpawn) spawnUi.closeSpawnDialog();
-    const runways = atc.airport.runways;
-    const named = setup.runway && setup.runway !== 'active' ? runways.find((r) => r.name === String(setup.runway)) : null;
-    const rw = named ?? atc.departureRunway;
-    // Vent forcé par rapport à l'axe (+ = venant de la droite) : réglé une fois la piste fixée (elle reste celle de la leçon)
-    if (setup.wind && typeof setup.wind === 'object') {
-        const { fromRunway = 90, knots = 10, gust = 0 } = setup.wind;
-        wind.set({ wind: ((rw.heading + fromRunway) % 360 + 360) % 360, knots, gust, variation: 0, real: true });
-    }
-    if (setup.load === 'utility') {
-        lessonSaved.loadChanged = true;
-        applyLoad(utilityLoad(), { refuel: true });
-    }
-    const place = setup.place ?? 'air';
-    const spawn = place === 'stand' ? airport.spawns.find((sp) => sp.id === 'stand4') ?? airport.spawns.find((sp) => sp.cold)
-        : airport.spawns.find((sp) => sp.id === `rwy${rw.name}`) ?? airport.spawns.find((sp) => !sp.cold) ?? airport.spawns[0];
-    spawnUi.spawnAt(spawn);
-    if (place === 'air') {
-        // Position : le long de l'axe (along, m, > 0 vers le bout de piste), à gauche (lateral, m) ; ou finale (distanceNm,
-        // plan de 3° qui passe à 50 ft au seuil : OACI annexe 14, hauteur du repère ILS ~15 m), vent arrière (travers du seuil,
-        // 1 000 m côté circuit, 1 000 ft : voir CIRCUIT d'Initiation.js)
-        let along = setup.along ?? -10000, lateral = setup.lateral ?? 0, ft = setup.altitudeFt, heading = rw.heading;
-        if (setup.at === 'final') {
-            along = -(setup.distanceNm ?? 3) * 1852;
-            ft ??= 50 + Math.tan(3 * Math.PI / 180) * -along / LESSON_FT;
-        } else if (setup.at === 'downwind') {
-            along = setup.along ?? 0;
-            lateral = (rw.circuit === 'left' ? 1 : -1) * 1000;
-            ft ??= 1000;
-            heading = rw.heading + 180;
-        }
-        ft ??= 3000;
-        if (setup.heading === 'runway') heading = rw.heading;
-        else if (setup.heading === 'runway+180') heading = rw.heading + 180;
-        else if (typeof setup.heading === 'number') heading = setup.heading;
-        const x = rw.threshold.x + rw.direction.x * along + rw.left.x * lateral;
-        const z = rw.threshold.z + rw.direction.z * along + rw.left.z * lateral;
-        const field = terrain.heightAt(rw.threshold.x, rw.threshold.z);
-        aircraft.position.set(x, Math.max(field + ft * LESSON_FT, terrain.heightAt(x, z) + 150 * LESSON_FT) + WHEEL_HEIGHT, z);
-        aircraft.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -heading * Math.PI / 180);
-        const model = controls.model, forward = new THREE.Vector3(0, 0, -1).applyQuaternion(aircraft.quaternion);
-        const tas = casToTas((setup.speedKt ?? 95) * LESSON_KT, aircraft.position.y);
-        model.restart(false);
-        model.velocity.copy(forward).multiplyScalar(tas);
-        model.airspeed = tas;
-        model.throttle = setup.throttle ?? 0.68;
-        const levels = model.aircraft.flapLevels ?? [0], level = Math.max(0, Math.min(levels.length - 1, setup.flaps ?? 0));
-        model.setFlapLevel(level);
-        model.flaps = levels[levels.length - 1] ? levels[level] / levels[levels.length - 1] : 0;
-        model.trim = THREE.MathUtils.degToRad(setup.trimDeg ?? 14);
-        controls.saveState();
-    }
-    if (setup.nav1) avionics.nav1.active = parseFrequency(String(setup.nav1));
-    if (setup.obs !== undefined) nav.vor.setCourse(setup.obs);
-    avionics.baro = Math.round(wind.qnh);
-    setCabinViewPreset(1);
-    spawnUi.setMenuBar(true);
-    return { runway: rw };
-}
-// Fin d'une leçon du registre : modèle de vol du réglage (au prochain départ), chargement et vent d'avant, moteur rendu
-function endLessonSetup() {
-    lessonRealistic = false;
-    lessonEngineFailed = false;
-    // Aide « protection décrochage » coupée par les leçons décrochages et vrille : rendue telle que dans les réglages,
-    // même si l'élève quitte la leçon avant sa fin
-    for (const model of [planeModel, realisticModel]) model.assists.stallProtection = Boolean(settings.values.stallProtection);
-    if (!lessonSaved) return;
-    if (lessonSaved.loadChanged) applyLoad(lessonSaved.load, { refuel: true });
-    wind.set(lessonSaved.wind ?? {});
-    lessonSaved = null;
-}
-// Panneau d'initiation : les leçons du registre, leurs objectifs et la meilleure note (progression)
-function lessonProgress() {
-    return initiation?.progress ?? loadProgress();   // (mode test : la progression en mémoire d'Initiation)
-}
-function renderLessonList() {
-    const box = $('initiation-lecons');
-    if (!box) return;
-    const progress = lessonProgress();
-    box.replaceChildren(...LESSONS.map((lesson, i) => {
-        const button = document.createElement('button');
-        button.dataset.niveau = lesson.id;
-        const title = document.createElement('strong');
-        title.textContent = `${i + 1}. ${lesson.title?.fr ?? lesson.id}`;
-        const summary = document.createElement('span');
-        summary.textContent = lesson.summary?.fr ?? '';
-        const goals = document.createElement('ul');
-        for (const objective of lesson.objectives ?? []) {
-            const li = document.createElement('li');
-            li.textContent = objective.fr ?? objective;
-            goals.append(li);
-        }
-        const best = document.createElement('em');
-        const p = progress[lesson.id];
-        best.className = p?.passed ? 'lecon-reussie' : '';
-        best.textContent = p ? `Meilleure note : ${p.best}/100${p.passed ? ' · réussie' : ''} · ${p.attempts} essai${p.attempts > 1 ? 's' : ''}` : 'Pas encore faite';
-        // Carte « Provence » : les leçons du registre restent sur la carte Campagne (départs, champs, VOR et ILS d'ESME ;
-        // LFMA n'a ni VOR ni ILS) ; le tour de piste (niveaux 1 et 2) et le pilote automatique se font à LFMA
-        if (PROVENCE) {
-            button.disabled = true;
-            best.textContent = 'Sur la carte Campagne (aérodrome d’ESME, VOR et ILS)';
-        }
-        button.append(title, summary, goals, best);
-        return button;
-    }));
-    box.hidden = LESSONS.length === 0;
-    for (const el of initiationDialog.querySelectorAll('.lecons-bloc')) el.hidden = LESSONS.length === 0;
-}
-const initiationDialog = $('initiation-dialog');
-function openInitiation() {
-    renderLessonList();
-    initiationDialog.showModal();
-}
-$('initiation').addEventListener('click', openInitiation);
-$('initiation').addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') openInitiation();
-});
-// (boutons des niveaux et des leçons du registre, ajoutés à l'ouverture : un seul écouteur sur la fenêtre)
-initiationDialog.addEventListener('click', (event) => {
-    const button = event.target.closest?.('[data-niveau]');
-    if (!button || !initiationDialog.contains(button)) return;
-    {   // (bloc d'origine : une leçon choisie)
-        if (multiplayer.code && !confirm(`Quitter la partie ${multiplayer.code} pour l'initiation ?`)) return;
-        initiationDialog.close();
-        sounds.unlock();
-        radioVoices.preload();
-        const lang = initiationDialog.querySelector('[data-langue-lecon].actif')?.dataset.langueLecon ?? 'fr';
-        try { localStorage.setItem('initiation-langue', lang); } catch { /* stockage indisponible */ }
-        const id = button.dataset.niveau;
-        const level = id === 'ap' ? 'ap' : /^\d+$/.test(id) ? Number(id) : id, cameraGuide = $('initiation-camera').checked;
-        // La leçon se fait sur le Cessna, même si un autre appareil est encore en chargement (voir setAircraftType)
-        setAircraftType('c172');
-        enterGame(() => {
-            initiation.start(level, cameraGuide, lang);
-            view.focus();
-        });
-    }
-});
-$('initiation-annuler').addEventListener('click', () => initiationDialog.close());
-// Langue de la leçon : boutons Français / English (retenue d'une visite à l'autre)
-const lessonLanguages = [...initiationDialog.querySelectorAll('[data-langue-lecon]')];
-function setLessonLanguage(lang) {
-    for (const button of lessonLanguages) button.classList.toggle('actif', button.dataset.langueLecon === lang);
-}
-for (const button of lessonLanguages) button.addEventListener('click', () => setLessonLanguage(button.dataset.langueLecon));
-{
-    let lang = 'fr';
-    try { lang = localStorage.getItem('initiation-langue') ?? 'fr'; } catch { /* stockage indisponible */ }
-    setLessonLanguage(lang === 'en' ? 'en' : 'fr');
-}
+// Leçons du registre (lot 6) : départ, masse, vent, panne, liste et fenêtre de l'initiation : ./js/sim/Lessons.js
+const lessons = installLessons(S);
 const keepFocus = (handler) => () => { handler(); view.focus(); };
 $('moniteur-continuer').addEventListener('click', keepFocus(() => initiation.continue()));
 $('moniteur-repeter').addEventListener('click', keepFocus(() => initiation.repeat()));
@@ -3770,128 +3617,8 @@ document.getElementById('masse-bouton').addEventListener('click', (event) => {
     weightBalance.open();
 });
 
-// Informations de vol en vue extérieure (vitesse, moteur, carburant, incidence, volets, trim, altitude, vario, cap),
-// comme dans les simulateurs grand public ; cachées en cabine, au menu, au choix du départ et après un crash
-const flightHud = new FlightHud(document.getElementById('hud'));
-// Téléphone en portrait : jauges dimensionnées sur la largeur de l'écran (chaque rangée tient dans sa moitié : voir _row)
-if (isPhone()) flightHud.designWidth = 760;
-flightHud.avoid = document.getElementById('moniteur');
-// Altimètre (m) : pression statique au QNH du jour et à la température de la météo, lue avec le calage de la fenêtre de
-// Kollsman (Atmosphere.altimeterReading : calage faux de 1 hPa = ~27 ft d'erreur)
-function altimeterIndicated() {
-    return altimeterReading(controls.getAltitude() - WHEEL_HEIGHT, wind.qnh, avionics.baro, controls.model.temperatureOffset ?? 0);
-}
-
-function updateHud(delta) {
-    const visible = chaseView && !game.choosingSpawn && !controls.isCrashed() && settings.values.hud !== false;
-    simulatorElement.classList.toggle('sans-hud', !visible);   // panneaux ILS : remis en bas sans les infos de vol
-    const levels = controls.model.aircraft.flapLevels, flapMax = levels[levels.length - 1];
-    const [trimMin, trimMax] = controls.getTrimLimits();
-    flightHud.update(delta, visible, visible ? {
-        aircraft: aircraftType,   // (repères de la bande de vitesse)
-        speed: controls.getIndicatedSpeed(),
-        tas: controls.getSpeed(),
-        altitude: controls.getAltitude() - WHEEL_HEIGHT,
-        altimeter: altimeterIndicated(),
-        verticalSpeed: controls.getVerticalSpeed(),
-        heading: controls.getHeading(),
-        rpm: systems.rpm,
-        // (réchauffe du Cessna, réacteurs du F-15, collectif du R44 : AIRCRAFT_LOOP, hud)
-        carbHeat: false, n2: undefined, ab: 0, collective: undefined, collectivePitch: 0,
-        ...aircraftLoop().hud?.(),
-        throttle: controls.getThrottle(),   // (F-15 : case « GAZ % » du cadran des réacteurs)
-        fuel: systems.fuelFraction,
-        alpha: controls.isOnGround() ? 0 : THREE.MathUtils.radToDeg(controls.model.alpha),
-        stallAlpha: THREE.MathUtils.radToDeg(controls.model.stallAlpha()),
-        flaps: controls.getFlaps() * flapMax,
-        flapTarget: controls.getFlapSetting(),
-        flapMax,
-        trim: controls.getTrim(), trimMin, trimMax, takeoffTrim: controls.getTakeoffTrim(),
-        baro: avionics.baro,
-        windDirection: wind.direction, windSpeed: wind.speed,
-    } : null);
-}
-
-// Instruments de la cabine : valeurs lues sur les commandes
-const _hudEye = new THREE.Vector3();
-function cockpitState() {
-    return {
-        speed: controls.getIndicatedSpeed(),
-        altitude: controls.getAltitude() - WHEEL_HEIGHT,
-        altimeter: altimeterIndicated(),
-        verticalSpeed: controls.getVerticalSpeed(),
-        heading: controls.getHeading(),
-        roll: controls.getRoll(),
-        pitchDeg: Math.atan(controls.getPitchRate()) * 180 / Math.PI,
-        throttle: controls.getThrottle(),
-        inputs: controls.getInputs(),
-        sideAcceleration: controls.model.sideAcceleration,
-        flapSetting: controls.getFlapSetting(),
-        flaps: controls.getFlaps(),
-        trim: controls.getTrim(),
-        takeoffTrim: controls.getTakeoffTrim(),
-        trimLimits: controls.getTrimLimits(),
-        trimSpeed: controls.getTrimSpeed(),
-        onGround: controls.isOnGround(),
-        crashed: controls.isCrashed(),
-        stallWarning: controls.isNearStall(),
-        buffet: controls.isCrashed() ? 0 : aircraftLoop().buffet?.() ?? 0,   // manche qui tremble (Cockpit.js, Cessna)
-        systems,
-        avionics,
-        ...nav.navInstruments(),
-        // KAP 140, ADF KR 87, voyants des radiobornes (boîte audio)
-        kap: kap.display(),
-        adfRadio: { powered: avionics.powered(systems).adf, ...avionics.adf },
-        markers: markerLamps,
-        oat: atc.metar.temp - 2 * Math.max(0, controls.getAltitude() - WHEEL_HEIGHT) / 0.3048 / 1000,
-        transmitting: nav.radioTransmit.pilot,
-        receiving: nav.radioTransmit.other,
-        gloveboxOpen,
-        parkingBrake: controls.parkingBrake,
-        flapLevel: controls.getFlapLevel(),
-        // R44 : rotor et commandes (cockpit animé, voir R44Model.js) ; F-15 : HUD, écrans, voyants (AIRCRAFT_LOOP, cockpit)
-        heli: null, jet: null,
-        ...aircraftLoop().cockpit?.(),
-    };
-}
-
-// Instruments de la cabine propres au R44 (cockpitState)
-function heliCockpitState() {
-    return {
-        // (rejeu : régime du rotor enregistré ; avant le 03/12/2026, le rotor tournait à sa vitesse d'avant le rejeu)
-        rotorRpm: replay ? replayRegime.rotor / 100 * heliModel.aircraft.rotorRpm : heliModel.rotorRpm, collective: controls.model.throttle,
-        cyclicPitch: heliModel.cyclic.pitch, cyclicRoll: heliModel.cyclic.roll, pedal: heliModel.pedal,
-        bladePitchDeg: THREE.MathUtils.radToDeg(heliModel.collective),
-        coningDeg: THREE.MathUtils.clamp(heliModel.rotorThrust / 9000 * 2.2, 0, 5),
-        slipDeg: THREE.MathUtils.radToDeg(heliModel.beta),
-    };
-}
-
-// Instruments de la cabine propres au F-15 (cockpitState)
-function jetCockpitState() {
-    return {
-        g: controls.model.loadFactor,
-        mach: controls.model.mach,
-        alpha: controls.isOnGround() ? 0 : THREE.MathUtils.radToDeg(controls.model.alpha),
-        beta: THREE.MathUtils.radToDeg(controls.model.beta),
-        gear: controls.model.gearPosition,
-        canopy: jetCanopy,
-        // Écrans : autres avions de la partie (radar, alerte radar), radars des aérodromes
-        radar: {
-            position: aircraft.position,
-            // (avion sous bouclier : absent du radar, comme du viseur)
-            targets: remotePlayers.list().filter((p) => !p.crashed && !p.offline && !p.shielded),
-            sites: airport.list.map((field) => ({ x: field.center.x, z: field.center.z })),
-        },
-        fuelFlowKgH: jetSystems.engines.map((e) => (e.running ? jetSystems.fuelFlow / Math.max(1, jetSystems.engines.filter((x) => x.running).length) : 0)),
-        alarms: f15Warnings.alarms,   // voyants d'alarme (F15Warnings.js)
-        // MPCD : armement réel (avant le 01/12/2026, toujours « NO STORES » et « SAFE ») ; missiles sur les pylônes
-        armed: combat.weaponsArmed(),
-        stores: { aa: (weapons.stores?.aa ?? []).map((m) => Boolean(m?.visible)), ag: (weapons.stores?.ag ?? []).map((m) => Boolean(m?.visible)) },
-        // HUD : symboles des armes (cabine, WeaponHud.hudSymbols), œil et attitude de l'avion pour les placer sur le verre
-        weaponSymbols: weaponHud.hudSymbols, eye: camera.getWorldPosition(_hudEye), attitude: aircraft.quaternion,
-    };
-}
+// Informations de vol en vue extérieure (HUD) et état des instruments des cabines : ./js/sim/HudState.js
+const hudState = installHudState(S);
 
 // Radios de navigation : VOR, ILS, DME, voyants d'émission, panneaux VOR et ILS : ./js/sim/NavRadios.js
 const nav = installNavRadios(S);
@@ -4035,180 +3762,11 @@ if (crashedWhileLoading && lowerPreset) {
     notice.append(title, text);
     document.getElementById('mp-astuce-ipad').before(notice);
 }
-const settingsDialog = document.getElementById('reglages-dialog');
-let fpsLimit = 0;   // 0 = pas de limite (fréquence de l'écran)
+// Fenêtre des réglages : application des réglages, limite d'images, aides au pilotage : ./js/sim/SettingsUi.js
+const settingsUi = installSettingsUi(S);
 
-// Palonnier automatique : réglage, coupé d'office dès qu'un axe de direction est affecté à un périphérique branché
-// (GamepadMapping.autoRudderEnabled) ; revu à chaque image (branchement à chaud, « Assigner » dans la fenêtre)
-let autoRudderSetting = true;
-let rudderPads = null;   // périphériques (Gamepads), une fois créés plus bas
-function updateAutoRudder() {
-    const enabled = rudderPads ? autoRudderEnabled(autoRudderSetting, rudderPads.pads, (pad) => rudderPads.profiles.bindingsFor(pad)) : autoRudderSetting;
-    for (const model of [planeModel, realisticModel]) model.assists.autoRudder = enabled;
-}
-// Intérieurs des cabines : le ciel de l'IBL n'y entre presque pas (pas d'occultation dans l'IBL : sans cela, sièges et
-// tableau de bord seraient éclairés comme dehors). Revu à chaque réglage et à chaque départ (modèles chargés à la demande)
-function dimInteriors() {
-    for (const root of [cockpit.group, jetCockpit.group, heliCockpit.group]) {
-        root?.traverse((o) => {
-            for (const m of Array.isArray(o.material) ? o.material : o.material ? [o.material] : []) if ('envMapIntensity' in m) m.envMapIntensity = INTERIOR_IBL;
-        });
-    }
-}
-const INTERIOR_IBL = 0.2;
-function applySettings(values) {
-    warmup.watchNewShaders();
-    fpsLimit = values.fps;
-    graphics.targetFps = values.fps || 60;
-    graphics.setResolution(values.resolution);
-    graphics.setAntialias(values.antialias);
-    graphics.setTemporalAA(values.taa);
-    graphics.setShadows(values.shadows);
-    graphics.setBloom(values.bloom);
-    graphics.setAtmosphereLevel(values.sky ?? 'complet');
-    graphics.setLightingLevel(values.lighting ?? 'complet');
-    clouds.setStyle(values.cloudRender ?? 'complet', graphics.setCloudLevel(values.cloudRender ?? 'complet', values.clouds));
-    // (pas d'ombres de nuages sous un ciel sans nuages : réglage « Nuages » désactivé)
-    terrain.cloudShadowEnabled = (values.cloudRender ?? 'complet') !== 'coupe' && values.clouds > 0;
-    dimInteriors();
-    if (weather) updateFog();
-    clouds.setDetail(values.clouds);
-    cloudLayer.setEnabled(values.cloudLayer);
-    terrain.setDetail(values.terrain);
-    // Distance de vue : limite de la caméra ; la brume de beau temps s'éloigne d'autant (voir updateFog)
-    viewDistance = values.visibility ?? 3000;
-    updateViewReach();
-    decorDensity = values.decor;
-    decorStyle = values.decorStyle ?? 'realiste';
-    applyDecorDensity();
-    perfPanel.hidden = !values.perf;
-    remotePlayers.showLabels = values.labels;
-    radio.setVolume(values.radioVolume);
-    for (const model of [planeModel, realisticModel]) {
-        Object.assign(model.assists, {
-            rotation: values.rotationAuto,
-            stallProtection: values.stallProtection,
-            smoothLiftoff: values.smoothLiftoff,
-            crosswindCorrection: values.crosswind ?? false,
-        });
-    }
-    autoRudderSetting = values.autoRudder ?? true;   // (appliqué avec les périphériques : updateAutoRudder)
-    updateAutoRudder();
-    // Modèle de vol du Cessna : tout de suite au menu, au hangar et au choix du départ ; sinon au prochain départ
-    if (game.inMenu || game.inHangar || game.choosingSpawn) syncPlaneModel();
-    controls.inputRamp.setScale(values.controlRamp ?? 1);
-    atmosphereEffects = ATMOSPHERE_EFFECTS[values.atmosphere] ?? ATMOSPHERE_EFFECTS.doux;
-    cessnaSystems.icingScale = atmosphereEffects.icing;
-    wind.setEffects({ strengthCap: atmosphereEffects.strengthCap, gusts: atmosphereEffects.gusts, variation: atmosphereEffects.variation });
-    if (weather) controls.turbulence = weather.turbulence * atmosphereEffects.turbulence;
-    heliModel.assists.heliStability = values.heliStability ?? true;   // (R44 : son propre modèle de vol)
-}
-
-// Préréglage choisi par le jeu : un cran plus bas après 15 s de vol sous 75 % des i/s visées, résolution déjà au plancher
-const fpsGovernor = new FpsGovernor();
-graphics.onSecond = (fps, atFloor) => {
-    if (TEST_MODE) return;
-    const next = fpsGovernor.sample({ fps, target: graphics.targetFps, preset: settings.preset, auto: settings.auto,
-        flying: !game.inMenu && !game.inHangar && !game.choosingSpawn && !replay, atFloor });
-    if (!next) return;
-    settings.applyPreset(next, { auto: true });
-    showViewLabel(`Qualité ajustée à « ${PRESETS[next].label} » : images trop lentes (Paramètres pour la choisir)`);
-};
-settings.buildForm(document.getElementById('reglages-liste'));
-settings.addEventListener('change', ({ detail }) => applySettings(detail));
-applySettings(settings.values);
-
-function openSettings() {
-    settingsDialog.showModal();
-}
-document.getElementById('paramètre').addEventListener('click', openSettings);
-document.getElementById('paramètre').addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') openSettings();
-});
-document.getElementById('reglages-fermer').addEventListener('click', () => settingsDialog.close());
-
-// --- Périphériques : manches, yokes, palonniers, manettes des gaz, manettes de jeu (Gamepad API, lot 2) ---------------
-// Lus une fois par image (updateGamepads, en tête de drawFrame : les pas du temps accéléré les voient aussi). Profils
-// par périphérique dans localStorage (pas en mode test), préréglages reconnus par l'identifiant (GamepadMapping.js)
-const gamepadProfiles = new GamepadProfiles();
-if (TEST_MODE) gamepadProfiles.persist = false;
-const gamepads = new Gamepads(gamepadProfiles);
-rudderPads = gamepads;
-const devicesWindow = new DevicesWindow(document.getElementById('peripheriques-dialog'), gamepads, gamepadProfiles, () => aircraftType);
-function openDevices() {
-    closeMenus();
-    devicesWindow.open();
-}
-document.getElementById('peripheriques').addEventListener('click', (event) => { event.currentTarget.blur(); openDevices(); });
-document.getElementById('mp-peripheriques').addEventListener('click', () => openDevices());
-// Périphérique branché en vol : son nom et son préréglage, un instant à l'écran
-gamepads.addEventListener('change', ({ detail }) => {
-    for (const pad of detail.added) {
-        if (game.inMenu) continue;
-        const preset = presetFor(pad);
-        showViewLabel(`${deviceName(pad.id)} : ${preset ? preset.label : 'à régler dans Commandes > Périphériques'}`);
-    }
-});
-// Gaz, collectif, poussée et mixture d'un levier : position absolue, appliquée seulement quand le levier bouge (sinon le
-// clavier, la souris, le tactile, le départ et la leçon ne pourraient plus les changer)
-const PAD_THROTTLE = { c172: 'throttle', r44: 'collective', f15: 'thrust' };
-const padLevers = {};
-const LOOK_RATE = 1.6;   // rad/s : regard libre au chapeau chinois
-let padFiring = false;
-function updateGamepads(delta) {
-    gamepads.aircraft = aircraftType;
-    const state = gamepads.poll();
-    updateAutoRudder();
-    const edges = gamepads.takeEdges();
-    // Pas de pilotage au menu, au hangar, au choix du départ, ni fenêtre ouverte (« Assigner » : l'axe bougé ne pilote pas)
-    const active = gamepads.pads.length > 0 && !game.inMenu && !game.inHangar && !game.choosingSpawn && !document.querySelector('dialog[open]');
-    if (!active) {
-        controls.setAxisInput(null);
-        if (padFiring) { padFiring = false; combat.pullTrigger(false); }
-        return;
-    }
-    const { axes, buttons } = state;
-    const brakes = brakeCommands(axes, buttons);
-    controls.setAxisInput({
-        pitch: axes.pitch ?? 0, roll: -(axes.roll ?? 0), yaw: -(axes.yaw ?? 0),
-        brakeLeft: brakes.left, brakeRight: brakes.right,
-        trim: (buttons.trimUp ?? 0) - (buttons.trimDown ?? 0),
-        accel: (buttons.throttleUp ?? 0) - (buttons.throttleDown ?? 0),
-    });
-    const lever = (name, value, apply) => {
-        if (value === undefined) return;
-        const was = padLevers[name];
-        padLevers[name] = value;
-        if (was !== undefined && Math.abs(value - was) > 0.004) apply(value);
-    };
-    lever(aircraftType, axes[PAD_THROTTLE[aircraftType]], (v) => { controls.throttle = v; });
-    if (aircraftLoop().mixtureLever) lever('mixture', axes.mixture, (v) => systems.setMixture(v));
-    const crashed = controls.isCrashed();
-    if (!crashed && aircraftLoop().flaps !== false) {
-        if (edges.pressed.has('flapsDown')) controls.setFlapLevel(controls.getFlapLevel() + 1);
-        if (edges.pressed.has('flapsUp')) controls.setFlapLevel(controls.getFlapLevel() - 1);
-    }
-    if (edges.pressed.has('carbHeat')) pilotKeys.toggleCarbHeat();
-    if (edges.pressed.has('apDisc')) kap.press('disc', autopilotSensors());
-    if (edges.pressed.has('view')) toggleView();
-    aircraftLoop().pad?.({ edges, axes, lever, crashed });   // (poignée du R44 ; tir, armes, train, aérofrein du F-15)
-    if (padFiring && edges.released.has('fire')) { padFiring = false; combat.pullTrigger(false); }
-    // Regard libre : comme la souris (la tête en cabine, l'orbite en vue extérieure)
-    const { x, y } = state.look;
-    if (x || y) {
-        headTarget = null;
-        const n = Math.hypot(x, y), rate = LOOK_RATE * Math.min(delta, 0.1) / n;
-        if (chaseView) {
-            orbit.yaw -= x * rate;
-            orbit.pitch = THREE.MathUtils.clamp(orbit.pitch - y * rate, -0.35, 1.45);
-        } else {
-            head.yaw = THREE.MathUtils.clamp(head.yaw - x * rate, -2.6, 2.6);
-            head.pitch = THREE.MathUtils.clamp(head.pitch + y * rate, -1.0, 1.1);
-        }
-    }
-}
-// Autre appareil : ses leviers seront repris au prochain geste
-document.addEventListener('aircraft-change', () => { for (const key of Object.keys(padLevers)) delete padLevers[key]; });
+// Périphériques : manches, yokes, palonniers, manettes (Gamepad API, lot 2) : ./js/sim/Peripherals.js
+const peripherals = installPeripherals(S);
 
 function updatePerf(cpuTime) {
     perf.frames++;
@@ -4520,7 +4078,7 @@ function updateWarmView() {
         object.visible = object.boundingSphere.distanceToPoint(camera.position) < DETAIL_DISTANCE;
     }
     aircraftLights.update(camera, clock.elapsedTime);
-    if (aircraft.visible) cockpit.update(0, cockpitState());
+    if (aircraft.visible) cockpit.update(0, hudState.cockpitState());
     updateFog();
     graphics.update(aircraft.position, !chaseView, decorShadowCenter);
 }
@@ -4703,7 +4261,7 @@ function autopilotSensors() {
     return {
         powered: Boolean(aircraftLoop().navRadios) && controls.model.realistic && powered.autopilot && !game.choosingSpawn,
         heading: ((dgHeadingRaw + avionics.dgOffset) % 360 + 360) % 360, bug: avionics.hdgBug,
-        altitude: altimeterIndicated() / 0.3048, vs: controls.getVerticalSpeed() / 0.3048 * 60,
+        altitude: hudState.altimeterIndicated() / 0.3048, vs: controls.getVerticalSpeed() / 0.3048 * 60,
         bank: controls.model.bankAngle ?? 0, pitch: controls.model.pitchAttitude ?? 0,
         ias: controls.model.indicatedSpeed, tas: controls.model.airspeed, onGround: controls.isOnGround(), nav,
         baro: avionics.baro, manualTrim: controls.manualTrim,
@@ -4722,7 +4280,7 @@ function updateAutopilot(delta) {
     }
     controls.setAutopilotOutput(demo ?? output);
     // Panne moteur d'une leçon : le moteur s'arrête et ne repart pas (démarreur sans effet) jusqu'à la fin de la panne
-    if (lessonEngineFailed && aircraftLoop().pistonEngine) {
+    if (lessons.lessonEngineFailed && aircraftLoop().pistonEngine) {
         if (systems.running) systems._stop('panne');
         systems._crank = 0;
     }
@@ -4860,7 +4418,7 @@ function drawFrame(time) {
     // Menu principal : décor du fond (survol lent de l'aérodrome) à MENU_FPS images/s au plus. Avant, il était redessiné
     // à pleine vitesse pendant que tout le reste se chargeait derrière lui (relief, arbres, avions, sons) : la moitié du
     // temps de l'ordinateur y passait, le chargement et le menu en étaient ralentis
-    const limit = game.inMenu ? (fpsLimit > 0 ? Math.min(fpsLimit, warmup.MENU_FPS) : warmup.MENU_FPS) : fpsLimit;
+    const limit = game.inMenu ? (settingsUi.fpsLimit > 0 ? Math.min(settingsUi.fpsLimit, warmup.MENU_FPS) : warmup.MENU_FPS) : settingsUi.fpsLimit;
     if (limit > 0) {
         const interval = 1000 / limit;
         warmup.frameRan = false;
@@ -4872,7 +4430,7 @@ function drawFrame(time) {
     freezes.freezeFrameStart(frameStart);
     const delta = clock.getDelta();
     simClock += Math.min(delta, 0.1);   // (la part de l'image ; le temps accéléré : simulateStep)
-    try { updateGamepads(delta); } catch (error) { freezes.recordError('périphériques', error); }
+    try { peripherals.updateGamepads(delta); } catch (error) { freezes.recordError('périphériques', error); }
     // Choix de la carte : la vidéo du fond couvre l'écran, rien n'est dessiné. Seul le réseau continue (on reste joignable) ;
     // physique, sons, relief, décor, HUD : rien à montrer, ils reprennent à l'image où la vidéo s'efface
     // (showMapPreview(null) remet mapPreviewCovers à faux tout de suite : cette image-là refait tout avant son dessin)
@@ -4978,7 +4536,7 @@ function drawFrame(time) {
     updateSounds();
     waterSpray.update(delta, controls.getSurface() === 'water' && controls.isOnGround() && !controls.isCrashed());
     updateLoad();
-    freezes.guard('HUD', () => updateHud(delta));
+    freezes.guard('HUD', () => hudState.updateHud(delta));
     freezes.lap('systèmes, sons, HUD');
     // Envoyé aussi au menu, au hangar et au choix du départ (avion masqué chez les autres, comme une épave) : avant,
     // rien ne partait tant que le joueur n'avait pas choisi son départ, et personne ne pouvait rejoindre sa partie
@@ -5044,7 +4602,7 @@ function drawFrame(time) {
     }
     // Instruments et manches animés en cabine, et en vue extérieure quand on est assez près pour les voir
     // (R44 : toujours, ses rotors tournent par cette animation)
-    if (heli || !chaseView || camera.position.distanceTo(aircraft.position) < 30) cockpit.update( delta, cockpitState() );
+    if (heli || !chaseView || camera.position.distanceTo(aircraft.position) < 30) cockpit.update( delta, hudState.cockpitState() );
     updateFog();
     updateStallWarning(delta);
     updateNavAudio(delta);
@@ -5058,7 +4616,7 @@ function drawFrame(time) {
     touchPanels.updateF15Warnings( delta );
     touchUi.touchControls.update(!game.inMenu && !game.inHangar && !game.choosingSpawn && !replay && !simulatorElement.classList.contains('photo'));
     touchUi.tabletPanels?.update(delta, !game.inMenu && !game.inHangar && !game.choosingSpawn && !replay && !simulatorElement.classList.contains('photo'));
-    flightHud.bottomInset = touchUi.touchControls.inset;   // jauges du HUD au-dessus des commandes tactiles
+    hudState.flightHud.bottomInset = touchUi.touchControls.inset;   // jauges du HUD au-dessus des commandes tactiles
     // Bouton et panneau ILS (bas gauche) : au-dessus des jauges, qui montent elles-mêmes au-dessus du manche tactile
     if (touchUi.tabletPanels) {
         const reserve = Math.round(touchUi.tabletLeftReserve());

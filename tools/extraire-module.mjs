@@ -153,7 +153,7 @@ if (!sim.includes(S_OPEN)) {
 }
 const sOpen = sim.indexOf(S_OPEN), sClose = sim.indexOf(S_CLOSE);
 const sBlock = sim.slice(sOpen, sClose);
-const entries = [...sBlock.matchAll(/^ {4}get (\w+)\(\) \{ return ([\w.]+); \},( set)?/gm)];
+const entries = [...sBlock.matchAll(/^ {4}get ([\w$]+)\(\) \{ return ([\w$.]+); \},( set)?/gm)];
 if (entries.length !== (sBlock.match(/^ {4}get /gm) ?? []).length) fail('bloc S : accesseur de forme inattendue');
 const present = new Map(entries.map((m) => [m[1], { expr: m[2], written: Boolean(m[3]) }]));
 for (const [name, written] of needS) {
