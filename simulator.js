@@ -8654,8 +8654,18 @@ let simClock = 0;   // temps simulé (mode test : window.__sim.simTime)
 // pas que la physique, quelle que soit la cadence d'images. Avant chaque pas : horloge du vent (mode test), vent, masse
 // d'air, pilote automatique ou moniteur ; après : systèmes (moteur, carburant, volets) transmis au modèle, masse,
 // échantillon de l'enregistreur (instants exacts, 10 par seconde)
+// Ce que chaque appareil ajoute à la boucle de simulation (lot 9, étape 1 : plus de branche aircraftType dans la boucle).
+// beforeTick(dt) / afterTick(dt) : au pas fixe de la physique, avant / après le pas (afterTick aussi une fois par image
+// sans physique : choix du départ, crash) ; frame(delta) : une fois par pas de simulation de l'image (simulateStep) ;
+// engineRpm() : régime calculé par le modèle de vol, donné aux systèmes (null : les systèmes le calculent)
+const AIRCRAFT_LOOP = {
+    c172: { engineRpm: () => controls.model.rpm },
+    f15: { afterTick: () => jetTick(), frame: (delta) => updateJet(delta) },
+    r44: { beforeTick: (dt) => heliTick(dt), frame: () => updateHeli() },
+};
+const aircraftLoop = () => AIRCRAFT_LOOP[aircraftType] ?? {};
 function systemsTick(dt) {
-    if (!controls.isCrashed() && !choosingSpawn && !replay) systems.update(dt, controls.getThrottle(), controls.getSpeed(), aircraftType === 'c172' ? controls.model.rpm : null);
+    if (!controls.isCrashed() && !choosingSpawn && !replay) systems.update(dt, controls.getThrottle(), controls.getSpeed(), aircraftLoop().engineRpm?.() ?? null);
     controls.model.enginePower = systems.power;
     controls.model.mixture = systems.mixture ?? 1;
     controls.model.intakeDensity = systems.intakeDensity ?? 1;   // (réchauffe carburateur : air chaud admis)
@@ -8667,12 +8677,12 @@ controls.beforeTick = (dt) => {
     wind.update();
     updateAirMass();
     ilsTick();
-    if (aircraftType === 'r44') heliTick(dt);
+    aircraftLoop().beforeTick?.(dt);
     updateAutopilot(dt);
 };
 controls.afterTick = (dt) => {
     systemsTick(dt);
-    if (aircraftType === 'f15') jetTick();
+    aircraftLoop().afterTick?.(dt);
     updateLoad();
     recordSample(dt);
     lessonTick(dt);
@@ -8712,7 +8722,7 @@ function flightFrame(delta) {
     updateAutopilot(dt);
     recordSample(dt);
     systemsTick(dt);
-    if (aircraftType === 'f15') jetTick();
+    aircraftLoop().afterTick?.(dt);
     lessonTick(dt, true);
 }
 // Contrôles faits une fois par image hors des pas de physique : collisions avec les autres avions, eau, porte-avions
@@ -8730,8 +8740,7 @@ function simulateStep(delta) {
     flightFrame(delta);
     physicsChecks(delta);
     updateAtc( delta );
-    if (aircraftType === 'f15') updateJet(delta);
-    if (aircraftType === 'r44') updateHeli();
+    aircraftLoop().frame?.(delta);
     updateLoad();
 }
 
