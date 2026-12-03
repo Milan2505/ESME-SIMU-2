@@ -1,0 +1,327 @@
+// Diagnostic en temps réel (03/12/2026) (lot 9, point 3 : section de simulator.js déplacée par tools/extraire-module.mjs, même comportement).
+// S : variables de simulator.js lues à la demande (getters, setters pour celles que la section écrit) ; rend ce que le
+// reste du jeu utilise (dans simulator.js : diagnostic.<nom>).
+import * as THREE from 'three';
+import { isTablet, isPhone, isIOS } from '../Device.js';
+import { VERSION, VERSION_DATE } from '../Version.js';
+import { instantSnapshot, downloadJson, posteInfo } from '../Diagnostic.js';
+import { THRESHOLDS } from '../AnomalyThresholds.js';
+import { browserName } from '../AnomalyReport.js';
+import { ReportSender } from '../ReportSender.js';
+
+export function installDiagnostic(S) {
+    // --- Diagnostic en temps réel (03/12/2026) ------------------------------------------------------------------------
+    // Le jeu relève seul toute anomalie (AnomalyMonitor.js, seuils dans AnomalyThresholds.js) : performance, rendu (sonde de
+    // l'image, OutputProbe.js), physique au pas fixe, chargement, multijoueur, erreurs. Chaque anomalie : entrée datée au
+    // journal persistant (Journal.anomaly), voyant discret (réglage « Signaler les anomalies »), liste dans le panneau P ;
+    // grave : instantané comme F9 (image comprise), au plus un par minute, gardé pour le rapport. « Envoyer le rapport »
+    // (panneau P) télécharge le tout ; envoi automatique et anonyme sur réglage (ReportSender.js, proposé une fois).
+    // Coût mesuré (window.__sim.anomalies.cost()) : tests/e2e/anomalies.spec.js
+    const anomalyCost = { ms: 0, frames: 0, physics: 0 };
+    const anomalySnapshots = [];          // instantanés des anomalies graves (3 derniers)
+    const anomalyFrames = [];             // 240 dernières images : [ms, kt, ft] (joints aux instantanés)
+    const anomalyBefore = { p: [0, 0, 0], v: [0, 0, 0], valid: false };
+    const anomalyTick = { dt: 0, aircraft: 'c172', before: anomalyBefore, p: [0, 0, 0], v: [0, 0, 0], load: 1, ground: 0, crashed: false, onGround: false };
+    let anomalyMemoryAt = 0, anomalyRejected = 0, anomalyRatesAt = 0, anomalyWebglAt = 0, anomalyPreset = S.settings.preset;
+    let anomalyIndicatorCount = -1;
+    const anomalyGpu = S.gpuName || '?';
+    // (relais du multijoueur ; mode test : aucun, sauf le relais local ?relais=)
+    const reportSender = new ReportSender({ brokers: S.multiplayer.offline ? [] : S.multiplayer.brokers, version: VERSION });
+
+    // Contexte d'une anomalie : technique seulement (ni pseudo ni partie)
+    function anomalyContext() {
+        const p = S.aircraft.position;
+        return {
+            version: VERSION, appareil: `${isPhone() ? 'téléphone' : isTablet() ? 'tablette' : 'ordinateur'}${isIOS() ? ' iOS' : ''}`,
+            gpu: anomalyGpu, navigateur: browserName(navigator.userAgent), carte: S.MAP, avion: S.aircraftType, phase: S.gamePhase(),
+            vue: S.chaseView ? 'exterieure' : 'cabine', meteo: S.weatherName, multijoueur: Boolean(S.multiplayer.code),
+            reglages: { preset: S.settings.preset, auto: S.settings.auto, resolution: S.settings.values.resolution, antialias: S.settings.values.antialias,
+                taa: S.settings.values.taa, shadows: S.settings.values.shadows, clouds: S.settings.values.clouds, cloudRender: S.settings.values.cloudRender,
+                lighting: S.settings.values.lighting, sky: S.settings.values.sky, fps: S.settings.values.fps, flightModel: S.settings.values.flightModel,
+                rapportPixels: Math.round(S.renderer.getPixelRatio() * 100) / 100 },
+            position: [Math.round(p.x), Math.round(p.y), Math.round(p.z)],
+            kt: Math.round(S.controls.getSpeed() * 1.94384), ft: Math.round(p.y / 0.3048),
+        };
+    }
+
+
+    // Instantané d'une anomalie grave, juste après le dessin de l'image (voir drawFrame)
+    function takeAnomalySnapshot() {
+        const entry = S.pendingSnapshot;
+        S.pendingSnapshot = null;
+        try {
+            anomalySnapshots.push(instantSnapshot({ renderer: S.renderer, graphics: S.graphics, settings: S.settings }, entry, anomalyFrames.slice()));
+            if (anomalySnapshots.length > 3) anomalySnapshots.shift();
+            S.journal.event('instantane', entry.type);
+        } catch (error) {
+            S.journal.event('instantane-impossible', `${entry.type} : ${error.message}`);
+        }
+    }
+
+    // Physique : état avant le pas (crochet beforeTick) …
+    function anomalyBeforeTick() {
+        const p = S.aircraft.position, v = S.controls.model.velocity;
+        anomalyBefore.p[0] = p.x; anomalyBefore.p[1] = p.y; anomalyBefore.p[2] = p.z;
+        anomalyBefore.v[0] = v.x; anomalyBefore.v[1] = v.y; anomalyBefore.v[2] = v.z;
+        anomalyBefore.valid = true;
+    }
+    // … et après (afterTick) : NaN, vitesse, accélération, charge, téléportation, sous le sol
+    function anomalyAfterTick(dt) {
+        const start = performance.now();
+        const p = S.aircraft.position, v = S.controls.model.velocity, s = anomalyTick;
+        s.dt = dt;
+        s.aircraft = S.aircraftType;
+        s.before = anomalyBefore.valid ? anomalyBefore : null;
+        s.p[0] = p.x; s.p[1] = p.y; s.p[2] = p.z;
+        s.v[0] = v.x; s.v[1] = v.y; s.v[2] = v.z;
+        s.load = S.controls.model.loadFactor ?? 1;
+        s.crashed = S.controls.isCrashed();
+        s.onGround = S.controls.isOnGround();
+        s.ground = Number.isFinite(p.x + p.z) ? S.controls.groundHeight(p.x, p.z) : NaN;
+        S.anomalies.physics(s);
+        anomalyBefore.valid = false;
+        anomalyCost.physics += performance.now() - start;
+    }
+
+    // Images : durée (vol, page visible, temps réel), pas de physique manqués, NaN de la physique hors pas (sans physique)
+    function anomalyFrame(delta) {
+        const start = performance.now();
+        const judged = !document.hidden && S.simTimeScale === 1 && !S.replay && S.gamePhase() === 'vol';
+        S.anomalies.frame(delta * 1000, judged);
+        if (judged && delta > 0.1 && delta < 5) S.anomalies.missed(delta - 0.1);
+        anomalyFrames.push([Math.round(delta * 1000), Math.round(S.controls.getSpeed() * 1.94384), Math.round(S.aircraft.position.y / 0.3048)]);
+        if (anomalyFrames.length > 240) anomalyFrames.shift();
+        anomalyCost.ms += performance.now() - start;
+        anomalyCost.frames++;
+    }
+
+    // Une fois par seconde (updatePerf) : i/s, messages refusés, débit des joueurs, erreurs WebGL
+    function anomalySecond(fps, elapsed) {
+        const start = performance.now();
+        const judged = !document.hidden && S.simTimeScale === 1 && !S.replay && S.gamePhase() === 'vol';
+        S.anomalies.fps(fps, judged && elapsed < 2);
+        S.anomalies.rejected(S.multiplayer.rejected - anomalyRejected, 'relais');
+        anomalyRejected = S.multiplayer.rejected;
+        const now = performance.now();
+        const rateWindow = THRESHOLDS.multi.rate.window * 1000;
+        if (now - anomalyRatesAt >= rateWindow) {
+            if (anomalyRatesAt) for (const [id, count] of S.multiplayer.stateCounts) S.anomalies.remoteRate(id, count, (now - anomalyRatesAt) / 1000);
+            S.multiplayer.stateCounts.clear();
+            anomalyRatesAt = now;
+        }
+        if (now - anomalyWebglAt >= S.anomalies.t.webgl.every * 1000) {
+            anomalyWebglAt = now;
+            const gl = S.renderer.getContext();
+            const error = gl.isContextLost() ? 0 : gl.getError();
+            if (error && error !== gl.CONTEXT_LOST_WEBGL) S.anomalies.webglError(error);
+        }
+        anomalyCost.ms += performance.now() - start;
+    }
+
+    // Mémoire (toutes les THRESHOLDS.leak.every s, en vol) : tas JavaScript (Chrome) et inventaire WebGL
+    function anomalyMemory(phase, mb) {
+        const now = performance.now();
+        if (phase !== 'vol' || S.replay || now - anomalyMemoryAt < S.anomalies.t.leak.every * 1000 - 50) return;
+        anomalyMemoryAt = now;
+        const js = performance.memory?.usedJSHeapSize ? performance.memory.usedJSHeapSize / 1048576 : null;
+        S.anomalies.memory({ js, gpu: (mb.textures ?? 0) + (mb.geometries ?? 0) + (mb.renderTargets ?? 0) });
+    }
+
+    function anomalyLongTask(ms) {
+        let phase = 'chargement';
+        try { phase = S.gamePhase(); } catch { /* page pas encore prête */ }
+        S.anomalies.longTask(ms, phase === 'vol' && S.simTimeScale === 1);
+    }
+
+    // Sonde de l'image : chaque vignette relue ; scintillement jugé en vol, caméra sans saut depuis 0,5 s
+    S.graphics.probe.judged = () => S.gamePhase() === 'vol' && !S.replay && performance.now() - (S.graphics.temporalResetAt ?? -1e9) > 500;
+    S.graphics.probe.groundHeight = (x, z) => S.controls.groundHeight(x, z);
+    S.graphics.probe.onFrame = (frame) => {
+        const start = performance.now();
+        S.anomalies.output(frame);
+        anomalyCost.ms += performance.now() - start;
+    };
+    // Historique des nuages remis à zéro en vol : attendu après un saut de caméra, un changement de météo, de résolution ou de
+    // taille de l'image (rendu redimensionné dans les 3 s : Graphics.resizedAt ; au début du vol, la mise en page change la
+    // taille du canvas sans événement de la fenêtre), pas autrement : nuages redimensionnés sans que le rendu le soit
+    S.graphics.clouds3d.onHistoryReset = (reason) => {
+        if (S.gamePhase() !== 'vol' || S.replay) return;
+        const resized = performance.now() - (S.graphics.resizedAt ?? -1e9) < 3000;
+        S.anomalies.cloudReset(reason !== 'taille' || resized || S.anomalies._seconds() < S.anomalies._settleUntil, reason);
+    };
+    // Changements de résolution et de préréglage en rafale
+    S.graphics.onPixelRatio = () => {
+        S.anomalies.churn('resolution');
+        S.anomalies.settle();
+    };
+    S.settings.addEventListener('change', () => {
+        if (S.settings.preset !== anomalyPreset) {
+            anomalyPreset = S.settings.preset;
+            S.anomalies.churn('preset');
+        }
+        S.anomalies.settle();
+        updateAnomalyIndicator();
+    });
+    addEventListener('resize', () => S.anomalies.settle());
+    document.addEventListener('visibilitychange', () => S.anomalies.settle());
+    document.addEventListener('aircraft-change', () => S.anomalies.resetMemory());
+    // Avions distants : saccades
+    S.remotePlayers.onStep = (id, step, speed, dt) => S.anomalies.remoteStep(id, step, speed, dt);
+    // CDN injoignable (arbres, voix)
+    addEventListener('esme-cdn-echec', ({ detail }) => S.anomalies.cdn(detail.service, detail.detail));
+    // Erreurs WebGL de three.js (programme qui ne compile pas, état invalide) : console.error. (Pas console.warn : three.js y
+    // écrit le journal de compilation d'un programme réussi, avertissements du compilateur de Direct3D compris)
+    {
+        const original = console.error.bind(console);
+        console.error = (...args) => {
+            if (typeof args[0] === 'string' && /^THREE.WebGL/.test(args[0])) S.anomalies.report('erreur-webgl', { message: args[0].slice(0, 160) }, `three-${args[0].slice(0, 60)}`);
+            original(...args);
+        };
+    }
+
+    // Voyant (bas gauche) : nombre d'anomalies (alertes et graves) ; clic : panneau P
+    const anomalyIndicator = document.getElementById('anomalies-voyant');
+    const anomalyList = document.getElementById('perf-anomalies');
+    anomalyIndicator.addEventListener('click', () => S.settings.set('perf', true));
+    function updateAnomalyIndicator() {
+        const shown = S.anomalies.entries.filter((e) => e.gravite !== 'info');
+        const count = shown.reduce((a, e) => a + e.fois, 0);
+        const visible = S.settings.values.anomalyIndicator && count > 0;
+        anomalyIndicator.hidden = !visible;
+        if (visible && count !== anomalyIndicatorCount) {
+            anomalyIndicator.textContent = `⚠ ${count}`;
+            anomalyIndicator.classList.toggle('grave', shown.some((e) => e.gravite === 'grave'));
+            anomalyIndicator.title = `${count} anomalie(s) relevée(s) : détail dans le panneau de fluidité (touche P)`;
+        }
+        anomalyIndicatorCount = count;
+        if (!S.perfPanel.hidden || anomalyList.dataset.shown) renderAnomalyList();
+    }
+    function renderAnomalyList() {
+        const list = S.anomalies.entries.slice(-8).reverse();
+        anomalyList.hidden = !list.length;
+        anomalyList.dataset.shown = list.length ? '1' : '';
+        anomalyList.textContent = list.length ? `\nAnomalies (${S.anomalies.total}) :\n${list.map((e) => `  ${e.le.slice(11, 19)} ${e.gravite === 'grave' ? '!! ' : e.gravite === 'alerte' ? '!  ' : '   '}${e.type}${e.fois > 1 ? ` ×${e.fois}` : ''} ${JSON.stringify(e.valeurs).slice(0, 90)}`).join('\n')}` : '';
+    }
+    S.settings.addEventListener('change', () => { if (!S.perfPanel.hidden) renderAnomalyList(); });
+
+    // « Envoyer le rapport » (panneau P) : fichier JSON téléchargé (anomalies, journal, instantanés avec leurs images, poste)
+    function anomalyReportData() {
+        return {
+            version: VERSION, versionDate: VERSION_DATE, date: new Date().toISOString(), carte: S.MAP,
+            poste: (() => { try { return posteInfo(S.renderer, S.graphics); } catch { return null; } })(),
+            reglages: { preset: S.settings.preset, auto: S.settings.auto, valeurs: { ...S.settings.values } },
+            anomalies: S.anomalies.entries, resume: S.anomalies.summary(), envoyes: reportSender.log,
+            journal: S.journal.report(), erreurs: S.loopErrors.slice(), aCoups: S.freezeLog.slice(), reseau: window.esmeNet?.summary?.() ?? null,
+            instantanes: anomalySnapshots,
+        };
+    }
+    document.getElementById('perf-rapport').addEventListener('click', (event) => {
+        const name = downloadJson(`esme-rapport-${VERSION}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.json`, anomalyReportData());
+        event.currentTarget.textContent = 'Rapport enregistré ✓';
+        S.weaponHud.message(`Rapport enregistré : ${name} (dossier Téléchargements)`);
+    });
+
+    // Envoi automatique proposé une fois (première alerte), jamais en mode test sauf ?proposer=1
+    const reportProposal = document.getElementById('rapports-proposition');
+    function proposeReports() {
+        if (!reportProposal || !reportProposal.hidden || S.settings?.values?.anomalyReports) return;
+        if (S.TEST_MODE && new URLSearchParams(location.search).get('proposer') !== '1') return;
+        try { if (localStorage.getItem('esme-rapports-propose')) return; } catch { return; }
+        reportProposal.hidden = false;
+    }
+    function answerProposal(accept) {
+        try { localStorage.setItem('esme-rapports-propose', accept ? 'oui' : 'non'); } catch { /* stockage indisponible */ }
+        reportProposal.hidden = true;
+        if (accept) {
+            S.settings.set('anomalyReports', true);
+            for (const entry of S.anomalies.entries) if (entry.gravite !== 'info') reportSender.send(entry).catch(() => {});
+        }
+    }
+    document.getElementById('rapports-oui').addEventListener('click', () => answerProposal(true));
+    document.getElementById('rapports-non').addEventListener('click', () => answerProposal(false));
+
+    // Mode test : anomalies provoquées (tests/e2e/anomalies.spec.js), coût mesuré, seuils ajustables
+    const anomalyTestApi = {
+        get entries() { return S.anomalies.entries; },
+        get thresholds() { return S.anomalies.t; },
+        memorySamples: () => S.anomalies._memory.slice(),
+        summary: () => S.anomalies.summary(),
+        snapshots: () => anomalySnapshots.map((s) => ({ type: s.anomalie.type, image: s.capture.image.length, nuages: Boolean(s.capture.clouds), images: s.images.length, ms: s.ms })),
+        sent: () => reportSender.log.slice(),
+        report: () => { const r = anomalyReportData(); return { ...r, instantanes: r.instantanes.length }; },
+        // Balayage complet de la prochaine image (chaque point : NaN, infini, aberrant, luminance la plus forte)
+        scanImage: () => S.graphics.probe.scan(),
+        probe: () => {
+            const last = S.graphics.probe.last;
+            return { lectures: S.graphics.probe.reads, erreurs: S.graphics.probe.errors, images: S.graphics.probe.index, scintillement: S.anomalies.lastFlickerScore ?? null,
+                derniere: last ? { nan: last.nan, aberrant: last.aberrant, max: last.peak, moyenne: last.luma.reduce((a, b) => a + b, 0) / last.luma.length, centre: last.luma[9 * 32 + 16] } : null };
+        },
+        // ms par image : détecteurs (images, secondes, vignettes), physique (au pas fixe) et sonde (côté processeur)
+        cost: () => {
+            const n = Math.max(1, anomalyCost.frames);
+            return { images: anomalyCost.frames, detecteurs: anomalyCost.ms / n, physique: anomalyCost.physics / n, sonde: S.graphics.probe.cpu / n,
+                total: (anomalyCost.ms + anomalyCost.physics + S.graphics.probe.cpu) / n };
+        },
+        resetCost: () => { anomalyCost.ms = anomalyCost.physics = anomalyCost.frames = 0; S.graphics.probe.cpu = 0; },
+        // Seuils changés pour cette page (mode test : fenêtre de la fuite raccourcie…)
+        configure(patch) {
+            if (!S.TEST_MODE) return;
+            S.anomalies.t = structuredClone(S.anomalies.t);
+            for (const [key, value] of Object.entries(patch)) S.anomalies.t[key] = typeof value === 'object' && !Array.isArray(value) ? { ...S.anomalies.t[key], ...value } : value;
+        },
+        provoke(kind, seconds = 2) {
+            if (!S.TEST_MODE) return false;
+            const quad = (fragment, update) => {
+                const material = new THREE.ShaderMaterial({ uniforms: { uZero: { value: 0 }, uOn: { value: 0 } }, depthTest: false, depthWrite: false,
+                    vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: fragment });
+                const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.2), material);
+                mesh.frustumCulled = false;
+                mesh.renderOrder = 1e6;
+                if (update) mesh.onBeforeRender = () => update(material.uniforms);
+                S.scene.add(mesh);
+                setTimeout(() => { S.scene.remove(mesh); mesh.geometry.dispose(); material.dispose(); }, seconds * 1000);
+            };
+            switch (kind) {
+            case 'physique-nan': S.controls.model.velocity.x = NaN; break;
+            // (NaN par son motif binaire : 0 / 0 est simplifié en 1 par le compilateur HLSL de Direct3D)
+            case 'sortie-nan': quad('uniform float uZero; void main() { gl_FragColor = vec4(vec3(uintBitsToFloat(0x7fc00000u + uint(uZero))), 1.0); }'); break;
+            case 'scintillement': quad('uniform float uOn; void main() { gl_FragColor = vec4(vec3(0.2 + 3.0 * uOn), 1.0); }', (u) => { u.uOn.value = 1 - u.uOn.value; }); break;
+            case 'fuite': {
+                const kept = [];
+                const timer = setInterval(() => {
+                    const texture = new THREE.DataTexture(new Uint8Array(1024 * 1024 * 4), 1024, 1024);
+                    texture.needsUpdate = true;
+                    S.renderer.initTexture(texture);
+                    kept.push(texture);
+                }, 250);
+                setTimeout(() => { clearInterval(timer); for (const t of kept) t.dispose(); }, seconds * 1000);
+                break;
+            }
+            case 'contexte': {
+                const lose = S.renderer.getContext().getExtension('WEBGL_lose_context');
+                lose?.loseContext();
+                setTimeout(() => lose?.restoreContext(), 1000);
+                break;
+            }
+            case 'fichier': fetch('asset/__diagnostic-absent.png').catch(() => {}); break;
+            case 'erreur': setTimeout(() => { throw new Error('erreur provoquée (test du diagnostic)'); }); break;
+            default: return false;
+            }
+            return true;
+        },
+    };
+    return {
+        reportSender,
+        anomalyContext,
+        takeAnomalySnapshot,
+        anomalyBeforeTick,
+        anomalyAfterTick,
+        anomalyFrame,
+        anomalySecond,
+        anomalyMemory,
+        anomalyLongTask,
+        updateAnomalyIndicator,
+        proposeReports,
+        anomalyTestApi,
+    };
+}
