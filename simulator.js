@@ -195,6 +195,45 @@ const AIRCRAFT_PROFILES = {
     },
 };
 let aircraftType = 'c172';
+// Ce que chaque appareil ajoute à la boucle de simulation (lot 9 : à la place des branches sur aircraftType).
+// (défini ici, avant tout appel pendant le chargement du module, applyLoad par exemple ; ses fonctions lisent l'état au
+// moment de l'appel)
+// beforeTick(dt) / afterTick(dt) : au pas fixe de la physique, avant / après le pas (afterTick aussi une fois par image
+// sans physique : choix du départ, crash) ; frame(delta) : une fois par pas de simulation de l'image (simulateStep) ;
+// engineRpm() : régime calculé par le modèle de vol, donné aux systèmes (null : les systèmes le calculent) ;
+// recordedRpm() : régime enregistré au carnet de vols (sinon celui des systèmes) ; rotor() : régime du rotor (% ; R44) ;
+// buffet() : vibrations avant le décrochage, 0 à 1 (cabine qui tremble) ; stallWarning : avertisseur, voyant et écran
+// qui clignote au décrochage ; bankAlarm : alarme d'inclinaison ; navRadios : radios du tableau (radiobornes, NDB, KAP 140) ;
+// weightBalance : masse et centrage ; pistonEngine : moteur à pistons des systèmes (panne des leçons, régime rejoué) ;
+// mixtureLever : levier de mixture aux touches U / Y et à la manette ; carbHeat : réchauffe carburateur ; flaps (false :
+// pas de volets) ; key(event) : touches propres à l'appareil ; pad({ edges, axes, lever, crashed }) : boutons et axes
+// propres à l'appareil (manette, Gamepads.js) ; combat : appareil armé
+const AIRCRAFT_LOOP = {
+    c172: { engineRpm: () => controls.model.rpm, buffet: () => controls.model.buffet ?? 0, stallWarning: true, mixtureLever: true, carbHeat: true,
+        bankAlarm: true, navRadios: true, weightBalance: true, pistonEngine: true,
+        hud: () => ({ carbHeat: systems.switches.carbHeat }) },
+    f15: { afterTick: () => jetTick(), frame: (delta) => updateJet(delta), combat: true,
+        // F-15 : Y sort / rentre le train, U sort / rentre l'aérofrein (pas de mixture sur un réacteur)
+        key: (event) => { if (event.code === 'KeyY') toggleGear(); if (event.code === 'KeyU') toggleSpeedbrake(); },
+        pad: ({ edges, crashed }) => {
+            if (edges.pressed.has('fire')) { padFiring = true; pullTrigger(true); }
+            if (crashed) return;
+            if (edges.pressed.has('weapon')) switchWeapon();
+            if (edges.pressed.has('flares')) dropFlares();
+            if (edges.pressed.has('gear')) jetCommand('gear');
+            if (edges.pressed.has('speedbrake')) jetCommand('speedbrake');
+        },
+        recordedRpm: () => jetSystems.engines.reduce((a, e) => a + (e.n2 ?? 0), 0) / Math.max(1, jetSystems.engines.length),
+        hud: () => ({ n2: jetSystems.engines.map((e) => e.n2), ab: jetSystems.afterburner }),
+        cockpit: () => ({ jet: jetCockpitState() }) },
+    r44: { beforeTick: (dt) => heliTick(dt), frame: () => updateHeli(), flaps: false, key: heliKey,
+        pad: ({ axes, lever }) => { if (!choosingSpawn) lever('grip', axes.grip, (v) => heliSystems.setGrip(v)); },
+        recordedRpm: () => heliModel.rotorPercent ?? 0, rotor: () => heliModel.rotorPercent ?? null,
+        // (pas collectif, 0 en bas -> 1 en haut, et son angle de pale en degrés, à la place des volets et du trim)
+        hud: () => ({ collective: heliModel.throttle, collectivePitch: THREE.MathUtils.radToDeg(heliModel.collective) }),
+        cockpit: () => ({ heli: heliCockpitState() }) },
+};
+const aircraftLoop = () => AIRCRAFT_LOOP[aircraftType] ?? {};
 let WHEEL_HEIGHT = AIRCRAFT_PROFILES.c172.wheelHeight;
 let COCKPIT_POSITION = AIRCRAFT_PROFILES.c172.cockpitPosition.clone();
 let CABIN_SCALE = AIRCRAFT_PROFILES.c172.cabinScale;
@@ -2638,7 +2677,7 @@ const _wingAxis = new THREE.Vector3();
 const markerLamps = { o: false, m: false, a: false };
 function updateNavAudio(delta) {
     const powered = avionics.powered(systems);
-    const cessna = aircraftType === 'c172' && !choosingSpawn && !inMenu && !inHangar;
+    const cessna = aircraftLoop().navRadios && !choosingSpawn && !inMenu && !inHangar;
     const marker = cessna && powered.navcom1 ? ils.marker(aircraft.position) : null;
     const ndb = cessna && powered.adf ? airport.ndbByKhz(avionics.adf.active, aircraft.position.x, aircraft.position.z) : null;
     const heard = ndb && adfBearing(aircraft.position, 0, ndb, 'ADF') !== null ? ndb.ident : null;
@@ -2652,10 +2691,10 @@ function updateNavAudio(delta) {
 function updateStallWarning(delta) {
     // (hors du vol : menu, hangar, choix du départ, physique figée ; l'avertisseur et le buffet gardaient l'état du moment
     // où l'on avait quitté le vol et sonnaient au menu ; audit du 30/11/2026. Rejeu compris : il donne l'état rejoué)
-    const cessna = aircraftType === 'c172' && !choosingSpawn && !inMenu && !inHangar;
+    const cessna = aircraftLoop().stallWarning && !choosingSpawn && !inMenu && !inHangar;
     alarme.classList.toggle('actif', cessna && controls.isStalled());
     // (buffet : modèle réaliste seulement, 0 au simplifié)
-    stallWarning.update(cessna && controls.isNearStall(), cessna && !controls.isCrashed() ? controls.model.buffet ?? 0 : 0);
+    stallWarning.update(cessna && controls.isNearStall(), cessna && !controls.isCrashed() ? aircraftLoop().buffet?.() ?? 0 : 0);
     const p = aircraft.position;
     const height = (p.y - WHEEL_HEIGHT - terrain.heightAt(p.x, p.z)) / 0.3048;
     // Roulis seulement (jamais le tangage) : voir alarmBank
@@ -2663,7 +2702,7 @@ function updateStallWarning(delta) {
     const wingTilt = Math.asin(THREE.MathUtils.clamp(_wingAxis.set(1, 0, 0).applyQuaternion(aircraft.quaternion).y, -1, 1));
     const bank = alarmBank(deg(controls.getRoll()), deg(Math.atan(controls.getPitchRate())), deg(wingTilt));
     // (pas d'alarme d'inclinaison sur le F-15 : un chasseur vire couramment à plus de 45°)
-    bankAngleWarning.update(bank, aircraftType === 'c172' && !controls.isOnGround() && !controls.isCrashed() && !choosingSpawn, height);
+    bankAngleWarning.update(bank, Boolean(aircraftLoop().bankAlarm) && !controls.isOnGround() && !controls.isCrashed() && !choosingSpawn, height);
     bankAlarm.classList.toggle('actif', bankAngleWarning.active);
     // Proximité du sol (EGPWS) : SINK RATE, TERRAIN TERRAIN, PULL UP
     terrainWarning.update(delta, {
@@ -5397,7 +5436,7 @@ function applyLoad(load, { refuel = false } = {}) {
     updateLoad();
 }
 function updateLoad() {
-    if (aircraftType !== 'c172') return;   // (masse du F-15 : voir updateJet ; R44 : masse fixe)
+    if (!aircraftLoop().weightBalance) return;   // (masse du F-15 : voir updateJet ; R44 : masse fixe)
     const loaded = computeLoad({ ...currentLoad, fuelLeft: cessnaSystems.fuel[0] * WB_GALLON, fuelRight: cessnaSystems.fuel[1] * WB_GALLON });
     controls.model.mass = loaded.mass;   // (propriété de l'instance : l'objet CESSNA_172 partagé n'est pas touché)
     controls.model.cgOffset = loaded.cg - CG_REFERENCE;
@@ -8602,7 +8641,7 @@ function autopilotSensors() {
     nav.groundSpeed = Math.hypot(controls.model.velocity.x, controls.model.velocity.z);
     const A = controls.model.aircraft;
     return {
-        powered: aircraftType === 'c172' && controls.model.realistic && powered.autopilot && !choosingSpawn,
+        powered: Boolean(aircraftLoop().navRadios) && controls.model.realistic && powered.autopilot && !choosingSpawn,
         heading: ((dgHeadingRaw + avionics.dgOffset) % 360 + 360) % 360, bug: avionics.hdgBug,
         altitude: altimeterIndicated() / 0.3048, vs: controls.getVerticalSpeed() / 0.3048 * 60,
         bank: controls.model.bankAngle ?? 0, pitch: controls.model.pitchAttitude ?? 0,
@@ -8623,7 +8662,7 @@ function updateAutopilot(delta) {
     }
     controls.setAutopilotOutput(demo ?? output);
     // Panne moteur d'une leçon : le moteur s'arrête et ne repart pas (démarreur sans effet) jusqu'à la fin de la panne
-    if (lessonEngineFailed && aircraftType === 'c172') {
+    if (lessonEngineFailed && aircraftLoop().pistonEngine) {
         if (systems.running) systems._stop('panne');
         systems._crank = 0;
     }
@@ -8654,40 +8693,6 @@ let simClock = 0;   // temps simulé (mode test : window.__sim.simTime)
 // pas que la physique, quelle que soit la cadence d'images. Avant chaque pas : horloge du vent (mode test), vent, masse
 // d'air, pilote automatique ou moniteur ; après : systèmes (moteur, carburant, volets) transmis au modèle, masse,
 // échantillon de l'enregistreur (instants exacts, 10 par seconde)
-// Ce que chaque appareil ajoute à la boucle de simulation (lot 9, étape 1 : plus de branche aircraftType dans la boucle).
-// beforeTick(dt) / afterTick(dt) : au pas fixe de la physique, avant / après le pas (afterTick aussi une fois par image
-// sans physique : choix du départ, crash) ; frame(delta) : une fois par pas de simulation de l'image (simulateStep) ;
-// engineRpm() : régime calculé par le modèle de vol, donné aux systèmes (null : les systèmes le calculent) ;
-// recordedRpm() : régime enregistré au carnet de vols (sinon celui des systèmes) ; rotor() : régime du rotor (% ; R44) ;
-// buffet() : vibrations avant le décrochage, 0 à 1 (cabine qui tremble) ; stallFlash : écran qui clignote au décrochage ;
-// mixtureLever : levier de mixture aux touches U / Y et à la manette ; carbHeat : réchauffe carburateur ; flaps (false :
-// pas de volets) ; key(event) : touches propres à l'appareil ; pad({ edges, axes, lever, crashed }) : boutons et axes
-// propres à l'appareil (manette, Gamepads.js) ; combat : appareil armé
-const AIRCRAFT_LOOP = {
-    c172: { engineRpm: () => controls.model.rpm, buffet: () => controls.model.buffet ?? 0, stallFlash: true, mixtureLever: true, carbHeat: true,
-        hud: () => ({ carbHeat: systems.switches.carbHeat }) },
-    f15: { afterTick: () => jetTick(), frame: (delta) => updateJet(delta), combat: true,
-        // F-15 : Y sort / rentre le train, U sort / rentre l'aérofrein (pas de mixture sur un réacteur)
-        key: (event) => { if (event.code === 'KeyY') toggleGear(); if (event.code === 'KeyU') toggleSpeedbrake(); },
-        pad: ({ edges, crashed }) => {
-            if (edges.pressed.has('fire')) { padFiring = true; pullTrigger(true); }
-            if (crashed) return;
-            if (edges.pressed.has('weapon')) switchWeapon();
-            if (edges.pressed.has('flares')) dropFlares();
-            if (edges.pressed.has('gear')) jetCommand('gear');
-            if (edges.pressed.has('speedbrake')) jetCommand('speedbrake');
-        },
-        recordedRpm: () => jetSystems.engines.reduce((a, e) => a + (e.n2 ?? 0), 0) / Math.max(1, jetSystems.engines.length),
-        hud: () => ({ n2: jetSystems.engines.map((e) => e.n2), ab: jetSystems.afterburner }),
-        cockpit: () => ({ jet: jetCockpitState() }) },
-    r44: { beforeTick: (dt) => heliTick(dt), frame: () => updateHeli(), flaps: false, key: heliKey,
-        pad: ({ axes, lever }) => { if (!choosingSpawn) lever('grip', axes.grip, (v) => heliSystems.setGrip(v)); },
-        recordedRpm: () => heliModel.rotorPercent ?? 0, rotor: () => heliModel.rotorPercent ?? null,
-        // (pas collectif, 0 en bas -> 1 en haut, et son angle de pale en degrés, à la place des volets et du trim)
-        hud: () => ({ collective: heliModel.throttle, collectivePitch: THREE.MathUtils.radToDeg(heliModel.collective) }),
-        cockpit: () => ({ heli: heliCockpitState() }) },
-};
-const aircraftLoop = () => AIRCRAFT_LOOP[aircraftType] ?? {};
 function systemsTick(dt) {
     if (!controls.isCrashed() && !choosingSpawn && !replay) systems.update(dt, controls.getThrottle(), controls.getSpeed(), aircraftLoop().engineRpm?.() ?? null);
     controls.model.enginePower = systems.power;
@@ -8989,7 +8994,7 @@ function drawFrame(time) {
     // vol) ; en cabine, zone resserrée (ombres fines dans l'habitacle)
     shadowCenter.copy(aircraft.position);
     graphics.update( shadowCenter, !chaseView, decorShadowCenter );
-    graphics.setAlarm( aircraftLoop().stallFlash && controls.isStalled() ? 0.5 + 0.3 * Math.sin(clock.elapsedTime * 10) : 0 );
+    graphics.setAlarm( aircraftLoop().stallWarning && controls.isStalled() ? 0.5 + 0.3 * Math.sin(clock.elapsedTime * 10) : 0 );
     updateF15Warnings( delta );
     touchControls.update(!inMenu && !inHangar && !choosingSpawn && !replay && !simulatorElement.classList.contains('photo'));
     tabletPanels?.update(delta, !inMenu && !inHangar && !choosingSpawn && !replay && !simulatorElement.classList.contains('photo'));
@@ -9233,7 +9238,7 @@ function applySample(s) {
     controls._heading = s.hdg ?? 0;
     controls._pitch_rate = Math.tan((s.pitch ?? 0) / REC_DEG);
     controls._verticalSpeed = (s.vs ?? 0) * REC_FT / 60;
-    if (aircraftType === 'c172') {
+    if (aircraftLoop().pistonEngine) {
         systems.rpm = s.rpm ?? 0;
         systems.running = (s.rpm ?? 0) > 300;
     }
