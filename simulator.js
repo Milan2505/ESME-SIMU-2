@@ -51,7 +51,7 @@ import { WeightBalance, WB_GALLON, computeLoad } from './js/WeightBalance.js';
 import { Scenery } from './js/Scenery.js';
 import { Avionics } from './js/Avionics.js';
 import { isTablet, isPhone, isStandalone, isIOS, memoryLimited, memoryLimitedPhone } from './js/Device.js';
-import { track, task, progress, LoadingScreen, summary as loadingSummary, setLoadingJournal } from './js/Loading.js';
+import { track, progress, summary as loadingSummary, setLoadingJournal } from './js/Loading.js';
 import { Journal, describe } from './js/Journal.js';
 import { LoadMark } from './js/LoadMark.js';
 import { inventoryMB, formatInventory } from './js/MemoryInventory.js';
@@ -149,6 +149,7 @@ import { installLessons } from './js/sim/Lessons.js';
 import { installSettingsUi } from './js/sim/SettingsUi.js';
 import { installCamera } from './js/sim/Camera.js';
 import { installCameraControls } from './js/sim/CameraControls.js';
+import { installWorldLoading } from './js/sim/WorldLoading.js';
 
 // S : variables du fichier lues par les modules de simulator.js (tools/extraire-module.mjs) : début
 const S = {
@@ -161,6 +162,7 @@ const S = {
     get $() { return $; },
     get aircraft() { return aircraft; },
     get AIRCRAFT_PROFILES() { return AIRCRAFT_PROFILES; },
+    get aircraftLights() { return aircraftLights; },
     get aircraftLoop() { return aircraftLoop; },
     get aircraftModel() { return aircraftModel; },
     get aircraftType() { return aircraftType; },
@@ -220,11 +222,14 @@ const S = {
     get currentMemory() { return freezes.currentMemory; },
     get damage() { return damage; },
     get decorDensity() { return decorDensity; }, set decorDensity(v) { decorDensity = v; },
+    get decorShadowCenter() { return decorShadowCenter; },
     get decorStyle() { return decorStyle; }, set decorStyle(v) { decorStyle = v; },
+    get DETAIL_DISTANCE() { return DETAIL_DISTANCE; },
+    get detailedObjects() { return detailedObjects; },
     get diagnostic() { return diagnostic; },
     get drag() { return views.drag; }, set drag(v) { views.drag = v; },
     get dragDistance() { return views.dragDistance; },
-    get enterGame() { return enterGame; },
+    get enterGame() { return worldLoading.enterGame; },
     get f15Warnings() { return f15Warnings; },
     get flapsButton() { return flapsButton; },
     get flightClock() { return flightClock; }, set flightClock(v) { flightClock = v; },
@@ -248,6 +253,7 @@ const S = {
     get heliModel() { return heliModel; },
     get heliSystems() { return heliSystems; },
     get holdUncompiled() { return warmup.holdUncompiled; },
+    get hudState() { return hudState; },
     get ils() { return nav.ils; },
     get ilsByKhz() { return nav.ilsByKhz; },
     get initiation() { return initiation; },
@@ -259,11 +265,12 @@ const S = {
     get journal() { return journal; },
     get journalReloading() { return journalReloading; }, set journalReloading(v) { journalReloading = v; },
     get kap() { return kap; },
+    get landingLight() { return landingLight; },
     get lessonEngineFailed() { return lessons.lessonEngineFailed; },
     get lessonProgress() { return lessons.lessonProgress; },
     get lessonRealistic() { return lessonRealistic; }, set lessonRealistic(v) { lessonRealistic = v; },
     get LEVERS() { return views.LEVERS; },
-    get loadingScreen() { return loadingScreen; },
+    get loadingScreen() { return worldLoading.loadingScreen; },
     get logbook() { return logbook; },
     get loopErrors() { return freezes.loopErrors; },
     get mainMenuUi() { return mainMenuUi; },
@@ -289,7 +296,8 @@ const S = {
     get navAudio() { return navAudio; },
     get newWind() { return newWind; },
     get nextWarmCheck() { return nextWarmCheck; }, set nextWarmCheck(v) { nextWarmCheck = v; },
-    get nightLightsState() { return nightLightsState; },
+    get nightLightsState() { return worldLoading.nightLightsState; },
+    get nightSky() { return nightSky; },
     get openDevices() { return peripherals.openDevices; },
     get openInitiation() { return lessons.openInitiation; },
     get openMultiDialog() { return openMultiDialog; },
@@ -300,6 +308,7 @@ const S = {
     get ownSmoke() { return ownSmoke; },
     get pendingSnapshot() { return pendingSnapshot; }, set pendingSnapshot(v) { pendingSnapshot = v; },
     get perfPanel() { return perfPanel; },
+    get pilotEyeWorld() { return pilotEyeWorld; },
     get pilotKeys() { return pilotKeys; },
     get planeCollisions() { return planeCollisions; },
     get planeModel() { return planeModel; },
@@ -319,10 +328,12 @@ const S = {
     get replay() { return replay; }, set replay(v) { replay = v; },
     get replayEngines() { return replayEngines; },
     get replayRegime() { return replayRegime; },
+    get roads() { return roads; },
     get rudderPads() { return settingsUi.rudderPads; }, set rudderPads(v) { settingsUi.rudderPads = v; },
     get saveWeaponHelp() { return saveWeaponHelp; },
     get scene() { return scene; },
     get sceneObjects() { return sceneObjects; }, set sceneObjects(v) { sceneObjects = v; },
+    get scenery() { return scenery; },
     get SEA() { return SEA; },
     get setAircraftType() { return setAircraftType; },
     get setCabinViewPreset() { return views.setCabinViewPreset; },
@@ -350,6 +361,7 @@ const S = {
     get syncPlaneModel() { return syncPlaneModel; },
     get systems() { return systems; },
     get tabletPanels() { return touchUi.tabletPanels; },
+    get taxiLight() { return taxiLight; },
     get teams() { return teams; },
     get terrain() { return terrain; },
     get TEST_MODE() { return TEST_MODE; },
@@ -877,7 +889,7 @@ const remotePlayers = new RemotePlayers(scene, multiplayer, { engineSound, jetSo
     registrationFor: (id) => atcWindow.registrationFor(id) });
 remotePlayers.onJetNeeded = () => setupJet().catch(() => {});   // un autre joueur vole en F-15
 remotePlayers.onHeliNeeded = () => setupHeli().catch(() => {});   // … ou en R44
-remotePlayers.prepare = (object) => prepareForDisplay(object);
+remotePlayers.prepare = (object) => worldLoading.prepareForDisplay(object);
 // Wardog : étiquettes (et carte) à la couleur de l'équipe
 remotePlayers.colorFor = (id, state) => (multiplayer.mode === 'wardog' && state.team ? { bleu: '#3d8fd6', rouge: '#e0473c' }[state.team] : null);   // avions des autres : compilés avant d'apparaître
 // Tour de contrôle (contrôleur automatique) : immatriculation française réaliste du Cessna
@@ -1266,7 +1278,7 @@ function setupAircraft() {
         paintAircraft(model, multiplayer.livery);
         cessnaLights.setOccluder(model);
         cessnaLights.setRudder(parts.pivots.rudder);
-        singlePassTransparents(aircraft);   // (Cessna et sa cabine, voir singlePassTransparents)
+        worldLoading.singlePassTransparents(aircraft);   // (Cessna et sa cabine, voir singlePassTransparents)
         remotePlayers.setTemplate(template);
         // Avions garés : fusionnés (mergeStatic) aussitôt clonés, avec les matériaux d'origine du modèle ; leur peinture
         // (immatriculation, livrée), faite aux images suivantes, n'arrive jamais à l'écran : 9 textures peintes pour rien.
@@ -1309,8 +1321,8 @@ function setupJet() {
         // Shaders et textures du F-15 et de son cockpit préparés tout de suite, en arrière-plan (au hangar, ou au menu en
         // multijoueur) : l'écran de chargement n'avait préparé que le Cessna, et la première image en F-15 figeait
         // ~0,7 s, puis ~8 s de petits à-coups (textures du cockpit envoyées à la carte graphique au fil des vues)
-        prepareForDisplay(jetFrame).catch(() => {});
-        prepareForDisplay(jetCockpit.group).catch(() => {});
+        worldLoading.prepareForDisplay(jetFrame).catch(() => {});
+        worldLoading.prepareForDisplay(jetCockpit.group).catch(() => {});
     }).catch((error) => {
         jetLoading = null;
         throw error;
@@ -1332,8 +1344,8 @@ function setupHeli() {
         heliLights.setNight(weather?.night ?? 0);
         remotePlayers.setHeliTemplate(heliCockpit.model, (group) => cloneR44(group));
         r44Sound.unlock().catch(() => {});
-        prepareForDisplay(heliFrame).catch(() => {});
-        prepareForDisplay(heliCockpit.group).catch(() => {});
+        worldLoading.prepareForDisplay(heliFrame).catch(() => {});
+        worldLoading.prepareForDisplay(heliCockpit.group).catch(() => {});
     }).catch((error) => {
         heliLoading = null;
         throw error;
@@ -2742,7 +2754,7 @@ function enterMultiplayerGame() {
     if (multiDialog.open) multiDialog.close();
     if (game.inMenu) {
         mainMenuUi.closeMainMenu();
-        enterGame(team ? openTeamHangar : spawnUi.openAirportChoice);
+        worldLoading.enterGame(team ? openTeamHangar : spawnUi.openAirportChoice);
     } else if (team) openTeamHangar();
 }
 // Wardog : étape du choix de l'équipe (le reste de la fenêtre est masqué, voir css/ : etape-equipe)
@@ -2842,7 +2854,7 @@ document.getElementById('multi-fermer').addEventListener('click', () => multiDia
 //   modèle) en plein vol, quand un autre joueur prenait un F-15
 multiplayer.addEventListener('status', () => {
     if (!multiplayer.code) return;
-    if (remotePlayers.ensureSpots() && sceneObjects >= 0) compileScene().catch(() => {});
+    if (remotePlayers.ensureSpots() && sceneObjects >= 0) worldLoading.compileScene().catch(() => {});
     if (!isTablet()) setupJet().catch(() => {});
 });
 multiplayer.addEventListener('joined', ({ detail }) => {
@@ -2888,7 +2900,7 @@ function resumeAfterUpdate() {
         resumeState = null;
         setTimeout(() => {
             mainMenuUi.closeMainMenu();
-            enterGame(spawnUi.openAirportChoice);
+            worldLoading.enterGame(spawnUi.openAirportChoice);
         });
         return;
     }
@@ -3502,304 +3514,8 @@ const terrainLoading = track('terrain', 'Relief autour des aérodromes', () => n
         (fraction) => progress(terrainLoading.item, fraction))), { weight: 3 });
 terrainLoading.catch(() => {});
 
-const loadingScreen = new LoadingScreen(document.getElementById('chargement'));
-let worldWarm = false;   // préchauffage fait (une fois par visite : les parties suivantes entrent tout de suite)
-const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
-
-// Shaders de tout ce qui est dans la scène (même caché), pour la cible où elle est vraiment dessinée (voir
-// checkNewShaders) ; attend leur fin (20 s au plus)
-function compileScene() {
-    const previous = renderer.getRenderTarget();
-    renderer.setRenderTarget(graphics.composer.renderTarget1);
-    const compiling = renderer.compileAsync(scene, camera);
-    renderer.setRenderTarget(previous);
-    return Promise.race([compiling, new Promise((resolve) => setTimeout(resolve, 20000))]);
-}
-
-// Lumières de nuit de l'avion piloté compilées d'avance, en arrière-plan, pendant un vol de jour. Sinon, la première
-// nuit de la partie (météo Nuit, orage, météo réelle) figeait le jeu 5 à 6 s : tous les matériaux recompilés pour le
-// nouveau nombre de lumières, la première image attendait la fin (mesure du 30/11/2026, RTX, Ultra et Moyen : 6,7 s).
-// Les lumières ne sont montrées que le temps de lancer la compilation (la liste des shaders est faite tout de suite) :
-// l'image continue avec les shaders du jour ; la nuit venue, ceux de la nuit sont prêts. Par petites parts : 2 nouveaux
-// programmes par image au plus (tous d'un coup : ~70 programmes, 0,1 s ici et 0,65 s dans le processus graphique du
-// navigateur, qui les traduit avant de dessiner l'image suivante). Une fois par appareil (autre nombre de lumières) et par
-// visite. (Objet passé à renderer.compile : seulement ses traverse / traverseVisible, ceux d'un maillage à la fois ; les
-// lumières viennent de la scène, three.js 0.174 : WebGLRenderer.compile)
-const nightLightsCompiled = new Set();
-let nightLightsDue = 0, nightQueue = null;
-const NIGHT_PROGRAMS_PER_FRAME = 2;
-function precompileNightLights(now) {
-    if (shaderWarmup || (weather?.night ?? 0) >= 0.3) return;
-    if (nightQueue && nightQueue.type !== aircraftType) {
-        nightLightsCompiled.delete(nightQueue.type);   // (appareil changé en route : refait plus tard)
-        nightQueue = null;
-    }
-    if (!nightQueue) {
-        if (nightLightsCompiled.has(aircraftType)) return;
-        if (!nightLightsDue) nightLightsDue = now + 3000;   // (pas pendant les premières images de la partie)
-        if (now < nightLightsDue) return;
-        nightLightsDue = 0;
-        nightLightsCompiled.add(aircraftType);
-        // Un maillage par combinaison matériau / sorte d'objet (le reste donne les mêmes programmes)
-        const seen = new Set();
-        nightQueue = [];
-        nightQueue.type = aircraftType;
-        scene.traverse((object) => {
-            if (!(object.isMesh || object.isPoints || object.isLine || object.isSprite) || !object.material) return;
-            const key = `${[object.material].flat().map((m) => m.uuid).join()}|${object.isInstancedMesh}|${object.isSkinnedMesh}|${object.isBatchedMesh}|${!!object.geometry?.morphAttributes?.position}`;
-            if (seen.has(key)) return;
-            seen.add(key);
-            nightQueue.push(object);
-        });
-    }
-    const lights = [landingLight, taxiLight, ...aircraftLights.castLights];
-    if (cockpit.cabinLight) lights.push(cockpit.cabinLight);
-    const shown = lights.filter((light) => !light.visible);
-    for (const light of shown) light.visible = true;
-    const previous = renderer.getRenderTarget();
-    renderer.setRenderTarget(graphics.composer.renderTarget1);   // (variante de la cible du post-traitement, voir compileScene)
-    const programs = renderer.info.programs.length, start = performance.now();
-    try {
-        while (nightQueue.length && renderer.info.programs.length - programs < NIGHT_PROGRAMS_PER_FRAME && performance.now() - start < 4) {
-            const object = nightQueue.pop();
-            if (object.parent) renderer.compile({ traverse: (visit) => visit(object), traverseVisible: () => {} }, camera, scene);
-        }
-    } catch (error) {
-        console.error('Précompilation de nuit :', error);
-        nightQueue.length = 0;
-    } finally {
-        renderer.setRenderTarget(previous);
-        for (const light of shown) light.visible = false;
-    }
-    if (!nightQueue.length) nightQueue = null;
-}
-const nightLightsState = () => ({ compiled: [...nightLightsCompiled], pending: nightQueue?.length ?? 0 });
-
-// Textures envoyées à la carte graphique maintenant (sinon : à la première image qui les montre, 200 ms d'à-coup)
-function uploadTextures() {
-    const seen = new Set();
-    const upload = (texture) => {
-        if (!texture?.isTexture || seen.has(texture) || texture.isRenderTargetTexture) return;
-        seen.add(texture);
-        const image = texture.image;
-        if (!image || image.complete === false || (image.width ?? 1) === 0) return;
-        try { renderer.initTexture(texture); } catch { /* texture pas encore prête : envoyée à sa première image */ }
-    };
-    scene.traverse((object) => {
-        for (const material of [object.material].flat()) {
-            if (!material) continue;
-            for (const value of Object.values(material)) upload(value);
-            for (const uniform of Object.values(material.uniforms ?? {})) upload(uniform?.value);
-        }
-    });
-}
-
-// Objet qui va apparaître en vol (avion d'un autre joueur) : textures envoyées à la carte graphique et shaders compilés
-// en arrière-plan (compileAsync) pendant que le jeu continue de tourner ; avant, la première image qui le montrait
-// figeait le jeu le temps de tout compiler. Résolu au plus tard après 8 s
-// Matériaux transparents visibles des deux côtés : three.js les dessine en deux passes (faces arrière, puis avant) et les
-// marque « modifiés » à chaque passe, ce qui lui fait recalculer leur programme de dessin deux fois par image et par
-// objet (cockpit du F-15 : ~2 500 fois par seconde, ~7 % du temps de calcul en vol). Sur les avions (vitres,
-// instruments, chiffres, HUD, pièces plates), une seule passe donne la même image
-function singlePassTransparents(root) {
-    root.traverse((child) => {
-        for (const material of [child.material].flat()) {
-            if (material?.transparent && material.side === THREE.DoubleSide) material.forceSinglePass = true;
-        }
-    });
-}
-
-function prepareForDisplay(object) {
-    singlePassTransparents(object);
-    const seen = new Set();
-    object.traverse((child) => {
-        for (const material of [child.material].flat()) {
-            if (!material) continue;
-            for (const value of [...Object.values(material), ...Object.values(material.uniforms ?? {}).map((u) => u?.value)]) {
-                if (!value?.isTexture || seen.has(value) || value.isRenderTargetTexture) continue;
-                seen.add(value);
-                const image = value.image;
-                if (!image || image.complete === false || (image.width ?? 1) === 0) continue;
-                try { renderer.initTexture(value); } catch { /* envoyée à sa première image */ }
-            }
-        }
-    });
-    const previous = renderer.getRenderTarget();
-    let compiling;
-    try {
-        renderer.setRenderTarget(graphics.composer.renderTarget1);   // (variante des shaders du rendu réel, voir checkNewShaders)
-        object.updateMatrixWorld(true);
-        compiling = renderer.compileAsync(object, camera, scene);
-    } catch (error) {
-        compiling = Promise.reject(error);
-    } finally {
-        renderer.setRenderTarget(previous);
-    }
-    return Promise.race([compiling, new Promise((resolve) => setTimeout(resolve, 8000))]);
-}
-
-// Mise à jour de ce qui dépend de la caméra (sans physique, ni son, ni réseau), comme le fait chaque image du vol
-function updateWarmView() {
-    aircraft.updateMatrixWorld();
-    camera.updateMatrixWorld();
-    const drawRange = updateViewReach();
-    pilotEyeWorld.copy(cockpit.eye).multiplyScalar(CABIN_SCALE).add(COCKPIT_POSITION).applyMatrix4(aircraft.matrixWorld);
-    terrain.update(camera.position, drawRange, true);
-    roads?.update(camera.position, drawRange);
-    airport.update(0, Math.min(1, wind.speed / 20), camera, wind.direction, pilotEyeWorld, drawRange + 1500);
-    airport.updateHangars(0, aircraft.position);
-    decorShadowCenter.set(aircraft.position.x, terrain.heightAt(aircraft.position.x, aircraft.position.z), aircraft.position.z);
-    scenery.update(camera.position, clock.elapsedTime, decorShadowCenter);
-    clouds.update(camera);
-    cloudLayer.update(0, camera, weather.wind);
-    nightSky.update(camera);
-    for (const object of detailedObjects) {
-        object.visible = object.boundingSphere.distanceToPoint(camera.position) < DETAIL_DISTANCE;
-    }
-    aircraftLights.update(camera, clock.elapsedTime);
-    if (aircraft.visible) cockpit.update(0, hudState.cockpitState());
-    updateFog();
-    graphics.update(aircraft.position, !chaseView, decorShadowCenter);
-}
-
-// Place l'avion et la caméra comme à une étape de la partie : vue d'ensemble d'un aérodrome, hangar, piste (vue
-// extérieure), cabine. De nuit, en piste, tous les feux de l'avion allumés (les lumières changent les shaders)
-function placeWarmView(kind, field) {
-    const dark = (weather?.night ?? 0) >= 0.5;
-    game.warmView(kind);
-    chaseView = kind !== 'cabine';
-    updateView();
-    aircraft.visible = kind !== 'ensemble';
-    if (kind === 'ensemble') {
-        Object.assign(cameraRig.spawnCam, cameraRig.spawnViewState(cameraRig.SPAWN_VIEWS.ensemble, field));
-        cameraRig.spawnCam.goal = cameraRig.spawnViewState(cameraRig.SPAWN_VIEWS.ensemble, field);
-    } else if (kind === 'hangar') {
-        const spot = field.hangars[0].spot;
-        aircraft.position.set(spot.x, 0, spot.z);
-        aircraft.rotation.set(0, spot.heading, 0);
-        controls.placeOnGround();
-        aircraft.position.y += 0.05;
-        aircraftLights.setSwitches({});
-        landingLight.visible = taxiLight.visible = false;
-    } else {
-        const spawn = field.spawns[0];
-        aircraft.position.set(spawn.x, 0, spawn.z);
-        aircraft.rotation.set(0, spawn.heading, 0);
-        controls.placeOnGround();
-        aircraftLights.setSwitches({ land: true, taxi: true, strobe: true, beacon: true, nav: true });
-        landingLight.visible = taxiLight.visible = dark;
-    }
-    aircraft.updateMatrixWorld();
-    cameraRig.updateCamera(0, true);
-}
-
-// Pièces de l'avion cachées au départ (flammes de postcombustion du F-15...) compilées elles aussi : three.js ne compile
-// que ce qui est visible. Sinon, compilées à leur première apparition (plein gaz : au lancement par la catapulte), image
-// figée le temps de la compilation. (Lumières exclues : en montrer une de plus ferait compiler toute la scène pour un
-// autre nombre de lumières)
-function compileWithHiddenParts(root) {
-    const hidden = [];
-    root.traverse((object) => {
-        if (object.visible || object.isLight) return;
-        hidden.push(object);
-        object.visible = true;
-    });
-    const compiling = compileScene();   // (la liste des shaders est faite tout de suite : visibilité rétablie aussitôt)
-    for (const object of hidden) object.visible = false;
-    return compiling;
-}
-
-async function warmUpWorld() {
-    const views = airport.list.flatMap((field) => ['ensemble', 'hangar', 'piste', 'cabine'].map((kind) => [kind, field]));
-    const compiling = task('shaders', 'Shaders', { weight: views.length });
-    const warming = task('prechauffage', 'Images de préchauffage', { weight: views.length });
-    const saved = { position: aircraft.position.clone(), quaternion: aircraft.quaternion.clone(), visible: aircraft.visible,
-        chaseView, game: game.save(), markers: spawnUi.spawnMarkers.visible,
-        spawnCam: { ...cameraRig.spawnCam, target: cameraRig.spawnCam.target.clone() } };
-    spawnUi.spawnMarkers.visible = false;
-    try {
-        uploadTextures();
-        for (const [i, [kind, field]] of views.entries()) {
-            placeWarmView(kind, field);
-            updateWarmView();
-            const body = aircraftLoop().body();
-            await (kind === 'piste' && i < 4 ? compileWithHiddenParts(body) : compileScene());   // (une fois : premier terrain)
-            compiling.progress((i + 1) / views.length);
-            // Quelques images dessinées derrière l'écran de chargement : ombres, post-traitement, variantes de shaders
-            // que la compilation d'avance ne couvre pas, géométries et textures envoyées à la carte graphique
-            for (let frame = 0; frame < 3; frame++) {
-                updateWarmView();
-                graphics.render();
-                await nextFrame();
-            }
-            warming.progress((i + 1) / views.length);
-        }
-        compiling.done();
-        warming.done();
-    } catch (error) {
-        // Préchauffage raté : on joue quand même (au pire, quelques à-coups comme avant)
-        console.error('Préchauffage :', error);
-        compiling.done();
-        warming.done();
-    } finally {
-        aircraft.position.copy(saved.position);
-        aircraft.quaternion.copy(saved.quaternion);
-        aircraft.visible = saved.visible;
-        chaseView = saved.chaseView;
-        game.restore(saved.game);
-        spawnUi.spawnMarkers.visible = saved.markers;
-        Object.assign(cameraRig.spawnCam, saved.spawnCam);
-        updateView();
-        applyLights();
-        aircraft.updateMatrixWorld();
-        // Objets déjà compilés : pas de nouvelle compilation au prochain contrôle (voir checkNewShaders)
-        sceneObjects = warmup.countSceneObjects();
-    }
-}
-
-// Premières images de la partie, dessinées derrière l'écran de chargement : il ne s'efface qu'ensuite. Avant, la partie
-// commençait à l'effacement de l'écran ; sa première image, suspendue le temps de compiler ce qui venait d'apparaître
-// (voir checkNewShaders), laissait voir une fraction de seconde la dernière image du préchauffage (l'avion, au hangar
-// ou en cabine, sur l'autre aérodrome)
-async function drawStartFrames() {
-    try {
-        aircraft.updateMatrixWorld();
-        cameraRig.updateCamera(0, true);
-        updateWarmView();
-        await compileScene();
-        for (let frame = 0; frame < 2; frame++) {
-            updateWarmView();
-            graphics.render();
-            await nextFrame();
-        }
-        sceneObjects = warmup.countSceneObjects();   // (déjà compilé : pas de pause du dessin à la première image visible)
-    } catch (error) {
-        console.error('Premières images :', error);   // (on entre quand même dans la partie)
-    }
-}
-
-// Entrée en partie : écran de chargement si quelque chose manque (la première fois : toujours, pour le préchauffage)
-async function enterGame(start) {
-    if (worldWarm && loadingScreen.ready) {
-        start();
-        return;
-    }
-    markHeavyLoad('partie', true);   // (page fermée d'ici la fin : qualité réduite à la prochaine ouverture, voir LOAD_MARK)
-    try {
-        await loadingScreen.open(async () => {
-            if (worldWarm) return;
-            await warmUpWorld();
-            worldWarm = true;
-        }, async () => {
-            await start();   // (hangar d'équipe en Wardog : attend le F-15)
-            await drawStartFrames();
-        });
-    } finally {
-        markHeavyLoad('partie', false);
-    }
-    clock.getDelta();              // (pas de saut du temps après l'attente)
-    graphics.holdResolution();     // ni de baisse de résolution : les i/s de l'attente ne comptent pas
-}
+// Chargement et entrée en partie : préchauffage du monde (shaders, feux de nuit, textures, vues), écran de chargement : ./js/sim/WorldLoading.js
+const worldLoading = installWorldLoading(S);
 
 let initiationErrorShown = false;
 let lastTouchInset = '', lastLeftReserve = -1;
@@ -3992,7 +3708,7 @@ function drawFrame(time) {
     if (menuCover.active) warmup.watchMenuCover(time);
     // Écran de chargement : rien n'est dessiné derrière lui (sauf les images du préchauffage, voir warmUpWorld) ; toute
     // la puissance va au chargement
-    if (loadingScreen.active) return;
+    if (worldLoading.loadingScreen.active) return;
     // Limite d'images par seconde (réglage) : on saute les rafraîchissements d'écran en trop
     // Menu principal : décor du fond (survol lent de l'aérodrome) à MENU_FPS images/s au plus. Avant, il était redessiné
     // à pleine vitesse pendant que tout le reste se chargeait derrière lui (relief, arbres, avions, sons) : la moitié du
@@ -4214,7 +3930,7 @@ function drawFrame(time) {
     }
     freezes.lap('ombres, alarmes, tactile');
     warmup.checkNewShaders(performance.now());
-    if (freezes.gamePhase() === 'vol' && !replay) precompileNightLights(performance.now());
+    if (freezes.gamePhase() === 'vol' && !replay) worldLoading.precompileNightLights(performance.now());
     // Compilation en arrière-plan : le dessin l'attend au plus MAX_RENDER_PAUSE ms (avant : jusqu'à 8 s, et sans fin si
     // three.js ne signalait jamais la fin, par exemple après une erreur dans un shader)
     // (en vol seulement ; au menu, au hangar et au choix du départ, l'image attend la fin de la compilation comme avant :
