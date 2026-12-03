@@ -2,7 +2,7 @@
 // les messages reçus de lui sur les 10 dernières secondes : pertes (trous dans ses numéros de message), gigue (écart du
 // délai réception - envoi au plus court, horloges comprises : seule la variation compte), silence depuis le dernier.
 // Seuils (non relus, aucune source : réglés sur ce que le tampon des avions distants absorbe, SnapshotBuffer.js, retard
-// de 0,2 s pour des messages toutes les 0,15 s) : bonne jusqu'à 5 % de pertes et 120 ms de gigue, moyenne jusqu'à 20 %
+// de 0,2 s, allongé jusqu'à 0,4 s selon la gigue, pour des messages toutes les 0,15 s) : bonne jusqu'à 5 % de pertes et 120 ms de gigue, moyenne jusqu'à 20 %
 // et 400 ms, mauvaise au-delà (ou plus de 3 s sans message). Pur.
 
 const WINDOW = 10000;    // ms

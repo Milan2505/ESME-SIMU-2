@@ -558,6 +558,11 @@ de 0,5 s au plus, saut (remise au départ) montré d'un coup ; tests `snapshot-b
 (relais local à latence, gigue et pertes, pilote simulé par un client mqtt plutôt qu'une seconde page : trajectoire
 connue exactement ; écart au cercle 1,1 m au lieu de 6,7 m). Conséquence : l'avion d'un autre est montré ~0,2 s plus
 la latence dans le passé ; les coups au but restent décidés par le tireur sur ce qu'il voit.
+Retard adaptatif (03/12/2026, choix de Milan) : retard = intervalle d'envoi + gigue mesurée (95e centile) + 0,01 s,
+entre 0,2 et 0,4 s, rejoint avec l'horloge à 2 % au plus (0,2 s sur une bonne liaison, ~0,28 s avec 120 ms de gigue :
+images prédites 2,8 % au lieu de 12,9 %) ; prédiction à taux de virage constant (deux messages perdus en virage : sur
+l'arc au lieu de 2,7 m à côté). Pilote de `e2e/multijoueur-fluide.spec.js` dans un worker de la page ; limite des
+images prédites revenue à 15 % (relevé : 1 à 5 %, écart au cercle 0,00 m sur 9 passages).
 Point 1 (03/12/2026, `js/HitCheck.js`) : le coup porte l'instant où le tireur voyait sa cible (horloge de la cible,
 donné par le tampon), sa position, sa vitesse et son orientation ; la victime le compare à sa trajectoire des 6
 dernières secondes et à l'état publié du tireur : F-15 seulement, instant plausible, tir annoncé dans les 4 s, tireur là

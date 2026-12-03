@@ -1,13 +1,13 @@
 // Avions des autres joueurs fluides à travers un réseau dégradé (lot 10, js/SnapshotBuffer.js, 03/12/2026). Relais local
 // (tests/e2e/relais-local.js) avec latence 80 ms, gigue de 0 à 120 ms (messages désordonnés) et 5 % de pertes. Un pilote
 // simulé vole un cercle à 300 m/s (F-15) (rayon 1 500 m, 600 m de haut) et envoie son état toutes les 0,15 s, comme le jeu
-// (instant d'envoi `sent` compris, horloge à lui, décalée de celle de l'observateur). Il tourne DANS LA PAGE (son propre
-// client mqtt, minuterie de la page), comme un autre joueur : avant, client mqtt du processus de test, dont la minuterie
+// (instant d'envoi `sent` compris, horloge à lui, décalée de celle de l'observateur). Il tourne DANS LA PAGE, dans un
+// worker (son propre client mqtt, sa minuterie sur un fil à lui), comme un autre joueur sur un autre poste : avant, client mqtt du processus de test, dont la minuterie
 // prenait du retard quand trois simulateurs tournaient à côté (7 à 16 % d'images prédites, limite relevée à 30 %).
 // Dans la page, chaque mise à jour des avions distants est relevée (position montrée). Attendu, sur 12 s : l'avion montré
 // reste sur le cercle (écart au rayon), avance d'image en image sans recul ni bond (pas angulaire d'une image comparé à la
 // vitesse du cercle), peu de prédiction après le dernier état (un message perdu, 0,3 s sans état, dépasse le retard de
-// 0,2 s). Un pilote simulé plutôt qu'une seconde page de simulateur : sa trajectoire est connue exactement, et le poste n'a
+// 0,2 s ; retard adaptatif : ~0,28 s avec cette gigue). Un pilote simulé plutôt qu'une seconde page de simulateur : sa trajectoire est connue exactement, et le poste n'a
 // qu'un simulateur à faire tourner.
 import { test, expect } from '@playwright/test';
 import { startRelay } from './relais-local.js';
@@ -17,29 +17,40 @@ const CODE = 'ESMEFL';
 const PILOT = 'pilote0001';
 const R = 1500, SPEED = 300, W = SPEED / R, CENTER = [0, 600, -3000];
 
-// Pilote simulé dans la page : client mqtt à lui, état publié toutes les 0,15 s et en réponse à chaque « hello »
+// Pilote simulé dans la page, dans un worker (fil à lui : ni le dessin ni la physique de la page ne retardent sa minuterie ;
+// sur le fil principal, 6 à 15 % d'images prédites et un écart au cercle de 6,5 m une fois sur trois, relevés le
+// 03/12/2026) : client mqtt à lui, état publié toutes les 0,15 s et en réponse à chaque « hello »
 async function startPagePilot(page, url) {
     await page.evaluate(async ({ url, code, pilot, R, SPEED, CENTER }) => {
-        const { default: mqtt } = await import('mqtt');
-        const client = mqtt.connect(url);
-        await new Promise((done) => client.on('connect', done));
-        const topic = (id) => `esme-fs/v2/${code}/${id}`;
-        const W = SPEED / R, clock0 = performance.now() - 777_000;   // (horloge du pilote : sa page tourne depuis 777 s)
-        let seq = 1;
-        const state = () => {
-            const sent = performance.now() - clock0, a = W * sent / 1000;
-            return { n: seq++, sent: Math.round(sent), name: 'Cercle', o: 1, cr: 'campagne', t: 0.7, a: 'c172',
-                p: [CENTER[0] + R * Math.cos(a), CENTER[1], CENTER[2] + R * Math.sin(a)],
-                v: [-SPEED * Math.sin(a), 0, SPEED * Math.cos(a)], q: [0, 0, 0, 1] };
-        };
-        const publish = () => client.publish(topic(pilot), JSON.stringify(state()));
-        client.subscribe(`esme-fs/v2/${code}/+`);
-        client.on('message', (t, payload) => {
-            if (t.endsWith(`/${pilot}`)) return;
-            try { if (JSON.parse(payload.toString()).hello) publish(); } catch { /* message illisible */ }
-        });
-        const beat = setInterval(publish, 150);
-        window.__pagePilot = { stop: () => { clearInterval(beat); client.end(true); } };
+        // (mqtt du site, adresse de l'import map : les workers ne lisent pas l'import map)
+        const map = JSON.parse(document.querySelector('script[type="importmap"]').textContent);
+        const mqttUrl = new URL(map.imports.mqtt, location.href).href;
+        const source = `
+            import mqtt from '${mqttUrl}';
+            const [url, code, pilot, R, SPEED, CENTER] = ${JSON.stringify([url, code, pilot, R, SPEED, CENTER])};
+            const client = mqtt.connect(url);
+            const topic = (id) => 'esme-fs/v2/' + code + '/' + id;
+            const W = SPEED / R, clock0 = performance.now() - 777000;   // (horloge du pilote : sa page tourne depuis 777 s)
+            let seq = 1;
+            const state = () => {
+                const sent = performance.now() - clock0, a = W * sent / 1000;
+                return { n: seq++, sent: Math.round(sent), name: 'Cercle', o: 1, cr: 'campagne', t: 0.7, a: 'c172',
+                    p: [CENTER[0] + R * Math.cos(a), CENTER[1], CENTER[2] + R * Math.sin(a)],
+                    v: [-SPEED * Math.sin(a), 0, SPEED * Math.cos(a)], q: [0, 0, 0, 1] };
+            };
+            const publish = () => client.publish(topic(pilot), JSON.stringify(state()));
+            client.on('connect', () => {
+                client.subscribe('esme-fs/v2/' + code + '/+');
+                setInterval(publish, 150);
+                postMessage('connecte');
+            });
+            client.on('message', (t, payload) => {
+                if (t.endsWith('/' + pilot)) return;
+                try { if (JSON.parse(payload.toString()).hello) publish(); } catch { /* message illisible */ }
+            });`;
+        const worker = new Worker(URL.createObjectURL(new Blob([source], { type: 'text/javascript' })), { type: 'module' });
+        await new Promise((done, fail) => { worker.onmessage = done; worker.onerror = (e) => fail(new Error(e.message)); });
+        window.__pagePilot = { stop: () => worker.terminate() };
     }, { url, code: CODE, pilot: PILOT, R, SPEED, CENTER });
 }
 

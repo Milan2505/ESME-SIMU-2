@@ -92,8 +92,9 @@ test('messages arrêtés : prédiction limitée puis arrêt ; message en double 
     for (let sent = 0; sent <= 1500; sent += 150) buffer.push(sent, sent + CLOCK, s(sent / 1000).p, s(sent / 1000).v, s(0).q);
     assert.equal(buffer.push(1350, 1350 + CLOCK + 400, s(1.35).p, s(1.35).v, s(0).q), false, 'en retard');
     buffer.sample(1500 + CLOCK + 3000, p, q);
-    const last = new Vector3().fromArray(s(1.5).p), v = new Vector3().fromArray(s(1.5).v);
-    assert.ok(p.distanceTo(last.clone().addScaledVector(v, MAX_EXTRAPOLATION)) < 1e-6, 'arrêté après la prédiction');
+    // (arrêté au bout de la prédiction, sur l'arc du virage)
+    const stop = new Vector3().fromArray(s(1.5 + MAX_EXTRAPOLATION).p);
+    assert.ok(p.distanceTo(stop) < 0.05, `arrêté après la prédiction (écart ${p.distanceTo(stop)} m)`);
     assert.ok(buffer.extrapolated > MAX_EXTRAPOLATION);
     // (l'expéditeur recharge sa page : son horloge repart de zéro)
     assert.equal(buffer.push(100, 1500 + CLOCK + 4000, s(0).p, s(0).v, s(0).q), true);
@@ -111,4 +112,39 @@ test('remise au départ (saut de plusieurs kilomètres) : pas de courbe à trave
         const onCircle = Math.abs(Math.hypot(p.x, p.z) - R) < 1, atNew = p.distanceTo(new Vector3(5000, 10, 5000)) < 1e-6;
         assert.ok(onCircle || atNew, `entre les deux (${now} ms) : ${p.toArray().map((x) => x.toFixed(0))}`);
     }
+});
+
+// Retard adaptatif (03/12/2026) : intervalle d'envoi + gigue mesurée (95e centile), entre 0,2 et 0,4 s. Part des images
+// prédites après le dernier état comparée à un retard fixe de 0,2 s (maxDelay = delay)
+function predictedShare(messages, options) {
+    const buffer = new SnapshotBuffer(options), p = new Vector3(), q = new Quaternion();
+    let k = 0, frames = 0, extrapolated = 0;
+    const start = messages[0][0] + 5000, end = messages[messages.length - 1][0];
+    for (let now = messages[0][0]; now < end; now += 1000 / 60) {
+        while (k < messages.length && messages[k][0] <= now) { const [at, sent, s] = messages[k++]; buffer.push(sent, at, s.p, s.v, s.q); }
+        buffer.sample(now, p, q);
+        if (now >= start) { frames++; if (buffer.extrapolated > 0) extrapolated++; }
+    }
+    return { delay: buffer.delay, share: extrapolated / frames };
+}
+
+test('retard adaptatif : allongé selon la gigue mesurée, 0,2 s sur une bonne liaison, moins d\'images prédites', (t) => {
+    const noisy = relay({ seconds: 60, jitter: 120 }), clean = relay({ seconds: 60, jitter: 0, drop: 0 });
+    const adaptive = predictedShare(noisy), fixed = predictedShare(noisy, { maxDelay: 0.2 }), good = predictedShare(clean);
+    t.diagnostic(`gigue 120 ms : retard ${adaptive.delay.toFixed(3)} s, ${(adaptive.share * 100).toFixed(1)} % prédites (fixe 0,2 s : ${(fixed.share * 100).toFixed(1)} %) ; sans gigue : ${good.delay.toFixed(3)} s`);
+    assert.ok(adaptive.delay > 0.24 && adaptive.delay < 0.32, `retard avec gigue ${adaptive.delay}`);
+    assert.ok(Math.abs(good.delay - 0.2) < 1e-6, `retard sans gigue ${good.delay}`);
+    assert.ok(adaptive.share < fixed.share / 2, `prédites : ${adaptive.share} contre ${fixed.share}`);
+    assert.ok(adaptive.share < 0.08, `prédites ${adaptive.share}`);
+});
+
+test('prédiction après deux messages perdus en virage : sur l\'arc, pas sur la tangente', () => {
+    const buffer = new SnapshotBuffer(), p = new Vector3(), q = new Quaternion(), v = new Vector3();
+    for (let sent = 0; sent <= 3000; sent += 150) buffer.push(sent, sent + CLOCK + 50, truth(sent / 1000).p, truth(sent / 1000).v, [0, 0, 0, 1]);
+    // (plus rien après 3 s : 0,4 s plus tard, l'avion montré est 0,2 s au-delà du dernier état)
+    buffer.sample(3000 + CLOCK + 50 + 450, p, q, v);
+    assert.ok(buffer.extrapolated > 0.2, `prédiction ${buffer.extrapolated} s`);
+    const expected = new Vector3().fromArray(truth(3 + buffer.extrapolated).p);
+    assert.ok(p.distanceTo(expected) < 0.05, `écart ${p.distanceTo(expected)} m (ligne droite : ${(SPEED * buffer.extrapolated) ** 2 / (2 * R)} m)`);
+    assert.ok(v.distanceTo(new Vector3().fromArray(truth(3 + buffer.extrapolated).v)) < 0.05, 'vitesse tournée');
 });
