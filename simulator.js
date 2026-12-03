@@ -147,6 +147,7 @@ import { installLogbook } from './js/sim/Logbook.js';
 import { installAtcWindow } from './js/sim/AtcWindow.js';
 import { installMainMenu } from './js/sim/MainMenu.js';
 import { installSpawnChoice } from './js/sim/SpawnChoice.js';
+import { installCarrierOps } from './js/sim/Carrier.js';
 
 // S : variables du fichier lues par les modules de simulator.js (tools/extraire-module.mjs) : début
 const S = {
@@ -164,6 +165,7 @@ const S = {
     get avionics() { return avionics; },
     get camera() { return camera; },
     get cancelCrashReturn() { return cancelCrashReturn; },
+    get carrierRules() { return carrierRules; },
     get chaseView() { return chaseView; }, set chaseView(v) { chaseView = v; },
     get chat() { return chat; },
     get city() { return city; },
@@ -221,7 +223,6 @@ const S = {
     get multiplayer() { return multiplayer; },
     get multiResume() { return multiResume; },
     get newWind() { return newWind; },
-    get onCatapult() { return onCatapult; },
     get openInitiation() { return openInitiation; },
     get openMultiDialog() { return openMultiDialog; },
     get openSettings() { return openSettings; },
@@ -360,7 +361,7 @@ const AIRCRAFT_LOOP = {
         liveries: { list: LIVERIES, valid: isLivery, fallback: DEFAULT_LIVERY, key: 'livree',
             paint: (id) => { if (aircraftModel) paintAircraft(aircraftModel, id); } },
         // Porte-avions (Cessna, sans postcombustion) : gaz à 80 % (95 % en réaliste)
-        carrier: { launchSpeed: () => LAUNCH_SPEED_C172, launchPower: (realistic) => controls.throttle >= (realistic ? 0.95 : 0.8),
+        carrier: { launchSpeed: () => carrier.LAUNCH_SPEED_C172, launchPower: (realistic) => controls.throttle >= (realistic ? 0.95 : 0.8),
             power: (realistic) => (realistic ? 'plein gaz (≥ 95 %)' : 'gaz à fond (≥ 80 %)'),
             arcadeLaunch: 'Arcade : la catapulte lance l\'avion dès 80 % de gaz', powerFirst: 'Catapulte : poussez d\'abord les gaz (≥ 95 %)',
             noseWheel: () => gear?.gear.spins[0] },
@@ -376,7 +377,7 @@ const AIRCRAFT_LOOP = {
         liveries: { list: F15_LIVERIES, valid: isF15Livery, fallback: F15_DEFAULT_LIVERY, key: 'livree-f15',
             paint: (id) => { if (jetModel) paintF15(jetModel, id); } },
         // Porte-avions : postcombustion allumée (manette au-delà du plein gaz sec, flammes visibles)
-        carrier: { launchSpeed: () => LAUNCH_SPEED, launchPower: () => controls.throttle > JET_MIL && jetSystems.afterburner > 0.05,
+        carrier: { launchSpeed: () => carrier.LAUNCH_SPEED, launchPower: () => controls.throttle > JET_MIL && jetSystems.afterburner > 0.05,
             power: () => 'postcombustion', arcadeLaunch: 'Arcade : la catapulte lance l\'avion dès la postcombustion',
             powerFirst: 'Catapulte : allumez d\'abord la postcombustion', noseWheel: () => jetModel?.userData.parts.noseSpin },
         // F-15 : Y sort / rentre le train, U sort / rentre l'aérofrein (pas de mixture sur un réacteur)
@@ -937,266 +938,8 @@ function updateWaterSink(delta) {
 }
 controls.surfaceAt = (x, z) => (waterLake(x, z) ? 'water' : airport.surfaceAt(x, z));
 
-// --- Porte-avions (carte « Mer ») -------------------------------------------------------------------------------
-// Deux règles, choisies à la création de la partie (en solo : au menu principal) :
-// - Arcade : sur une catapulte, postcombustion allumée (Cessna : gaz ≥ 80 %) -> lancé en ~2 s ; au toucher de la piste
-//   oblique, train sorti, un brin d'arrêt est toujours accroché (crosse automatique)
-// - Réaliste : crosse d'appontage à sortir (touche 9), toucher entre le premier et le dernier brin, sinon « bolter » :
-//   remettre les gaz et refaire un tour ; catapulte : arrêté dessus, postcombustion allumée (Cessna : gaz ≥ 95 %),
-//   puis touche 0
-// Catapulte : l'avion est tenu dans l'axe et poussé jusqu'à LAUNCH_SPEED au bout de la course, nez relevé (il s'envole).
-// Brins : décélération pour s'arrêter en ~ARREST_DISTANCE m, l'avion reste tenu tant que les gaz ne sont pas réduits
-const LAUNCH_SPEED = 78;        // m/s en bout de catapulte (~150 kt)
-const LAUNCH_SPEED_C172 = 35;   // (Cessna : ~70 kt, il s'envole bien avant)
-const ARREST_DISTANCE = 85;     // m
-const carrierOps = { launch: null, arrest: null, hook: false, armed: false, hintAt: 0, onCat: null };
-// Puissance de lancement atteinte : F-15, postcombustion allumée (manette au-delà du plein gaz sec, flammes visibles),
-// comme sur un vrai porte-avions ; Cessna (sans postcombustion) : gaz à 80 % (95 % en réaliste)
-// (AIRCRAFT_LOOP, carrier : puissance, vitesse de lancement, messages, roulette de nez ; R44 : ni catapulte ni brins)
-const carrierAircraft = () => aircraftLoop().carrier ?? null;
-function launchPower(realistic) {
-    return Boolean(carrierAircraft()?.launchPower(realistic));
-}
-function carrierMessage(text, red = false) {
-    if (combat.combatAircraft()) weaponHud.message(text, red);   // (aussi sur le HUD de l'avion armé)
-    mainMenuUi.showRadioMessage(text);
-}
-// Roulette de nez : distance (m) devant l'origine de l'avion, le long de son axe. Sur une catapulte, c'est elle qui est
-// posée sur la navette (avant : l'origine de l'avion, la roulette du F-15 restait ~3 m derrière la navette)
-const noseWheelPoint = new THREE.Vector3();
-function noseWheelAhead() {
-    const wheel = carrierAircraft()?.noseWheel() ?? null;
-    if (!wheel) return 0;
-    wheel.updateWorldMatrix(true, false);
-    return -aircraft.worldToLocal(wheel.getWorldPosition(noseWheelPoint)).z;
-}
-// Origine de l'avion, roulette de nez à `along` m de la navette au départ de la catapulte (repère monde, x et z)
-function onCatapult(cat, along) {
-    const d = along - noseWheelAhead();
-    return { x: cat.start.x + cat.direction.x * d, z: cat.start.z + cat.direction.z * d };
-}
-// Catapulte sous l'avion (presque arrêté au départ de la course, à peu près dans l'axe), sinon null. Tolérances
-// larges : une fois dessus, l'avion est accroché et remis exactement dans l'axe (voir updateCarrier)
-function catapultUnder() {
-    const p = aircraft.position;
-    for (const field of airport.list) {
-        for (const cat of field.catapults ?? []) {
-            const dx = p.x - cat.start.x, dz = p.z - cat.start.z;
-            const along = dx * cat.direction.x + dz * cat.direction.z + noseWheelAhead();
-            const lateral = Math.abs(dx * cat.direction.z - dz * cat.direction.x);
-            const yaw = Math.atan2(-cat.direction.x, -cat.direction.z);
-            const misaligned = Math.abs(Math.atan2(Math.sin(controls.model._groundYaw - yaw), Math.cos(controls.model._groundYaw - yaw)));
-            if (along > -14 && along < 14 && lateral < 6 && misaligned < THREE.MathUtils.degToRad(20)) return { cat, yaw };
-        }
-    }
-    return null;
-}
-// Fin du lancement (bout de course, envol, crash, remise au départ) : la navette lâche l'avion et revient à son départ
-function releaseShuttle() {
-    const cat = carrierOps.launch?.cat;
-    carrierOps.launch = null;
-    cat?.carrier.releaseShuttle(cat.index);
-}
-function carrierTouchdown() {
-    if (!SEA || !carrierAircraft()) return;   // (R44 : il se pose où il veut sur le pont, sans brin)
-    // Déjà accroché (rebond, puis nouveau toucher) : le brin tient toujours. Avant, ce second toucher, au-delà des brins,
-    // comptait comme un « bolter » et libérait l'avion, qui roulait jusqu'au bout du pont et tombait à l'eau
-    if (carrierOps.arrest) return;
-    const field = airport.carrierAt(aircraft.position.x, aircraft.position.z);
-    if (!field) return;
-    const { along, lateral } = field.landingAreaAt(aircraft.position.x, aircraft.position.z);
-    if (lateral > 14 || along < -10 || along > 140) return;   // (hors de la piste oblique : simple roulage)
-    const realistic = carrierRules() === 'realiste';
-    const wires = field.wires;
-    const caught = realistic ? carrierOps.hook && along > wires[0] - 8 && along < wires.at(-1) + 6 : along < 120;
-    if (!caught) {
-        carrierMessage(realistic && !carrierOps.hook ? 'BOLTER : crosse rentrée (touche 9), remettez les gaz !' : 'BOLTER : brins manqués, remettez les gaz !', true);
-        return;
-    }
-    const wire = wires.reduce((best, w, i) => (Math.abs(w - along) < Math.abs(wires[best] - along) ? i : best), 0) + 1;
-    carrierOps.arrest = { speed: controls.getSpeed(), x: aircraft.position.x, z: aircraft.position.z, stopped: false, wire };
-    carrierMessage(`Brin n° ${wire} accroché !`);
-}
-// Fin de catapulte : l'avion passe en vol, dans l'axe, à la vitesse donnée (m/s), un peu montant et nez levé (même
-// passage que FlightModel quand l'aile porte le poids, voir _updateGround)
-let launchGhostUntil = 0;   // (autres joueurs traversables jusque-là après un catapultage, voir checkPlaneCollisions)
-function launchOffDeck(model, cat, speed) {
-    launchGhostUntil = performance.now() + 3000;
-    model.onGround = false;
-    model._settleRoll = model._settlePitch = model._gear = model._gearSpeed = 0;
-    model.velocity.set(cat.direction.x, 0, cat.direction.z).normalize().multiplyScalar(speed);
-    model.velocity.y = 2;
-    model.airspeed = speed;
-    model._liftoffBlend = model.assists.smoothLiftoff ? 1 : 0;
-    model._liftoffEase = 0;   // (nez et trajectoire arrondis : voir FlightModel, LIFTOFF_EASE_TIME)
-    model._weathervaneBlend = 1;
-    model._angularVelocity.set(0, 0, 0);
-    model._pathAngle = null;
-    model._alphaCommand = null;
-    model._release = 0;
-    // Assiette refaite proprement : dans l'axe de la catapulte, ailes à plat, à l'assiette qu'il avait sur le pont (sans
-    // la pente du sol vue au bord du pont, voir FlightModel._groundNormal). Le nez se lève ensuite en vol, en douceur.
-    // (Avant : assiette forcée à 8° au lâcher, et 10° deux mètres avant : le nez cabrait d'un coup sec)
-    const pitch = model._groundPitch + model._settlePitch;
-    model.alpha = model._liftoffAlpha = pitch;
-    aircraft.quaternion.setFromEuler(new THREE.Euler(pitch, Math.atan2(-cat.direction.x, -cat.direction.z), 0, 'YXZ'));
-    aircraft.position.y += 0.05;
-    model.dispatchEvent({ type: 'liftoff' });
-}
-function updateCarrier(delta) {
-    const model = controls.model;
-    if (controls.isCrashed()) {
-        releaseShuttle();
-        carrierOps.arrest = null;
-        return;
-    }
-    // Coque : sous le niveau du pont, au-dessus du navire (voir controls.groundHeight) -> percutée
-    const deck = airport.platformAt(aircraft.position.x, aircraft.position.z);
-    if (!controls.isOnGround() && deck !== null && aircraft.position.y < deck - 3 && aircraft.position.y > -3) {
-        controls.collide('Collision avec le porte-avions');
-        return;
-    }
-    // R44 : ni catapulte ni brins d'arrêt (il décolle et se pose à la verticale)
-    if (!carrierAircraft()) {
-        releaseShuttle();
-        carrierOps.arrest = carrierOps.onCat = null;
-        return;
-    }
-    const realistic = carrierRules() === 'realiste';
-    if (!realistic) carrierOps.hook = model.gearDown;   // (arcade : crosse sortie avec le train)
-
-    // Brin accroché : l'avion est arrêté en ARREST_DISTANCE m, quels que soient les gaz (pleins gaz au toucher, comme
-    // les vrais pilotes, pour repartir en cas de « bolter »), puis tenu (gaz à réduire). Vitesse permise selon le chemin
-    // parcouru depuis le brin (décélération constante : v = v0 √(1 - d / D)). Avant, une décélération fixe était retirée
-    // à chaque image, mais la poussée du F-15 en postcombustion (~10 m/s²) la compensait en partie : accroché au brin 4,
-    // l'avion arrivait au bout du pont et tombait à l'eau. Rebond : le brin tient toujours (avant : il lâchait l'avion)
-    const arrest = carrierOps.arrest;
-    if (arrest) {
-        if (!arrest.stopped) {
-            const run = Math.hypot(aircraft.position.x - arrest.x, aircraft.position.z - arrest.z);
-            const allowed = arrest.speed * Math.sqrt(Math.max(0, 1 - run / ARREST_DISTANCE));
-            if (controls.isOnGround()) model.airspeed = Math.min(model.airspeed, allowed);
-            else {
-                const horizontal = Math.hypot(model.velocity.x, model.velocity.z);
-                if (horizontal > allowed) model.velocity.multiply(new THREE.Vector3(allowed / horizontal, 1, allowed / horizontal));
-            }
-            if (allowed < 1 && controls.isOnGround()) {
-                model.airspeed = 0;
-                arrest.stopped = true;
-                if (!realistic) controls.throttle = 0;
-                carrierMessage(`Appontage réussi (brin n° ${arrest.wire}) ! Réduisez les gaz pour libérer le brin`);
-            }
-        } else if (controls.isOnGround()) {
-            model.airspeed = 0;
-            if (controls.throttle < 0.25) carrierOps.arrest = null;   // brin libéré
-        }
-    }
-
-    // Catapulte : lancement en cours
-    const launch = carrierOps.launch;
-    if (launch) {
-        const { cat, yaw } = launch;
-        // Vitesse visée : par rapport à l'air (vent de face ou arrière compté). Avant, par rapport au pont : avec du vent
-        // arrière (en multijoueur, le vent vient du code de la partie et de la météo du créateur), l'avion arrivait en
-        // bout de rampe trop lent pour l'air, ne s'envolait pas et tombait du pont
-        const headwind = -(wind.vector.x * cat.direction.x + wind.vector.z * cat.direction.z);
-        const target = Math.max(10, carrierAircraft().launchSpeed() - headwind);
-        model._groundYaw = yaw;
-        const dx = aircraft.position.x - cat.start.x, dz = aircraft.position.z - cat.start.z;
-        const along = dx * cat.direction.x + dz * cat.direction.z + noseWheelAhead();   // (course de la navette)
-        // Bout de course : la navette lâche l'avion, qui quitte le pont lancé (comme une vraie catapulte), même si l'aile
-        // ne porte pas encore tout son poids
-        if (controls.isOnGround() && along >= cat.stroke) {
-            launchOffDeck(model, cat, Math.max(model.airspeed, target));
-            cat.carrier.moveShuttle(cat.index, cat.stroke);
-            releaseShuttle();
-            return;
-        }
-        if (controls.isOnGround()) {
-            // Tenu dans l'axe de la catapulte, accéléré pour atteindre la vitesse visée en bout de course. Freins
-            // (frein de parc, touche tenue) sans effet : la navette tire l'avion. Navette dessinée sous la roulette de
-            // nez, au même point (même vitesse, même accélération que l'avion)
-            const held = onCatapult(cat, along);
-            aircraft.position.x = held.x;
-            aircraft.position.z = held.z;
-            cat.carrier.moveShuttle(cat.index, along);
-            const remaining = Math.max(1, cat.stroke - along);
-            const accel = Math.max(0, target * target - model.airspeed * model.airspeed) / (2 * remaining);
-            model.airspeed += (Math.max(accel, 5) + (model.controls?.brake ?? 0) * (model.aircraft?.brakes ?? 0)) * delta;
-            if (along >= cat.stroke - 2) model.airspeed = Math.max(model.airspeed, target);
-        }
-        if (!controls.isOnGround() || along > cat.stroke + 5) {
-            releaseShuttle();
-            launchGhostUntil = performance.now() + 3000;   // (envolé avant le bout de course : de même)
-        }
-        return;
-    }
-
-    // Sur une catapulte : accroché à la navette, l'avion est tenu immobile dans l'axe (barre de retenue) le temps de
-    // mettre les gaz, puis lancé. Avant, il n'était que « repéré » arrêté sur la catapulte : en poussant les gaz
-    // progressivement (clavier, manette tactile), il roulait avant d'atteindre 80 % et sortait de la catapulte sans
-    // être lancé (« catapulte inopérante » pour un joueur, alors qu'elle marchait pour qui mettait plein gaz d'un coup)
-    if (!carrierOps.onCat) {
-        const found = controls.isOnGround() && controls.getSpeed() < 6 && !carrierOps.arrest ? catapultUnder() : null;
-        if (!found) {
-            carrierOps.armed = false;
-            return;
-        }
-        carrierOps.onCat = found;
-        carrierOps.armed = false;
-        const power = carrierAircraft().power(realistic);
-        carrierMessage(realistic ? `Catapulte ${found.cat.index} accrochée : ${power}, puis touche 0 pour le lancement`
-            : `Catapulte ${found.cat.index} accrochée : ${power} pour être lancé`);
-    }
-    const under = carrierOps.onCat;
-    if (!controls.isOnGround()) {
-        carrierOps.onCat = null;
-        return;
-    }
-    const held = onCatapult(under.cat, 0);   // (roulette de nez sur la navette)
-    aircraft.position.x = held.x;
-    aircraft.position.z = held.z;
-    model._groundYaw = under.yaw;
-    model.airspeed = 0;
-    const ready = launchPower(realistic) && (!realistic || carrierOps.armed);
-    if (!ready) return;
-    carrierOps.launch = { cat: under.cat, yaw: under.yaw };
-    carrierOps.onCat = null;
-    carrierOps.armed = false;
-    model._groundYaw = under.yaw;
-    shake = Math.max(shake, 0.6);
-    carrierMessage(`Catapulte ${under.cat.index} : lancement !`);
-}
-controls.addEventListener('reset', () => {
-    releaseShuttle();
-    carrierOps.arrest = carrierOps.onCat = null;
-});
-// Avion (pas le R44) sur la carte Mer : touche 9 la crosse d'appontage, touche 0 le lancement de la catapulte (règles
-// réalistes ; en arcade, un message rappelle qu'elles sont automatiques). Ces deux touches ne changent alors plus de
-// caméra, quelles que soient les règles : avant, en arcade, 0 pour lancer la catapulte tournait la vue cabine à gauche
-// (caméra « Côté gauche »)
-function carrierKeys() {
-    return SEA && Boolean(carrierAircraft());
-}
-window.addEventListener('keydown', (event) => {
-    if (!carrierKeys() || event.repeat || mainMenuUi.isTypingTarget(event.target) || game.choosingSpawn || game.inMenu) return;
-    const nine = event.code === 'Digit9' || event.code === 'Numpad9', zero = event.code === 'Digit0' || event.code === 'Numpad0';
-    if (carrierRules() !== 'realiste') {
-        if (nine) carrierMessage('Arcade : la crosse sort toute seule avec le train');
-        if (zero) carrierMessage(carrierAircraft().arcadeLaunch);
-        return;
-    }
-    if (nine) {
-        carrierOps.hook = !carrierOps.hook;
-        carrierMessage(carrierOps.hook ? 'Crosse d\'appontage sortie' : 'Crosse d\'appontage rentrée');
-    }
-    if (zero && carrierOps.onCat) {
-        if (!launchPower(true)) {
-            carrierMessage(carrierAircraft().powerFirst, true);
-        } else carrierOps.armed = true;
-    }
-});
-
+// Porte-avions (carte « Mer ») : catapulte, brins d'arrêt, crosse : ./js/sim/Carrier.js
+const carrier = installCarrierOps(S);
 // Gerbes d'écume quand l'avion roule (ou glisse) sur un lac : gouttes lancées par les roues, retombant dans l'eau
 const waterSpray = (() => {
     const COUNT = 260, SPRAY_WHEELS = [[-1.3, 0.6], [1.3, 0.6], [0, -1.5]];   // roues (x, z, repère avion, m)
@@ -1585,7 +1328,7 @@ function updateJet(delta) {
     moveInlets(jetInlet, inletSchedule({ mach: model.mach, alphaDeg: THREE.MathUtils.radToDeg(model.alpha),
         onGround: controls.isOnGround(), hydraulics, airspeed: model.airspeed }), delta);
     // Crosse d'appontage (carte Mer : touche 9 en réaliste, avec le train en arcade) : sort ou rentre en ~1,5 s
-    jetHook = THREE.MathUtils.clamp(jetHook + (carrierOps.hook ? 1 : -1) * delta / 1.5, 0, 1);
+    jetHook = THREE.MathUtils.clamp(jetHook + (carrier.carrierOps.hook ? 1 : -1) * delta / 1.5, 0, 1);
     animateF15(jetModel, {
         pitch: inputs.pitch, roll: inputs.roll, yaw: inputs.yaw, flaps: controls.getFlaps(), speedbrake: model.speedbrake,
         canopy: jetCanopy, gear, steer: THREE.MathUtils.clamp(inputs.yaw + inputs.roll * 0.5, -1, 1),
@@ -1967,7 +1710,7 @@ window.addEventListener('keydown', (event) => {
     const match = /^(?:Digit|Numpad)(\d)$/.exec(event.code);
     // (porte-avions : 9 et 0 manœuvrent la crosse et la catapulte, voir carrierKeys ; avant, ils changeaient aussi de
     // caméra et passaient en vue cabine)
-    if (match && !(carrierKeys() && (match[1] === '9' || match[1] === '0'))) setCabinViewPreset(Number(match[1]));
+    if (match && !(carrier.carrierKeys() && (match[1] === '9' || match[1] === '0'))) setCabinViewPreset(Number(match[1]));
 });
 
 function recenterCamera() {
@@ -2896,7 +2639,7 @@ let crashTimer = 0;
 
 controls.addEventListener('touchdown', ({ impact }) => {
     if (!replay) recorder.event(flightClock, 'touchdown', 'Toucher', { x: aircraft.position.x, z: aircraft.position.z, impact, throttle: controls.getThrottle() });
-    carrierTouchdown();
+    carrier.carrierTouchdown();
     shake = Math.max(shake, Math.min(0.5, impact * 0.08));
     // Bref "couic" des roues qui se mettent à tourner : extrait court du son de dérapage (7 s en boucle à l'origine),
     // plus long et plus fort si le toucher est dur
@@ -5712,7 +5455,7 @@ function checkPlaneCollisions() {
             seen.position.copy(player.position);
             // (catapulte : accroché, lancé, et 3 s après : un autre joueur sur le pont, sur la même catapulte ou juste
             // devant, se traverse ; avant, l'avion lancé explosait contre lui au bout de la rampe)
-            const catapulting = carrierOps.launch || carrierOps.onCat || now < launchGhostUntil;
+            const catapulting = carrier.carrierOps.launch || carrier.carrierOps.onCat || now < carrier.launchGhostUntil;
             if (touching && (now < seen.appearUntil || now < ownAppearUntil || catapulting)) ghostPlayers.add(player.id);
             else if (!touching) ghostPlayers.delete(player.id);
             if (!ghostPlayers.has(player.id)) otherPlanes.push(matrix);
@@ -6287,7 +6030,7 @@ function physicsChecks(delta) {
     controls.physicsScope(() => {
         checkPlaneCollisions();
         if (!game.choosingSpawn) updateWaterSink( delta );
-        if (SEA && !game.choosingSpawn) updateCarrier( delta );
+        if (SEA && !game.choosingSpawn) carrier.updateCarrier( delta );
     });
 }
 function simulateStep(delta) {
