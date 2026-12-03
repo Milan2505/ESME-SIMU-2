@@ -14,7 +14,7 @@ import { StallWarning } from './js/StallWarning.js';
 import { EngineSound } from './js/EngineSound.js';
 import { SoundEffects } from './js/SoundEffects.js';
 import { Graphics } from './js/Graphics.js';
-import { Multiplayer, cleanRegistration, TEAM_MAX } from './js/Multiplayer.js';
+import { Multiplayer, TEAM_MAX } from './js/Multiplayer.js';
 import { Chat } from './js/Chat.js';
 import { RemotePlayers, formatNM } from './js/RemotePlayers.js';
 import { AirportNetwork } from './js/Airport.js';
@@ -146,12 +146,14 @@ import { installCombat } from './js/sim/Combat.js';
 import { installWardog } from './js/sim/Wardog.js';
 import { installTouchPanels } from './js/sim/TouchPanels.js';
 import { installLogbook } from './js/sim/Logbook.js';
+import { installAtcWindow } from './js/sim/AtcWindow.js';
 
 // S : variables du fichier lues par les modules de simulator.js (tools/extraire-module.mjs) : début
 const S = {
     get aircraft() { return aircraft; },
     get AIRCRAFT_PROFILES() { return AIRCRAFT_PROFILES; },
     get aircraftLoop() { return aircraftLoop; },
+    get aircraftModel() { return aircraftModel; },
     get aircraftType() { return aircraftType; },
     get airport() { return airport; },
     get altimeterIndicated() { return altimeterIndicated; },
@@ -186,6 +188,7 @@ const S = {
     get gpuName() { return gpuName; },
     get graphics() { return graphics; },
     get guard() { return guard; },
+    get heliCockpit() { return heliCockpit; },
     get heliModel() { return heliModel; },
     get ils() { return ils; },
     get ilsByKhz() { return ilsByKhz; },
@@ -200,6 +203,7 @@ const S = {
     get loopErrors() { return loopErrors; },
     get MAP() { return MAP; },
     get MAP_LABELS() { return MAP_LABELS; },
+    get mapPanel() { return mapPanel; },
     get mapView() { return mapView; },
     get multiplayer() { return multiplayer; },
     get openMainMenu() { return openMainMenu; },
@@ -207,6 +211,8 @@ const S = {
     get pendingSnapshot() { return pendingSnapshot; }, set pendingSnapshot(v) { pendingSnapshot = v; },
     get perfPanel() { return perfPanel; },
     get r44Sound() { return r44Sound; },
+    get radioSync() { return radioSync; },
+    get radioVoices() { return radioVoices; },
     get recorder() { return recorder; },
     get remotePlayers() { return remotePlayers; },
     get renderer() { return renderer; },
@@ -229,13 +235,16 @@ const S = {
     get spawnCount() { return spawnCount; },
     get startExplosion() { return startExplosion; },
     get systems() { return systems; },
+    get tabletPanels() { return tabletPanels; },
     get teams() { return teams; },
     get terrain() { return terrain; },
     get TEST_MODE() { return TEST_MODE; },
+    get toggleMap() { return toggleMap; },
     get toggleView() { return toggleView; },
     get touchControls() { return touchControls; },
     get updateCamera() { return updateCamera; },
     get view() { return view; },
+    get watchNewShaders() { return watchNewShaders; },
     get weaponHelp() { return weaponHelp; },
     get weaponHelpSpawn() { return weaponHelpSpawn; }, set weaponHelpSpawn(v) { weaponHelpSpawn = v; },
     get weaponHud() { return weaponHud; },
@@ -732,7 +741,7 @@ const carrierRules = () => (multiplayer.code ? multiplayer.carrierRules : soloCa
 let mapPreviewCovers = false;   // (choix de la carte : vidéo du fond affichée, scène 3D non dessinée, voir showMapPreview)
 const remotePlayers = new RemotePlayers(scene, multiplayer, { engineSound, jetSound, heliSound: r44Sound,
     altitudeOffset: { c172: AIRCRAFT_PROFILES.c172.wheelHeight, f15: AIRCRAFT_PROFILES.f15.wheelHeight, r44: AIRCRAFT_PROFILES.r44.wheelHeight },
-    registrationFor: (id) => registrationFor(id) });
+    registrationFor: (id) => atcWindow.registrationFor(id) });
 remotePlayers.onJetNeeded = () => setupJet().catch(() => {});   // un autre joueur vole en F-15
 remotePlayers.onHeliNeeded = () => setupHeli().catch(() => {});   // … ou en R44
 remotePlayers.prepare = (object) => prepareForDisplay(object);
@@ -4136,7 +4145,7 @@ function updateAircraftChoice() {
     for (const id of ['hangar-aerodromes', 'retour-aerodrome']) document.getElementById(id).hidden = jetOnly;
     document.getElementById('hangar-description').textContent = HANGAR_DESCRIPTIONS[aircraftType];
     // Immatriculation : peinte sur le Cessna ; sur le F-15, le numéro est celui de la livrée (indicatif radio seulement)
-    for (const input of registrationInputs) input.title = aircraftLoop().registrationTitle ?? '';
+    for (const input of atcWindow.registrationInputs) input.title = aircraftLoop().registrationTitle ?? '';
 }
 for (const button of aircraftButtons) {
     button.addEventListener('click', async () => {
@@ -4824,7 +4833,7 @@ const mapView = new MapView(document.getElementById('carte-canvas'), {
 function toggleMap(open = mapPanel.hidden) {
     // iPad : une seule fenêtre flottante à la fois (radio, carte, panneaux SOL / SYSTÈMES)
     if (open && isTablet()) {
-        if (!atcPanel.hidden) toggleAtc(false);
+        if (!atcWindow.atcPanel.hidden) atcWindow.toggleAtc(false);
         tabletPanels?.closeAll();
     }
     mapPanel.hidden = !open;
@@ -4860,360 +4869,8 @@ window.addEventListener('keydown', (event) => {
     if (event.code === 'KeyM' && !event.repeat && !isTypingTarget(event.target)) toggleMap();
 });
 
-// --- Contrôle aérien : fenêtre (bouton "Tour" du bandeau), fréquences Sol / Tour / Approche, messages au choix
-// selon la phase du vol, personnes à bord, transpondeur ------------------------------------------------------
-const atcPanel = document.getElementById('atc');
-// Fenêtre radio : déplaçable n'importe où sur l'écran (glisser sa barre de titre), position gardée
-makeDraggable(atcPanel, atcPanel.querySelector('.carte-entete'), 'esme-fenetre-radio');
-const atcButton = document.getElementById('atc-bouton');
-const atcJournal = document.getElementById('atc-journal');
-const atcChoices = document.getElementById('atc-choix');
-const atcSubtitle = document.getElementById('atc-sous-titre');
-const atcVoiceButton = document.getElementById('atc-voix');
-const atcAtisButton = document.getElementById('atc-atis');
-const atcCom = document.getElementById('atc-com');
-const atcPersons = document.getElementById('atc-bord');
-const atcTransponder = document.getElementById('atc-xpdr');
-const atcSquawk = document.getElementById('atc-code-demande');
-const ATC_SHORT = { ground: 'SOL', tower: 'TOUR', approach: 'APP', info: 'INFO' };
-document.getElementById('atc-indicatif').textContent = atc.registration;
-setAtcButtonLabel('Tour', airport.aerodrome.frequencies.tower);
-window.speechSynthesis?.getVoices();   // charge la liste des voix à l'avance
-
-function toggleAtc(open = atcPanel.hidden) {
-    // iPad : une seule fenêtre flottante à la fois (radio, carte, panneaux SOL / SYSTÈMES)
-    if (open && isTablet()) {
-        if (!mapPanel.hidden) toggleMap(false);
-        tabletPanels?.closeAll();
-    }
-    atcPanel.hidden = !open;
-    atcButton.setAttribute('aria-pressed', String(open));
-    if (open) {
-        radioVoices.preload();
-        renderAtc();
-    }
-    view.focus();
-}
-atcButton.addEventListener('click', () => toggleAtc());
-document.getElementById('atc-fermer').addEventListener('click', () => toggleAtc(false));
-
-function setAtcLanguage(lang) {
-    atc.setLanguage(lang);
-    for (const button of document.querySelectorAll('[data-langue]')) button.classList.toggle('actif', button.dataset.langue === atc.lang);
-    try { localStorage.setItem('atc-langue', atc.lang); } catch { /* stockage indisponible */ }
-}
-for (const button of document.querySelectorAll('[data-langue]')) {
-    button.addEventListener('click', () => { setAtcLanguage(button.dataset.langue); view.focus(); });
-}
-function setAtcVoice(on) {
-    atc.setVoice(on);
-    atcVoiceButton.setAttribute('aria-pressed', String(on));
-    atcVoiceButton.textContent = on ? 'Voix ✓' : 'Voix ✗';
-    try { localStorage.setItem('atc-voix', on ? '1' : '0'); } catch { /* stockage indisponible */ }
-}
-atcVoiceButton.addEventListener('click', () => { setAtcVoice(!atc.voice); view.focus(); });
-atcAtisButton.addEventListener('click', () => { sounds.unlock(); atc.playAtis(); view.focus(); });
-const atcLeaveButton = document.getElementById('atc-quitter');
-atcLeaveButton.addEventListener('click', () => { sounds.unlock(); atc.leaveFrequency(); view.focus(); });
-
-// Type de voix : réalistes (neuronales) ou de l'ordinateur ; état du téléchargement
-const atcVoiceType = document.getElementById('atc-voix-type');
-const atcVoiceStatus = document.getElementById('atc-voix-etat');
-atcVoiceType.addEventListener('change', () => {
-    radioVoices.setMode(atcVoiceType.value);
-    try { localStorage.setItem('atc-voix-type', radioVoices.mode); } catch { /* stockage indisponible */ }
-    view.focus();
-});
-function renderVoiceStatus() {
-    const { state, progress } = radioVoices.status;
-    atcVoiceStatus.textContent = radioVoices.mode === 'system' ? ''
-        : state === 'loading' ? `Téléchargement des voix réalistes : ${Math.round(progress * 100)} % (une seule fois)`
-        : state === 'error' ? "Voix réalistes indisponibles : voix de l'ordinateur"
-        : '';
-    atcVoiceStatus.hidden = !atcVoiceStatus.textContent;
-    // Aussi dans l'écran de choix du départ (les voix se téléchargent pendant ce temps)
-    const departVoice = document.getElementById('depart-voix');
-    departVoice.textContent = radioVoices.mode === 'neural' && state === 'loading'
-        ? `Voix radio réalistes : téléchargement ${Math.round(progress * 100)} % (une seule fois, continue en vol)`
-        : radioVoices.mode === 'neural' && state === 'ready' ? 'Voix radio réalistes prêtes ✓' : '';
-    departVoice.hidden = !departVoice.textContent;
-}
-radioVoices.addEventListener('status', renderVoiceStatus);
-
-// Radio COM : une case par fréquence ; on écoute et on parle sur celle qui est affichée (refaites quand on change
-// d'aérodrome : fréquences différentes)
-function renderAtcStations() {
-atcCom.replaceChildren(...atc.stations.map(({ id, name, label: word, frequency }) => {
-    const button = document.createElement('button');
-    button.dataset.station = id;
-    button.title = `Afficher ${name} sur la radio`;
-    const label = document.createElement('strong');
-    label.textContent = word;   // « Sol », « Tour »… (le nom de l'aérodrome est dans le titre de la fenêtre)
-    const value = document.createElement('span');
-    value.textContent = frequency;
-    button.append(label, value);
-    button.addEventListener('click', () => { atc.setFrequency(id); view.focus(); });
-    return button;
-}));
-}
-// Aérodrome contacté (fenêtre Tour) : ses fréquences remplacent celles de l'autre, et la même station (Sol, Tour…)
-// s'affiche sur la COM au micro
-const atcFields = document.getElementById('atc-aerodromes');
-atcFields.replaceChildren(...airport.list.map((field) => {
-    const button = document.createElement('button');
-    button.textContent = `${field.aerodrome.name} (${field.aerodrome.icao})`;
-    button.title = `Contacter ${field.aerodrome.name}`;
-    button.addEventListener('click', () => {
-        airport.setCurrent(field);
-        avionics.showOnCom(avionics.audio.mic, parseFrequency(field.aerodrome.frequencies[atc.freq]));
-        view.focus();
-    });
-    return button;
-}));
-const renderAtcFields = () => airport.list.forEach((field, i) => atcFields.children[i].classList.toggle('actif', field === airport.current));
-renderAtcStations();
-airport.addEventListener('change', () => { watchNewShaders(); atc.cutAtis(); renderAtcStations(); renderAtcFields(); renderAtc(); });
-renderAtcFields();
-
-// Personnes à bord (annoncées au premier contact)
-atcPersons.addEventListener('change', () => {
-    atc.setPersons(Number(atcPersons.value));
-    try { localStorage.setItem('atc-bord', String(atc.persons)); } catch { /* stockage indisponible */ }
-    view.focus();
-});
-
-// Transpondeur : 4 chiffres de 0 à 7, validés par Entrée ou en quittant la case
-function applyTransponder() {
-    const ok = atc.setTransponder(atcTransponder.value.trim());
-    atcTransponder.classList.toggle('erreur', !ok);
-    if (!ok) atcTransponder.value = atc.transponder;
-}
-atcTransponder.addEventListener('change', applyTransponder);
-atcTransponder.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') {
-        applyTransponder();
-        view.focus();
-    }
-});
-
-{
-    let lang = 'fr', voice = true, persons = 2;
-    try {
-        lang = localStorage.getItem('atc-langue') ?? 'fr';
-        voice = localStorage.getItem('atc-voix') !== '0';
-        persons = Number(localStorage.getItem('atc-bord') ?? 2);
-        // (mode test : rien à télécharger, et aucune voix : chaque message dure son temps de lecture, accéléré avec le temps)
-        // iPhone / iPad : voix de l'ordinateur par défaut (aucune mémoire) ; voix réalistes seulement si le joueur les a
-        // choisies, alors un seul modèle, chargé au premier message (voir RadioVoices.setLowMemory)
-        const saved = localStorage.getItem('atc-voix-type');
-        radioVoices.mode = TEST_MODE ? 'silent' : saved === 'system' || (memoryLimited() && saved !== 'neural') ? 'system' : 'neural';
-    } catch { /* stockage indisponible */ }
-    radioVoices.setLowMemory(memoryLimited());
-    atcVoiceType.value = radioVoices.mode;
-    // Voix réalistes téléchargées et préparées dès l'ouverture de la page (fil séparé : rien ne se fige), pour être
-    // prêtes au premier message radio. Pas sur iPhone / iPad (mémoire comptée : chargées au premier message, voir
-    // RadioVoices : chaque modèle coûte ~400 Mo jamais rendus)
-    if (!memoryLimited()) radioVoices.preload();
-    setAtcLanguage(lang);
-    setAtcVoice(voice);
-    atc.setPersons(persons);
-    atcPersons.value = String(atc.persons);
-}
-
-// Case de la barre : « Tour · 118.300 » (fréquence cachée sur écran étroit, voir .long)
-function setAtcButtonLabel(station, frequency) {
-    const long = document.createElement('span');
-    long.className = 'long';
-    long.textContent = ` · ${frequency}`;
-    atcButton.replaceChildren(station, long);
-}
-
-function renderAtc() {
-    const { icao, frequencies } = airport.aerodrome;
-    const station = atc.stations.find((st) => st.id === atc.freq);
-    setAtcButtonLabel(station.label, frequencies[atc.freq]);
-    if (atcPanel.hidden) return;
-    document.getElementById('atc-titre').textContent = `${icao} · ${station.name}`;
-    document.getElementById('atc-frequence').textContent = frequencies[atc.freq];
-    for (const button of atcCom.children) button.classList.toggle('actif', button.dataset.station === atc.freq);
-    if (document.activeElement !== atcTransponder) atcTransponder.value = atc.transponder;
-    atcSquawk.textContent = atc.squawk && atc.squawk !== atc.transponder ? `demandé : ${atc.squawk}` : '';
-    document.getElementById('atc-etat').textContent = atc.status;
-    atcAtisButton.textContent = `Écouter l'ATIS · ${atc.atisLetter}`;
-    atcAtisButton.disabled = atc.busy;
-    atcLeaveButton.disabled = !atc.canLeaveFrequency;
-    atcJournal.replaceChildren(...atc.log.slice(-8).map(({ from, text, station: who }) => {
-        const item = document.createElement('li');
-        item.className = `atc-${from}`;
-        const label = document.createElement('b');
-        label.textContent = from === 'pilot' ? who ?? 'VOUS' : from === 'atis' ? 'ATIS' : from === 'info' ? 'COM' : who;
-        item.append(label, ' ', text);
-        return item;
-    }));
-    atcJournal.scrollTop = atcJournal.scrollHeight;
-    const note = (text) => {
-        const p = document.createElement('p');
-        p.className = 'atc-attente';
-        p.textContent = text;
-        return p;
-    };
-    if (atc.blockedBy && !atc.busy) atcChoices.replaceChildren(note(`Fréquence occupée : ${atc.blockedBy} est en communication. Attendez la fin de l'échange.`));
-    else if (atc.busy) atcChoices.replaceChildren(note(atc.blockedBy ? `Fréquence occupée : ${atc.blockedBy} est en communication…` : 'Émission en cours…'));
-    else {
-        const children = atc.options.map((option) => {
-            const button = document.createElement('button');
-            button.dataset.option = option.id;
-            if (option.id === 'readback') button.className = 'atc-collationner';
-            if (option.id === 'sayAgain') button.className = 'atc-repetez';
-            const label = document.createElement('strong');
-            label.textContent = option.label;
-            const phrase = document.createElement('span');
-            phrase.textContent = option.message.text;
-            button.append(label, phrase);
-            button.addEventListener('click', () => {
-                sounds.unlock();
-                atc.choose(option.id);
-                view.focus();
-            });
-            return button;
-        });
-        // Rien à dire sur cette fréquence : celle qui gère l'avion à cet endroit
-        if (atc.suggestion) {
-            const target = atc.stations.find((st) => st.id === atc.suggestion);
-            const button = document.createElement('button');
-            button.className = 'atc-frequence-conseil';
-            const label = document.createElement('strong');
-            label.textContent = 'Changer de fréquence';
-            const phrase = document.createElement('span');
-            phrase.textContent = `Ici, c'est ${target.name} qui vous gère : afficher ${target.frequency}`;
-            button.append(label, phrase);
-            button.addEventListener('click', () => { atc.setFrequency(target.id); view.focus(); });
-            children.unshift(button);
-        }
-        if (!children.length) children.push(note(game.choosingSpawn ? 'Choisissez un point de départ.'
-            : 'Rien à transmettre pour le moment : les messages proposés suivent la phase du vol.'));
-        atcChoices.replaceChildren(...children);
-    }
-    initiation?.refreshHtml();
-}
-atc.addEventListener('change', renderAtc);
-
-// Multijoueur : radio partagée (on entend l'échange des autres sur la même fréquence) ; une immatriculation par
-// joueur (F-H + 3 lettres tirées de son identifiant), F-HESM en solo
-atc.addEventListener('broadcast', ({ message }) => multiplayer.sendAtc(message));
-multiplayer.addEventListener('atc', ({ detail }) => {
-    atc.receiveRemote({ ...detail, name: multiplayer.players.get(detail.id)?.name ?? 'Pilote' });
-});
-const registrationInputs = ['hangar-immat', 'profil-immat'].map((id) => document.getElementById(id)).filter(Boolean);
-// Immatriculation choisie par le joueur (hangar, menu Profil), sinon celle tirée de son identifiant
-function registrationFor(id) {
-    const chosen = multiplayer.players.get(id)?.registration;
-    if (chosen) return chosen;
-    let h = 7;
-    for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-    const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-    return `F-H${letters[h % 26]}${letters[(h >>> 5) % 26]}${letters[(h >>> 10) % 26]}`;
-}
-function updateRegistration() {
-    // Voix de pilote attitrée : celle que les autres joueurs entendent (calculée d'après l'identifiant), la même toute la partie
-    radioVoices.setPlayerId(multiplayer.code ? multiplayer.id : '');
-    const fallback = multiplayer.code ? registrationFor(multiplayer.id) : 'F-HESM';
-    atc.setRegistration(multiplayer.registration || fallback);
-    for (const input of registrationInputs) input.placeholder = fallback;
-    if (aircraftModel) setRegistration(aircraftModel, atc.registration);   // peinte sur le fuselage
-    heliCockpit.setRegistration(atc.registration);                       // (R44 : sur la poutre et le tableau)
-    document.getElementById('atc-indicatif').textContent = atc.registration;
-}
-multiplayer.addEventListener('status', updateRegistration);
-// Champs d'immatriculation (hangar, menu Profil) : gardés d'accord, enregistrée dans le navigateur. Vide : celle par
-// défaut (F-HESM en solo, tirée de l'identifiant en multijoueur) ; invalide : refusée (champ en rouge)
-function setCustomRegistration(text, save = true) {
-    multiplayer.registration = cleanRegistration(text);
-    for (const input of registrationInputs) {
-        input.value = multiplayer.registration;
-        input.classList.remove('invalide');
-    }
-    updateRegistration();
-    if (save) try { localStorage.setItem('immatriculation', multiplayer.registration); } catch { /* stockage indisponible */ }
-}
-for (const input of registrationInputs) {
-    input.addEventListener('input', () => {
-        const text = input.value.toUpperCase();
-        if (input.value !== text) input.value = text;
-        input.classList.toggle('invalide', text !== '' && !cleanRegistration(text));
-    });
-    input.addEventListener('change', () => {
-        if (input.value.trim() === '' || cleanRegistration(input.value)) setCustomRegistration(input.value);
-    });
-    input.addEventListener('keydown', (event) => {
-        if (event.key === 'Enter') input.blur();
-    });
-}
-let savedRegistration = '';
-try { savedRegistration = localStorage.getItem('immatriculation') ?? ''; } catch { /* stockage indisponible */ }
-setCustomRegistration(savedRegistration, false);
-
-// Sous-titre de l'émission en cours ; la fenêtre s'ouvre d'elle-même quand un contrôleur attend un collationnement
-let atcSubtitleTimer = 0;
-atc.addEventListener('transmit', ({ from, text, station, label, on }) => {
-    clearTimeout(atcSubtitleTimer);
-    if (on) {
-        const who = from === 'pilot' ? label ?? 'VOUS' : from === 'atis' ? 'ATIS' : from === 'remote' ? label : ATC_SHORT[station];
-        atcSubtitle.textContent = `${who} : ${text}`;
-        atcSubtitle.className = `atc-${from}`;
-        atcSubtitle.hidden = false;
-    } else {
-        atcSubtitleTimer = setTimeout(() => { atcSubtitle.hidden = true; }, 1500);
-        if (from === 'atc' && atcPanel.hidden && atc.pending && !game.inMenu) toggleAtc(true);
-    }
-});
-
-const _atcForward = new THREE.Vector3();
-// Radio de bord <-> contrôle aérien : la COM choisie au micro (boîte audio) règle la station écoutée ; un changement
-// fait dans la fenêtre Tour (ou par le contrôleur) s'affiche sur cette COM. Transpondeur : même code des deux côtés
-// (deux stations sur la même fréquence, LFMA : PROVENCE Approche et PROVENCE Information sur 124.355 -> celle où l'on est
-// reste choisie)
-const stationOn = (khz) => {
-    const frequencies = airport.aerodrome.frequencies;
-    if (frequencies[atc.freq] && parseFrequency(frequencies[atc.freq]) === khz) return atc.freq;
-    return Object.keys(frequencies).find((id) => parseFrequency(frequencies[id]) === khz) ?? null;
-};
-// Fréquence d'un autre aérodrome affichée sur la COM (en route vers lui) : c'est désormais lui qui répond (tour,
-// ILS conseillé, places de parking) ; le point de départ (touche R) ne change pas
-function followTunedAirport(khz) {
-    if (stationOn(khz)) return;
-    const other = airport.list.find((field) => Object.values(field.aerodrome.frequencies).some((f) => parseFrequency(f) === khz));
-    if (other) airport.setCurrent(other);
-}
-function syncRadios() {
-    const micCom = avionics.audio.mic, com = avionics[micCom];
-    if (atc.freq !== radioSync.freq) avionics.showOnCom(micCom, parseFrequency(airport.aerodrome.frequencies[atc.freq]));
-    if (atc.transponder !== radioSync.code) avionics.xpdr.code = atc.transponder;
-    else if (avionics.xpdr.code !== atc.transponder) atc.setTransponder(avionics.xpdr.code);
-    if (!game.choosingSpawn) followTunedAirport(com.active);
-    const station = stationOn(com.active);
-    if (station && station !== atc.freq) atc.setFrequency(station);
-    atc.setRadio(Boolean(avionics.powered(systems)[micCom === 'com1' ? 'navcom1' : 'navcom2']), Boolean(station), (com.active / 1000).toFixed(3));
-    radioSync.freq = atc.freq;
-    radioSync.code = atc.transponder;
-}
-
-function updateAtc(delta) {
-    syncRadios();
-    _atcForward.set(0, 0, -1).applyQuaternion(aircraft.quaternion);
-    const ground = terrain.heightAt(aircraft.position.x, aircraft.position.z);
-    atc.update(delta, {
-        position: aircraft.position,
-        heading: (Math.atan2(_atcForward.x, -_atcForward.z) * 180 / Math.PI + 360) % 360,
-        onGround: controls.isOnGround(),
-        agl: Math.max(0, aircraft.position.y - WHEEL_HEIGHT - ground) / 0.3048,
-        speed: controls.getSpeed(),
-        engine: systems.running,
-        active: !game.choosingSpawn && !controls.isCrashed(),
-        traffic: multiplayer.code ? remotePlayers.list().map((p) => ({ ...p, callsign: registrationFor(p.id) })) : [],
-    });
-}
-
+// Contrôle aérien : fenêtre de la tour, fréquences, messages au choix : ./js/sim/AtcWindow.js
+const atcWindow = installAtcWindow(S);
 // --- Mode Initiation : un moniteur guide l'élève (voir Initiation.js) -----------------------------------------------
 const $ = (id) => document.getElementById(id);
 var initiation = new Initiation({
@@ -5226,7 +4883,7 @@ var initiation = new Initiation({
         buttons: { next: $('moniteur-continuer'), repeat: $('moniteur-repeter'), show: $('moniteur-montrer'), skipSpeech: $('moniteur-couper'), quit: $('moniteur-quitter') },
     },
     // Leçon en anglais : contrôleurs en anglais aussi (phraséologie OACI) ; langue d'avant rétablie à la fin
-    setRadioLanguage: (lang) => setAtcLanguage(lang),
+    setRadioLanguage: (lang) => atcWindow.setAtcLanguage(lang),
     // Départ : avion éteint au parking N4, en solo, vue cabine
     startCold: () => {
         multiplayer.leave();
@@ -5292,7 +4949,7 @@ var initiation = new Initiation({
     dgHeading: () => autopilotSensors().heading,
     focusCabin,
     pilotView: () => setCabinViewPreset(1),
-    openAtc: (open) => { if (atcPanel.hidden === open) toggleAtc(open); },
+    openAtc: (open) => { if (atcWindow.atcPanel.hidden === open) atcWindow.toggleAtc(open); },
     // Pendant la leçon : vent sans dérive lente, la piste en service reste celle de l'ATIS (Tour, anneaux, moniteur)
     onChange: () => {
         wind.setHold(initiation.active);
@@ -7186,7 +6843,7 @@ const tabletApi = {
     click: (id) => document.getElementById(id)?.click(),
     // Contenu d'un menu de la barre (Météo, Profil, En ligne), affiché dans un panneau sur iPad
     menuContent: (id) => menuContent.get(document.getElementById(id)),
-    atcStation: () => atcButton.textContent.toUpperCase(),
+    atcStation: () => atcWindow.atcButton.textContent.toUpperCase(),
     useControl: (control, step, wheel = false) => useControl(control, step, wheel),
     // Menu de la barre (Profil…) : barre affichée, menu déroulé
     openBarMenu: (id) => {
@@ -7199,8 +6856,8 @@ const tabletApi = {
     toggleNavPanels, navPanelsShown: () => vorShown,
     toggleIls, ilsLabel: () => (ils.active ? 'RÉGLÉ' : 'NON RÉGLÉ'),
     toggleMap: () => toggleMap(), mapOpen: () => !mapPanel.hidden,
-    toggleAtc: () => toggleAtc(), atcOpen: () => !atcPanel.hidden,
-    setAtcVoice, setAtcLanguage,
+    toggleAtc: () => atcWindow.toggleAtc(), atcOpen: () => !atcWindow.atcPanel.hidden,
+    setAtcVoice: atcWindow.setAtcVoice, setAtcLanguage: atcWindow.setAtcLanguage,
     setTalking: (on) => radio.setTalking(on),
     toggleView, recenterCamera, chaseView: () => chaseView,
     cabinView: () => (chaseView ? '—' : cabinView),
@@ -7245,7 +6902,7 @@ const tabletPanels = isTablet() ? new TabletPanels(document.getElementById('tabl
     },
     // Un seul panneau flottant à la fois sur iPad : fenêtre radio et carte refermées
     onOpen: () => {
-        if (!atcPanel.hidden) toggleAtc(false);
+        if (!atcWindow.atcPanel.hidden) atcWindow.toggleAtc(false);
         if (!mapPanel.hidden) toggleMap(false);
     },
 }) : null;
@@ -7893,7 +7550,7 @@ function simulateStep(delta) {
     simClock += delta;
     flightFrame(delta);
     physicsChecks(delta);
-    updateAtc( delta );
+    atcWindow.updateAtc( delta );
     aircraftLoop().frame?.(delta);
     updateLoad();
 }
@@ -7993,7 +7650,7 @@ function drawFrame(time) {
     try { initiation.update( delta ); }
     catch (error) { if (!initiationErrorShown) { initiationErrorShown = true; console.error('Initiation :', error); } }
     updateSpawnMarkers();
-    if (!replay) updateAtc( lessonDelta );
+    if (!replay) atcWindow.updateAtc( lessonDelta );
     updateCamera( delta );
     lap('caméra, ATC, initiation');
     // Molette de trim (touches W / X, ou à la souris) : un cran entendu tous les 0,6°
