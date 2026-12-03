@@ -462,6 +462,9 @@ function* repaintJob(model) {
     model.traverse((child) => { if (child.isMesh && BASE_IMAGES[child.material.userData.kind]) meshes.push(child); });
     for (const child of meshes) {
         const kind = child.material.userData.kind;
+        // (matériau remplacé pendant une tranche précédente, entre deux images : plus une pièce peinte ; relevé le 03/12/2026,
+        // TypeError au menu, une fois sur un check:full)
+        if (!BASE_IMAGES[kind]) continue;
         if (!own.has(child.material)) {
             child.material = child.material.clone();
             // (la copie porte la même texture que l'original jusqu'à sa propre peinture : comptée parmi ses utilisateurs)
