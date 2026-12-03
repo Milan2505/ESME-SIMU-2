@@ -25,7 +25,16 @@
 			}, 500 * attempt);
 		};
 	</script>
-	<link rel="stylesheet" type="text/css" href="style.css" onerror="esmeRetryCss(this)">
+	<!-- Feuilles de style (css/, découpées par zone, lot 9 point 4) : dans cet ordre (cascade) -->
+	<link rel="stylesheet" type="text/css" href="css/01-page-vol.css" onerror="esmeRetryCss(this)">
+	<link rel="stylesheet" type="text/css" href="css/02-initiation-hangar-menu.css" onerror="esmeRetryCss(this)">
+	<link rel="stylesheet" type="text/css" href="css/03-jeu-tactile.css" onerror="esmeRetryCss(this)">
+	<link rel="stylesheet" type="text/css" href="css/04-fenetres.css" onerror="esmeRetryCss(this)">
+	<link rel="stylesheet" type="text/css" href="css/05-superposes-ipad.css" onerror="esmeRetryCss(this)">
+	<link rel="stylesheet" type="text/css" href="css/06-masse-centrage.css" onerror="esmeRetryCss(this)">
+	<link rel="stylesheet" type="text/css" href="css/07-tablette.css" onerror="esmeRetryCss(this)">
+	<link rel="stylesheet" type="text/css" href="css/08-telephone-ecrans.css" onerror="esmeRetryCss(this)">
+	<link rel="stylesheet" type="text/css" href="css/09-carnet-diagnostic.css" onerror="esmeRetryCss(this)">
     <title>Simulateur de vol</title>
 	<script type="importmap">
 		{
@@ -444,7 +453,7 @@
 	<script>
 		// Joueur qui revient (marqueur « esme-menu-vu », posé par simulator.js quand le menu a été couvert jusqu'à être
 		// prêt) : écran du lancement jamais affiché, même pas une image (lu avant l'écran : une image peut être dessinée
-		// pendant la lecture de la page, avant le script qui le suit ; voir html.menu-vu dans style.css)
+		// pendant la lecture de la page, avant le script qui le suit ; voir html.menu-vu dans css/02-initiation-hangar-menu.css)
 		try {
 			if (localStorage.getItem('esme-menu-vu')) document.documentElement.classList.add('menu-vu');
 		} catch (e) { /* stockage indisponible : écran du lancement (première visite) */ }
@@ -838,7 +847,7 @@
 
 	<dialog id="multi-dialog">
 		<h3>Multijoueur</h3>
-		<!-- Arrivée par un lien d'invitation : seulement ce bouton (le reste de la fenêtre est caché, voir style.css) -->
+		<!-- Arrivée par un lien d'invitation : seulement ce bouton (le reste de la fenêtre est caché, voir css/) -->
 		<div id="multi-invitation" hidden>
 			<p>Vous êtes invité dans la partie <strong id="multi-invitation-code"></strong></p>
 			<button id="multi-invitation-rejoindre">Rejoindre la partie</button>

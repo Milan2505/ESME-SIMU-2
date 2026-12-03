@@ -1,0 +1,574 @@
+/* interface tablette et iPad, barre de l'ordinateur, plein écran sur iPad (lot 9, point 4 : partie 7 de l'ancien style.css, lignes 4218 à 4790, dans le même ordre :
+   les feuilles sont chargées l'une après l'autre par index.html et manuel.html, même cascade) */
+/* Interface tablette (TabletPanels.js) : colonne de boutons principaux à droite, en haut ; panneaux déplaçables au doigt
+   (glisser leur barre de titre) ; tuiles en grille de 3 colonnes. Sur l'écran de vol, au-dessus des infos de vol */
+#tablette-ui {
+  grid-column: 1 / -1;
+  grid-row: -2;
+  z-index: 4;
+  position: relative;
+  pointer-events: none;
+  font-family: DejaVu Sans Mono, monospace;
+  color: #fff;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#tablette-ui[hidden] {
+  display: none;
+}
+#tablette-ui button {
+  font-family: inherit;
+  color: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.tb-colonne {
+  position: absolute;
+  top: 12px;
+  right: calc(12px + env(safe-area-inset-right, 0px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: auto;
+}
+.tb-principal {
+  min-width: 118px;
+  min-height: 44px;
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: bold;
+  letter-spacing: 0.06em;
+  background: rgba(14, 18, 24, 0.78);
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-radius: 10px;
+}
+.tb-principal.actif {
+  background: rgba(30, 110, 200, 0.9);
+  border-color: #8fd3ff;
+}
+.tb-panneau {
+  position: absolute;
+  left: 0;
+  top: 0;
+  margin: 0;
+  padding: 0;   /* (règle générale du site : section { padding: 80px 13% 70px }) */
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100% - 16px);
+  box-sizing: border-box;
+  background: rgba(14, 18, 24, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 12px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+  pointer-events: auto;
+}
+.tb-panneau[hidden] {
+  display: none;
+}
+.tb-liste {
+  width: 190px;
+}
+.tb-detail {
+  width: min(480px, calc(100% - 24px));
+}
+.tb-panneau.tb-deplace {
+  opacity: 0.85;
+}
+.tb-panneau-titre {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 8px 8px 14px;
+  cursor: grab;
+  touch-action: none;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.15);
+}
+.tb-panneau-titre h3 {
+  margin: 0;
+  font-size: 13px;
+  letter-spacing: 0.12em;
+  color: #8fd3ff;
+}
+.tb-fermer {
+  width: 36px;
+  height: 32px;
+  font-size: 20px;
+  line-height: 1;
+  background: rgba(255, 255, 255, 0.08);
+  border: none;
+  border-radius: 8px;
+}
+.tb-panneau-contenu {
+  overflow: auto;
+  padding: 10px;
+}
+.tb-categories {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tb-categorie {
+  min-height: 42px;
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: bold;
+  letter-spacing: 0.06em;
+  text-align: left;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+}
+.tb-categorie.actif {
+  background: rgba(30, 110, 200, 0.85);
+  border-color: #8fd3ff;
+}
+.tb-grille {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.tb-tuile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 4px;
+  min-height: 70px;
+  padding: 8px 10px;
+  box-sizing: border-box;
+  text-align: left;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  touch-action: manipulation;
+}
+.tb-nom {
+  font-size: 11px;
+  font-weight: bold;
+  letter-spacing: 0.04em;
+  color: #c9d3de;
+  overflow-wrap: anywhere;
+}
+.tb-etat {
+  font-size: 15px;
+  font-weight: bold;
+  color: #fff;
+}
+.tb-tuile.tb-on {
+  background: rgba(30, 110, 200, 0.75);
+  border-color: #8fd3ff;
+}
+.tb-tuile.tb-danger {
+  background: rgba(176, 48, 48, 0.85);
+  border-color: #ff8a80;
+}
+.tb-hold .tb-etat {
+  font-size: 10px;
+  color: #aeb6c2;
+}
+.tb-pas {
+  display: flex;
+  gap: 6px;
+  width: 100%;
+}
+.tb-pas button {
+  flex: 1;
+  min-height: 32px;
+  font-size: 18px;
+  font-weight: bold;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+}
+.tb-pas button:active,
+.tb-categorie:active,
+.tb-principal:active,
+button.tb-tuile:active {
+  background: rgba(143, 211, 255, 0.35);
+}
+/* Mode photo : rien par-dessus la vue */
+#simulator.photo > #tablette-ui {
+  display: none;
+}
+
+/* Interface iPad : pas de barre de menus en haut ni de bouton « Menus » (tout est dans les panneaux SOL, SYSTÈMES, RADIO,
+   AFFICHAGE : TabletRegistry.js), pas de rappel « Échap » */
+html.tablette #simulator.jeu > :is(#commandes, #météo, #carte-case, #atc-case, #online, #profil, #paramètre, #masse-bouton,
+  #mode-photo, #barre-plein-ecran, #quitter-partie, #astuce-echap),
+html.tablette #simulator.jeu::before,
+html.tablette .tactile-boutons [data-tactile="menu"] {
+  display: none !important;
+}
+/* Menus de la barre affichés dans un panneau (Météo, Livrée et immat., En ligne) : sur fond sombre */
+.tb-contenu .menu-contenu {
+  position: static;
+  min-width: 0;
+  padding: 0;
+  color: #fff;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+.tb-contenu .menu-contenu :is(p, label, li, span) {
+  color: #e6edf3;
+}
+.tb-contenu .menu-contenu :is(select, input) {
+  font-size: 16px;   /* (16 px : Safari ne zoome pas la page en touchant le champ) */
+}
+.tb-contenu .menu-contenu button {
+  min-height: 40px;
+}
+/* Mode photo sur iPad : seul un bouton pour en sortir reste à l'écran */
+#photo-sortie {
+  display: none;
+}
+html.tablette #simulator.jeu.photo > #photo-sortie {
+  display: block;
+  grid-column: 1 / -1;
+  grid-row: -2;
+  align-self: start;
+  justify-self: end;
+  z-index: 8;
+  margin: 12px calc(12px + env(safe-area-inset-right, 0px)) 0 0;
+  min-height: 44px;
+  padding: 8px 14px;
+  font-family: DejaVu Sans Mono, monospace;
+  font-size: 13px;
+  font-weight: bold;
+  color: #fff;
+  background: rgba(14, 18, 24, 0.78);
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-radius: 10px;
+}
+/* (boutons, listes et champs de ces menus : au style des tuiles) */
+.tb-contenu .menu-contenu .menu-boutons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#tablette-ui .tb-contenu .menu-contenu button {
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: bold;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 8px;
+}
+#tablette-ui .tb-contenu .menu-contenu button.actif {
+  background: rgba(30, 110, 200, 0.85);
+  border-color: #8fd3ff;
+}
+#tablette-ui .tb-contenu .menu-contenu :is(select, input:not([type="range"])) {
+  padding: 6px 8px;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 6px;
+}
+#tablette-ui .tb-contenu .menu-contenu label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+/* Barre de menus de l'ordinateur : mêmes cases et mêmes menus, au design des panneaux de la tablette (fond sombre,
+   cases arrondies, bleu = ouvert ou actif, rouge = Quitter). L'iPad n'a pas de barre (voir plus haut) */
+html:not(.tablette) #simulator.jeu::before {
+  background: rgb(14, 18, 24);
+  border-bottom: none;
+}
+/* (fond sombre sous la barre et l'écran de vol : pas de liseré blanc entre eux, même avec les arrondis d'un écran HD) */
+html:not(.tablette) #simulator.jeu {
+  background-color: rgb(14, 18, 24);
+}
+html:not(.tablette) #simulator.jeu:not(#_) > :is(#commandes, #météo, #carte-case, #atc-case, #online, #profil, #paramètre,
+  #masse-bouton, #mode-photo, #barre-plein-ecran, #quitter-partie) {
+  margin: 5px 3px;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 10px;
+  box-sizing: border-box;
+  font-weight: bold;
+  letter-spacing: 0.04em;
+}
+html:not(.tablette) #simulator.jeu:not(#_) > #commandes {
+  margin-left: 6px;
+}
+html:not(.tablette) #simulator.jeu:not(#_) > #quitter-partie {
+  margin-right: 6px;
+  background: rgba(176, 48, 48, 0.85);
+  border-color: #ff8a80;
+}
+html:not(.tablette) #simulator.jeu .menu-titre,
+html:not(.tablette) #simulator.jeu #paramètre h4 {
+  color: #fff;
+  background: transparent;
+  border-radius: 9px;
+  letter-spacing: inherit;
+}
+/* Survol, menu ouvert, fenêtre ouverte, mode photo actif */
+html:not(.tablette) #simulator.jeu:not(#_) > :is(#paramètre, #masse-bouton, #mode-photo, #barre-plein-ecran):hover,
+html:not(.tablette) #simulator.jeu .menu-titre:hover {
+  background: rgba(143, 211, 255, 0.22);
+}
+html:not(.tablette) #simulator.jeu:not(#_) > #quitter-partie:hover {
+  background: rgba(208, 64, 64, 0.95);
+}
+html:not(.tablette) #simulator.jeu:not(#_) > :is(.menu:has(.menu-titre[aria-expanded="true"]), #carte-case:has([aria-pressed="true"]),
+  #atc-case:has([aria-pressed="true"]), #mode-photo.actif) {
+  background: rgba(30, 110, 200, 0.85);
+  border-color: #8fd3ff;
+}
+html:not(.tablette) #simulator.jeu .menu-titre:is([aria-expanded="true"], [aria-pressed="true"]) {
+  background: transparent;
+}
+/* Menus déroulants : panneaux sombres, boutons en tuiles */
+html:not(.tablette) #simulator.jeu .menu-contenu {
+  top: calc(100% + 6px);
+  left: 0;
+  color: #fff;
+  background: rgba(14, 18, 24, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 12px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+  font-weight: normal;
+  letter-spacing: 0;
+}
+html:not(.tablette) #simulator.jeu :is(#météo, #online, #profil) .menu-contenu {
+  left: auto;
+  right: 0;
+}
+html:not(.tablette) #simulator.jeu .menu-contenu .menu-boutons button {
+  font-weight: bold;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 8px;
+}
+html:not(.tablette) #simulator.jeu .menu-contenu .menu-boutons button:hover {
+  background: rgba(143, 211, 255, 0.22);
+}
+html:not(.tablette) #simulator.jeu .menu-contenu .menu-boutons button:is(.actif, [aria-pressed="true"]) {
+  background: rgba(30, 110, 200, 0.85);
+  border-color: #8fd3ff;
+  border-width: 1px;
+}
+html:not(.tablette) #simulator.jeu .menu-contenu :is(.menu-note, label, #couverture, .joueur-info) {
+  color: #c9d3de;
+}
+html:not(.tablette) #simulator.jeu .menu-contenu .aide th {
+  color: #8fd3ff;
+  border-bottom-color: rgba(255, 255, 255, 0.2);
+}
+html:not(.tablette) #simulator.jeu .menu-contenu .aide td {
+  color: #e6edf3;
+}
+html:not(.tablette) #simulator.jeu #online-liste li {
+  color: #fff;
+  border-bottom-color: rgba(255, 255, 255, 0.12);
+}
+html:not(.tablette) #simulator.jeu .menu-contenu :is(select, input:not([type="range"])) {
+  padding: 4px 6px;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 6px;
+}
+html:not(.tablette) #simulator.jeu .menu-contenu option {
+  color: #000;
+}
+/* Contenu des menus déroulants : retour à la ligne normal (les cases de la barre sont en nowrap) et largeur limitée ;
+   sinon une longue note (Profil) étirait le menu hors de l'écran. L'aide clavier garde ses lignes entières */
+html:not(.tablette) #simulator.jeu .menu-contenu {
+  white-space: normal;
+  width: max-content;
+  max-width: min(380px, calc(100vw - 24px));
+}
+html:not(.tablette) #simulator.jeu #commandes .menu-contenu {
+  max-width: min(640px, calc(100vw - 24px));
+}
+html:not(.tablette) #simulator.jeu #commandes .aide td:last-child {
+  white-space: normal;   /* (description longue : sur plusieurs lignes ; la touche reste sur une ligne) */
+}
+html:not(.tablette) #simulator.jeu #profil .menu-contenu {
+  width: 320px;
+}
+/* Accueil, iPad : étapes pour jouer en plein écran (appli de l'écran d'accueil) */
+.mp-etapes {
+  margin: 4px 0 0;
+  padding-left: 20px;
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: left;
+  color: #b8c6d4;
+}
+.mp-etapes li {
+  margin: 3px 0;
+  color: #b8c6d4;
+}
+.mp-etapes strong {
+  color: #fff;
+}
+
+/* Tablette : pas de zoom au double toucher (Safari ignore « user-scalable=no ») ni de sélection de texte, de loupe ou
+   de menu « Copier » sous un doigt posé sur les commandes. :where() = aucune priorité : les zones qui demandent
+   touch-action: none (vue 3D, manche, gaz) le gardent. Les cases de saisie restent sélectionnables (voir simulator.js) */
+:where(html.tablette, html.tablette *) {
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+:where(html.tablette) :is(input:not([type="range"], [type="checkbox"], [type="radio"], [type="button"]), textarea, select, [contenteditable="true"]) {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
+/* iPad : guide « Plein écran » (installer sur l'écran d'accueil), au thème du menu principal */
+#plein-ecran-dialog {
+  box-sizing: border-box;
+  width: min(560px, 92vw);
+  max-height: 86vh;
+  padding: 24px 28px 20px;
+  overflow: auto;
+  color: #e8eef4;
+  font-family: Noto Sans, sans-serif;
+  background: rgba(10, 22, 38, 0.97);
+  border: 1px solid rgba(143, 211, 255, 0.35);
+  border-radius: 10px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+}
+#plein-ecran-dialog::backdrop {
+  background: rgba(4, 10, 18, 0.6);
+  backdrop-filter: blur(2px);
+}
+#plein-ecran-dialog h3 {
+  margin: 0 0 6px;
+  font-family: Andale Mono, DejaVu Sans Mono, monospace;
+  font-size: 22px;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  color: #fff;
+}
+#plein-ecran-dialog p {
+  margin: 0 0 14px;
+  text-indent: 0;
+  text-align: left;
+  font-size: 14px;
+  color: #9fb2c4;
+}
+#plein-ecran-dialog .pe-note {
+  margin: 12px 0 0;
+  font-size: 12px;
+}
+.pe-etapes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pe-etapes li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  font-size: 15px;
+  line-height: 1.4;
+  color: #d6e0ea;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+}
+.pe-etapes strong {
+  color: #fff;
+}
+.pe-etapes svg {
+  vertical-align: -3px;
+  color: #8fd3ff;
+}
+.pe-num {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  font-weight: bold;
+  color: #081220;
+  background: #8fd3ff;
+  border-radius: 50%;
+}
+.pe-boutons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+}
+.pe-plus {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #9fb2c4;
+}
+.pe-plus input {
+  width: 20px;
+  height: 20px;
+}
+#pe-fermer {
+  min-width: 130px;
+  padding: 12px 22px;
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: bold;
+  color: #fff;
+  cursor: pointer;
+  background: #1d6fb8;
+  border: 1px solid #3d8fd6;
+  border-radius: 6px;
+}
+/* Flèche vers le bouton Partager de Safari (en haut à droite de l'écran, juste au-dessus de la page) */
+.pe-fleche {
+  position: fixed;
+  top: 12px;
+  right: 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 10px 6px;
+  font-size: 12px;
+  font-weight: bold;
+  color: #081220;
+  background: #8fd3ff;
+  border-radius: 10px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+  animation: pe-rebond 1.1s ease-in-out infinite;
+  pointer-events: none;
+}
+.pe-fleche::before {
+  content: "";
+  position: absolute;
+  top: -8px;
+  left: 50%;
+  margin-left: -8px;
+  border: 8px solid transparent;
+  border-top: 0;
+  border-bottom-color: #8fd3ff;
+}
+@keyframes pe-rebond {
+  50% { transform: translateY(-6px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pe-fleche { animation: none; }
+}

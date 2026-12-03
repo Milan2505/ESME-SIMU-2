@@ -1,0 +1,821 @@
+/* fenêtres Paramètres, Périphériques, Multijoueur, Initiation, choix du départ (lot 9, point 4 : partie 4 de l'ancien style.css, lignes 2519 à 3338, dans le même ordre :
+   les feuilles sont chargées l'une après l'autre par index.html et manuel.html, même cascade) */
+/* Fenêtre Paramètres : grande, deux colonnes, au thème du menu principal (bleu nuit) */
+#reglages-dialog {
+  box-sizing: border-box;
+  width: min(980px, 94vw);
+  min-width: 0;
+  max-width: none;
+  max-height: 88vh;
+  padding: 26px 32px 20px;
+  overflow: auto;
+  color: #e8eef4;
+  font-family: Noto Sans, sans-serif;
+  background: rgba(10, 22, 38, 0.97);
+  border: 1px solid rgba(143, 211, 255, 0.35);
+  border-radius: 8px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+}
+#reglages-dialog::backdrop {
+  background: rgba(4, 10, 18, 0.55);
+  backdrop-filter: blur(2px);
+}
+#reglages-dialog h3 {
+  margin: 0 0 6px;
+  font-family: Andale Mono, DejaVu Sans Mono, monospace;
+  font-size: 24px;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  color: #fff;
+}
+#reglages-dialog .reglages-intro {
+  margin: 0 0 18px;
+  font-size: 13px;
+  text-align: left;
+  color: #9fb2c4;
+}
+#reglages-liste {
+  columns: 2 380px;
+  column-gap: 36px;
+}
+#reglages-dialog .reglage {
+  break-inside: avoid;
+  padding: 9px 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 14px;
+}
+#reglages-dialog .reglage:hover {
+  background: rgba(143, 211, 255, 0.06);
+}
+#reglages-dialog .reglage-principal {
+  column-span: all;
+  margin-bottom: 8px;
+  padding: 12px 14px;
+  font-size: 16px;
+  background: linear-gradient(90deg, rgba(29, 111, 184, 0.45), rgba(29, 111, 184, 0.1));
+  border: 1px solid rgba(61, 143, 214, 0.6);
+  border-radius: 4px;
+}
+#reglages-dialog .reglages-groupe {
+  break-after: avoid;
+  margin: 18px 0 4px;
+  padding-bottom: 6px;
+  font-family: Noto Sans, sans-serif;
+  font-size: 12px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: #8fd3ff;
+  border-bottom: 1px solid rgba(143, 211, 255, 0.4);
+}
+#reglages-dialog .reglage-nom small {
+  margin-top: 2px;
+  font-size: 11px;
+  color: #8a9db0;
+}
+#reglages-dialog .reglage select {
+  min-width: 130px;
+  padding: 5px 8px;
+  font-family: inherit;
+  font-size: 13px;
+  color: #fff;
+  background: #16304d;
+  border: 1px solid rgba(143, 211, 255, 0.4);
+  border-radius: 3px;
+  cursor: pointer;
+}
+#reglages-dialog .reglage select:hover,
+#reglages-dialog .reglage select:focus {
+  border-color: #8fd3ff;
+  outline: none;
+}
+#reglages-dialog .multi-ligne {
+  justify-content: flex-end;
+  margin-top: 18px;
+}
+#reglages-dialog button {
+  padding: 8px 26px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: bold;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: #fff;
+  background: linear-gradient(90deg, #1d6fb8, #1a4f86);
+  border: 1px solid #3d8fd6;
+  border-radius: 4px;
+}
+#reglages-dialog button:hover {
+  color: #fff;
+  background: linear-gradient(90deg, #2580d1, #1d5c9c);
+}
+
+/* Commandes > Périphériques (DevicesWindow.js) : même thème bleu nuit que les Paramètres */
+#peripheriques-dialog {
+  box-sizing: border-box;
+  width: min(980px, 94vw);
+  max-width: none;
+  max-height: 90vh;
+  padding: 26px 32px 20px;
+  overflow: auto;
+  color: #e8eef4;
+  font-family: Noto Sans, sans-serif;
+  font-size: 14px;
+  background: rgba(10, 22, 38, 0.97);
+  border: 1px solid rgba(143, 211, 255, 0.35);
+  border-radius: 8px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+}
+#peripheriques-dialog::backdrop {
+  background: rgba(4, 10, 18, 0.55);
+  backdrop-filter: blur(2px);
+}
+#peripheriques-dialog h3 {
+  margin: 0 0 6px;
+  font-family: Andale Mono, DejaVu Sans Mono, monospace;
+  font-size: 24px;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  color: #fff;
+}
+#peripheriques-dialog .reglages-intro {
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: #9fb2c4;
+}
+#peripheriques-dialog .periph-groupe {
+  margin: 16px 0 4px;
+  padding-bottom: 6px;
+  font-size: 12px;
+  font-weight: normal;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: #8fd3ff;
+  border-bottom: 1px solid rgba(143, 211, 255, 0.4);
+}
+#peripheriques-dialog .periph-vide,
+#peripheriques-dialog small {
+  font-size: 12px;
+  color: #8a9db0;
+}
+.periph-appareil {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  padding: 7px 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.periph-appareil button { margin-left: auto; }
+.periph-ligne {
+  display: grid;
+  grid-template-columns: minmax(150px, 1.3fr) minmax(120px, 1.2fr) auto auto minmax(110px, 1fr);
+  align-items: center;
+  gap: 6px 10px;
+  padding: 6px 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.periph-ligne:hover { background: rgba(143, 211, 255, 0.06); }
+.periph-ligne.ecoute { background: rgba(29, 111, 184, 0.35); }
+.periph-nom small { display: block; }
+.periph-affectation { font-size: 13px; color: #cfe3f5; }
+.periph-reglages {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  padding-left: 12px;
+  font-size: 12px;
+  color: #9fb2c4;
+}
+.periph-reglages label { display: inline-flex; align-items: center; gap: 6px; }
+.periph-reglages input { accent-color: #3d8fd6; }
+.periph-reglages input[type="range"] { width: 90px; }
+.periph-reglages span { min-width: 38px; }
+.periph-test { display: flex; align-items: center; gap: 8px; }
+.periph-barre {
+  position: relative;
+  flex: 1;
+  height: 8px;
+  overflow: hidden;
+  background: #16304d;
+  border: 1px solid rgba(143, 211, 255, 0.4);
+  border-radius: 3px;
+}
+.periph-barre span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 0;
+  background: #3d8fd6;
+}
+.periph-centre .periph-barre::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.5);
+}
+.periph-test output { min-width: 48px; font-size: 12px; text-align: right; color: #9fb2c4; }
+#periph-message { min-height: 1.2em; margin: 12px 0 0; text-align: left; font-size: 13px; color: #8fd3ff; }
+#periph-message.erreur { color: #ffb070; }
+#peripheriques-dialog .multi-ligne { justify-content: flex-end; gap: 10px; margin-top: 14px; }
+#peripheriques-dialog button {
+  padding: 6px 16px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: bold;
+  color: #fff;
+  background: linear-gradient(90deg, #1d6fb8, #1a4f86);
+  border: 1px solid #3d8fd6;
+  border-radius: 4px;
+  cursor: pointer;
+}
+#peripheriques-dialog button:hover { background: linear-gradient(90deg, #2580d1, #1d5c9c); }
+#peripheriques-dialog button.periph-secondaire {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+#peripheriques-dialog button.periph-secondaire:hover { background: rgba(143, 211, 255, 0.18); border-color: #8fd3ff; }
+#peripheriques-dialog button:disabled { opacity: 0.35; cursor: default; }
+@media (max-width: 700px) {
+  .periph-ligne { grid-template-columns: 1fr auto auto; }
+  .periph-affectation, .periph-test { grid-column: 1 / -1; }
+}
+
+/* Fenêtres Multijoueur et Initiation : même thème que le menu principal et les Paramètres (bleu nuit) */
+#multi-dialog,
+#initiation-dialog {
+  box-sizing: border-box;
+  padding: 26px 30px 22px;
+  color: #e8eef4;
+  font-family: Noto Sans, sans-serif;
+  font-size: 14px;
+  background: rgba(10, 22, 38, 0.97);
+  border: 1px solid rgba(143, 211, 255, 0.35);
+  border-radius: 8px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+}
+#multi-dialog { width: min(480px, 94vw); }
+#initiation-dialog { width: min(620px, 94vw); max-width: none; }
+#multi-dialog::backdrop,
+#initiation-dialog::backdrop {
+  background: rgba(4, 10, 18, 0.55);
+  backdrop-filter: blur(2px);
+}
+#multi-dialog h3,
+#initiation-dialog h3 {
+  margin: 0 0 16px;
+  font-family: Andale Mono, DejaVu Sans Mono, monospace;
+  font-size: 22px;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  color: #fff;
+}
+#multi-dialog h3::after,
+#initiation-dialog h3::after {
+  content: "";
+  display: block;
+  width: 56px;
+  height: 3px;
+  margin-top: 10px;
+  background: #8fd3ff;
+  border-radius: 2px;
+}
+#initiation-dialog .reglages-intro,
+#multi-dialog p {
+  margin: 0 0 14px;
+  font-size: 13px;
+  line-height: 1.55;
+  text-align: left;
+  text-indent: 0;
+  color: #9fb2c4;
+}
+/* Champs : libellé au-dessus, champ sombre sur toute la largeur */
+#multi-dialog label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 12px;
+  font-size: 11px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: #8fd3ff;
+}
+#multi-dialog input,
+#multi-dialog select {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px 10px;
+  font-family: inherit;
+  font-size: 14px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: #fff;
+  background: #16304d;
+  border: 1px solid rgba(143, 211, 255, 0.4);
+  border-radius: 3px;
+}
+#multi-dialog input::placeholder {
+  color: #6f86a0;
+}
+#multi-dialog input:focus,
+#multi-dialog select:focus {
+  border-color: #8fd3ff;
+  outline: none;
+}
+#multi-dialog #multi-code {
+  width: auto;
+  flex: 1;
+  font-family: DejaVu Sans Mono, monospace;
+  letter-spacing: 4px;
+  text-transform: uppercase;
+}
+#multi-dialog .multi-ligne {
+  display: flex;
+  gap: 8px;
+  margin: 10px 0;
+}
+#multi-dialog .multi-ligne > input {
+  flex: 1;
+  width: auto;
+}
+/* Boutons : secondaires sombres, action principale en bleu */
+#multi-dialog button,
+#initiation-dialog #initiation-annuler {
+  padding: 8px 16px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: bold;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: #fff;
+  cursor: pointer;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 4px;
+  transition: background 0.15s, border-color 0.15s;
+}
+#multi-dialog button:hover,
+#initiation-dialog #initiation-annuler:hover {
+  color: #fff;
+  background: rgba(143, 211, 255, 0.18);
+  border-color: #8fd3ff;
+}
+/* Lien d'invitation : la fenêtre ne montre qu'un bouton « Rejoindre la partie » (et l'état de la connexion) */
+#multi-dialog.invitation > :not(h3, #multi-invitation, #multi-statut, #multi-equipes) {
+  display: none;
+}
+#multi-dialog #multi-invitation[hidden] {
+  display: none;
+}
+#multi-dialog #multi-invitation p {
+  margin: 0 0 16px;
+  font-size: 15px;
+  color: #cfe9ff;
+}
+#multi-dialog #multi-invitation strong {
+  font-size: 22px;
+  letter-spacing: 4px;
+  color: #fff;
+}
+#multi-dialog #multi-invitation-rejoindre {
+  width: 100%;
+  padding: 16px;
+  font-size: 18px;
+  background: linear-gradient(90deg, #1d9b5a, #157244);
+  border-color: #3ccf86;
+}
+#multi-dialog #multi-invitation-rejoindre:hover {
+  background: linear-gradient(90deg, #22b569, #198350);
+}
+#multi-dialog #multi-invitation-rejoindre:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+#multi-dialog #multi-creer {
+  width: 100%;
+  padding: 11px;
+  background: linear-gradient(90deg, #1d6fb8, #1a4f86);
+  border-color: #3d8fd6;
+}
+#multi-dialog #multi-creer:hover {
+  background: linear-gradient(90deg, #2580d1, #1d5c9c);
+}
+/* Wardog : choix de l'équipe, étape à part (seuls le titre, l'état et les équipes restent affichés). Derrière : seulement
+   l'aérodrome d'ESME en direct, sans les textes du menu principal ni voile flou */
+#menu-principal.vue-seule {
+  overflow: hidden;   /* (sans sa barre de défilement) */
+  background: none;
+}
+#menu-principal.vue-seule > * {
+  visibility: hidden;
+}
+#multi-dialog.etape-equipe::backdrop {
+  background: rgba(4, 10, 18, 0.15);
+  backdrop-filter: none;
+}
+#multi-dialog:not(.etape-equipe) #multi-equipes {
+  display: none !important;
+}
+#multi-dialog.etape-equipe > :not(h3, #multi-statut, #multi-equipes) {
+  display: none !important;
+}
+#multi-dialog.etape-equipe #multi-equipes {
+  margin-top: 4px;
+  padding-top: 0;
+  border-top: none;
+}
+#multi-dialog .multi-equipes-aide {
+  margin: 6px 0 12px;
+  font-size: 13px;
+  color: #b8c6d4;
+}
+#multi-dialog.etape-equipe #multi-equipes button[data-equipe] {
+  min-height: 64px;
+  font-size: 15px;
+}
+#multi-dialog #multi-entrer {
+  width: 100%;
+  margin-top: 12px;
+  padding: 12px;
+  font-weight: bold;
+  background: linear-gradient(90deg, #1f8a4c, #176a3a);
+  border-color: #3fbf73;
+}
+#multi-dialog #multi-entrer:hover {
+  background: linear-gradient(90deg, #26a35a, #1b7c44);
+}
+#multi-dialog #multi-entrer[hidden] {
+  display: none;
+}
+#multi-dialog #multi-quitter:hover {
+  background: rgba(220, 70, 70, 0.25);
+  border-color: #e06666;
+}
+#multi-dialog .multi-ligne:last-child {
+  justify-content: flex-end;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+/* Partie visible au salon : case à cocher sur une ligne */
+#multi-dialog label.multi-coche {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 12px;
+  font-size: 12px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: #9fb2c4;
+  cursor: pointer;
+}
+#multi-dialog label.multi-coche input {
+  width: auto;
+  margin: 0;
+  accent-color: #3d8fd6;
+}
+/* Parties en cours (salon) : liste cliquable ; la partie choisie est encadrée, son code reste à taper */
+#multi-dialog #multi-salon {
+  margin: 8px 0 4px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+#multi-dialog .multi-salon-titre {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 11px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: #8fd3ff;
+}
+#multi-dialog #multi-parties {
+  max-height: 168px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+#multi-dialog #multi-parties li + li {
+  margin-top: 6px;
+}
+#multi-dialog #multi-parties button {
+  display: block;
+  width: 100%;
+  padding: 9px 12px;
+  text-align: left;
+  font-weight: normal;
+  letter-spacing: 0;
+  text-transform: none;
+}
+#multi-dialog #multi-parties button strong {
+  font-size: 14px;
+}
+#multi-dialog #multi-parties button small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: #9fb2c4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#multi-dialog #multi-parties button.choisie {
+  background: rgba(143, 211, 255, 0.16);
+  border-color: #8fd3ff;
+}
+#multi-dialog .multi-salon-vide {
+  padding: 8px 2px;
+  font-size: 13px;
+  color: #6f86a0;
+}
+/* Mode de la partie (Vol libre / Wardog) et choix de l'équipe */
+#multi-dialog #multi-equipes button {
+  flex: 1;
+}
+#multi-dialog #multi-modes[hidden],
+#multi-dialog #multi-modes-titre[hidden] {
+  display: none;
+}
+/* Mode de jeu : deux grandes cartes, la choisie éclairée à sa couleur avec une coche */
+#multi-dialog #multi-modes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 6px 0 10px;
+}
+#multi-dialog #multi-modes button {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 14px 10px 12px;
+  text-align: center;
+  letter-spacing: 0;
+  text-transform: none;
+  color: #9fb2c4;
+  background: rgba(255, 255, 255, 0.04);
+  border: 2px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  opacity: 0.75;
+  transition: background 0.15s, border-color 0.15s, opacity 0.15s, transform 0.15s;
+}
+#multi-dialog #multi-modes button:hover {
+  opacity: 1;
+}
+/* Mode indisponible sur la carte choisie (Wardog sur la carte Provence : un seul aérodrome) */
+#multi-dialog #multi-modes button:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+#multi-dialog #multi-modes .mode-icone {
+  font-size: 26px;
+  line-height: 1;
+}
+#multi-dialog #multi-modes strong {
+  font-size: 16px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: #fff;
+}
+#multi-dialog #multi-modes small {
+  font-size: 11px;
+  font-weight: normal;
+  line-height: 1.35;
+}
+#multi-dialog #multi-modes button.actif {
+  opacity: 1;
+  color: #e8eef4;
+  transform: translateY(-1px);
+}
+#multi-dialog #multi-modes button[data-mode="libre"].actif {
+  background: linear-gradient(160deg, rgba(61, 143, 214, 0.45), rgba(26, 79, 134, 0.35));
+  border-color: #5aa9ff;
+  box-shadow: 0 0 14px rgba(90, 169, 255, 0.45);
+}
+#multi-dialog #multi-modes button[data-mode="wardog"].actif {
+  background: linear-gradient(160deg, rgba(61, 120, 214, 0.4), rgba(214, 70, 55, 0.45));
+  border-color: #ff8a5a;
+  box-shadow: 0 0 14px rgba(255, 110, 80, 0.45);
+}
+#multi-dialog #multi-modes button.actif::after {
+  content: "✓";
+  position: absolute;
+  top: 6px;
+  right: 9px;
+  font-size: 14px;
+  font-weight: bold;
+  color: #fff;
+}
+#multi-dialog #multi-equipes {
+  margin: 10px 0 4px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+#multi-dialog #equipe-bleu {
+  background: rgba(40, 110, 220, 0.25);
+  border-color: #3d8fd6;
+}
+#multi-dialog #equipe-rouge {
+  background: rgba(220, 60, 50, 0.25);
+  border-color: #d6503d;
+}
+#multi-dialog #multi-equipes button.actif {
+  box-shadow: 0 0 0 2px #fff inset;
+}
+#multi-dialog #multi-equipes button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+/* Code de la partie en cours : en grand, bien visible */
+#multi-dialog #multi-code-partie {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 12px 0 4px;
+  padding: 10px 14px;
+  background: rgba(143, 211, 255, 0.12);
+  border: 1px solid rgba(143, 211, 255, 0.5);
+  border-radius: 6px;
+}
+#multi-dialog #multi-code-partie[hidden] {
+  display: none;
+}
+#multi-dialog #multi-code-partie span {
+  font-size: 12px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: #8fd3ff;
+}
+#multi-dialog #multi-code-valeur {
+  flex: 1;
+  font-family: DejaVu Sans Mono, monospace;
+  font-size: 30px;
+  letter-spacing: 6px;
+  color: #fff;
+  user-select: all;
+}
+#multi-dialog #multi-statut {
+  margin: 14px 0 6px;
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: bold;
+  color: #cfe9ff;
+  background: rgba(143, 211, 255, 0.08);
+  border-left: 3px solid #8fd3ff;
+  border-radius: 2px;
+}
+#multi-dialog #multi-statut.erreur {
+  color: #ffb3b3;
+  background: rgba(220, 70, 70, 0.12);
+  border-left-color: #e06666;
+}
+#multi-dialog #multi-joueurs {
+  margin: 6px 0;
+  padding-left: 18px;
+  color: #dfe7ef;
+}
+#multi-dialog #multi-joueurs li {
+  color: #dfe7ef;
+}
+/* Initiation : niveaux en grandes cases, comme le menu principal */
+#initiation-dialog .initiation-niveaux {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 4px 0 18px;
+}
+#initiation-dialog .initiation-niveaux button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 14px 18px;
+  font-family: inherit;
+  text-align: left;
+  color: #fff;
+  cursor: pointer;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-left: 4px solid transparent;
+  border-radius: 4px;
+  transition: background 0.15s, border-color 0.15s, transform 0.15s;
+}
+#initiation-dialog .initiation-niveaux button strong {
+  font-size: 16px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+#initiation-dialog .initiation-niveaux button span {
+  font-size: 12px;
+  color: #b8c6d4;
+}
+#initiation-dialog .initiation-niveaux button:hover {
+  background: rgba(143, 211, 255, 0.18);
+  border-left-color: #8fd3ff;
+  transform: translateX(4px);
+}
+#initiation-dialog .initiation-langues {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  font-size: 11px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: #8fd3ff;
+}
+#initiation-dialog .initiation-langues button {
+  padding: 6px 14px;
+  font-family: inherit;
+  font-size: 13px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: #fff;
+  cursor: pointer;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 3px;
+}
+#initiation-dialog .initiation-langues button.actif {
+  color: #08121f;
+  background: #8fd3ff;
+  border-color: #8fd3ff;
+}
+#initiation-dialog .initiation-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 14px;
+  color: #dfe7ef;
+  cursor: pointer;
+}
+#initiation-dialog .initiation-option input {
+  width: 16px;
+  height: 16px;
+  accent-color: #3d8fd6;
+}
+#initiation-dialog .multi-ligne {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+/* Ligne du lien d'invitation : cachée hors partie (display: flex ne doit pas l'emporter sur hidden) */
+#multi-dialog .multi-ligne[hidden] {
+  display: none;
+}
+
+/* Choix du départ : vues préréglées de l'aérodrome */
+.depart-vues {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 8px 0 2px;
+}
+.depart-vues button {
+  flex: 1 1 45%;
+  padding: 5px 6px;
+  font-family: DejaVu Sans Mono, monospace;
+  font-size: 11px;
+  cursor: pointer;
+  color: #114E69;
+  background: #e6f4fb;
+  border: 2px solid #114E69;
+  border-radius: 5px;
+}
+.depart-vues button:hover {
+  background: #C3E6F5;
+}
+.depart-vues button.actif {
+  color: #fff;
+  background: #114E69;
+}
+
+/* Barre de menus (Échap) : « Quitter la partie », à droite */
+#quitter-partie {
+  display: none;
+}
+#simulator.jeu.barre > #quitter-partie {
+  display: block;
+  grid-column: 12;
+  grid-row: 1;
+  padding: 0 20px;
+  font-family: DejaVu Sans Mono, monospace;
+  font-size: 13px;
+  font-weight: bold;
+  color: #fff;
+  cursor: pointer;
+  background: #b03030;
+  border: none;
+  border-bottom: 2px solid black;
+  border-left: 2px solid black;
+}
+#simulator.jeu.barre > #quitter-partie:hover {
+  background: #d04040;
+}

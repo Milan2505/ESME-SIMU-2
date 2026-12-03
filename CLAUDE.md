@@ -51,7 +51,7 @@ Règles :
 - Ne jamais annoncer une tâche finie sans `npm run check` vert, et dire quels tests couvrent la modification (tests
   existants qui l'exercent, ou tests ajoutés). Pas de test qui la couvre : le dire aussi.
 - `npm run check:full` est obligatoire quand la modification touche au rendu (Graphics, shaders, modèles 3D, cabines),
-  à l'interface (`index.html`, `style.css`, menus, fenêtres, tactile), au chargement (`Loading.js`, écran de chargement,
+  à l'interface (`index.html`, `css/`, menus, fenêtres, tactile), au chargement (`Loading.js`, écran de chargement,
   assets, import map) ou à `simulator.js`, et toujours en fin de lot.
 - Toute modification du modèle de vol (`FlightModel.js`, `RigidBodyModel.js`, `data/C172pAero.js`, `InputRamp.js`, `HeliModel.js`, `Cessna172.js`, `F15.js`, `PlaneControls.js`,
   `Atmosphere.js`, `Propulsion.js`)

@@ -9,7 +9,7 @@ function isTablet() {
 }
 
 // Téléphone (iPhone, Android) : tablette par son écran tactile, mais petit écran (moins de 600 px de petit côté,
-// quelle que soit l'orientation). Même interface tactile qu'une tablette, en plus compact (voir html.telephone dans style.css)
+// quelle que soit l'orientation). Même interface tactile qu'une tablette, en plus compact (voir html.telephone dans css/)
 function isPhone() {
     return isTablet() && Math.min(screen.width, screen.height) < 600;
 }

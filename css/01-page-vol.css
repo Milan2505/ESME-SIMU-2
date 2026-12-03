@@ -1,0 +1,1633 @@
+/* page, bandeau, écran de vol, HUD, radio, carte, tour de contrôle (lot 9, point 4 : partie 1 de l'ancien style.css, lignes 1 à 1633, dans le même ordre :
+   les feuilles sont chargées l'une après l'autre par index.html et manuel.html, même cascade) */
+
+body{font-family: Noto Sans, sans-serif;
+	font-size: 14px;
+	text-align: left ;
+	background-color:white;
+	list-style-position: inside;
+}
+
+table {border: 3px solid rgb(200,200,200);
+  letter-spacing: 1px;
+  font-size: 1rem;
+	border-color:#114E69;
+	border-radius: 5px;	  
+}
+
+h2,h3{font-family: Andale Mono, monospace;
+	font-weight: normal;
+	color: #0D75A3
+}
+
+p {text-indent: 50px;
+	text-align: justify;
+	color: Black
+}
+
+a {text-decoration: none;
+  color: #0D75A3
+}
+
+footer{
+	height: 80px;
+	text-align: center;
+	background-color: #F5F1C7;
+	border-top: 10px;
+	border-radius: 10px;
+	padding-top: 10px;
+	margin-top: 40px;
+}
+
+h1{font-family:Comic Sans MS, Comic Sans, cursive;
+	font-weight: bold;
+	color: #114E69
+
+}
+
+hr{background-color: #114E69;
+	height: 5px;
+	border-radius: 10px;
+}
+
+h4{font-family:DejaVu Sans Mono, monospace;
+	text-align:left;
+	color: black;
+}
+
+li{color: #0D75A3;
+}
+
+em{color: #0D75A3;
+}
+ 
+section{ padding: 80px 13% 70px;
+}
+
+img{margin: 0px;
+}
+
+.footer-content{
+	 background-color: #C3E6F5;
+	 border-radius: 10px;
+	 position: absolute;
+	 left:0;
+	 right:0;
+}
+	
+.footer-content ul {
+	display: grid;
+	grid-template-columns: repeat(4, 1fr);
+	grid-gap: 0px;
+	grid-auto-rows: 100px;
+	height: 100px;
+	margin: 0;
+	padding: 0 20px;
+	align-items: center;
+    list-style-type: none;
+}
+
+.footer-content li{
+	display: grid;
+	place-items: center;
+	margin: 0px;
+	color: #0D75A3;
+}
+
+.footer-content li a{
+	font-size: 20px;
+	color: #0D75A3;
+}
+
+.footer-content li a:hover{
+	text-decoration: underline;
+	color: #46697A;
+	transform: translate(0px,10%);
+}
+
+.footer-content img {
+	/*margin: -40px;*/
+	width: 80px;
+	height: 80px; 
+}
+
+.footer-content img:hover{
+	transform: translate(3px,10%);
+}
+
+.footer-content h3{
+	margin:0;
+	font-family:Comic Sans MS, Comic Sans, cursive;
+	font-size: 20px;
+	color: #114E69;
+}
+
+.footer-crédits{
+	
+	margin-top: 50px;
+	width: 400px;
+	background-color: #C3E6F5;
+	border-radius: 10px;
+	position: relative;
+  top: 0px;
+	left: 0px;
+	padding: 5px;
+}
+
+.footer-crédits h3{
+	margin: 2px;
+}
+
+.footer-crédits h4{
+	text-align: center;
+	margin: 5px;
+}
+
+
+#simulator {
+    display: grid;
+	  padding-top: 100px;
+    height: calc(100vw*9/16);
+    grid-template-columns:11fr 21fr 106fr 95fr 40fr 74fr 96fr 96fr 78fr 18fr 96fr 63fr 50fr 12fr 24fr 37fr 69fr 23fr 69fr 29fr; 
+    grid-template-rows:16fr 10fr 21fr 63fr 20fr 15fr 43fr 14fr 22fr 17fr 158fr 249fr 15fr 92fr 88fr 12fr;
+
+}
+
+ #titre {
+    grid-column: 3/5;
+    grid-row: 3/5;
+	  border: 3px solid;
+	  border-radius: 10px;
+	  background-color: #F5F1C7;
+  }
+  #profil {
+    grid-column: 13/16;
+    grid-row: 2/4;
+	  border: 3px solid;
+  }
+  #paramètre {
+    grid-column: 16/18;
+    grid-row: 2/4;
+	  border: 3px solid;
+  }
+  #online {
+    grid-column: 18/21;
+    grid-row: 2/4;
+	  border: 3px solid;
+  }
+  #profil .menu-contenu {
+    min-width: 260px;
+  }
+  .profil-livree {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-family: DejaVu Sans Mono, monospace;
+    font-size: 13px;
+    font-weight: bold;
+  }
+  .profil-livree select {
+    font: inherit;
+    font-weight: normal;
+    padding: 3px;
+  }
+  #online .menu-contenu {
+    left: auto;
+    right: -3px;
+    min-width: 280px;
+  }
+  .menu-note {
+    margin: 6px 0;
+    text-indent: 0;
+    text-align: left;
+    font-family: DejaVu Sans Mono, monospace;
+    font-size: 12px;
+    color: #333;
+  }
+  #radio-statut.erreur {
+    color: #c0392b;
+  }
+  /* Liste des joueurs en ligne : pastille de couleur, pseudo, distance et altitude */
+  #online-liste {
+    margin: 4px 0 10px;
+    padding: 0;
+    list-style: none;
+    font-family: DejaVu Sans Mono, monospace;
+    font-size: 12px;
+  }
+  #online-liste li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 0;
+    color: black;
+    border-bottom: 1px solid #e5e5e5;
+    white-space: nowrap;
+  }
+  .joueur-pastille {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    border: 2px solid black;
+    border-radius: 50%;
+  }
+  .joueur-nom {
+    flex: 1;
+    font-weight: bold;
+  }
+  .joueur-info {
+    color: #555;
+  }
+  /* Qualité de la liaison avec le joueur (LinkQuality.js) */
+  .joueur-liaison {
+    flex: none;
+    font-size: 0.9em;
+    cursor: help;
+  }
+  .joueur-liaison.bonne { color: #1e9e3a; }
+  .joueur-liaison.moyenne { color: #e08a00; }
+  .joueur-liaison.mauvaise { color: #d0281e; }
+  #online-liste li.parle .joueur-nom::after {
+    content: " · radio";
+    color: #1f7a33;
+  }
+  /* Bouton Carte (case du bandeau) */
+  #carte-case {
+    grid-column: 14/17;
+    grid-row: 7/9;
+    border: 3px solid;
+    box-sizing: border-box;
+    background: white;
+  }
+  #carte-bouton[aria-pressed="true"] {
+    background: #f2f2f2;
+  }
+  #commandes {
+    grid-column: 1/6;
+    grid-row: 7/9;
+	  border: 3px solid;
+  }
+  #initiation {
+    grid-column: 6/8;
+    grid-row: 7/9;
+	  border: 3px solid;
+  }
+  #solo {
+    grid-column: 8/10;
+    grid-row: 7/9;
+  	border: 3px solid;
+  }
+  #multi {
+    grid-column: 10/14;
+    grid-row: 7/9;
+	  border: 3px solid;
+    cursor: pointer;
+  }
+  /* Cases du bandeau : texte centré dans sa case */
+  #titre, #paramètre, #initiation, #solo, #multi {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    box-sizing: border-box;
+    overflow: hidden;
+    text-align: center;
+  }
+  #titre h3, #profil h4, #paramètre h4, #initiation h4, #solo h4, #multi h4 {
+    margin: 0;
+    text-align: center;
+  }
+  #initiation:hover,
+  #solo:hover,
+  #multi:hover,
+  #paramètre:hover {
+    background: #C3E6F5;
+  }
+  #solo, #initiation {
+    cursor: pointer;
+  }
+  #initiation span {
+    font-family: DejaVu Sans Mono, monospace;
+    font-size: 11px;
+  }
+  /* Mode de jeu en cours (Solo ou Multijoueur) : case surlignée */
+  #initiation.actif,
+  #solo.actif,
+  #multi.actif {
+    background: #DDF1E1;
+    box-shadow: inset 0 0 0 3px #2e8b57;
+  }
+  #solo span, #multi span {
+    font-family: DejaVu Sans Mono, monospace;
+    font-size: 11px;
+  }
+  #paramètre {
+    cursor: pointer;
+  }
+
+  /* Menu des paramètres graphiques */
+  #reglages-dialog {
+    min-width: 360px;
+    max-width: 520px;
+    border: 3px solid #114E69;
+    border-radius: 10px;
+    font-family: DejaVu Sans Mono, monospace;
+  }
+  #reglages-dialog::backdrop {
+    background: rgba(0, 0, 0, 0.4);
+  }
+  #reglages-dialog h3 {
+    margin-top: 0;
+  }
+  .reglages-intro {
+    text-indent: 0;
+    font-size: 12px;
+  }
+  .reglage {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 6px 0;
+    border-bottom: 1px solid #C3E6F5;
+  }
+  .reglages-groupe {
+    margin: 14px 0 2px;
+    padding-bottom: 4px;
+    border-bottom: 2px solid #114E69;
+  }
+  .reglage-principal {
+    font-weight: bold;
+    border-bottom: 2px solid #114E69;
+  }
+  .reglage-nom {
+    display: flex;
+    flex-direction: column;
+  }
+  .reglage-nom small {
+    font-weight: normal;
+    font-size: 10px;
+    color: #46697A;
+  }
+  .reglage select {
+    font-family: inherit;
+    padding: 3px;
+    border: 2px solid #114E69;
+    border-radius: 5px;
+    background: #C3E6F5;
+    color: #114E69;
+  }
+  #reglages-dialog button {
+    font-family: inherit;
+    background: #C3E6F5;
+    color: #114E69;
+    border: 2px solid #114E69;
+    border-radius: 5px;
+    padding: 4px 10px;
+    cursor: pointer;
+  }
+  #reglages-dialog button:hover {
+    background: #114E69;
+    color: white;
+  }
+  #multi-resume {
+    font-family: DejaVu Sans Mono, monospace;
+    font-size: 11px;
+    color: #114E69;
+  }
+
+  #multi-dialog {
+    min-width: 320px;
+    border: 3px solid #114E69;
+    border-radius: 10px;
+    font-family: DejaVu Sans Mono, monospace;
+  }
+  #multi-dialog::backdrop {
+    background: rgba(0, 0, 0, 0.4);
+  }
+  #multi-dialog h3 {
+    margin-top: 0;
+  }
+  #multi-dialog input {
+    font-family: inherit;
+    padding: 4px;
+  }
+  #multi-code {
+    width: 7em;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+  }
+  .multi-ligne {
+    display: flex;
+    gap: 6px;
+    margin-top: 10px;
+  }
+  #multi-dialog button {
+    font-family: inherit;
+    background: #C3E6F5;
+    color: #114E69;
+    border: 2px solid #114E69;
+    border-radius: 5px;
+    padding: 4px 10px;
+    cursor: pointer;
+  }
+  #multi-dialog button:hover {
+    background: #114E69;
+    color: white;
+  }
+  #multi-statut {
+    text-indent: 0;
+    font-weight: bold;
+  }
+  #multi-statut.erreur {
+    color: #c0392b;
+  }
+  #multi-lien {
+    flex: 1;
+    font-size: 11px;
+  }
+  #multi-joueurs {
+    padding-left: 18px;
+  }
+  #météo {
+    grid-column: 17/21;
+    grid-row: 7/9;
+  	border: 3px solid;
+  }
+  #ecran {
+    width: 100%;
+    height: 100%;
+    grid-column: 4/15;
+    grid-row: 10/17;
+  	border-radius: 10px;
+    touch-action: none; /* glisser = tourner la caméra */
+    cursor: grab;
+  }
+  #ecran:active {
+    cursor: grabbing;
+  }
+  /* ILS en vue extérieure : bouton qui apparaît près de la piste, indicateur d'écart */
+  #ils-bouton {
+    grid-column: 4/15;
+    grid-row: 10/17;
+    align-self: end;
+    justify-self: start;
+    z-index: 2;
+    margin: 12px;
+    padding: 8px 16px;
+    font-family: DejaVu Sans Mono, monospace;
+    font-size: 15px;
+    font-weight: bold;
+    color: #ffb000;
+    background: rgba(20, 20, 20, 0.75);
+    border: 3px solid #ffb000;
+    border-radius: 8px;
+    cursor: pointer;
+    animation: ils-dispo 1.2s ease-in-out infinite alternate;
+  }
+  #ils-bouton.actif {
+    color: #d9ffe0;
+    background: rgba(31, 122, 51, 0.85);
+    border-color: #39ff6a;
+    animation: none;
+  }
+  @keyframes ils-dispo {
+    to { box-shadow: 0 0 14px #ffb000; }
+  }
+  #ils-panneau {
+    grid-column: 4/15;
+    grid-row: 10/17;
+    align-self: end;
+    justify-self: end;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    margin: 12px;
+    padding: 6px;
+    background: rgba(20, 20, 20, 0.75);
+    border-radius: 8px;
+    pointer-events: none;
+  }
+  #ils-panneau[hidden] {
+    display: none;
+  }
+  /* Même indicateur que le VOR (Cockpit.vorIndicator), avec l'aiguille de pente */
+  #ils-canvas {
+    display: block;
+    width: 180px;
+    height: 177px;
+  }
+  #ils-texte {
+    max-width: 180px;
+    white-space: pre-wrap;
+    margin: 0;
+    font-family: DejaVu Sans Mono, monospace;
+    font-size: 11px;
+    color: #eee;
+    text-align: center;
+  }
+
+  /* Compteur de performances (touche P) */
+  #perf {
+    grid-column: 4/15;
+    grid-row: 10/17;
+    align-self: start;
+    justify-self: start;
+    z-index: 2;
+    margin: 8px;
+    padding: 4px 8px;
+    font-family: DejaVu Sans Mono, monospace;
+    font-size: 11px;
+    color: #9f9;
+    background: rgba(0, 0, 0, 0.6);
+    border-radius: 5px;
+    pointer-events: none;
+  }
+  /* Session précédente du journal : en orange après un arrêt brutal (onglet tué) ; bouton cliquable dans le panneau */
+  #perf {
+    max-width: min(92vw, 720px);
+    white-space: pre-wrap;
+  }
+  #perf-journal.alerte {
+    color: #fc6;
+  }
+  #perf-copier {
+    pointer-events: auto;
+    margin-top: 4px;
+    font: inherit;
+    color: inherit;
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(160, 255, 160, 0.4);
+    border-radius: 4px;
+    padding: 2px 8px;
+  }
+  /* Wardog : en tête du tableau des scores, points des équipes et terrains */
+  #wardog {
+    margin: 0 0 6px;
+    padding-bottom: 6px;
+    text-align: center;
+    border-bottom: 1px solid rgba(143, 211, 255, 0.2);
+  }
+  #wardog .terrains > span {
+    white-space: nowrap;
+  }
+  #wardog .equipes {
+    font-size: 15px;
+    font-weight: bold;
+    letter-spacing: 1px;
+  }
+  #wardog .bleu { color: #5aa9ff; }
+  #wardog .rouge { color: #ff5a4e; }
+  #wardog .terrains {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    justify-content: center;
+    margin-top: 4px;
+  }
+  #wardog .barre {
+    display: inline-block;
+    width: 60px;
+    height: 6px;
+    margin-left: 6px;
+    vertical-align: middle;
+    background: rgba(255, 255, 255, 0.15);
+    border-radius: 3px;
+    overflow: hidden;
+  }
+  #wardog .barre span {
+    display: block;
+    height: 100%;
+  }
+  #wardog .annonce {
+    margin-top: 4px;
+    font-size: 16px;
+    font-weight: bold;
+    color: #ffd24a;
+  }
+  #scores tr.equipe td {
+    padding-top: 5px;
+    font-size: 10px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+  }
+  #scores tr.equipe.bleu td { color: #5aa9ff; }
+  #scores tr.equipe.rouge td { color: #ff5a4e; }
+  /* Tableau des scores (multijoueur), en haut à droite de la vue */
+  #scores {
+    grid-column: 4/15;
+    grid-row: 10/17;
+    align-self: start;
+    justify-self: end;
+    z-index: 2;
+    margin: 140px 8px 8px;   /* (sous les cartes d'armes et l'aide du F-15, dessinées en haut de la vue) */
+    padding: 6px 10px 7px;
+    font-family: DejaVu Sans Mono, monospace;
+    font-size: 12px;
+    color: #e8eef4;
+    background: rgba(8, 16, 28, 0.62);
+    border: 1px solid rgba(143, 211, 255, 0.25);
+    border-radius: 6px;
+    pointer-events: none;
+  }
+  #scores table {
+    border-collapse: collapse;
+  }
+  #scores-bascule {
+    display: none;
+  }
+  /* Tablette, téléphone : placé par simulator.js (layoutTouchOverlays) dans une zone libre de l'écran de vol ; tableau des
+     joueurs replié par défaut, déplié en touchant le bouton */
+  html.tablette #simulator.jeu > #scores {
+    position: absolute;
+    margin: 0;
+    font-size: 11px;
+    padding: 5px 8px 6px;
+  }
+  html.tablette #scores-bascule {
+    display: block;
+    width: 100%;
+    min-height: 30px;
+    padding: 2px 8px;
+    font: bold 11px DejaVu Sans Mono, monospace;
+    letter-spacing: 1px;
+    color: #8fd3ff;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(143, 211, 255, 0.25);
+    border-radius: 5px;
+    pointer-events: auto;
+    touch-action: manipulation;
+  }
+  html.tablette #scores-bascule[aria-expanded="true"] {
+    margin-bottom: 4px;
+  }
+  html.tablette #scores-bascule[aria-expanded="false"] + table {
+    display: none;
+  }
+  html.tablette #wardog {
+    margin-bottom: 4px;
+    padding-bottom: 4px;
+  }
+  html.tablette #wardog .equipes {
+    font-size: 13px;
+  }
+  html.tablette #wardog .annonce {
+    font-size: 13px;
+  }
+  html.tablette #simulator.jeu > #tchat {
+    position: absolute;
+    margin: 0;
+    width: min(320px, 45vw);   /* (largeur ajustée à la place trouvée par layoutTouchOverlays) */
+  }
+  #scores th {
+    padding: 0 6px 3px;
+    font-size: 10px;
+    font-weight: normal;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: #8fd3ff;
+    text-align: right;
+  }
+  #scores td {
+    padding: 2px 6px;
+    text-align: right;
+  }
+  #scores th:first-child,
+  #scores td:first-child {
+    max-width: 130px;
+    overflow: hidden;
+    text-align: left;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  #scores td:last-child {
+    font-weight: bold;
+    color: #ffd24a;
+  }
+  #scores tr.moi td:first-child {
+    color: #9f9;
+  }
+  #scores tr.flash td {
+    background: rgba(255, 210, 74, 0.25);
+  }
+  /* Nom de la caméra de la cabine (Tab, 1 à 9), affiché un instant */
+  #nom-vue {
+    grid-column: 4/15;
+    grid-row: 10/17;
+    align-self: end;
+    justify-self: center;
+    z-index: 2;
+    margin-bottom: 18px;
+    padding: 5px 14px;
+    font-family: DejaVu Sans Mono, monospace;
+    font-size: 15px;
+    color: white;
+    background: rgba(20, 20, 20, 0.7);
+    border-radius: 5px;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+  #nom-vue.visible {
+    opacity: 1;
+  }
+  #alarme, #alarme-inclinaison, #alarme-terrain {
+    grid-column: 4/15;
+    grid-row: 10/17;
+    align-self: start;
+    justify-self: center;
+    z-index: 2;
+    margin-top: 15px;
+    padding: 6px 20px;
+    font-family: DejaVu Sans Mono, monospace;
+    font-size: 24px;
+    font-weight: bold;
+    color: white;
+    background: #c0392b;
+    border-radius: 5px;
+    pointer-events: none;
+    visibility: hidden;
+  }
+  #alarme.actif, #alarme-inclinaison.actif, #alarme-terrain.actif {
+    visibility: visible;
+    animation: clignote 0.5s steps(1) infinite;
+  }
+  /* Inclinaison excessive : sous le bandeau de décrochage (les deux peuvent s'afficher ensemble) */
+  /* F-15 (vue extérieure) : voyants allumés, comme le panneau d'alarmes ; rouges (alarmes) clignotants, orange fixes */
+  #alarmes-f15 {
+    grid-column: 4/15;
+    grid-row: 10/17;
+    align-self: start;
+    justify-self: center;
+    z-index: 2;
+    margin-top: 15px;
+    max-width: 640px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px;
+    pointer-events: none;
+  }
+  #alarmes-f15[hidden] {
+    display: none;
+  }
+  #alarmes-f15 span {
+    padding: 3px 9px;
+    font-family: DejaVu Sans Mono, monospace;
+    font-size: 15px;
+    font-weight: bold;
+    color: #1a1200;
+    background: #f0a020;
+    border: 1px solid #000;
+    border-radius: 3px;
+  }
+  #alarmes-f15 span.alarme {
+    font-size: 20px;
+    color: #fff;
+    background: #d02a1e;
+    animation: clignote 0.5s steps(1) infinite;
+  }
+  #alarme-inclinaison {
+    margin-top: 62px;
+    background: #b9770e;
+  }
+  /* Proximité du sol : SINK RATE (orange) puis PULL UP (rouge, comme sur le PFD Airbus), sous les deux autres */
+  #alarme-terrain {
+    margin-top: 109px;
+    background: #b9770e;
+  }
+  #alarme-terrain.pull-up {
+    background: #c0392b;
+  }
+  #crash {
+    grid-column: 4/15;
+    grid-row: 10/17;
+    align-self: start;
+    margin-top: 15px;
+    justify-self: center;
+    z-index: 2;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 14px 30px;
+    font-family: DejaVu Sans Mono, monospace;
+    color: white;
+    background: rgba(20, 20, 20, 0.75);
+    border: 3px solid #c0392b;
+    border-radius: 10px;
+    pointer-events: none;
+  }
+  #crash strong {
+    font-size: 40px;
+    color: #ff5a4a;
+  }
+  #crash.actif {
+    display: flex;
+  }
+  @keyframes clignote {
+    50% { opacity: 0; }
+  }
+
+  /* Menus du bandeau (Commandes, Météo) : la case entière est un bouton, le contenu se déroule dessous */
+  .menu {
+    position: relative;
+    z-index: 5;
+    box-sizing: border-box;
+    background: white;
+  }
+  /* Menu déplié : au-dessus des cases voisines */
+  .menu:has(.menu-titre[aria-expanded="true"]) {
+    z-index: 6;
+  }
+  .menu-titre {
+    width: 100%;
+    height: 100%;
+    font-family: DejaVu Sans Mono, monospace;
+    font-size: 14px;
+    font-weight: bold;
+    color: black;
+    background: white;
+    border: none;
+    cursor: pointer;
+  }
+  .menu-titre:hover,
+  .menu-titre[aria-expanded="true"] {
+    background: #f2f2f2;
+  }
+  .menu-fleche {
+    display: inline-block;
+    transition: transform 0.15s;
+  }
+  .menu-titre[aria-expanded="true"] .menu-fleche {
+    transform: rotate(180deg);
+  }
+  .menu-contenu {
+    position: absolute;
+    top: calc(100% + 3px);
+    left: -3px;
+    min-width: calc(100% + 6px);
+    box-sizing: border-box;
+    padding: 10px;
+    background: white;
+    border: 3px solid black;
+    border-radius: 0 0 10px 10px;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.25);
+  }
+  #météo .menu-contenu {
+    left: auto;
+    right: -3px;
+  }
+  .menu-contenu[hidden] {
+    display: none;
+  }
+  .menu-boutons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .menu-boutons button {
+    padding: 5px 12px;
+    font-family: DejaVu Sans Mono, monospace;
+    font-size: 13px;
+    color: black;
+    background: white;
+    border: 2px solid black;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  .menu-boutons button:hover {
+    background: #f2f2f2;
+  }
+  #météo .menu-boutons {
+    flex-direction: column;
+    min-width: 160px;
+  }
+  /* Météo choisie : cadre épais et texte en gras (sans fond de couleur) */
+  #météo .menu-boutons button.actif {
+    font-weight: bold;
+    border-width: 3px;
+  }
+  /* Quantité de nuages (météo Jour) */
+  #couverture {
+    display: block;
+    margin-top: 10px;
+    font-family: DejaVu Sans Mono, monospace;
+    font-size: 13px;
+  }
+  #couverture[hidden] {
+    display: none;
+  }
+  #couverture input {
+    display: block;
+    width: 100%;
+    margin-top: 4px;
+  }
+  /* Aide des touches */
+  .menu-contenu .aide {
+    margin-top: 10px;
+    border: none;
+    border-collapse: collapse;
+    font-family: DejaVu Sans Mono, monospace;
+    font-size: 12px;
+    letter-spacing: 0;
+    white-space: nowrap;
+  }
+  .menu-contenu .aide th {
+    padding: 8px 0 3px;
+    text-align: left;
+    border-bottom: 1px solid #ccc;
+  }
+  .menu-contenu .aide td {
+    padding: 2px 12px 2px 0;
+    color: #222;
+  }
+  .menu-contenu .aide td:first-child {
+    font-weight: bold;
+  }
+
+  /* Plein écran : l'écran de vol occupe tout l'écran, sous une barre avec les menus Commandes et Météo */
+  #simulator:is(:fullscreen, .jeu) {
+    display: grid;
+    grid-template-columns: auto auto auto auto 1fr auto auto auto auto auto auto auto;
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 0;
+    padding: 0;
+    height: 100vh;
+    height: 100dvh;   /* hauteur vraiment visible (iPad : 100vh passe sous la barre d'outils de Safari) */
+    box-sizing: border-box;
+    background: white;
+  }
+  #simulator:is(:fullscreen, .jeu) > #titre,
+  #simulator:is(:fullscreen, .jeu) > #initiation,
+  #simulator:is(:fullscreen, .jeu) > #solo,
+  #simulator:is(:fullscreen, .jeu) > #multi {
+    display: none;
+  }
+  #simulator:is(:fullscreen, .jeu) > #commandes,
+  #simulator:is(:fullscreen, .jeu) > #météo,
+  #simulator:is(:fullscreen, .jeu) > #carte-case,
+  #simulator:is(:fullscreen, .jeu) > #atc-case,
+  #simulator:is(:fullscreen, .jeu) > #profil,
+  #simulator:is(:fullscreen, .jeu) > #paramètre,
+  #simulator:is(:fullscreen, .jeu) > #online {
+    grid-row: 1;
+    border: none;
+    border-bottom: 2px solid black;
+  }
+  #simulator:is(:fullscreen, .jeu) > #carte-case {
+    grid-column: 3;
+    border-right: 2px solid black;
+  }
+  /* "En ligne" à droite de la barre */
+  #simulator:is(:fullscreen, .jeu) > #atc-case {
+    grid-column: 4;
+    border-right: 2px solid black;
+  }
+  #simulator:is(:fullscreen, .jeu) > #online {
+    grid-column: 6;
+    border-left: 2px solid black;
+  }
+  #simulator:is(:fullscreen, .jeu) > #profil {
+    grid-column: 7;
+    border-left: 2px solid black;
+  }
+  #simulator:is(:fullscreen, .jeu) > #paramètre {
+    grid-column: 8;
+    display: flex;
+    align-items: center;
+    padding: 0 18px;
+    border-left: 2px solid black;
+    cursor: pointer;
+  }
+  #simulator:is(:fullscreen, .jeu) > #paramètre h4 {
+    margin: 0;
+  }
+  #simulator:is(:fullscreen, .jeu) #profil .menu-contenu {
+    left: auto;
+    right: 0;
+  }
+  #simulator:is(:fullscreen, .jeu) #online .menu-contenu {
+    right: 0;
+  }
+  #simulator:is(:fullscreen, .jeu) > #commandes {
+    grid-column: 1;
+    border-right: 2px solid black;
+  }
+  #simulator:is(:fullscreen, .jeu) > #météo {
+    grid-column: 2;
+    border-right: 2px solid black;
+  }
+  #simulator:is(:fullscreen, .jeu) .menu-titre {
+    padding: 8px 18px;
+  }
+  #simulator:is(:fullscreen, .jeu) #météo .menu-contenu {
+    left: -2px;
+    right: auto;
+  }
+  /* Écran de vol et éléments superposés : toute la largeur, sous la barre */
+  #simulator:is(:fullscreen, .jeu) > #ecran,
+  #simulator:is(:fullscreen, .jeu) > #alarme,
+  #simulator:is(:fullscreen, .jeu) > #alarme-inclinaison,
+  #simulator:is(:fullscreen, .jeu) > #alarme-terrain,
+  #simulator:is(:fullscreen, .jeu) > #alarmes-f15,
+  #simulator:is(:fullscreen, .jeu) > #tchat,
+  #simulator:is(:fullscreen, .jeu) > #nom-vue,
+  #simulator:is(:fullscreen, .jeu) > #crash,
+  #simulator:is(:fullscreen, .jeu) > #perf,
+  #simulator:is(:fullscreen, .jeu) > #scores,
+  #simulator:is(:fullscreen, .jeu) > #ils-bouton,
+  #simulator:is(:fullscreen, .jeu) > #ils-panneau,
+  #simulator:is(:fullscreen, .jeu) > #carte,
+  #simulator:is(:fullscreen, .jeu) > #radio-indicateur,
+  #simulator:is(:fullscreen, .jeu) > #atc,
+  #simulator:is(:fullscreen, .jeu) > #atc-sous-titre {
+    grid-column: 1 / -1;
+    grid-row: -2;   /* dernière ligne de la grille : sous la barre, sur une ou deux lignes */
+  }
+  /* Barre du haut en plein écran : fond blanc derrière toute la largeur */
+  #simulator:is(:fullscreen, .jeu)::before {
+    content: "";
+    grid-column: 1 / -1;
+    grid-row: 1;
+    border-bottom: 2px solid black;
+  }
+  #simulator:is(:fullscreen, .jeu) > #ecran {
+    border-radius: 0;
+  }
+
+  /* Carte (bouton Carte, touche M) : au-dessus de l'écran de vol, le pilotage continue */
+  #carte {
+    grid-column: 4/15;
+    grid-row: 10/17;
+    align-self: start;
+    justify-self: center;
+    z-index: 3;
+    display: flex;
+    flex-direction: column;
+    margin-top: 10px;
+    width: min(92%, 58vh);
+    background: rgba(15, 18, 22, 0.88);
+    border: 3px solid black;
+    border-radius: 10px;
+    overflow: hidden;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  }
+  #carte[hidden] {
+    display: none;
+  }
+  .carte-entete {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    font-family: DejaVu Sans Mono, monospace;
+    font-size: 13px;
+    color: black;
+    background: white;
+    border-bottom: 2px solid black;
+  }
+  .carte-aide {
+    flex: 1;
+    font-size: 11px;
+    color: #555;
+  }
+  .carte-entete button {
+    min-width: 28px;
+    padding: 2px 8px;
+    font-family: DejaVu Sans Mono, monospace;
+    font-size: 15px;
+    font-weight: bold;
+    color: black;
+    background: white;
+    border: 2px solid black;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  .carte-entete button:hover {
+    background: #f2f2f2;
+  }
+  #carte-canvas {
+    display: block;
+    width: 100%;
+    aspect-ratio: 1;
+  }
+
+  /* Radio : voyant d'émission (nous) ou de réception (un autre joueur), en bas de l'écran de vol */
+  #radio-indicateur {
+    grid-column: 4/15;
+    grid-row: 10/17;
+    align-self: end;
+    justify-self: center;
+    z-index: 2;
+    margin-bottom: 14px;
+    padding: 6px 16px;
+    font-family: DejaVu Sans Mono, monospace;
+    font-size: 14px;
+    font-weight: bold;
+    color: white;
+    background: rgba(20, 20, 20, 0.78);
+    border: 3px solid #39ff6a;
+    border-radius: 8px;
+    pointer-events: none;
+  }
+  #radio-indicateur[hidden] {
+    display: none;
+  }
+  #radio-indicateur.emission {
+    border-color: #ff5a4a;
+  }
+  #radio-indicateur.emission::before {
+    content: "● ";
+    color: #ff5a4a;
+  }
+  .multi-livree {
+    display: block;
+    margin-top: 10px;
+  }
+  .multi-livree select {
+    font-family: inherit;
+    padding: 3px;
+  }
+
+  /* Indicateur VOR en vue extérieure (touche O), à gauche du panneau ILS */
+  #vor-panneau {
+    grid-column: 4/15;
+    grid-row: 10/17;
+    align-self: end;
+    justify-self: end;
+    z-index: 2;
+    margin: 12px 212px 12px 12px;
+    padding: 6px;
+    background: rgba(20, 20, 20, 0.75);
+    border-radius: 8px;
+  }
+  .vor-boutons {
+    display: flex;
+    gap: 4px;
+    margin-top: 4px;
+  }
+  .vor-boutons button {
+    flex: 1;
+    padding: 3px 2px;
+    font-family: DejaVu Sans Mono, monospace;
+    font-size: 11px;
+    color: white;
+    background: #2b2d31;
+    border: 1px solid #6a6e74;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  .vor-boutons button:hover {
+    background: #3d4046;
+  }
+  #vor-panneau[hidden] {
+    display: none;
+  }
+  #vor-canvas {
+    display: block;
+    width: 180px;
+    height: 177px;
+  }
+  #simulator:is(:fullscreen, .jeu) > #vor-panneau {
+    grid-column: 1 / -1;
+    grid-row: -2;   /* dernière ligne de la grille : sous la barre, sur une ou deux lignes */
+  }
+
+  /* Choix du point de départ */
+  /* Colonne intégrée à l'écran de vol, à gauche : la vue 3D de l'aérodrome reste visible */
+  #depart-dialog, #hangar-panneau, #aerodrome-panneau, #carte-panneau {
+    grid-column: 4/15;
+    grid-row: 10/17;
+    align-self: start;
+    justify-self: start;
+    z-index: 4;
+    box-sizing: border-box;
+    width: min(300px, 40%);
+    max-height: calc(100% - 24px);
+    overflow: auto;
+    margin: 12px;
+    padding: 12px;
+    font-family: DejaVu Sans Mono, monospace;
+    background: rgba(255, 255, 255, 0.92);
+    border: 3px solid black;
+    border-radius: 10px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  }
+  #depart-dialog[hidden], #hangar-panneau[hidden], #aerodrome-panneau[hidden], #carte-panneau[hidden] {
+    display: none;
+  }
+  #simulator:is(:fullscreen, .jeu) > #depart-dialog, #simulator:is(:fullscreen, .jeu) > #hangar-panneau, #simulator:is(:fullscreen, .jeu) > #aerodrome-panneau, #simulator:is(:fullscreen, .jeu) > #carte-panneau {
+    grid-column: 1 / -1;
+    grid-row: -2;   /* dernière ligne de la grille : sous la barre, sur une ou deux lignes */
+  }
+  #depart-dialog h3, #hangar-panneau h3, #aerodrome-panneau h3, #carte-panneau h3 {
+    margin-top: 0;
+    color: black;
+  }
+  .depart-contenu {
+    display: flex;
+    gap: 14px;
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+  #depart-carte {
+    width: min(460px, 52vh);
+    max-width: 100%;
+    aspect-ratio: 1;
+    border: 2px solid black;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  #depart-liste {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  #depart-liste button {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    padding: 10px;
+    text-align: left;
+    font-family: inherit;
+    font-size: 13px;
+    color: black;
+    background: white;
+    border: 2px solid black;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  #depart-liste button:hover,
+  #depart-liste button.survol {
+    background: #f2f2f2;
+  }
+  #depart-liste button small {
+    display: block;
+    margin-top: 3px;
+    font-size: 11px;
+    color: #555;
+  }
+  .depart-numero {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    line-height: 26px;
+    text-align: center;
+    font-weight: bold;
+    color: #1a1a1a;
+    background: #ffd400;
+    border: 2px solid #1a1a1a;
+    border-radius: 50%;
+    box-sizing: border-box;
+  }
+  .depart-aide {
+    margin: 6px 0;
+    text-indent: 0;
+    font-size: 11px;
+    text-align: left;
+  }
+  #depart-dialog h3, #hangar-panneau h3, #aerodrome-panneau h3, #carte-panneau h3 {
+    margin: 0 0 4px;
+    font-size: 15px;
+  }
+
+  /* Tour de contrôle : case du bandeau, fenêtre des messages (au-dessus de l'écran de vol, à droite) */
+  #atc-case {
+    grid-column: 10/13;
+    grid-row: 2/4;
+    border: 3px solid;
+    box-sizing: border-box;
+    background: white;
+  }
+  #atc-bouton[aria-pressed="true"] {
+    background: #f2f2f2;
+  }
+  #atc {
+    grid-column: 4/15;
+    grid-row: 10/17;
+    align-self: start;
+    justify-self: end;
+    z-index: 4;
+    display: flex;
+    flex-direction: column;
+    margin: 10px;
+    width: min(430px, 60%);
+    max-height: calc(100% - 20px);
+    box-sizing: border-box;
+    font-family: DejaVu Sans Mono, monospace;
+    color: white;
+    background: rgba(15, 18, 22, 0.9);
+    border: 3px solid black;
+    border-radius: 10px;
+    overflow: hidden;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  }
+  #atc[hidden] {
+    display: none;
+  }
+  .atc-langues {
+    display: flex;
+  }
+  #atc .atc-langues button {
+    border-radius: 0;
+  }
+  #atc .atc-langues button:first-child {
+    border-radius: 6px 0 0 6px;
+  }
+  #atc .atc-langues button:last-child {
+    border-left: none;
+    border-radius: 0 6px 6px 0;
+  }
+  #atc .atc-langues button.actif {
+    color: white;
+    background: #114E69;
+  }
+  #atc-voix {
+    font-size: 12px !important;
+  }
+  .atc-infos {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 10px 0;
+    font-size: 12px;
+    color: #cfd6dc;
+  }
+  .atc-infos b {
+    color: #ffd400;
+  }
+  .atc-infos select,
+  #atc-xpdr {
+    margin-left: 4px;
+    padding: 2px 4px;
+    font-family: inherit;
+    font-size: 13px;
+    color: #ffd400;
+    background: #111;
+    border: 1px solid #666;
+    border-radius: 4px;
+  }
+  #atc-xpdr {
+    width: 4.5ch;
+    font-weight: bold;
+    letter-spacing: 0.08em;
+    text-align: center;
+  }
+  #atc-xpdr.erreur {
+    border-color: #ff5a4a;
+  }
+  #atc-voix-etat {
+    flex: 1;
+    color: #9fe3ff;
+  }
+  #atc-code-demande {
+    flex: 1;
+    color: #ffb000;
+  }
+  #atc-aerodromes {
+    display: flex;
+    gap: 6px;
+    padding: 6px 10px 0;
+  }
+  #atc-aerodromes button {
+    flex: 1;
+    padding: 3px 4px;
+    font: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    color: #9aa3ab;
+    background: #111;
+    border: 1px solid #444;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  #atc-aerodromes button.actif {
+    color: #9fe3ff;
+    border-color: #9fe3ff;
+  }
+  #atc-com {
+    display: flex;
+    gap: 6px;
+    padding: 6px 10px 0;
+  }
+  #atc-com button {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 3px 4px;
+    font-family: inherit;
+    color: #9aa3ab;
+    background: #111;
+    border: 1px solid #444;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  #atc-com button strong {
+    font-size: 11px;
+  }
+  #atc-com button span {
+    font-size: 14px;
+    letter-spacing: 0.04em;
+  }
+  #atc-com button.actif {
+    color: #39ff6a;
+    border-color: #39ff6a;
+    box-shadow: inset 0 0 8px rgba(57, 255, 106, 0.25);
+  }
+  #atc-choix button.atc-frequence-conseil {
+    border-color: #9fe3ff;
+  }
+  #atc-choix button.atc-frequence-conseil strong {
+    color: #9fe3ff;
+  }
+  .atc-info b { color: #9fe3ff; }
+  #atc-atis {
+    padding: 3px 8px;
+    font-family: inherit;
+    font-size: 12px;
+    color: #9fe3ff;
+    background: transparent;
+    border: 1px solid #9fe3ff;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  #atc-quitter {
+    padding: 3px 8px;
+    font-family: inherit;
+    font-size: 12px;
+    color: #ffb000;
+    background: transparent;
+    border: 1px solid #ffb000;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  #atc-quitter:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+  #atc-atis:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+  #atc-etat {
+    margin: 6px 10px 4px;
+    text-indent: 0;
+    font-size: 12px;
+    color: #39ff6a;
+  }
+  #atc-journal {
+    flex: 0 1 auto;
+    min-height: 0;
+    max-height: 170px;
+    margin: 0;
+    padding: 4px 10px;
+    overflow-y: auto;
+    list-style: none;
+    font-size: 12px;
+    line-height: 1.35;
+    border-top: 1px solid #333;
+    border-bottom: 1px solid #333;
+  }
+  #atc-journal:empty {
+    display: none;
+  }
+  #atc-journal li {
+    padding: 2px 0;
+    color: #e4e8ec;
+  }
+  #atc-journal b {
+    display: inline-block;
+    min-width: 42px;
+  }
+  .atc-pilot b { color: #ffd400; }
+  .atc-atc b { color: #39ff6a; }
+  .atc-atis b { color: #9fe3ff; }
+  #atc-choix {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 10px 10px;
+    overflow-y: auto;
+  }
+  #atc-choix button {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px 9px;
+    font-family: inherit;
+    text-align: left;
+    color: white;
+    background: rgba(255, 255, 255, 0.06);
+    border: 2px solid #ffd400;
+    border-radius: 7px;
+    cursor: pointer;
+  }
+  #atc-choix button:hover {
+    background: rgba(255, 212, 0, 0.18);
+  }
+  #atc-choix button strong {
+    font-size: 11px;
+    color: #ffd400;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  #atc-choix button span {
+    font-size: 13px;
+    line-height: 1.3;
+  }
+  #atc-choix button.atc-collationner {
+    border-color: #39ff6a;
+    animation: atc-collation 1s ease-in-out infinite alternate;
+  }
+  #atc-choix button.atc-collationner strong {
+    color: #39ff6a;
+  }
+  @keyframes atc-collation {
+    to { box-shadow: 0 0 12px #39ff6a; }
+  }
+  #atc-choix button.atc-repetez {
+    border-color: #777;
+  }
+  #atc-choix button.atc-repetez strong {
+    color: #bbb;
+  }
+  .atc-attente {
+    margin: 4px 0;
+    text-indent: 0;
+    font-size: 12px;
+    color: #aab;
+  }
+  /* Sous-titre de l'émission radio en cours, en bas de l'écran (au-dessus du voyant radio) */
+  #atc-sous-titre {
+    grid-column: 4/15;
+    grid-row: 10/17;
+    align-self: end;
+    justify-self: center;
+    z-index: 2;
+    max-width: 80%;
+    margin-bottom: 56px;
+    padding: 6px 14px;
+    font-family: DejaVu Sans Mono, monospace;
+    font-size: 14px;
+    color: white;
+    text-align: center;
+    background: rgba(20, 20, 20, 0.8);
+    border: 2px solid #39ff6a;
+    border-radius: 8px;
+    pointer-events: none;
+  }
+  #atc-sous-titre[hidden] {
+    display: none;
+  }
+  #atc-sous-titre.atc-pilot {
+    border-color: #ffd400;
+  }
+  #atc-sous-titre.atc-atis {
+    border-color: #9fe3ff;
+  }
+  /* Multijoueur : messages d'un autre joueur sur la fréquence */
+  .atc-remote b { color: #ffb000; }
+  #atc-sous-titre.atc-remote {
+    border-color: #ffb000;
+  }
+
+  /* Affichage 3D coupé par la carte graphique (contexte WebGL perdu) */
+  #contexte-perdu {
+    grid-column: 4/15;
+    grid-row: 10/17;
+    align-self: center;
+    justify-self: center;
+    z-index: 6;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    padding: 18px 24px;
+    font-family: DejaVu Sans Mono, monospace;
+    color: white;
+    text-align: center;
+    background: rgba(20, 20, 20, 0.9);
+    border: 3px solid #ffb000;
+    border-radius: 10px;
+  }
+  #contexte-perdu[hidden] {
+    display: none;
+  }
+  #contexte-perdu button {
+    padding: 6px 18px;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: bold;
+    cursor: pointer;
+  }
+  #simulator:is(:fullscreen, .jeu) > #contexte-perdu {
+    grid-column: 1 / -1;
+    grid-row: -2;   /* dernière ligne de la grille : sous la barre, sur une ou deux lignes */
+  }

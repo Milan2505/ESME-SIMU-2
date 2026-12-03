@@ -77,7 +77,7 @@ const ZONES = [
     [/^js\/(lessons\/|Initiation|InstructorPilot|LessonGrade)/, 'lecons'], [/^js\/(HeliModel|R44)/, 'heli'], [/^js\/(F15|Jet|Weapon|Damage|Shield)/, 'f15'],
     [/^js\/(RigidBodyModel|FlightModel|Cessna172|InputRamp|PlaneControls|Propulsion|Atmosphere|data\/)/, 'flight'],
     [/^js\/(Terrain|Scenery|Nature|City|Clouds|CloudLayer|Airport)/, 'scenery'], [/^js\/(.*Sound|AudioUnlock|NavAudio|StallWarning)/, 'audio'],
-    [/^(index\.html|style\.css|js\/(Settings|TouchControls|Tablet|Draggable|Debriefing|Charts|MapView|DevicesWindow))/, 'ui'],
+    [/^(index\.html|style\.css|css\/|js\/(Settings|TouchControls|Tablet|Draggable|Debriefing|Charts|MapView|DevicesWindow))/, 'ui'],
 ];
 export function zoneOf(files) {
     const zones = new Set(files.map((f) => ZONES.find(([re]) => re.test(f))?.[1] ?? 'divers'));

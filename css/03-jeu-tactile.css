@@ -1,0 +1,222 @@
+/* mode jeu (plein écran), commandes tactiles (lot 9, point 4 : partie 3 de l'ancien style.css, lignes 2298 à 2518, dans le même ordre :
+   les feuilles sont chargées l'une après l'autre par index.html et manuel.html, même cascade) */
+/* Mode jeu : l'écran de vol occupe toute la fenêtre (la page du site reste dessous, cachée). La barre de menus
+   (Commandes, Météo, Carte, Tour, En ligne, Profil, Paramètres) n'apparaît qu'avec Échap (classe barre) */
+#simulator.jeu {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  /* inset: 0 suffit (100vw / 100vh débordaient sur iPad : barre d'outils de Safari, barre de défilement) */
+  width: auto;
+  height: auto;
+}
+#simulator.jeu:not(.barre) > #commandes,
+#simulator.jeu:not(.barre) > #météo,
+#simulator.jeu:not(.barre) > #carte-case,
+#simulator.jeu:not(.barre) > #atc-case,
+#simulator.jeu:not(.barre) > #online,
+#simulator.jeu:not(.barre) > #profil,
+#simulator.jeu:not(.barre) > #paramètre,
+#simulator.jeu:not(.barre)::before {
+  display: none;
+}
+body:has(#simulator.jeu) {
+  overflow: hidden;
+}
+/* Rappel « Échap : menus » en bas de l'écran, quelques secondes au début du vol */
+/* Commandes tactiles (tablettes) : sur l'écran de vol ; le doigt ailleurs tourne toujours la caméra */
+#tactile {
+  grid-column: 1 / -1;
+  grid-row: -2;   /* dernière ligne de la grille : sous la barre, sur une ou deux lignes */
+  z-index: 3;
+  position: relative;
+  pointer-events: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#tactile[hidden] {
+  display: none;
+}
+/* Zones sûres d'iOS (coins arrondis, barre d'accueil) : les commandes restent entières et loin des gestes système.
+   À gauche : le manche ; à droite : boutons, palonnier dessous, et manette des gaz */
+.tactile-gauche {
+  position: absolute;
+  left: calc(24px + env(safe-area-inset-left, 0px));
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+}
+#tactile-manche {
+  position: relative;
+  width: clamp(130px, 22vmin, 190px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: rgba(15, 18, 22, 0.35);
+  border: 2px solid rgba(255, 255, 255, 0.55);
+  pointer-events: auto;
+  touch-action: none;
+}
+#tactile-manche span {
+  position: absolute;
+  left: 30%;
+  top: 30%;
+  width: 40%;
+  height: 40%;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.75);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+#tactile-manche.actif {
+  border-color: #ffd23c;
+}
+#tactile-palonnier {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 180px;
+  height: 46px;
+  border-radius: 23px;
+  background: rgba(15, 18, 22, 0.45);
+  border: 2px solid rgba(255, 255, 255, 0.55);
+  overflow: hidden;
+  pointer-events: auto;
+  touch-action: none;
+}
+#tactile-palonnier.actif {
+  border-color: #ffd23c;
+}
+/* Part braquée, depuis le centre */
+#tactile-palonnier i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 0;
+  background: rgba(255, 210, 60, 0.4);
+}
+/* Curseur (au centre au repos) */
+#tactile-palonnier span {
+  position: absolute;
+  top: 5px;
+  left: calc(50% - 16px);
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.75);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+#tactile-palonnier em {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 14px;
+  font-family: DejaVu Sans Mono, monospace;
+  font-size: 11px;
+  font-weight: normal;
+  font-style: normal;
+  color: rgba(255, 255, 255, 0.85);
+  text-shadow: 0 1px 2px black;
+  pointer-events: none;
+}
+.tactile-droite {
+  position: absolute;
+  right: calc(24px + env(safe-area-inset-right, 0px));
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+}
+.tactile-colonne {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.tactile-boutons {
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  gap: 8px;
+}
+.tactile-boutons button {
+  min-width: 78px;
+  min-height: 44px;
+  padding: 6px 10px;
+  font-family: DejaVu Sans Mono, monospace;
+  font-size: 14px;
+  color: white;
+  background: rgba(15, 18, 22, 0.6);
+  border: 2px solid rgba(255, 255, 255, 0.55);
+  border-radius: 8px;
+  pointer-events: auto;
+  touch-action: none;
+}
+/* Bascule allumée (VOR / ILS affichés) */
+.tactile-boutons button.allume {
+  border-color: #5ec8ff;
+  color: #d8f2ff;
+}
+.tactile-boutons button.actif,
+.tactile-boutons button:active {
+  border-color: #ffd23c;
+  background: rgba(255, 210, 60, 0.3);
+}
+.tactile-boutons .tactile-frein {
+  grid-column: 1 / -1;
+}
+#tactile-gaz {
+  position: relative;
+  width: 64px;
+  height: clamp(160px, 34vmin, 260px);
+  border-radius: 10px;
+  background: rgba(15, 18, 22, 0.5);
+  border: 2px solid rgba(255, 255, 255, 0.55);
+  overflow: hidden;
+  pointer-events: auto;
+  touch-action: none;
+}
+#tactile-gaz span {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0;
+  background: rgba(255, 210, 60, 0.55);
+}
+#tactile-gaz em {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 6px;
+  font-family: DejaVu Sans Mono, monospace;
+  font-size: 11px;
+  font-style: normal;
+  text-align: center;
+  color: white;
+  text-shadow: 0 1px 2px black;
+}
+@media (max-width: 700px) {
+  .tactile-boutons button {
+    min-width: 64px;
+    font-size: 12px;
+  }
+}
+
+#astuce-echap {
+  grid-column: 1 / -1;
+  grid-row: -2;   /* dernière ligne de la grille : sous la barre, sur une ou deux lignes */
+  align-self: end;
+  justify-self: center;
+  z-index: 5;
+  margin-bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  padding: 6px 14px;
+  font-family: DejaVu Sans Mono, monospace;
+  font-size: 13px;
+  color: #fff;
+  background: rgba(8, 18, 32, 0.75);
+  border-radius: 4px;
+  pointer-events: none;
+  transition: opacity 0.6s;
+}
+#astuce-echap.cache {
+  opacity: 0;
+}

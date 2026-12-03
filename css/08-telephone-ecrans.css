@@ -1,0 +1,473 @@
+/* téléphone, écrans peu hauts, panneaux d'avant le vol, Wardog, mise à jour, cartes (lot 9, point 4 : partie 8 de l'ancien style.css, lignes 4791 à 5262, dans le même ordre :
+   les feuilles sont chargées l'une après l'autre par index.html et manuel.html, même cascade) */
+/* --- Téléphone (html.telephone : écran tactile de moins de 600 px de petit côté, voir Device.js isPhone) --------------
+   Même interface tactile que sur tablette, en compact. Avant, sur un iPhone en paysage (390 px de haut), les commandes à
+   la taille de l'iPad prenaient presque toute la hauteur : la colonne SOL / SYSTÈMES / RADIO / AFFICHAGE recouvrait les
+   boutons et la manette des gaz, et les jauges du HUD (posées au-dessus des commandes) sortaient par le haut ou
+   passaient sous la rose des caps. Cibles au doigt d'au moins 32 px */
+html.telephone .pe-fleche {
+  display: none;   /* (flèche vers le bouton Partager de l'iPad, en haut à droite : ailleurs sur iPhone) */
+}
+html.telephone .tactile-gauche {
+  left: calc(12px + env(safe-area-inset-left, 0px));
+  bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+}
+html.telephone .tactile-droite {
+  right: calc(12px + env(safe-area-inset-right, 0px));
+  bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  gap: 8px;
+}
+html.telephone #tactile-manche {
+  width: clamp(96px, 27vmin, 124px);
+}
+html.telephone .tactile-colonne {
+  gap: 6px;
+}
+html.telephone .tactile-boutons {
+  gap: 5px;
+}
+html.telephone .tactile-boutons button {
+  min-width: 58px;
+  min-height: 32px;
+  padding: 3px 6px;
+  font-size: 11px;
+  border-radius: 6px;
+}
+html.telephone #tactile-palonnier {
+  min-width: 124px;
+  height: 34px;
+  border-radius: 17px;
+}
+html.telephone #tactile-palonnier span {
+  top: 3px;
+  left: calc(50% - 12px);
+  width: 24px;
+  height: 24px;
+}
+html.telephone #tactile-palonnier em {
+  padding: 0 10px;
+  font-size: 10px;
+}
+html.telephone #tactile-gaz {
+  width: 46px;
+  height: clamp(120px, 40vmin, 170px);
+}
+html.telephone #tactile-gaz em {
+  font-size: 10px;
+}
+/* Colonne de la tablette : bandeau en haut à droite (au-dessus des jauges du HUD et des commandes) */
+html.telephone .tb-colonne {
+  top: 6px;
+  flex-direction: row;
+  gap: 5px;
+}
+html.telephone .tb-principal {
+  min-width: 0;
+  min-height: 32px;
+  padding: 4px 9px;
+  font-size: 11px;
+  border-radius: 8px;
+}
+
+/* Panneaux de la tablette (SOL › DÉPART, SYSTÈMES › ÉLECTRIQUE…) : sur téléphone, ni déplaçables ni superposés. Un seul
+   à la fois, ancré entre le manche et les commandes de droite (largeurs réservées par TouchControls), sous le bandeau :
+   avant, la liste et les tuiles se posaient l'une sur l'autre et sur le manche et les boutons (pilotage impossible).
+   Ouvrir une catégorie remplace la liste ; fermer ses tuiles (×) fait revenir la liste */
+html.telephone .tb-panneau {
+  left: var(--tactile-largeur-gauche, 160px) !important;
+  right: var(--tactile-largeur-droite, 240px) !important;
+  top: 46px !important;
+  width: auto !important;
+  max-height: calc(100% - 54px - env(safe-area-inset-bottom, 0px));
+  border-radius: 10px;
+}
+/* Portrait : commandes en bas, rien sur les côtés ; le panneau prend la largeur, au-dessus des commandes */
+@media (orientation: portrait) {
+  html.telephone .tb-panneau {
+    left: calc(8px + env(safe-area-inset-left, 0px)) !important;
+    right: calc(8px + env(safe-area-inset-right, 0px)) !important;
+    max-height: calc(100% - 54px - max(var(--tactile-gauche, 0px), var(--tactile-droite, 0px)));
+  }
+}
+html.telephone .tb-panneau-titre {
+  padding: 4px 4px 4px 10px;
+  cursor: default;
+}
+html.telephone .tb-panneau-titre h3 {
+  font-size: 11px;
+}
+html.telephone .tb-fermer {
+  width: 32px;
+  height: 32px;
+}
+html.telephone #tablette-ui:has(.tb-detail:not([hidden])) .tb-liste {
+  display: none;
+}
+html.telephone .tb-panneau-contenu {
+  padding: 6px;
+}
+html.telephone .tb-categories {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 5px;
+}
+html.telephone .tb-categorie {
+  min-height: 34px;
+  padding: 4px 8px;
+  font-size: 11px;
+}
+html.telephone .tb-grille {
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 5px;
+}
+html.telephone .tb-tuile {
+  min-height: 46px;
+  padding: 4px 7px;
+  gap: 2px;
+}
+html.telephone .tb-nom {
+  font-size: 9px;
+}
+html.telephone .tb-etat {
+  font-size: 12px;
+}
+
+/* --- Écrans peu hauts (téléphone en paysage, petite fenêtre) : menu principal et écran de chargement tiennent sans
+   défiler (avant : seuls « Vol libre » et « Multijoueur » étaient visibles, « Commencer » sous le bord) */
+@media (max-height: 500px) {
+  #menu-principal {
+    grid-template-columns: minmax(300px, 1.3fr) minmax(220px, 1fr);
+    gap: 20px;
+    padding: max(12px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px))
+      max(12px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+  }
+  .mp-gauche {
+    justify-content: flex-start;
+  }
+  .mp-logo {
+    display: none;
+  }
+  .mp-titre {
+    font-size: 26px;
+  }
+  .mp-titre span {
+    margin-top: 2px;
+  }
+  .mp-sous-titre {
+    margin: 4px 0 10px;
+    font-size: 12px;
+  }
+  .mp-boutons {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .mp-bouton {
+    padding: 7px 10px;
+  }
+  .mp-bouton strong {
+    font-size: 14px;
+  }
+  .mp-bouton small {
+    font-size: 10px;
+  }
+  .mp-bouton:hover,
+  .mp-bouton:focus-visible {
+    transform: none;
+  }
+  .mp-droite {
+    justify-content: flex-start;
+    padding-top: 58px;   /* (sous le bouton Plein écran : 18 px du haut, ~40 px de haut) */
+  }
+  .mp-pied {
+    font-size: 10px;
+  }
+  #chargement .ch-boite {
+    gap: 6px;
+    width: min(640px, 100%);
+  }
+  #chargement .ch-logo {
+    display: none;
+  }
+  #chargement-titre {
+    font-size: 20px;
+  }
+  #chargement-etape {
+    font-size: 14px;
+  }
+  #chargement-etapes {
+    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+    gap: 2px 12px;
+    font-size: 12px;
+  }
+}
+
+/* Panneaux d'avant le vol (choix de l'aérodrome, hangar, choix du départ) : même apparence que la barre du haut en vol
+   (fond sombre translucide, bordure fine claire, coins arrondis, texte blanc en gras ; survol bleu clair, choix actif
+   bleu). Sélecteur renforcé (#_) : passe devant les styles clairs d'origine, sur ordinateur comme sur tablette */
+#simulator:not(#_) > :is(#aerodrome-panneau, #carte-panneau, #hangar-panneau, #depart-dialog) {
+  font-family: Noto Sans, sans-serif;
+  color: #fff;
+  background: rgba(14, 18, 24, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 12px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+#simulator:not(#_) :is(#aerodrome-panneau, #carte-panneau, #hangar-panneau, #depart-dialog) h3 {
+  font-family: inherit;
+  color: #fff;
+  font-size: 16px;
+  letter-spacing: 0.04em;
+}
+#simulator:not(#_) :is(#aerodrome-panneau, #carte-panneau, #hangar-panneau, #depart-dialog) :is(.depart-aide, .profil-livree) {
+  font-family: inherit;
+  color: #c9d3de;
+}
+#simulator:not(#_) :is(#aerodrome-panneau, #carte-panneau, #hangar-panneau, #depart-dialog) .profil-livree {
+  color: #fff;
+  letter-spacing: 0.04em;
+}
+/* Cases (aérodromes, départs, vues, avions) et boutons. (#hangar-partir à part : dans un même :is(), un identifiant
+   donnerait sa priorité à toute la liste, et l'état actif des cases ne passerait plus devant) */
+#simulator:not(#_) :is(#aerodrome-liste, #carte-liste, #depart-liste) button,
+#simulator:not(#_) :is(#aerodrome-panneau, #carte-panneau, #hangar-panneau, #depart-dialog) :is(.depart-vues button, .mp-retour),
+#simulator:not(#_) #hangar-partir {
+  font-family: inherit;
+  font-weight: bold;
+  letter-spacing: 0.04em;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 10px;
+}
+#simulator:not(#_) :is(#aerodrome-liste, #carte-liste, #depart-liste) button small {
+  font-weight: normal;
+  letter-spacing: 0;
+  color: #b8c6d4;
+}
+#simulator:not(#_) :is(#aerodrome-liste, #carte-liste, #depart-liste) button:hover,
+#simulator:not(#_) :is(#aerodrome-panneau, #carte-panneau, #hangar-panneau, #depart-dialog) :is(.depart-vues button, .mp-retour):hover {
+  background: rgba(143, 211, 255, 0.22);
+}
+#simulator:not(#_) :is(#aerodrome-liste, #carte-liste, #depart-liste) button.survol,
+#simulator:not(#_) :is(#aerodrome-panneau, #carte-panneau, #hangar-panneau, #depart-dialog) .depart-vues button.actif,
+#simulator:not(#_) #hangar-panneau #hangar-partir {
+  background: rgba(30, 110, 200, 0.85);
+  border-color: #8fd3ff;
+}
+#simulator:not(#_) #hangar-panneau #hangar-partir:hover {
+  background: rgba(45, 130, 225, 0.95);
+}
+/* Champs (livrée, immatriculation) */
+#simulator:not(#_) #hangar-panneau :is(select, input) {
+  font-family: inherit;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 6px;
+}
+#simulator:not(#_) #hangar-panneau input::placeholder {
+  color: rgba(255, 255, 255, 0.45);
+}
+#simulator:not(#_) #hangar-panneau option {
+  color: #000;
+}
+#simulator:not(#_) #hangar-panneau .immat.invalide {
+  color: #ff8a80;
+  outline-color: #ff8a80;
+}
+
+/* Wardog : pas de choix de l'aérodrome (celui de l'équipe), boutons masqués (voir updateAircraftChoice) */
+#hangar-aerodromes[hidden],
+#retour-aerodrome[hidden] {
+  display: none !important;
+}
+
+/* Hangar : avion indisponible retiré (Wardog : F-15 seulement, pas de case Cessna) */
+#simulator:not(#_) #hangar-avions button[hidden] {
+  display: none;
+}
+
+/* Wardog troll : petit point presque invisible après « Mode de jeu » qui révèle la carte du mode */
+#multi-dialog #troll-reveal {
+  display: block;
+  position: relative;
+  width: calc(100% + 24px);
+  margin: -2px -12px 10px;
+  padding: 8px 16px;
+  font-size: 13px;
+  letter-spacing: 3px;
+  color: #fff;
+  background: repeating-linear-gradient(135deg, #8a2bb8 0 14px, #b04ad8 14px 28px);
+  border: none;
+  border-radius: 0;
+  box-shadow: 0 3px 10px rgba(176, 74, 216, 0.45);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 50%, 100% 100%, 0 100%, 12px 50%);
+}
+#multi-dialog #troll-reveal:hover {
+  color: #fff;
+  background: repeating-linear-gradient(135deg, #a03ad0 0 14px, #c862ee 14px 28px);
+}
+#multi-dialog #troll-reveal[hidden] {
+  display: none;
+}
+#multi-dialog #multi-modes button[data-mode="wardog-troll"] {
+  grid-column: 1 / -1;
+}
+#multi-dialog #multi-modes button[data-mode="wardog-troll"][hidden] {
+  display: none;
+}
+#multi-dialog #multi-modes button[data-mode="wardog-troll"].actif {
+  background: linear-gradient(160deg, rgba(214, 61, 180, 0.45), rgba(120, 50, 214, 0.45));
+  border-color: #e07aff;
+  box-shadow: 0 0 14px rgba(224, 122, 255, 0.5);
+}
+/* Wardog troll : abattu -> l'image en grand, au-dessus de tout, avec le refrain */
+#troll {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: rgba(10, 0, 30, 0.85);
+  cursor: pointer;
+  animation: troll-pulse 0.48s ease-in-out infinite alternate;
+}
+#troll[hidden] {
+  display: none;
+}
+#troll img {
+  max-width: 90vw;
+  max-height: 78vh;
+  border-radius: 8px;
+  box-shadow: 0 0 40px rgba(224, 122, 255, 0.7);
+}
+#troll strong {
+  font-size: clamp(24px, 6vw, 56px);
+  letter-spacing: 4px;
+  color: #fff;
+  text-shadow: 0 0 18px #e07aff;
+}
+#troll small {
+  font-size: 14px;
+  color: #ffd27a;
+}
+@keyframes troll-pulse {
+  from { background: rgba(10, 0, 30, 0.85); }
+  to { background: rgba(60, 0, 80, 0.85); }
+}
+
+/* Mise à jour prête : petit bandeau discret en bas à gauche, installée d'elle-même au prochain moment calme */
+#maj {
+  position: fixed;
+  left: 12px;
+  bottom: 12px;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100vw - 24px);
+  padding: 6px 8px 6px 12px;
+  font-size: 12px;
+  color: #e8eef4;
+  background: rgba(10, 20, 34, 0.82);
+  border: 1px solid rgba(255, 207, 90, 0.6);
+  border-radius: 6px;
+}
+#maj[hidden] {
+  display: none;
+}
+#maj button {
+  padding: 3px 8px;
+  font: inherit;
+  font-weight: bold;
+  color: #1a1200;
+  background: #ffcf5a;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+/* Fenêtre Multijoueur : carte de la partie et règles des porte-avions (boutons à bascule) */
+#multi-dialog .multi-choix-ligne button {
+  flex: 1;
+}
+#multi-dialog .multi-choix-ligne button.actif {
+  color: #fff;
+  background: rgba(90, 169, 255, 0.35);
+  border-color: #5aa9ff;
+}
+#multi-dialog .multi-choix-ligne[hidden],
+#multi-dialog #multi-cartes-titre[hidden] {
+  display: none;
+}
+/* Choix du départ : carte (vol libre en solo) et règles des porte-avions */
+#depart-carte {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-bottom: 8px;
+}
+#depart-carte[hidden],
+#depart-pa[hidden] {
+  display: none;
+}
+#depart-pa {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.depart-titre {
+  font-size: 0.75em;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  opacity: 0.75;
+}
+
+/* Choix de la carte : bouton « Continuer » comme « Choisir le départ » du hangar, règles des porte-avions sous la liste */
+#simulator:not(#_) #carte-continuer {
+  font-family: inherit;
+  font-weight: bold;
+  letter-spacing: 0.04em;
+  color: #fff;
+  background: rgba(143, 211, 255, 0.35);
+  border: 1px solid rgba(143, 211, 255, 0.8);
+  border-radius: 10px;
+  width: 100%;
+  padding: 10px;
+  margin-top: 10px;
+  cursor: pointer;
+}
+#simulator:not(#_) #carte-continuer:hover {
+  background: rgba(143, 211, 255, 0.5);
+}
+#carte-pa[hidden] {
+  display: none;
+}
+#carte-pa .depart-aide {
+  margin: 10px 0 4px;
+}
+/* Aperçu de la carte choisie, derrière la page « Choisissez la carte » (fondu à chaque changement) */
+#carte-apercu {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 3;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.35s ease;
+}
+#carte-apercu.visible {
+  opacity: 1;
+}
+#carte-apercu[hidden] {
+  display: none;
+}

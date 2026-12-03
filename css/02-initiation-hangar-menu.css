@@ -1,0 +1,665 @@
+/* mode Initiation, leçons, hangar, menu principal, écran de chargement (lot 9, point 4 : partie 2 de l'ancien style.css, lignes 1634 à 2297, dans le même ordre :
+   les feuilles sont chargées l'une après l'autre par index.html et manuel.html, même cascade) */
+/* --- Mode Initiation ------------------------------------------------------------------------------------------- */
+#initiation-dialog {
+  max-width: 520px;
+  border: 3px solid #114E69;
+  border-radius: 10px;
+  font-family: DejaVu Sans Mono, monospace;
+}
+#initiation-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.4);
+}
+#initiation-dialog h3 {
+  margin-top: 0;
+}
+.initiation-niveaux {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0;
+}
+.initiation-niveaux button,
+#initiation-annuler {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  font-family: inherit;
+  text-align: left;
+  color: #114E69;
+  background: #EAF6FB;
+  border: 2px solid #114E69;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.initiation-niveaux button span {
+  font-size: 12px;
+  color: #333;
+}
+.initiation-niveaux button:hover,
+#initiation-annuler:hover {
+  background: #C3E6F5;
+}
+.initiation-option {
+  font-size: 13px;
+}
+/* Leçons notées (lot 6) : objectifs et meilleure note ; la fenêtre défile quand la liste est longue */
+#initiation-dialog {
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  box-sizing: border-box;
+}
+.initiation-titre-lecons {
+  margin: 14px 0 0;
+  color: #114E69;
+}
+.initiation-lecons ul {
+  margin: 2px 0 0;
+  padding-left: 18px;
+  font-size: 11px;
+  color: #333;
+}
+.initiation-lecons em {
+  font-size: 11px;
+  font-style: normal;
+  color: #666;
+}
+.initiation-lecons em.lecon-reussie {
+  color: #1d7a35;
+  font-weight: bold;
+}
+/* Bilan d'une leçon notée, dans le panneau du moniteur */
+#moniteur-note[hidden] {
+  display: none;
+}
+#moniteur-note .moniteur-note-total {
+  font-size: 15px;
+  font-weight: bold;
+}
+#moniteur-note .moniteur-note-total.reussi {
+  color: #7be08f;
+}
+#moniteur-note .moniteur-note-total.echec {
+  color: #ff9b7a;
+}
+#moniteur-note table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+#moniteur-note td {
+  padding: 1px 4px;
+  vertical-align: top;
+}
+#moniteur-note td:first-child {
+  width: 1.2em;
+}
+#moniteur-note tr.tenu td:first-child {
+  color: #7be08f;
+}
+#moniteur-note tr.manque td:first-child {
+  color: #ff9b7a;
+}
+#moniteur-note tr.montre td:first-child {
+  color: #ffd23c;
+}
+#moniteur-note .moniteur-note-ecarts {
+  font-size: 11px;
+  opacity: 0.85;
+}
+.initiation-langues {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.initiation-langues button {
+  padding: 4px 10px;
+  font-family: inherit;
+  color: #114E69;
+  background: white;
+  border: 2px solid #114E69;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.initiation-langues button.actif {
+  color: white;
+  background: #114E69;
+}
+.initiation-note {
+  font-size: 12px;
+}
+
+/* Panneau du moniteur : en haut à gauche de l'écran de vol */
+#moniteur {
+  grid-column: 4/15;
+  grid-row: 10/17;
+  align-self: start;
+  justify-self: start;
+  z-index: 4;
+  margin: 10px;
+  width: min(340px, 37%);   /* à côté du panneau radio (à droite, 60 % au plus) */
+  max-height: calc(100% - 20px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  font-family: DejaVu Sans Mono, monospace;
+  color: white;
+  background: rgba(15, 18, 22, 0.88);
+  border: 2px solid #ffd23c;
+  border-radius: 10px;
+}
+#moniteur[hidden] {
+  display: none;
+}
+#simulator:is(:fullscreen, .jeu) > #moniteur,
+#simulator:is(:fullscreen, .jeu) > #initiation-dialog {
+  grid-column: 1 / -1;
+  grid-row: -2;   /* dernière ligne de la grille : sous la barre, sur une ou deux lignes */
+}
+#moniteur header {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #ffd23c;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+.moniteur-barre {
+  height: 4px;
+  margin: 6px 0 8px;
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 2px;
+}
+#moniteur-progression {
+  height: 100%;
+  width: 0;
+  background: #ffd23c;
+  border-radius: 2px;
+  transition: width 0.4s;
+}
+#moniteur h4 {
+  margin: 0 0 6px;
+  font-size: 15px;
+  color: white;
+}
+#moniteur p {
+  margin: 0 0 8px;
+  font-size: 13px;
+  line-height: 1.4;
+  text-indent: 0;
+  text-align: left;
+  color: #f2f2f2;   /* le style général des paragraphes est noir */
+}
+#moniteur #moniteur-pourquoi {
+  color: #b9d7e6;
+  font-style: italic;
+}
+#moniteur #moniteur-souffle {
+  padding: 6px 8px;
+  color: #111;
+  background: #ffd23c;
+  border-radius: 6px;
+  font-weight: bold;
+}
+#moniteur-conseil,
+#moniteur-bravo {
+  display: block;
+  font-size: 13px;
+  font-weight: bold;
+  opacity: 0;
+  height: 0;
+  margin: 0;
+  overflow: hidden;
+}
+#moniteur #moniteur-conseil {
+  color: #ff8a7a;
+}
+#moniteur-bravo {
+  color: #7be08f;
+}
+#moniteur-conseil.visible,
+#moniteur-bravo.visible {
+  height: auto;
+  margin: 0 0 8px;
+  animation: moniteur-flash 4s forwards;
+}
+@keyframes moniteur-flash {
+  0%, 80% { opacity: 1; }
+  100% { opacity: 0; }
+}
+.moniteur-boutons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.moniteur-boutons button {
+  padding: 4px 9px;
+  font-family: inherit;
+  font-size: 12px;
+  color: white;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  border-radius: 5px;
+  cursor: pointer;
+}
+.moniteur-boutons button:hover {
+  background: rgba(255, 255, 255, 0.25);
+}
+#moniteur-continuer {
+  color: #111;
+  font-weight: bold;
+  background: #ffd23c;
+  border-color: #ffd23c;
+}
+#moniteur-continuer:hover {
+  background: #ffe27a;
+}
+#moniteur-continuer[hidden] {
+  display: none;
+}
+/* Élément de la page à utiliser (panneau radio) : il clignote */
+.tuto-cible {
+  outline: 3px solid #ffd23c !important;
+  outline-offset: 2px;
+  animation: tuto-clignote 0.9s ease-in-out infinite;
+}
+@keyframes tuto-clignote {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(255, 210, 60, 0.9); }
+  50% { box-shadow: 0 0 14px 4px rgba(255, 210, 60, 0.9); }
+}
+
+/* Hangar : réglages de l'avion avant le choix du départ */
+#hangar-panneau .profil-livree {
+  margin: 8px 0 4px;
+}
+.immat {
+  font: inherit;
+  font-weight: normal;
+  padding: 3px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+#hangar-partir {
+  width: 100%;
+  margin-top: 8px;
+  padding: 8px;
+  font-family: DejaVu Sans Mono, monospace;
+  font-size: 14px;
+  font-weight: bold;
+  cursor: pointer;
+  color: #fff;
+  background: #1c2c3c;
+  border: 2px solid black;
+  border-radius: 6px;
+}
+#hangar-partir:hover {
+  background: #2d4a66;
+}
+
+.immat.invalide {
+  color: #b00020;
+  outline: 2px solid #b00020;
+}
+
+/* Menu principal : plein écran par-dessus la page, l'aérodrome en direct visible derrière (flou) */
+#menu-principal {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  grid-template-columns: minmax(320px, 520px) 1fr;
+  gap: 40px;
+  box-sizing: border-box;
+  padding: max(6vh, env(safe-area-inset-top, 0px)) max(5vw, env(safe-area-inset-right, 0px)) max(8vh, env(safe-area-inset-bottom, 0px)) max(5vw, env(safe-area-inset-left, 0px));
+  overflow: auto;
+  color: #fff;
+  font-family: Noto Sans, sans-serif;
+  background:
+    linear-gradient(90deg, rgba(8, 18, 32, 0.94) 0%, rgba(8, 18, 32, 0.78) 38%, rgba(8, 18, 32, 0.25) 100%),
+    linear-gradient(0deg, rgba(8, 18, 32, 0.6) 0%, rgba(8, 18, 32, 0) 40%);
+  animation: mp-entree 0.5s ease-out;
+}
+#menu-principal[hidden] {
+  display: none;
+}
+@keyframes mp-entree {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.mp-gauche {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.mp-logo {
+  width: 72px;
+  margin-bottom: 18px;
+  border-radius: 6px;
+}
+.mp-titre {
+  margin: 0;
+  font-family: Andale Mono, DejaVu Sans Mono, monospace;
+  font-size: clamp(32px, 4.4vw, 58px);
+  font-weight: bold;
+  letter-spacing: 3px;
+  line-height: 1;
+  color: #fff;
+}
+.mp-titre span {
+  display: block;
+  margin-top: 6px;
+  font-size: 0.42em;
+  font-weight: normal;
+  letter-spacing: 6px;
+  text-transform: uppercase;
+  color: #8fd3ff;
+}
+.mp-sous-titre {
+  margin: 14px 0 34px;
+  text-indent: 0;
+  font-size: 14px;
+  color: #b8c6d4;
+}
+.mp-boutons {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.mp-bouton {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 14px 20px;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  color: #fff;
+  cursor: pointer;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-left: 4px solid transparent;
+  border-radius: 4px;
+  transition: background 0.15s, border-color 0.15s, transform 0.15s;
+}
+.mp-bouton strong {
+  font-size: 19px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+.mp-bouton small {
+  font-size: 12px;
+  color: #b8c6d4;
+}
+.mp-bouton:hover,
+.mp-bouton:focus-visible {
+  background: rgba(143, 211, 255, 0.18);
+  border-left-color: #8fd3ff;
+  transform: translateX(6px);
+  outline: none;
+}
+.mp-principal {
+  background: linear-gradient(90deg, #1d6fb8, #1a4f86);
+  border-color: #3d8fd6;
+}
+.mp-principal:hover,
+.mp-principal:focus-visible {
+  background: linear-gradient(90deg, #2580d1, #1d5c9c);
+  border-left-color: #fff;
+}
+.mp-droite {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: flex-end;
+  gap: 14px;
+}
+.mp-carte {
+  width: min(340px, 100%);
+  box-sizing: border-box;
+  padding: 14px 16px;
+  background: rgba(8, 18, 32, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 6px;
+}
+.mp-carte h2 {
+  margin: 0 0 10px;
+  font-size: 13px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: #8fd3ff;
+}
+.mp-choix {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.mp-choix button {
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 13px;
+  color: #fff;
+  cursor: pointer;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 3px;
+}
+.mp-choix button:hover {
+  background: rgba(143, 211, 255, 0.2);
+}
+.mp-choix button.actif {
+  color: #08121f;
+  background: #8fd3ff;
+  border-color: #8fd3ff;
+}
+.mp-info {
+  margin: 4px 0;
+  text-indent: 0;
+  font-size: 12px;
+  text-align: left;
+  color: #b8c6d4;
+}
+/* Pied de page : sous le contenu, sur toute la largeur (avant : épinglé en bas de l'écran, il passait sur la carte
+   MANUEL quand l'écran est bas, ex. iPad avec la barre de Safari) */
+.mp-pied {
+  grid-column: 1 / -1;
+  align-self: end;
+  margin: 0;
+  text-indent: 0;
+  font-size: 11px;
+  color: #7f8fa0;
+}
+@media (max-width: 760px) {
+  #menu-principal {
+    grid-template-columns: 1fr;
+    padding: 24px 16px 48px;
+  }
+  .mp-droite {
+    align-items: stretch;
+  }
+  .mp-carte {
+    width: 100%;
+  }
+}
+
+/* --- Écran de chargement (entrée en partie, voir js/Loading.js) ------------------------------------------------------
+   Plein écran, par-dessus le menu. Zones sûres d'iOS comme pour la barre blanche (encoche, barre d'état de l'iPad en
+   plein écran : au moins 28 px en haut sur tablette, où Safari ne les indique pas toujours) */
+#chargement {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  padding: max(24px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px))
+    max(24px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+  overflow: auto;
+  color: #fff;
+  font-family: Noto Sans, sans-serif;
+  background: radial-gradient(ellipse at 30% 20%, #16314f 0%, #0b1320 70%);
+  animation: mp-entree 0.3s ease-out;
+}
+html.tablette #chargement {
+  padding-top: max(28px, env(safe-area-inset-top, 0px));
+}
+#chargement[hidden] {
+  display: none;
+}
+/* Lancement (avant le menu principal, voir menuCover dans simulator.js) : titre et étape seulement */
+/* (joueur qui revient : écran du lancement jamais affiché, voir index.html) */
+html.menu-vu #chargement.demarrage {
+  display: none;
+}
+#chargement.demarrage #chargement-barre,
+#chargement.demarrage #chargement-detail,
+#chargement.demarrage #chargement-etapes,
+#chargement.demarrage #chargement-erreur {
+  display: none;
+}
+#chargement p {
+  text-indent: 0;   /* (retrait des paragraphes de la page) */
+}
+.ch-boite {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  width: min(480px, 100%);
+}
+.ch-logo {
+  align-self: flex-start;
+  width: 56px;
+  border-radius: 6px;
+}
+#chargement-titre {
+  margin: 0;
+  font-family: Andale Mono, DejaVu Sans Mono, monospace;
+  font-size: clamp(24px, 4vw, 34px);
+  letter-spacing: 2px;
+  color: #fff;
+}
+#chargement-etape {
+  margin: 0;
+  min-height: 1.4em;
+  font-size: 16px;
+  color: #8fd3ff;
+}
+#chargement-barre {
+  width: 100%;
+  height: 12px;
+  overflow: hidden;
+  appearance: none;
+  -webkit-appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+}
+#chargement-barre::-webkit-progress-bar {
+  background: transparent;
+}
+#chargement-barre::-webkit-progress-value {
+  border-radius: 6px;
+  background: linear-gradient(90deg, #1d6fb8, #8fd3ff);
+  transition: width 0.25s ease-out;
+}
+#chargement-barre::-moz-progress-bar {
+  border-radius: 6px;
+  background: linear-gradient(90deg, #1d6fb8, #8fd3ff);
+}
+#chargement-detail {
+  margin: 0;
+  font-size: 12px;
+  color: #b8c6d4;
+  font-variant-numeric: tabular-nums;
+}
+#chargement-etapes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 4px 16px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  color: #6f8296;
+}
+#chargement-etapes li::before {
+  content: '○';
+  display: inline-block;
+  width: 1.3em;
+}
+#chargement-etapes li.encours {
+  color: #fff;
+}
+#chargement-etapes li.encours::before {
+  content: '◌';
+  color: #8fd3ff;
+}
+#chargement-etapes li.fait {
+  color: #b8c6d4;
+}
+#chargement-etapes li.fait::before {
+  content: '✓';
+  color: #5fd08a;
+}
+#chargement-etapes li.echec {
+  color: #ffb4a8;
+}
+#chargement-etapes li.echec::before {
+  content: '✕';
+  color: #ff7a66;
+}
+#chargement-erreur {
+  padding: 12px 14px;
+  border: 1px solid rgba(255, 122, 102, 0.6);
+  border-radius: 6px;
+  background: rgba(120, 30, 20, 0.35);
+}
+#chargement-erreur[hidden] {
+  display: none;
+}
+#chargement-erreur-texte {
+  margin: 0 0 10px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.ch-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ch-bouton {
+  min-height: 44px;   /* cible confortable au doigt */
+  padding: 10px 20px;
+  font: inherit;
+  font-weight: bold;
+  color: #fff;
+  cursor: pointer;
+  background: linear-gradient(90deg, #1d6fb8, #1a4f86);
+  border: 1px solid #3d8fd6;
+  border-radius: 4px;
+}
+.ch-bouton:hover,
+.ch-bouton:focus-visible {
+  background: linear-gradient(90deg, #2580d1, #1d5c9c);
+  outline: 2px solid #8fd3ff;
+  outline-offset: 2px;
+}
+.ch-secondaire {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.3);
+}
+.mp-retour {
+  width: 100%;
+  margin-top: 6px;
+  padding: 6px;
+  font-family: DejaVu Sans Mono, monospace;
+  font-size: 12px;
+  cursor: pointer;
+  background: transparent;
+  border: 1px solid #555;
+  border-radius: 6px;
+}

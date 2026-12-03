@@ -13,6 +13,8 @@ import { isLivery } from '../Liveries.js';
 import { VERSION, VERSION_DATE } from '../Version.js';
 
 export function installMainMenu(S) {
+    // Numéro de version (nombre de commits, voir tools/version.sh) au menu principal ; à chaque ouverture du menu, celui
+    // publié en ligne est relu : plus récent (page restée ouverte pendant une mise à jour) -> bouton pour recharger
     const versionLabel = document.getElementById('mp-version');
     const [vy, vm, vd] = VERSION_DATE.split('-');
     versionLabel.textContent = `Version 0.${VERSION} (${vd}/${vm}/${vy})`;
@@ -328,7 +330,7 @@ export function installMainMenu(S) {
     function setPhotoMode(on) {
         S.simulatorElement.classList.toggle('photo', on);
         photoButton.classList.toggle('actif', on);
-        // (« mode » caché sur écran étroit, voir .long dans style.css)
+        // (« mode » caché sur écran étroit, voir .long dans css/)
         photoButton.innerHTML = on ? '<span class="long">Quitter le mode photo</span><span class="court">Quitter photo</span>'
             : '<span class="long">Mode photo</span><span class="court">Photo</span>';
     }
