@@ -28,7 +28,7 @@ export function installSettingsUi(S) {
     }
     const INTERIOR_IBL = 0.2;
     function applySettings(values) {
-        S.warmup.watchNewShaders();
+        S.watchNewShaders();
         fpsLimit = values.fps;
         S.graphics.targetFps = values.fps || 60;
         S.graphics.setResolution(values.resolution);

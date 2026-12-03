@@ -10,9 +10,6 @@ export function installWarmup(S) {
     // scène : sinon, la première image qui les montre fige la page le temps de les compiler (plusieurs secondes sur un
     // portable). Pendant les phases de chargement (lancement, départ, autre aérodrome, réglages), une fois par seconde :
     // nombre d'objets changé -> compilation ; l'image n'est pas redessinée tant qu'elle dure (8 s au plus)
-    function watchNewShaders(seconds = 30) {
-        S.warmCheckUntil = Math.max(S.warmCheckUntil, performance.now() + seconds * 1000);
-    }
     // Objets dessinés de la scène, sans les objets passagers (missiles, fumées, explosions, leurres, avions des autres
     // joueurs : marqués userData.transient, leurs shaders sont prêts d'avance ou compilés à part, voir prepareForDisplay).
     // Avant, ils étaient comptés : en combat, leur nombre changeait sans cesse, et pendant les 30 s qui suivent chaque
@@ -50,7 +47,7 @@ export function installWarmup(S) {
         shaderWarmupStart = now;
         S.shaderWarmup = Promise.race([compiling, timeout]).catch(() => {}).finally(() => { S.shaderWarmup = null; });
     }
-    watchNewShaders(120);
+    S.watchNewShaders(120);
 
     // Menu principal : rien n'est dessiné avant d'être prêt. Pendant le menu, tout se charge derrière lui et entre dans la
     // scène au fil de l'eau (aérodromes, avions garés, maisons, rochers, fleurs, arbres...). Dessiné tout de suite, un objet
@@ -368,7 +365,6 @@ export function installWarmup(S) {
         }
     }
     return {
-        watchNewShaders,
         countSceneObjects,
         MAX_RENDER_PAUSE,
         MENU_FPS,

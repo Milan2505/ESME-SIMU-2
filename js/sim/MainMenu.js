@@ -360,7 +360,7 @@ export function installMainMenu(S) {
         }
         S.openMainMenu();
     });
-    S.openMainMenu();
+    S.openMainMenu(null, { setPhotoMode, checkVersion });
     // (lancement : menu couvert par l'écran de chargement, ni clic ni touche jusqu'à son affichage, voir menuCover)
     if (S.menuCover.active) S.mainMenu.inert = true;
     S.multiplayer.addEventListener('players', () => {

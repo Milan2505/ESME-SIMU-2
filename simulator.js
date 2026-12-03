@@ -167,6 +167,7 @@ const S = {
     get aircraftModel() { return aircraftModel; },
     get aircraftType() { return aircraftType; },
     get airport() { return airport; },
+    get airportPanel() { return spawnUi.airportPanel; },
     get altimeterIndicated() { return hudState.altimeterIndicated; },
     get anomalies() { return anomalies; },
     get applyDecorDensity() { return applyDecorDensity; },
@@ -199,7 +200,9 @@ const S = {
     get chat() { return chat; },
     get city() { return city; },
     get clock() { return clock; },
+    get closeMainMenu() { return mainMenuUi.closeMainMenu; },
     get closeMenus() { return closeMenus; },
+    get closeSpawnDialog() { return spawnUi.closeSpawnDialog; },
     get cloudLayer() { return cloudLayer; },
     get clouds() { return clouds; },
     get cockpit() { return cockpit; },
@@ -220,6 +223,7 @@ const S = {
     get createRules() { return createRules; }, set createRules(v) { createRules = v; },
     get currentLoad() { return currentLoad; },
     get currentMemory() { return freezes.currentMemory; },
+    get currentSpawn() { return spawnUi.currentSpawn; },
     get damage() { return damage; },
     get decorDensity() { return decorDensity; }, set decorDensity(v) { decorDensity = v; },
     get decorShadowCenter() { return decorShadowCenter; },
@@ -232,6 +236,7 @@ const S = {
     get enterGame() { return worldLoading.enterGame; },
     get f15Warnings() { return f15Warnings; },
     get flapsButton() { return flapsButton; },
+    get flashScore() { return teams.flashScore; },
     get flightClock() { return flightClock; }, set flightClock(v) { flightClock = v; },
     get flightHud() { return hudState.flightHud; },
     get flightStore() { return flightStore; },
@@ -257,6 +262,8 @@ const S = {
     get ils() { return nav.ils; },
     get ilsByKhz() { return nav.ilsByKhz; },
     get initiation() { return initiation; },
+    get isEnemy() { return teams.isEnemy; },
+    get isTypingTarget() { return mainMenuUi.isTypingTarget; },
     get jetCanopy() { return jetCanopy; }, set jetCanopy(v) { jetCanopy = v; },
     get jetCockpit() { return jetCockpit; },
     get jetCommand() { return jetCommand; },
@@ -266,6 +273,8 @@ const S = {
     get journalReloading() { return journalReloading; }, set journalReloading(v) { journalReloading = v; },
     get kap() { return kap; },
     get landingLight() { return landingLight; },
+    get layoutTouchOverlays() { return touchPanels.layoutTouchOverlays; },
+    get leaveHangar() { return spawnUi.leaveHangar; },
     get lessonEngineFailed() { return lessons.lessonEngineFailed; },
     get lessonProgress() { return lessons.lessonProgress; },
     get lessonRealistic() { return lessonRealistic; }, set lessonRealistic(v) { lessonRealistic = v; },
@@ -273,11 +282,14 @@ const S = {
     get loadingScreen() { return worldLoading.loadingScreen; },
     get logbook() { return logbook; },
     get loopErrors() { return freezes.loopErrors; },
+    get mainMenu() { return spawnUi.mainMenu; },
     get mainMenuUi() { return mainMenuUi; },
     get MAP() { return MAP; },
     get MAP_LABELS() { return MAP_LABELS; },
     get mapAddress() { return mapAddress; },
+    get mapPanel() { return mainMenuUi.mapPanel; },
     get mapPreviewCovers() { return mapPreviewCovers; }, set mapPreviewCovers(v) { mapPreviewCovers = v; },
+    get mapView() { return mainMenuUi.mapView; },
     get markerLamps() { return markerLamps; },
     get markHeavyLoad() { return markHeavyLoad; },
     get markSpawnView() { return cameraRig.markSpawnView; },
@@ -298,8 +310,11 @@ const S = {
     get nextWarmCheck() { return nextWarmCheck; }, set nextWarmCheck(v) { nextWarmCheck = v; },
     get nightLightsState() { return worldLoading.nightLightsState; },
     get nightSky() { return nightSky; },
+    get onCatapult() { return carrier.onCatapult; },
+    get openAirportChoice() { return spawnUi.openAirportChoice; },
     get openDevices() { return peripherals.openDevices; },
     get openInitiation() { return lessons.openInitiation; },
+    get openMainMenu() { return spawnUi.openMainMenu; },
     get openMultiDialog() { return openMultiDialog; },
     get openSettings() { return settingsUi.openSettings; },
     get openTeamHangar() { return openTeamHangar; },
@@ -312,6 +327,7 @@ const S = {
     get pilotKeys() { return pilotKeys; },
     get planeCollisions() { return planeCollisions; },
     get planeModel() { return planeModel; },
+    get POINTS_PER_KILL() { return teams.POINTS_PER_KILL; },
     get PROVENCE() { return PROVENCE; },
     get provenceGround() { return provenceGround; },
     get provenceReady() { return provenceReady; },
@@ -338,6 +354,7 @@ const S = {
     get setAircraftType() { return setAircraftType; },
     get setCabinViewPreset() { return views.setCabinViewPreset; },
     get setHidden() { return setHidden; },
+    get setMenuBar() { return spawnUi.setMenuBar; },
     get setSpawnView() { return cameraRig.setSpawnView; },
     get setText() { return setText; },
     get settings() { return settings; },
@@ -353,10 +370,13 @@ const S = {
     get soloCarrierRules() { return soloCarrierRules; }, set soloCarrierRules(v) { soloCarrierRules = v; },
     get sounds() { return sounds; },
     get SPAWN_VIEWS() { return cameraRig.SPAWN_VIEWS; },
+    get spawnAt() { return spawnUi.spawnAt; },
     get spawnCam() { return cameraRig.spawnCam; },
     get spawnCount() { return planeCollisions.spawnCount; },
+    get spawnDialog() { return spawnUi.spawnDialog; },
     get spawnUi() { return spawnUi; },
     get spawnViewState() { return cameraRig.spawnViewState; },
+    get startExplosion() { return mainMenuUi.startExplosion; },
     get sunLight() { return sunLight; },
     get syncPlaneModel() { return syncPlaneModel; },
     get systems() { return systems; },
@@ -369,6 +389,7 @@ const S = {
     get thermalsEnabled() { return thermalsEnabled; }, set thermalsEnabled(v) { thermalsEnabled = v; },
     get toggleFullscreen() { return toggleFullscreen; },
     get toggleGear() { return toggleGear; },
+    get toggleMap() { return mainMenuUi.toggleMap; },
     get toggleSpeedbrake() { return toggleSpeedbrake; },
     get toggleView() { return views.toggleView; },
     get touchControls() { return touchUi.touchControls; },
@@ -383,10 +404,11 @@ const S = {
     get VIEW_ORDER() { return views.VIEW_ORDER; },
     get viewButton() { return viewButton; },
     get viewDistance() { return viewDistance; }, set viewDistance(v) { viewDistance = v; },
+    get wardog() { return teams.wardog; },
     get warmCheckUntil() { return warmCheckUntil; }, set warmCheckUntil(v) { warmCheckUntil = v; },
     get warmLog() { return warmup.warmLog; },
     get warmup() { return warmup; },
-    get watchNewShaders() { return warmup.watchNewShaders; },
+    get watchNewShaders() { return watchNewShaders; },
     get weaponHelp() { return weaponHelp; },
     get weaponHelpSpawn() { return weaponHelpSpawn; }, set weaponHelpSpawn(v) { weaponHelpSpawn = v; },
     get weaponHud() { return weaponHud; },
@@ -590,6 +612,11 @@ const camera = new THREE.PerspectiveCamera(CAM_FOV, view.clientWidth / view.clie
 
 const scene = new THREE.Scene();
 let shaderWarmup = null, sceneObjects = -1, warmCheckUntil = 0, nextWarmCheck = 0;   // voir checkNewShaders
+// Shaders surveillés pendant les secondes qui viennent (voir checkNewShaders, js/sim/Warmup.js) ; ici, hissée : appelée
+// pendant l'installation des réglages, avant celle de Warmup
+function watchNewShaders(seconds = 30) {
+    warmCheckUntil = Math.max(warmCheckUntil, performance.now() + seconds * 1000);
+}
 // Pas d'anticrénelage sur le canvas : il est fait dans les textures du post-traitement (Graphics.js). Le canvas ne
 // reçoit qu'une copie de l'image finale ; l'anticréneler calculait 4 échantillons par pixel pour rien (coûteux en plein écran)
 const renderer = new THREE.WebGLRenderer({ canvas: view, antialias: false });
@@ -3549,16 +3576,16 @@ let dgHeadingRaw = 0;
 function autopilotSensors() {
     if (systems.vacuum) dgHeadingRaw = controls.getHeading();
     const powered = avionics.powered(systems);
-    const nav = nav.navReceiver(avionics.nav1.active, powered.navcom1, nav.vor, true);
-    nav.isIls = nav.ilsByKhz.has(avionics.nav1.active);
-    nav.groundSpeed = Math.hypot(controls.model.velocity.x, controls.model.velocity.z);
+    const navData = nav.navReceiver(avionics.nav1.active, powered.navcom1, nav.vor, true);
+    navData.isIls = nav.ilsByKhz.has(avionics.nav1.active);
+    navData.groundSpeed = Math.hypot(controls.model.velocity.x, controls.model.velocity.z);
     const A = controls.model.aircraft;
     return {
         powered: Boolean(aircraftLoop().navRadios) && controls.model.realistic && powered.autopilot && !game.choosingSpawn,
         heading: ((dgHeadingRaw + avionics.dgOffset) % 360 + 360) % 360, bug: avionics.hdgBug,
         altitude: hudState.altimeterIndicated() / 0.3048, vs: controls.getVerticalSpeed() / 0.3048 * 60,
         bank: controls.model.bankAngle ?? 0, pitch: controls.model.pitchAttitude ?? 0,
-        ias: controls.model.indicatedSpeed, tas: controls.model.airspeed, onGround: controls.isOnGround(), nav,
+        ias: controls.model.indicatedSpeed, tas: controls.model.airspeed, onGround: controls.isOnGround(), nav: navData,
         baro: avionics.baro, manualTrim: controls.manualTrim,
         trimFree: controls.model.trim > A.trimTabMin + 0.01 && controls.model.trim < A.trimTabMax - 0.01,
     };

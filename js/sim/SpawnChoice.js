@@ -609,8 +609,12 @@ export function installSpawnChoice(S) {
     // Menu principal : au lancement (et depuis le menu Commandes), par-dessus la page ; derrière, l'aérodrome en direct,
     // survolé lentement. Vol libre et Multijoueur mènent au hangar, puis au choix du départ ; Initiation part directement
     const mainMenu = document.getElementById('menu-principal');
-    function openMainMenu() {
-        S.logbook.endFlight('retour au menu', { propose: false });
+    // (menuUi : setPhotoMode et checkVersion ; au lancement, passés par installMainMenu avant que mainMenuUi existe ;
+    // premier paramètre : l'événement quand c'est un écouteur)
+    function openMainMenu(_event, menuUi = S.mainMenuUi) {
+        // (lancement : appelé par installMainMenu, carnet pas encore installé ; rien n'est alors enregistré et endFlight
+        // ne ferait rien)
+        if (S.recorder.recording) S.logbook.endFlight('retour au menu', { propose: false });
         S.cancelCrashReturn();
         if (S.initiation?.active) S.initiation.stop();
         // Le menu ne garde rien du vol : fenêtre radio fermée, contrôleurs remis à zéro (émission coupée), journal vidé
@@ -636,11 +640,11 @@ export function installSpawnChoice(S) {
         mainMenu.hidden = false;
         S.showFullscreenGuideOnce();
         setMenuBar(false);
-        S.mainMenuUi.setPhotoMode(false);
+        menuUi.setPhotoMode(false);
         document.getElementById('mp-multi-detail').textContent = S.multiplayer.code
             ? `Partie ${S.multiplayer.code} en cours` : 'Partie privée entre amis';
         document.getElementById('mp-vol-libre').focus();
-        S.mainMenuUi.checkVersion();
+        menuUi.checkVersion();
     }
     return {
         get currentSpawn() { return currentSpawn; },
