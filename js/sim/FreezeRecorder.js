@@ -1,0 +1,186 @@
+// Enregistreur d'à-coups, erreurs de la boucle, esmeDebug, esmeFreezes, esmeJournal (lot 9, point 3 : section de simulator.js déplacée par tools/extraire-module.mjs, même comportement).
+// S : variables de simulator.js lues à la demande (getters, setters pour celles que la section écrit) ; rend ce que le
+// reste du jeu utilise (dans simulator.js : freezes.<nom>).
+import { setExtra as setMemoryExtra, snapshot as memorySnapshot, details as memoryDetails } from '../MemoryWatch.js';
+import { memoryLimited } from '../Device.js';
+import { summary as loadingSummary } from '../Loading.js';
+import { inventoryMB, overBudget } from '../MemoryInventory.js';
+import { uploadWaiting } from '../CanvasMemory.js';
+
+export function installFreezeRecorder(S) {
+    // --- Enregistreur d'à-coups -----------------------------------------------------------------------------------------
+    // Chaque image de plus de FREEZE_MS, ou chaque trou de plus de FREEZE_MS entre deux images, est noté avec le temps
+    // passé dans chaque partie de la boucle (vol, réseau, autres joueurs, combat, relief, rendu…). Un trou sans image lente
+    // vient d'ailleurs : message réseau, chargement, ramasse-miettes (tâches longues relevées à part, et messages réseau
+    // lents par Multiplayer.js). Consultable dans la console : esmeFreezes() ; résumé dans le panneau de performances
+    const FREEZE_MS = 100;
+    const freezeLog = [];           // 40 derniers à-coups
+    const longTasks = [];           // 40 dernières tâches longues du navigateur (> 100 ms), dans ou hors des images
+    let frameSections = {}, sectionStart = 0, lastFrameEnd = 0;
+    function freezeFrameStart(now) {
+        frameSections = {};
+        sectionStart = now;
+        freezeFrameStart.gap = lastFrameEnd ? now - lastFrameEnd : 0;   // temps hors image depuis la précédente
+    }
+    function lap(name) {
+        const now = performance.now();
+        frameSections[name] = (frameSections[name] ?? 0) + now - sectionStart;
+        sectionStart = now;
+    }
+    function freezeFrameEnd() {
+        const now = performance.now();
+        const frame = Object.values(frameSections).reduce((a, b) => a + b, 0);
+        const gap = freezeFrameStart.gap;
+        lastFrameEnd = now;
+        if (frame < FREEZE_MS && gap < FREEZE_MS) return;
+        const parts = Object.entries(frameSections).filter(([, ms]) => ms >= 5).sort((a, b) => b[1] - a[1])
+            .map(([name, ms]) => `${name} ${Math.round(ms)} ms`);
+        freezeLog.push({
+            at: Math.round(now / 1000), image: Math.round(frame), horsImage: Math.round(gap), parts,
+            joueurs: S.multiplayer.players.size, missiles: S.weapons.inFlight.length + S.weapons.aaInFlight.length,
+            avion: S.aircraftType, vue: S.chaseView ? 'extérieure' : 'cabine',
+        });
+        if (freezeLog.length > 40) freezeLog.shift();
+    }
+    // Onglet caché : le navigateur suspend les images ; au retour, ce trou n'est pas un à-coup
+    document.addEventListener('visibilitychange', () => { lastFrameEnd = 0; });
+    try {
+        new PerformanceObserver((list) => {
+            for (const entry of list.getEntries()) {
+                if (document.hidden) continue;
+                S.diagnostic.anomalyLongTask(entry.duration);
+                if (entry.duration < FREEZE_MS) continue;
+                longTasks.push({ at: Math.round(entry.startTime / 1000), ms: Math.round(entry.duration) });
+                if (longTasks.length > 40) longTasks.shift();
+            }
+        }).observe({ type: 'longtask', buffered: false });
+    } catch { /* navigateur sans tâches longues (Safari) */ }
+    // Erreurs JavaScript pendant le jeu (40 dernières, regroupées par message) : partie du jeu, message, début de la pile,
+    // nombre de fois, dernière fois. Consultables dans esmeFreezes().erreurs (gardées après un rechargement automatique)
+    const loopErrors = [];
+    function recordError(part, error) {
+        const message = String(error?.message ?? error).slice(0, 200);
+        const stack = String(error?.stack ?? '').split(String.fromCharCode(10)).slice(1, 5).map((l) => l.trim().replace(/https?:\/\/[^/]+\//, '')).join(' < ');
+        const known = loopErrors.find((e) => e.partie === part && e.message === message);
+        if (known) {
+            known.fois++;
+            known.derniere = Math.round(performance.now() / 1000);
+            return;
+        }
+        S.anomalies.error(part === 'promesse' ? 'promesse-rejetee' : 'erreur-js', message, part);
+        loopErrors.push({ partie: part, message, pile: stack, fois: 1, premiere: Math.round(performance.now() / 1000), derniere: Math.round(performance.now() / 1000) });
+        if (loopErrors.length > 40) loopErrors.shift();
+        console.error(`Erreur (${part}) :`, error);
+    }
+    function guard(part, work) {
+        try {
+            work();
+        } catch (error) {
+            recordError(part, error);
+        }
+    }
+    window.addEventListener('error', (event) => recordError('page', event.error ?? event.message));
+    window.addEventListener('unhandledrejection', (event) => recordError('promesse', event.reason));
+
+    // Rapport de la session précédente, si elle s'est terminée par un rechargement automatique (voir recoverFromFreeze)
+    let previousFreeze = null;
+    try {
+        previousFreeze = JSON.parse(sessionStorage.getItem('esme-freeze-precedent') ?? 'null');
+        sessionStorage.removeItem('esme-freeze-precedent');
+    } catch { /* stockage indisponible */ }
+    // Rechargé après une perte du contexte WebGL : le joueur sait pourquoi il est revenu au menu
+    if (/contexte|carte graphique/.test(previousFreeze?.raison ?? '')) {
+        const panel = document.getElementById('contexte-perdu');
+        const parts = [panel.querySelector('strong'), panel.querySelector('span'), document.getElementById('contexte-perdu-recharger')];
+        S.contextPanelTexts = parts.map((part) => part.textContent);   // (bandeau d'origine, rendu à la fermeture : closeContextInfo)
+        parts[0].textContent = 'Affichage 3D relancé';
+        parts[1].textContent = "La carte graphique avait interrompu l'affichage : le simulateur a été rechargé proprement.";
+        parts[2].textContent = 'OK';
+        panel.dataset.info = '1';
+        panel.hidden = false;
+    }
+    // Retour dans la même partie après un rechargement automatique : le score d'avant est repris (victoires, fois abattu)
+    if (previousFreeze?.partie && previousFreeze.score) {
+        S.multiplayer.addEventListener('joined', ({ detail }) => {
+            if (detail.code !== previousFreeze.partie || previousFreeze.scoreRestored) return;
+            previousFreeze.scoreRestored = true;
+            S.multiplayer.score = { kills: previousFreeze.score.kills | 0, deaths: previousFreeze.score.deaths | 0 };
+        });
+    }
+    // Accès de diagnostic depuis la console (F12) : scène, moteur de rendu, caméra
+    // (armes, dégâts et cibles : créés plus bas dans le fichier, lus seulement à l'usage)
+    // (chaseView, toggleView : vue extérieure ou cabine, pour tools/mesure-vol.mjs)
+    window.esmeDebug = { jetCockpit: S.jetCockpit, jetSystems: S.jetSystems, get weaponHud() { return S.weaponHud; }, nightLights: () => S.nightLightsState(), newWind: (seed) => S.newWind(seed), scene: S.scene, renderer: S.renderer, camera: S.camera, controls: S.controls, multiplayer: S.multiplayer, remotePlayers: S.remotePlayers, airport: S.airport, terrain: S.terrain, graphics: S.graphics, city: S.city, clouds: S.clouds, cloudLayer: S.cloudLayer, setWeather: (name) => S.setWeather(name), menuWarm: () => S.warmLog.slice(), menuCover: () => ({ ...S.menuCover }),
+        chaseView: () => S.chaseView, toggleView: () => S.toggleView(),
+        get weapons() { return S.weapons; }, get damage() { return S.damage; }, cibles: () => S.touchPanels.lastCombatTargets.map((t) => t.name) };
+    // Journal des sessions (voir Journal.js) : session précédente (sa fin : propre, rechargement, arrêt brutal), session
+    // en cours, mémoire de l'instant par poste (Mo, voir MemoryInventory.js) et postes au-dessus du budget iPhone
+    window.esmeFreezes = () => ({ erreurs: loopErrors.slice(), aCoups: freezeLog.slice(), tachesLongues: longTasks.slice(), messagesLents: S.multiplayer.slowMessages.slice(),
+        ...(previousFreeze ? { avantRechargement: previousFreeze } : {}),
+        journal: { precedente: S.journal.previous, enCours: S.journal.current, memoire: inventoryMB(currentMemory()), plusGros: memoryDetails(),
+            horsBudgetIphone: overBudget(currentMemory()).map((o) => `${o.poste} ${Math.round(o.octets / 1048576)} Mo > ${Math.round(o.max / 1048576)}`) } });
+    // Journal en texte, copié dans le presse-papiers (pour le transmettre) : esmeJournal() dans la console, ou le bouton
+    // « Copier le journal » du panneau P
+    window.esmeJournal = () => {
+        S.journal.memory(inventoryMB(currentMemory()));
+        const text = S.journal.report();
+        navigator.clipboard?.writeText(text).catch(() => { /* presse-papiers refusé : texte rendu quand même */ });
+        return text;
+    };
+
+    // Où en est le jeu : 'chargement', 'menu', 'carte', 'aerodrome', 'hangar', 'depart', 'vol', 'rejeu' ou 'crash'
+    function gamePhase() {
+        if (S.loadingScreen.active || S.menuCover.active) return 'chargement';
+        if (S.game.inMenu && !S.spawnUi.mainMenu.hidden) return 'menu';
+        if (!S.mainMenuUi.mapChoicePanel.hidden) return 'carte';
+        if (!S.spawnUi.airportPanel.hidden) return 'aerodrome';
+        if (S.game.inHangar) return 'hangar';
+        if (S.game.choosingSpawn) return 'depart';
+        if (S.replay) return 'rejeu';
+        return S.controls.isCrashed() ? 'crash' : 'vol';
+    }
+    // Mémoire de l'instant (octets par poste) ; les voix neuronales comptent la taille de leurs modèles chargés
+    function currentMemory() {
+        setMemoryExtra('voix', S.radioVoices.loadedBytes());
+        return memorySnapshot();
+    }
+    // Étape notée au journal dès qu'elle change (vérifiée chaque seconde), avec sa précision : sous-étape du chargement
+    // (fichiers qui se chargent encore derrière le menu), appareil du hangar au vol. Mémoire notée au changement d'étape et
+    // toutes les 5 s (page visible) : le dernier relevé avant un arrêt brutal a au plus 5 s
+    let journalMemoryAt = 0;
+    setInterval(() => {
+        if (document.hidden) return;
+        // (iPhone / iPad : canvas dessinés une fois envoyés tout de suite à la carte graphique, puis rendus, voir CanvasMemory)
+        if (memoryLimited()) uploadWaiting(S.renderer);
+        let phase = 'chargement';
+        try { phase = gamePhase(); } catch { /* page pas encore prête */ }
+        let detail = '';
+        try {
+            const loading = loadingSummary();
+            if (loading.current && (phase === 'chargement' || phase === 'menu')) detail = `chargement : ${loading.current}`;
+        } catch { /* écran de chargement pas encore prêt */ }
+        if (['hangar', 'depart', 'vol', 'crash', 'rejeu'].includes(phase)) detail = S.aircraftType;
+        const changed = S.journal.stage(phase, detail);
+        const now = performance.now();
+        if (changed) S.anomalies.settle();
+        if (changed || now - journalMemoryAt >= 5000) {
+            journalMemoryAt = now;
+            const mb = inventoryMB(currentMemory());
+            S.journal.memory(mb);
+            S.diagnostic.anomalyMemory(phase, mb);
+        }
+    }, 1000);
+    return {
+        FREEZE_MS,
+        freezeLog,
+        longTasks,
+        freezeFrameStart,
+        lap,
+        freezeFrameEnd,
+        loopErrors,
+        recordError,
+        guard,
+        gamePhase,
+        currentMemory,
+    };
+}

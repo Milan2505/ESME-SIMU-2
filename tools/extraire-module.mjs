@@ -132,15 +132,15 @@ ${importLines.join('\n')}
 
 export function ${fnName}(S) {
 ${body}
-    return {
+${returned.length ? `    return {
         ${returned.join(',\n        ')},
     };
-}
+` : ''}}
 `);
 
 // simulator.js : section remplacée, import, S complété
 const importPath = `./${posix.normalize(relative(dirname(FILE), moduleFile).split('\\').join('/'))}`;
-let sim = out.slice(0, newStart) + `// ${title} : ${importPath}\nconst ${handle} = ${fnName}(S);` + out.slice(newEnd);
+let sim = out.slice(0, newStart) + `// ${title} : ${importPath}\n${exported.size ? `const ${handle} = ` : ''}${fnName}(S);` + out.slice(newEnd);
 const S_OPEN = '// S : variables du fichier lues par les modules de simulator.js (tools/extraire-module.mjs) : début\n';
 const S_CLOSE = '// S : fin\n';
 // (expr : la variable, ou `<poignée>.nom` quand une extraction précédente l'a déplacée dans un module)

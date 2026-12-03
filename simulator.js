@@ -1,5 +1,5 @@
 // Inventaire mémoire : importé en premier, pour voir chaque canvas et chaque son dès sa création (voir MemoryWatch.js)
-import { attachGL, contextLost as memoryContextLost, setExtra as setMemoryExtra, snapshot as memorySnapshot, details as memoryDetails } from './js/MemoryWatch.js';
+import { attachGL, contextLost as memoryContextLost, snapshot as memorySnapshot } from './js/MemoryWatch.js';
 // Téléchargements : file d'attente, essais, reprise, empreintes, journal (Net.js), avant tout autre module
 import './js/NetInstall.js';
 import { installNet } from './js/Net.js';
@@ -32,7 +32,7 @@ import { CrashEffect } from './js/CrashEffect.js';
 import { ControlSurfaces, Gear } from './js/ControlSurfaces.js';
 import { Settings, PRESETS } from './js/Settings.js';
 import { pickPreset, FpsGovernor } from './js/QualityAuto.js';
-import { transmittance, densityAt as cloudFieldDensity, cloudBase, cloudThickness } from './js/CloudField.js';
+import { transmittance, cloudBase, cloudThickness } from './js/CloudField.js';
 import { rasterizeClouds } from './js/CloudMap.js';
 import { AircraftLights, beaconOn } from './js/AircraftLights.js';
 import { Radio } from './js/Radio.js';
@@ -64,8 +64,8 @@ import { track, task, progress, decodedImage, LoadingScreen, summary as loadingS
 import { Journal, describe } from './js/Journal.js';
 import { LoadMark } from './js/LoadMark.js';
 import { allowReload, resetReloads, MAX_RELOADS } from './js/ReloadGuard.js';
-import { inventoryMB, formatInventory, overBudget, IPHONE_BUDGET } from './js/MemoryInventory.js';
-import { releasedTextures, enableEagerUpload, keepForRestore, restoreReleased, paintedTextures, uploadWaiting, capTextureSize } from './js/CanvasMemory.js';
+import { inventoryMB, formatInventory } from './js/MemoryInventory.js';
+import { releasedTextures, enableEagerUpload, keepForRestore, restoreReleased, capTextureSize } from './js/CanvasMemory.js';
 import { frameBudget } from './js/FrameBudget.js';
 // Tablette : marque sur la page (bande de la barre d'état d'iOS en plein écran, voir css/)
 document.documentElement.classList.toggle('tablette', isTablet());
@@ -132,7 +132,6 @@ import { F15Warnings } from './js/F15Warnings.js';
 import { buildF15Stores } from './js/F15Stores.js';
 import { HeliModel } from './js/HeliModel.js';
 import { RigidBodyModel } from './js/RigidBodyModel.js';
-import { timeScale as gameTimeScale } from './js/TimeScale.js';
 import { R44Systems } from './js/R44Systems.js';
 import { R44Sound } from './js/R44Sound.js';
 import { GameState } from './js/GameState.js';
@@ -147,6 +146,9 @@ import { installMainMenu } from './js/sim/MainMenu.js';
 import { installSpawnChoice } from './js/sim/SpawnChoice.js';
 import { installCarrierOps } from './js/sim/Carrier.js';
 import { installNavRadios } from './js/sim/NavRadios.js';
+import { installCabinPointer } from './js/sim/CabinPointer.js';
+import { installTestApi } from './js/sim/TestApi.js';
+import { installFreezeRecorder } from './js/sim/FreezeRecorder.js';
 
 // S : variables du fichier lues par les modules de simulator.js (tools/extraire-module.mjs) : début
 const S = {
@@ -159,8 +161,10 @@ const S = {
     get altimeterIndicated() { return altimeterIndicated; },
     get anomalies() { return anomalies; },
     get applyLights() { return applyLights; },
+    get applyRealMetar() { return applyRealMetar; },
     get atc() { return atc; },
     get atcWindow() { return atcWindow; },
+    get autopilotSensors() { return autopilotSensors; },
     get avionics() { return avionics; },
     get camera() { return camera; },
     get cancelCrashReturn() { return cancelCrashReturn; },
@@ -170,14 +174,22 @@ const S = {
     get city() { return city; },
     get clock() { return clock; },
     get closeMenus() { return closeMenus; },
+    get cloudLayer() { return cloudLayer; },
+    get clouds() { return clouds; },
+    get cockpit() { return cockpit; },
     get combat() { return combat; },
-    get controlAt() { return controlAt; },
+    get contextEvents() { return contextEvents; },
+    get contextPanelTexts() { return contextPanelTexts; }, set contextPanelTexts(v) { contextPanelTexts = v; },
+    get contextRestoreFails() { return contextRestoreFails; }, set contextRestoreFails(v) { contextRestoreFails = v; },
+    get controlAt() { return cabinPointer.controlAt; },
     get controls() { return controls; },
     get crashBanner() { return crashBanner; },
     get crashTimer() { return crashTimer; },
     get createMap() { return createMap; }, set createMap(v) { createMap = v; },
     get createRules() { return createRules; }, set createRules(v) { createRules = v; },
+    get currentMemory() { return freezes.currentMemory; },
     get damage() { return damage; },
+    get diagnostic() { return diagnostic; },
     get drag() { return drag; }, set drag(v) { drag = v; },
     get dragDistance() { return dragDistance; },
     get enterGame() { return enterGame; },
@@ -185,13 +197,15 @@ const S = {
     get flightClock() { return flightClock; }, set flightClock(v) { flightClock = v; },
     get flightHud() { return flightHud; },
     get flightStore() { return flightStore; },
-    get freezeLog() { return freezeLog; },
+    get freezeLog() { return freezes.freezeLog; },
     get game() { return game; },
-    get gamePhase() { return gamePhase; },
+    get gamepadProfiles() { return gamepadProfiles; },
+    get gamepads() { return gamepads; },
+    get gamePhase() { return freezes.gamePhase; },
     get gloveboxOpen() { return gloveboxOpen; }, set gloveboxOpen(v) { gloveboxOpen = v; },
     get gpuName() { return gpuName; },
     get graphics() { return graphics; },
-    get guard() { return guard; },
+    get guard() { return freezes.guard; },
     get heliCockpit() { return heliCockpit; },
     get heliModel() { return heliModel; },
     get heliSystems() { return heliSystems; },
@@ -200,13 +214,18 @@ const S = {
     get ilsByKhz() { return nav.ilsByKhz; },
     get initiation() { return initiation; },
     get jetCanopy() { return jetCanopy; }, set jetCanopy(v) { jetCanopy = v; },
+    get jetCockpit() { return jetCockpit; },
+    get jetCommand() { return jetCommand; },
     get jetModel() { return jetModel; },
     get jetSystems() { return jetSystems; },
     get journal() { return journal; },
     get kap() { return kap; },
+    get lessonEngineFailed() { return lessonEngineFailed; },
+    get lessonProgress() { return lessonProgress; },
+    get LEVERS() { return LEVERS; },
     get loadingScreen() { return loadingScreen; },
     get logbook() { return logbook; },
-    get loopErrors() { return loopErrors; },
+    get loopErrors() { return freezes.loopErrors; },
     get mainMenuUi() { return mainMenuUi; },
     get MAP() { return MAP; },
     get MAP_LABELS() { return MAP_LABELS; },
@@ -221,7 +240,11 @@ const S = {
     get multiJoueurs() { return multiJoueurs; },
     get multiplayer() { return multiplayer; },
     get multiResume() { return multiResume; },
+    get nav() { return nav; },
+    get navAudio() { return navAudio; },
     get newWind() { return newWind; },
+    get nightLightsState() { return nightLightsState; },
+    get openDevices() { return openDevices; },
     get openInitiation() { return openInitiation; },
     get openMultiDialog() { return openMultiDialog; },
     get openSettings() { return openSettings; },
@@ -230,12 +253,14 @@ const S = {
     get pendingSnapshot() { return pendingSnapshot; }, set pendingSnapshot(v) { pendingSnapshot = v; },
     get perfPanel() { return perfPanel; },
     get PROVENCE() { return PROVENCE; },
+    get provenceGround() { return provenceGround; },
     get provenceReady() { return provenceReady; },
     get r44Sound() { return r44Sound; },
     get radio() { return radio; },
     get radioSync() { return radioSync; },
     get radioVoices() { return radioVoices; },
     get recorder() { return recorder; },
+    get recoverFromFreeze() { return recoverFromFreeze; },
     get remotePlayers() { return remotePlayers; },
     get renderer() { return renderer; },
     get replay() { return replay; }, set replay(v) { replay = v; },
@@ -253,13 +278,16 @@ const S = {
     get shake() { return shake; }, set shake(v) { shake = v; },
     get showFullscreenGuideOnce() { return showFullscreenGuideOnce; },
     get showViewLabel() { return showViewLabel; },
-    get simTimeScale() { return simTimeScale; },
+    get sightTransmittance() { return sightTransmittance; },
+    get simClock() { return simClock; },
+    get simTimeScale() { return simTimeScale; }, set simTimeScale(v) { simTimeScale = v; },
     get simulatorElement() { return simulatorElement; },
     get soloCarrierRules() { return soloCarrierRules; }, set soloCarrierRules(v) { soloCarrierRules = v; },
     get sounds() { return sounds; },
     get SPAWN_VIEWS() { return SPAWN_VIEWS; },
     get spawnCam() { return spawnCam; },
     get spawnCount() { return spawnCount; },
+    get spawnUi() { return spawnUi; },
     get spawnViewState() { return spawnViewState; },
     get syncPlaneModel() { return syncPlaneModel; },
     get systems() { return systems; },
@@ -267,12 +295,16 @@ const S = {
     get teams() { return teams; },
     get terrain() { return terrain; },
     get TEST_MODE() { return TEST_MODE; },
+    get textureSpread() { return textureSpread; },
+    get thermalsEnabled() { return thermalsEnabled; }, set thermalsEnabled(v) { thermalsEnabled = v; },
     get toggleView() { return toggleView; },
     get touchControls() { return touchControls; },
+    get touchPanels() { return touchPanels; },
     get updateCamera() { return updateCamera; },
     get updateCreateChoice() { return updateCreateChoice; },
     get updateView() { return updateView; },
     get view() { return view; },
+    get warmLog() { return warmLog; },
     get watchNewShaders() { return watchNewShaders; },
     get weaponHelp() { return weaponHelp; },
     get weaponHelpSpawn() { return weaponHelpSpawn; }, set weaponHelpSpawn(v) { weaponHelpSpawn = v; },
@@ -487,9 +519,9 @@ attachGL(renderer.getContext());   // (inventaire mémoire : chaque allocation d
 view.addEventListener('webglcontextlost', (event) => {
     event.preventDefault();
     journal.memory(inventoryMB(memorySnapshot()), { write: false });
-    journal.event('contexte-perdu', `étape ${gamePhase()}`);
+    journal.event('contexte-perdu', `étape ${freezes.gamePhase()}`);
     contextEvents.push({ type: 'perdu', simTime: simClock });
-    anomalies.contextLost(`étape ${gamePhase()}`);
+    anomalies.contextLost(`étape ${freezes.gamePhase()}`);
     memoryContextLost();
     closeContextInfo();   // (message d'un rechargement précédent encore affiché : remplacé par le bandeau de perte)
     document.getElementById('contexte-perdu').hidden = false;
@@ -1746,7 +1778,7 @@ view.addEventListener('pointerdown', (event) => {
     }
     drag = { x: event.clientX, y: event.clientY };
     dragDistance = 0;
-    const lever = event.button === 0 ? controlAt(event) : null;
+    const lever = event.button === 0 ? cabinPointer.controlAt(event) : null;
     leverDrag = lever && LEVERS.has(lever.id) ? { id: lever.id, y: event.clientY, notch: null } : null;
     view.setPointerCapture(event.pointerId);
     view.focus();
@@ -1813,15 +1845,15 @@ function moveLever(lever, amount) {
     lever.notch = notch;
 }
 view.addEventListener('dblclick', (event) => {
-    if (!controlAt(event)) recenterCamera(); // double-clic sur une commande : pas de recentrage
+    if (!cabinPointer.controlAt(event)) recenterCamera(); // double-clic sur une commande : pas de recentrage
 });
 view.addEventListener('wheel', (event) => {
     event.preventDefault();
     // En cabine, molette sur une commande (bouton, manette, molette de trim) : la tourne (au lieu du zoom)
-    const control = controlAt(event);
+    const control = cabinPointer.controlAt(event);
     if (control) {
         const up = event.deltaY < 0 ? 1 : -1;
-        if (useControl(control, control.id === 'trimWheel' ? -up : up, true, event.shiftKey)) return;
+        if (cabinPointer.useControl(control, control.id === 'trimWheel' ? -up : up, true, event.shiftKey)) return;
     }
     applyZoom(Math.sign(event.deltaY) * 0.1);
 }, { passive: false });
@@ -2550,7 +2582,7 @@ updateFlapsButton();
 
 // Bouton de réinitialisation (équivalent à la touche R)
 // (touche R et bouton : en vol ou après un crash seulement, voir PlaneControls.canReset)
-controls.canReset = () => ['vol', 'crash'].includes(gamePhase());
+controls.canReset = () => ['vol', 'crash'].includes(freezes.gamePhase());
 document.getElementById('reset').addEventListener('click', (event) => {
     if (controls.canReset()) controls.reset();
     event.currentTarget.blur(); // garde le clavier pour le pilotage
@@ -2684,7 +2716,7 @@ controls.addEventListener('crash', ({ reason }) => {
     clearTimeout(crashTimer);
     // (seulement si l'on est encore devant l'épave : parti au hangar, au menu ou au choix du départ entre-temps, l'avion
     // était téléporté au dernier départ, systèmes allumés, sous le hangar ou le menu ; audit du 30/11/2026)
-    crashTimer = setTimeout(() => { if (!replay && gamePhase() === 'crash') controls.reset(); }, CRASH_RESET_DELAY);
+    crashTimer = setTimeout(() => { if (!replay && freezes.gamePhase() === 'crash') controls.reset(); }, CRASH_RESET_DELAY);
 });
 // Vol quitté après un accident (hangar, menu, choix du départ) : plus de retour automatique, bandeau et feu retirés
 function cancelCrashReturn() {
@@ -3840,158 +3872,8 @@ function jetCockpitState() {
 // Radios de navigation : VOR, ILS, DME, voyants d'émission, panneaux VOR et ILS : ./js/sim/NavRadios.js
 const nav = installNavRadios(S);
 
-// Commande de la cabine sous le pointeur : { id, side, vertical } (voir Cockpit.controlAt)
-const raycaster = new THREE.Raycaster();
-const pointer = new THREE.Vector2();
-function controlAt(event) {
-    if (chaseView || game.choosingSpawn) return null;
-    const rect = view.getBoundingClientRect();
-    pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
-    raycaster.setFromCamera(pointer, camera);
-    // (pièces cachées ignorées : three.js les touche quand même ; dans le R44, le manche caché du copilote, devant la
-    // console, prenait des clics destinés aux interrupteurs)
-    const hit = raycaster.intersectObjects(cockpit.clickables, false).find((h) => shownInScene(h.object));
-    return hit ? cockpit.controlAt(hit) : null;
-}
-function shownInScene(object) {
-    for (let o = object; o; o = o.parent) if (!o.visible) return false;
-    return true;
-}
-
-// R44 : clic ou molette sur une commande du cockpit (zones cliquables du modèle FlightGear, voir FGAnimator) ; les
-// propriétés FlightGear changées sont reportées sur les systèmes. button : 0 clic (côté droit), 2 clic côté gauche,
-// 3 / 4 molette. Clé : clic à droite vers START (démarreur), à gauche vers OFF
-function useR44Control(pick, button) {
-    const { changed, nasal, game, file } = heliCockpit.activate(pick, button);
-    // Radios (KX 165, KT 76A) : ce sont celles du jeu (contrôle aérien, VOR), réglées comme sur le Cessna
-    for (const b of game) avionics.use(b.id, b.step, false);
-    if (game.length) {
-        r44Sound.play('click', 0.6);
-        return true;
-    }
-    if (!changed.length && !nasal.length) return false;
-    const a = heliCockpit.animator, sys = heliSystems;
-    for (const name of changed) {
-        const v = a.get(name);
-        if (name === 'controls/electric/battery-switch') sys.switches.masterBat = Boolean(v);
-        else if (name === 'controls/electric/engine/generator') sys.switches.alternator = Boolean(v);
-        else if (name === 'controls/engines/engine/clutch') sys.switches.clutch = Boolean(v);
-        else if (name === 'controls/engines/engine/governor') sys.switches.governor = Boolean(v);
-        else if (name === 'controls/electric/key') sys.setKey(v);
-        else if (name === 'controls/engines/engine/mixture') sys.setMixture(v);
-        else if (name === 'sim/model/r44/controls/lighting/nav-lights') sys.switches.nav = Boolean(v);
-        else if (name === 'sim/model/r44/controls/lighting/beacon') sys.switches.strobe = sys.switches.beacon = Boolean(v);
-        else if (name === 'sim/multiplay/generic/bool[16]') sys.switches.land = Boolean(v);
-        else if (name === 'controls/lighting/instruments-norm') sys.setPanelLights(v);
-        else if (name === 'instrumentation/altimeter/setting-inhg') avionics.baro = Math.round(THREE.MathUtils.clamp(v * 33.8639, 950, 1050));
-    }
-    // Poignées des portes (scripts Nasal de l'intérieur) : portes avant ouvertes ou fermées
-    if (nasal.length && file === 'Interior/interior.xml') {
-        heliCockpit.toggleDoors();
-        r44Sound.play(heliCockpit.doorsOpen ? 'door-open' : 'door-close', 1);
-    }
-    sys.dispatchEvent(new Event('change'));
-    if (changed.some((n) => n === 'controls/electric/key')) showViewLabel(`Clé : ${['OFF', 'R', 'L', 'BOTH', 'START'][sys.key]}`);
-    if (changed.some((n) => n === 'controls/engines/engine/governor')) showViewLabel(`Régulateur (GOVERNOR) : ${sys.switches.governor ? 'marche' : 'arrêt'}`);
-    r44Sound.play('click', 0.8);
-    return true;
-}
-
-// Action d'une commande : clic (step = côté cliqué : -1 / +1) ou molette (step = -1 / +1). fine : Maj (pas plus grand)
-function useControl(control, step, wheel = false, fine = false) {
-    const { id } = control;
-    if (id.startsWith('jet:')) {
-        if (wheel) return false;
-        jetCommand(id.slice(4), step);
-        sounds.click();
-        return true;
-    }
-    if (id === 'r44') return useR44Control(control.pick, wheel ? (step > 0 ? 3 : 4) : step > 0 ? 0 : 2);
-    const trimStep = THREE.MathUtils.degToRad(fine ? 5 : 1);
-    if (id === 'obs') nav.vor.turnCourse(step * (fine ? 10 : 1));
-    else if (id === 'yokes') {
-        if (wheel) return false;
-        cockpit.setYokesVisible(!cockpit.yokesVisible);
-        try { localStorage.setItem('manches', cockpit.yokesVisible ? '1' : '0'); } catch { /* stockage indisponible */ }
-    }
-    else if (id === 'glovebox') {
-        if (wheel) return false;
-        gloveboxOpen = !gloveboxOpen;
-    } else if (id.startsWith('kap:')) {
-        // KAP 140 : boutons de la façade, double bouton de présélection (molette), A/P DISC du manche
-        const button = id.slice(4);
-        if (button.startsWith('sel:')) kap.turn(button.slice(4), step);
-        else if (wheel) return false;
-        else kap.press(button, autopilotSensors());
-    } else if (/^(com[12]|nav[12]|power|xpdr|dme|audio|davtron|baro|hdgBug|dg|ai|obs2|adf|kr87)(:|$)/.test(id)) {
-        if (wheel && /^kr87:(adf|frq)/.test(id)) return false;
-        if (wheel && /swap|ident|power|audio|davtron|dme/.test(id)) return false;
-        avionics.use(id, step, fine);
-    }
-    else if (id.startsWith('visor:')) {
-        if (wheel) return false;
-        cockpit.toggleVisor(+id.split(':')[1]);
-    }
-    else if (id === 'mags') systems.turnMagnetos(step);
-    else if (id === 'primer') {
-        if (wheel) return false;
-        const strokes = systems.primeStroke();
-        showViewLabel(systems.running ? 'Amorceur : moteur en marche, sans effet' : `Amorceur : ${strokes} coup${strokes > 1 ? 's' : ''}`);
-    }
-    else if (id.startsWith('switch:') || id.startsWith('breaker:')) {
-        if (wheel) return false;
-        systems.toggle(id.split(':')[1]);
-    } else if (id === 'panelLights') systems.setPanelLights(systems.panelLights + step * 0.1);
-    // Plafonnier : clic d'un côté ou de l'autre de la lampe, par quart ; molette : par dixième
-    else if (id === 'domeLight') systems.setDomeLight(systems.domeLight + step * (wheel || fine ? 0.1 : 0.25));
-    else if (id.startsWith('flaps:')) {
-        // Molette ou levier 3D (moitié haute : rentrer, basse : sortir) : un cran ; échelle : cran cliqué
-        if (wheel || id === 'flaps:lever') controls.setFlapLevel(THREE.MathUtils.clamp(controls.getFlapLevel() + (wheel ? -step : step), 0, 3));
-        else controls.setFlapLevel(Number(id.split(':')[1]));
-    } else if (id === 'throttle') controls.throttle = THREE.MathUtils.clamp(controls.throttle + step * (fine ? 0.02 : 0.1), 0, 1);
-    else if (id === 'mixture') systems.setMixture(systems.mixture + step * (fine ? 0.02 : 0.1));
-    else if (id === 'trimWheel') {
-        const [min, max] = controls.getTrimLimits().map(THREE.MathUtils.degToRad);
-        controls.trim = THREE.MathUtils.clamp(controls.trim + step * trimStep, min, max);
-    } else if (id === 'fuelShutoff') {
-        if (wheel) return false;
-        systems.toggleFuelShutoff();
-    } else if (id === 'fuelSelector') systems.turnFuelSelector(step);
-    else if (id === 'brake') {
-        if (wheel) return false;
-        controls.parkingBrake = !controls.parkingBrake;
-        systems.brake = controls.parkingBrake;
-    } else return false;
-    cockpit.panel.turnKnob(id, step);   // bouton rotatif : il pivote d'un cran
-    if (id !== 'trimWheel') sounds.click(); // la molette de trim fait ses crans d'elle-même (voir la boucle)
-    return true;
-}
-
-// Boutons rotatifs (fréquences, transpondeur, calage, cap, OBS, ADF, gyro, éclairages) : réglés à la molette seulement,
-// comme un vrai bouton qu'on tourne (Maj : plus vite) ; le clic ne les change plus
-const WHEEL_ONLY = /^((com|nav)[12]:(outer|inner)|xpdr:(mode|d\d)|baro|hdgBug|dg|ai|obs2?|adf|kr87:(outer|inner)|kap:sel:(outer|inner)|panelLights|domeLight)$/;
-// En cabine : clic (sans glisser) sur une commande : interrupteurs, boutons, sélecteurs ;
-// manettes (gaz, mixture) et molette de trim : moitié haute = pousser / piquer, moitié basse = tirer / cabrer
-view.addEventListener('click', (event) => {
-    if (dragDistance > 6) return;
-    const control = controlAt(event);
-    if (!control) return;
-    if (WHEEL_ONLY.test(control.id)) return;   // bouton rotatif : à la molette
-    const vertical = ['throttle', 'mixture'].includes(control.id) ? -control.vertical
-        : ['trimWheel', 'flaps:lever'].includes(control.id) ? control.vertical : control.side;
-    useControl(control, vertical || 1, false, event.shiftKey);
-});
-// Main au-dessus d'une commande : curseur "main"
-view.addEventListener('pointermove', (event) => {
-    if (drag || chaseView) {
-        if (!drag) view.style.cursor = '';
-        return;
-    }
-    // (manettes : flèches haut / bas, elles se glissent)
-    const control = controlAt(event);
-    view.style.cursor = !control ? '' : LEVERS.has(control.id) ? 'ns-resize' : 'pointer';
-});
-
+// Commandes de la cabine sous le pointeur : clic, molette, R44 : ./js/sim/CabinPointer.js
+const cabinPointer = installCabinPointer(S);
 // Bruits de l'environnement : pluie (étouffée en cabine), roulement des pneus selon le revêtement
 function updateSounds() {
     // Pluie là où est l'avion : rien au-dessus des nuages ; gouttes sur le pare-brise et bruit en conséquence
@@ -4315,285 +4197,26 @@ function updatePerf(cpuTime) {
     const n = perf.frames, elapsed = (now - perf.last) / 1000;
     // (mémoire : seulement panneau affiché, l'inventaire parcourt toutes les allocations)
     const memory = perfPanel.hidden ? '' : `
-mémoire ${formatInventory(currentMemory())}`;
+mémoire ${formatInventory(freezes.currentMemory())}`;
     perfText.textContent = `${(n / elapsed).toFixed(0)} i/s  ·  JS ${(perf.cpu / n).toFixed(1)} ms/image
 `
         + `${Math.round(perf.calls / n)} appels de dessin  ·  ${(perf.triangles / n / 1000).toFixed(0)} k triangles
 `
         + `résolution ×${renderer.getPixelRatio().toFixed(2)}  ·  ${view.width}×${view.height}`
-        + (freezeLog.length ? `
-à-coups : ${freezeLog.length}  ·  dernier : ${Math.max(freezeLog.at(-1).image, freezeLog.at(-1).horsImage)} ms`
-            + ` (${freezeLog.at(-1).parts[0] ?? (freezeLog.at(-1).horsImage >= FREEZE_MS ? 'hors image' : '?')})` : '')
+        + (freezes.freezeLog.length ? `
+à-coups : ${freezes.freezeLog.length}  ·  dernier : ${Math.max(freezes.freezeLog.at(-1).image, freezes.freezeLog.at(-1).horsImage)} ms`
+            + ` (${freezes.freezeLog.at(-1).parts[0] ?? (freezes.freezeLog.at(-1).horsImage >= freezes.FREEZE_MS ? 'hors image' : '?')})` : '')
         + memory;
     perfPanel.dataset.fps = (n / elapsed).toFixed(1);
     diagnostic.anomalySecond(n / elapsed, elapsed);
     Object.assign(perf, { frames: 0, cpu: 0, calls: 0, triangles: 0, last: now });
 }
 
-// --- Enregistreur d'à-coups -----------------------------------------------------------------------------------------
-// Chaque image de plus de FREEZE_MS, ou chaque trou de plus de FREEZE_MS entre deux images, est noté avec le temps
-// passé dans chaque partie de la boucle (vol, réseau, autres joueurs, combat, relief, rendu…). Un trou sans image lente
-// vient d'ailleurs : message réseau, chargement, ramasse-miettes (tâches longues relevées à part, et messages réseau
-// lents par Multiplayer.js). Consultable dans la console : esmeFreezes() ; résumé dans le panneau de performances
-const FREEZE_MS = 100;
-const freezeLog = [];           // 40 derniers à-coups
-const longTasks = [];           // 40 dernières tâches longues du navigateur (> 100 ms), dans ou hors des images
-let frameSections = {}, sectionStart = 0, lastFrameEnd = 0;
-function freezeFrameStart(now) {
-    frameSections = {};
-    sectionStart = now;
-    freezeFrameStart.gap = lastFrameEnd ? now - lastFrameEnd : 0;   // temps hors image depuis la précédente
-}
-function lap(name) {
-    const now = performance.now();
-    frameSections[name] = (frameSections[name] ?? 0) + now - sectionStart;
-    sectionStart = now;
-}
-function freezeFrameEnd() {
-    const now = performance.now();
-    const frame = Object.values(frameSections).reduce((a, b) => a + b, 0);
-    const gap = freezeFrameStart.gap;
-    lastFrameEnd = now;
-    if (frame < FREEZE_MS && gap < FREEZE_MS) return;
-    const parts = Object.entries(frameSections).filter(([, ms]) => ms >= 5).sort((a, b) => b[1] - a[1])
-        .map(([name, ms]) => `${name} ${Math.round(ms)} ms`);
-    freezeLog.push({
-        at: Math.round(now / 1000), image: Math.round(frame), horsImage: Math.round(gap), parts,
-        joueurs: multiplayer.players.size, missiles: weapons.inFlight.length + weapons.aaInFlight.length,
-        avion: aircraftType, vue: chaseView ? 'extérieure' : 'cabine',
-    });
-    if (freezeLog.length > 40) freezeLog.shift();
-}
-// Onglet caché : le navigateur suspend les images ; au retour, ce trou n'est pas un à-coup
-document.addEventListener('visibilitychange', () => { lastFrameEnd = 0; });
-try {
-    new PerformanceObserver((list) => {
-        for (const entry of list.getEntries()) {
-            if (document.hidden) continue;
-            diagnostic.anomalyLongTask(entry.duration);
-            if (entry.duration < FREEZE_MS) continue;
-            longTasks.push({ at: Math.round(entry.startTime / 1000), ms: Math.round(entry.duration) });
-            if (longTasks.length > 40) longTasks.shift();
-        }
-    }).observe({ type: 'longtask', buffered: false });
-} catch { /* navigateur sans tâches longues (Safari) */ }
-// Erreurs JavaScript pendant le jeu (40 dernières, regroupées par message) : partie du jeu, message, début de la pile,
-// nombre de fois, dernière fois. Consultables dans esmeFreezes().erreurs (gardées après un rechargement automatique)
-const loopErrors = [];
-function recordError(part, error) {
-    const message = String(error?.message ?? error).slice(0, 200);
-    const stack = String(error?.stack ?? '').split(String.fromCharCode(10)).slice(1, 5).map((l) => l.trim().replace(/https?:\/\/[^/]+\//, '')).join(' < ');
-    const known = loopErrors.find((e) => e.partie === part && e.message === message);
-    if (known) {
-        known.fois++;
-        known.derniere = Math.round(performance.now() / 1000);
-        return;
-    }
-    anomalies.error(part === 'promesse' ? 'promesse-rejetee' : 'erreur-js', message, part);
-    loopErrors.push({ partie: part, message, pile: stack, fois: 1, premiere: Math.round(performance.now() / 1000), derniere: Math.round(performance.now() / 1000) });
-    if (loopErrors.length > 40) loopErrors.shift();
-    console.error(`Erreur (${part}) :`, error);
-}
-function guard(part, work) {
-    try {
-        work();
-    } catch (error) {
-        recordError(part, error);
-    }
-}
-window.addEventListener('error', (event) => recordError('page', event.error ?? event.message));
-window.addEventListener('unhandledrejection', (event) => recordError('promesse', event.reason));
+// Enregistreur d'à-coups, erreurs de la boucle, esmeDebug, esmeFreezes, esmeJournal : ./js/sim/FreezeRecorder.js
+const freezes = installFreezeRecorder(S);
 
-// Rapport de la session précédente, si elle s'est terminée par un rechargement automatique (voir recoverFromFreeze)
-let previousFreeze = null;
-try {
-    previousFreeze = JSON.parse(sessionStorage.getItem('esme-freeze-precedent') ?? 'null');
-    sessionStorage.removeItem('esme-freeze-precedent');
-} catch { /* stockage indisponible */ }
-// Rechargé après une perte du contexte WebGL : le joueur sait pourquoi il est revenu au menu
-if (/contexte|carte graphique/.test(previousFreeze?.raison ?? '')) {
-    const panel = document.getElementById('contexte-perdu');
-    const parts = [panel.querySelector('strong'), panel.querySelector('span'), document.getElementById('contexte-perdu-recharger')];
-    contextPanelTexts = parts.map((part) => part.textContent);   // (bandeau d'origine, rendu à la fermeture : closeContextInfo)
-    parts[0].textContent = 'Affichage 3D relancé';
-    parts[1].textContent = "La carte graphique avait interrompu l'affichage : le simulateur a été rechargé proprement.";
-    parts[2].textContent = 'OK';
-    panel.dataset.info = '1';
-    panel.hidden = false;
-}
-// Retour dans la même partie après un rechargement automatique : le score d'avant est repris (victoires, fois abattu)
-if (previousFreeze?.partie && previousFreeze.score) {
-    multiplayer.addEventListener('joined', ({ detail }) => {
-        if (detail.code !== previousFreeze.partie || previousFreeze.scoreRestored) return;
-        previousFreeze.scoreRestored = true;
-        multiplayer.score = { kills: previousFreeze.score.kills | 0, deaths: previousFreeze.score.deaths | 0 };
-    });
-}
-// Accès de diagnostic depuis la console (F12) : scène, moteur de rendu, caméra
-// (armes, dégâts et cibles : créés plus bas dans le fichier, lus seulement à l'usage)
-// (chaseView, toggleView : vue extérieure ou cabine, pour tools/mesure-vol.mjs)
-window.esmeDebug = { jetCockpit, jetSystems, get weaponHud() { return weaponHud; }, nightLights: () => nightLightsState(), newWind: (seed) => newWind(seed), scene, renderer, camera, controls, multiplayer, remotePlayers, airport, terrain, graphics, city, clouds, cloudLayer, setWeather: (name) => setWeather(name), menuWarm: () => warmLog.slice(), menuCover: () => ({ ...menuCover }),
-    chaseView: () => chaseView, toggleView: () => toggleView(),
-    get weapons() { return weapons; }, get damage() { return damage; }, cibles: () => touchPanels.lastCombatTargets.map((t) => t.name) };
-// Journal des sessions (voir Journal.js) : session précédente (sa fin : propre, rechargement, arrêt brutal), session
-// en cours, mémoire de l'instant par poste (Mo, voir MemoryInventory.js) et postes au-dessus du budget iPhone
-window.esmeFreezes = () => ({ erreurs: loopErrors.slice(), aCoups: freezeLog.slice(), tachesLongues: longTasks.slice(), messagesLents: multiplayer.slowMessages.slice(),
-    ...(previousFreeze ? { avantRechargement: previousFreeze } : {}),
-    journal: { precedente: journal.previous, enCours: journal.current, memoire: inventoryMB(currentMemory()), plusGros: memoryDetails(),
-        horsBudgetIphone: overBudget(currentMemory()).map((o) => `${o.poste} ${Math.round(o.octets / 1048576)} Mo > ${Math.round(o.max / 1048576)}`) } });
-// Journal en texte, copié dans le presse-papiers (pour le transmettre) : esmeJournal() dans la console, ou le bouton
-// « Copier le journal » du panneau P
-window.esmeJournal = () => {
-    journal.memory(inventoryMB(currentMemory()));
-    const text = journal.report();
-    navigator.clipboard?.writeText(text).catch(() => { /* presse-papiers refusé : texte rendu quand même */ });
-    return text;
-};
-
-// Où en est le jeu : 'chargement', 'menu', 'carte', 'aerodrome', 'hangar', 'depart', 'vol', 'rejeu' ou 'crash'
-function gamePhase() {
-    if (loadingScreen.active || menuCover.active) return 'chargement';
-    if (game.inMenu && !spawnUi.mainMenu.hidden) return 'menu';
-    if (!mainMenuUi.mapChoicePanel.hidden) return 'carte';
-    if (!spawnUi.airportPanel.hidden) return 'aerodrome';
-    if (game.inHangar) return 'hangar';
-    if (game.choosingSpawn) return 'depart';
-    if (replay) return 'rejeu';
-    return controls.isCrashed() ? 'crash' : 'vol';
-}
-// Mémoire de l'instant (octets par poste) ; les voix neuronales comptent la taille de leurs modèles chargés
-function currentMemory() {
-    setMemoryExtra('voix', radioVoices.loadedBytes());
-    return memorySnapshot();
-}
-// Étape notée au journal dès qu'elle change (vérifiée chaque seconde), avec sa précision : sous-étape du chargement
-// (fichiers qui se chargent encore derrière le menu), appareil du hangar au vol. Mémoire notée au changement d'étape et
-// toutes les 5 s (page visible) : le dernier relevé avant un arrêt brutal a au plus 5 s
-let journalMemoryAt = 0;
-setInterval(() => {
-    if (document.hidden) return;
-    // (iPhone / iPad : canvas dessinés une fois envoyés tout de suite à la carte graphique, puis rendus, voir CanvasMemory)
-    if (memoryLimited()) uploadWaiting(renderer);
-    let phase = 'chargement';
-    try { phase = gamePhase(); } catch { /* page pas encore prête */ }
-    let detail = '';
-    try {
-        const loading = loadingSummary();
-        if (loading.current && (phase === 'chargement' || phase === 'menu')) detail = `chargement : ${loading.current}`;
-    } catch { /* écran de chargement pas encore prêt */ }
-    if (['hangar', 'depart', 'vol', 'crash', 'rejeu'].includes(phase)) detail = aircraftType;
-    const changed = journal.stage(phase, detail);
-    const now = performance.now();
-    if (changed) anomalies.settle();
-    if (changed || now - journalMemoryAt >= 5000) {
-        journalMemoryAt = now;
-        const mb = inventoryMB(currentMemory());
-        journal.memory(mb);
-        diagnostic.anomalyMemory(phase, mb);
-    }
-}, 1000);
-
-// Tests automatiques (tests/e2e) et essais : état du jeu et du vol, commandes, lus et pilotés depuis Playwright ou la
-// console (voir TEST_MODE et CLAUDE.md)
-window.__sim = {
-    test: TEST_MODE, version: VERSION, map: MAP,
-    // Rechargement automatique demandé (mode test seulement : compté, jamais fait ; message au-delà de ReloadGuard.MAX_RELOADS)
-    recoverFromFreeze: TEST_MODE ? (reason) => recoverFromFreeze(reason) : undefined,
-    // Préréglage de qualité en cours (mode test : « Bas », ou celui de ?qualite=) ; visibilité de jeu entre deux points
-    // (sightTransmittance) ; nuages de la partie (CloudField.js : graine, nuages) ; densité des nuages au point
-    get preset() { return settings.preset; },
-    visibility: (from, to) => sightTransmittance(from, to),
-    cloudField: () => ({ seed: clouds.field.seed, coverage: weather.clouds?.coverage ?? 0,
-        clouds: clouds.field.clouds.map(({ x, y, z, rx, ry, rz, rank, opacity }) => ({ x, y, z, rx, ry, rz, rank, opacity })) }),
-    // Horloge commune de la nappe (s) fixée : comme deux joueurs à la même heure (tests/e2e/visibilite.spec.js)
-    setCloudClock: (seconds) => { cloudLayer.clock = () => seconds; },
-    cloudDensity: (p) => Math.max(cloudFieldDensity(clouds.field, weather.clouds?.coverage ?? 0, p.x, p.y, p.z), cloudLayer.densityAt(p)),
-    get aircraftType() { return aircraftType; },
-    // Où en est le jeu : 'chargement', 'menu', 'carte', 'aerodrome', 'hangar', 'depart', 'vol' ou 'crash'
-    get phase() { return gamePhase(); },
-    // Mémoire de l'instant, octets par poste (MemoryInventory.js) ; budget iPhone ; pertes et retours du contexte WebGL ;
-    // journal des sessions (Journal.js)
-    memory: () => currentMemory(),
-    memoryDetail: (n) => memoryDetails(n),
-    // Tout ce qui se charge derrière le menu est prêt (fichiers, sons, instruments)
-    get loadingDone() { return loadingSummary().pending.length === 0; },
-    // Éléments encore attendus (diagnostic du chargement robuste)
-    loadingPending: () => loadingSummary().pending.map((i) => ({ name: i.name, step: i.step, state: i.state, attempts: i.attempts, idle: Math.round(performance.now() - i.since) })),
-    memoryBudget: IPHONE_BUDGET,
-    overBudget: () => overBudget(currentMemory()),
-    contextEvents,
-    // Diagnostic en temps réel (AnomalyMonitor.js) : anomalies, instantanés, coût, anomalies provoquées
-    get anomalies() { return diagnostic.anomalyTestApi; },
-    failNextContextRestore() { contextRestoreFails = true; },
-    releasedTextures: () => releasedTextures(),
-    // Textures dessinées une fois (CanvasMemory) nommées name : écart type de leur luminance (0..255), relue dans la carte
-    // graphique (rendue en 64 x 64 puis readPixels). Une texture revenue unie après une perte du contexte donne ~0
-    textureSpread: (name) => paintedTextures().filter((t) => t.name === name).map((t) => textureSpread(t)),
-    journal,
-    graphicsCaps: () => ({ maxSamples: graphics.maxSamples, halfFloat: graphics.halfFloat, maxShadowSize: graphics.maxShadowSize,
-        skyCube: graphics.skyCamera.renderTarget.width, pixelRatio: renderer.getPixelRatio() }),
-    // État du modèle de vol (unités SI : m, m/s, rad ; cap en degrés), lisible d'un coup
-    get state() {
-        const model = controls.model, p = aircraft.position;
-        return {
-            aircraft: aircraftType, flightModel: model.realistic ? 'realiste' : 'simplifie', onGround: model.onGround, crashed: model.crashed, stalled: model.stalled,
-            speed: model.airspeed, indicatedSpeed: model.indicatedSpeed, calibratedSpeed: model.calibratedSpeed ?? model.indicatedSpeed,
-            mach: model.mach ?? 0, mass: model.mass, temperatureOffset: model.temperatureOffset ?? 0, modelRpm: model.rpm ?? 0,
-            altitude: p.y, verticalSpeed: controls.getVerticalSpeed(),
-            heading: controls.getHeading(), roll: controls.getRoll(), alpha: model.alpha, throttle: model.throttle,
-            flaps: model.flaps, trim: model.trim, position: { x: p.x, y: p.y, z: p.z },
-            engineRunning: Boolean(systems.running), rpm: systems.rpm ?? 0,
-            rotorPercent: model.heli ? model.rotorPercent : null, loopErrors: loopErrors.length,
-            qnh: wind.qnh, baro: avionics.baro, altimeter: altimeterIndicated(), temperature: atc.metar.temp, dewPoint: atc.metar.dew,
-            carbHeat: Boolean(systems.switches?.carbHeat), carbIce: systems.carbIce?.ice ?? 0, stopReason: systems.stopReason ?? null,
-            autopilot: { engaged: kap.engaged, ready: kap.ready, lateral: kap.lateral, lateralArm: kap.lateralArm, vertical: kap.vertical, altArm: kap.altArm, selected: kap.selected, altTarget: kap.altTarget, vsTarget: kap.vsTarget },
-            adf: avionics.adf ? { ...avionics.adf } : null,
-        };
-    },
-    controls, wind, airport, settings, atc, avionics,
-    get model() { return controls.model; },
-    get systems() { return systems; },
-    get initiation() { return initiation; },
-    // Leçons du lot 6 : registre (js/lessons/index.js), progression (en mémoire en mode test), panne moteur de la leçon
-    lessons: LESSONS,
-    get progress() { return lessonProgress(); },
-    get engineFailed() { return lessonEngineFailed; },
-    get errors() { return loopErrors; },
-    // Sol (hauteur du terrain et de l'eau en (x, z) monde) ; Provence : données réelles chargées, monde <-> WGS 84
-    // (js/Provence.js)
-    heightAt: (x, z) => terrain.heightAt(x, z),
-    // KAP 140 : bouton de la façade pressé (comme dans la cabine : 'ap', 'hdg', 'alt'…)
-    kapPress: (button) => kap.press(button, autopilotSensors()),
-    get provence() { return provenceGround ? { loaded: true, tiles: provenceGround.relief.loaded, worldOf } : null; },
-    // Commandes : gaz (0 -> 1 ; R44 : collectif), manche et palonnier (-1 -> 1, voir PlaneControls.setTouchInput), volets
-    setThrottle(value) { controls.throttle = Math.min(1, Math.max(0, value)); },
-    // Temps accéléré (mode test seulement, 1 à 32) : le jeu avance de scale fois le temps réel (voir simulateStep)
-    get timeScale() { return simTimeScale; },
-    // Temps simulé (s) depuis le chargement : ce que le jeu a réellement fait avancer (0,1 s au plus par image, plus les
-    // pas du temps accéléré). Les attentes des tests e2e se comptent dessus, pas en temps réel (tests/e2e/sim-time.js)
-    get simTime() { return simClock; },
-    setTimeScale(scale) {
-        if (!TEST_MODE) return;
-        simTimeScale = gameTimeScale.value = Math.max(1, Math.min(32, Number(scale) || 1));
-    },
-    setInput(input) { controls.setTouchInput(input); },
-    // Mode test : avion placé en vol (comme un départ en vol : altitude, vitesse, cap ; tests/e2e/anomalies-vol.spec.js)
-    placeInFlight(air) { if (TEST_MODE) spawnUi.placeInFlight(air); },
-    // Périphériques branchés (Gamepad API) : liste, dernière lecture combinée, profils
-    gamepads, gamepadProfiles, openDevices: () => openDevices(),
-    setFlapLevel(level) { controls.setFlapLevel(level); },
-    kap, navAudio,
-    // Carnet de vols et rejeu (lot 5)
-    recorder, flightStore, get flightTime() { return flightClock; }, endFlight: (reason, options) => logbook.endFlight(reason, options),
-    get lastFlight() { return logbook.lastFlight; },
-    startReplay: (flight, t) => logbook.startReplay(flight, t), stopReplay: () => logbook.stopReplay(),
-    get debriefing() { return logbook.debriefing; }, openFlights: () => logbook.debriefing.openList(),
-    get replay() { return replay ? { t: replay.player.t, duration: replay.player.duration, speed: replay.player.speed, paused: replay.player.paused, camera: replay.camera } : null; },
-    // Thermiques (coupées en mode test) ; météo par son nom (préréglage, ou 'reel' après loadRealWeather)
-    setThermals(on) { thermalsEnabled = Boolean(on); },
-    setWeather(name) { if (WEATHERS[name]) setWeather(name); },
-    setMetar(text) { return applyRealMetar(text); },
-};
+// window.__sim : état du jeu et commandes pour les tests automatiques et la console (mode test) : ./js/sim/TestApi.js
+installTestApi(S);
 
 // --- Filet de sécurité contre le jeu figé pour de bon -----------------------------------------------------------------
 // Page visible, code libre (le contrôle ci-dessous tourne à l'heure), mais plus aucune image depuis FREEZE_STALL ms :
@@ -4645,10 +4268,10 @@ function recoverFromFreeze(reason, { timed = false } = {}) {
     const code = multiplayer.code;
     try {
         sessionStorage.setItem('esme-freeze-precedent', JSON.stringify({ raison: reason, le: new Date().toISOString(), partie: code,
-            score: code ? multiplayer.score : null, erreurs: loopErrors.slice(-20), aCoups: freezeLog.slice(-20), tachesLongues: longTasks.slice(-20), messagesLents: multiplayer.slowMessages.slice(-20) }));
+            score: code ? multiplayer.score : null, erreurs: freezes.loopErrors.slice(-20), aCoups: freezes.freezeLog.slice(-20), tachesLongues: freezes.longTasks.slice(-20), messagesLents: multiplayer.slowMessages.slice(-20) }));
     } catch { /* stockage indisponible */ }
     console.warn('Jeu figé, rechargement automatique :', reason);
-    journal.memory(inventoryMB(currentMemory()), { write: false });
+    journal.memory(inventoryMB(freezes.currentMemory()), { write: false });
     journal.event('rechargement', reason);
     // Au plus MAX_RELOADS rechargements automatiques en quelques minutes, puis un message (ReloadGuard.js) ; recovering
     // reste vrai : plus d'autre essai
@@ -4917,7 +4540,7 @@ function compileShadows(meshes) {
         const batch = { traverse: (fn) => proxies.forEach(fn), traverseVisible: (fn) => proxies.forEach(fn) };
         return [...renderer.compile(batch, sunLight.shadow.camera, scene)];
     } catch (error) {
-        recordError('shaders', error);
+        freezes.recordError('shaders', error);
         return [];
     } finally {
         scene.fog = fog;
@@ -4934,7 +4557,7 @@ function prepareMeshes(meshes, extra = []) {
         renderer.setRenderTarget(graphics.composer.renderTarget1);   // (variante des shaders du rendu réel, voir checkNewShaders)
         materials = renderer.compile(batch, camera, scene);   // (compile accepte tout objet qui sait se parcourir)
     } catch (error) {
-        recordError('shaders', error);
+        freezes.recordError('shaders', error);
     } finally {
         renderer.setRenderTarget(previous);
     }
@@ -4992,7 +4615,7 @@ function holdUncompiled() {
             try {
                 prepareMeshes([], graphics.precompilePasses());
             } catch (error) {
-                recordError('shaders', error);
+                freezes.recordError('shaders', error);
             }
         }
         if ((toCompile.length || warmBatches.length) && !warming) {
@@ -5074,7 +4697,7 @@ async function warmUp() {
                     program.getUniforms();
                     program.getAttributes();
                 } catch (error) {
-                    recordError('shaders', error);
+                    freezes.recordError('shaders', error);
                 }
                 usedPrograms.add(program);
                 await frameBudget.pause();
@@ -5147,7 +4770,7 @@ const tabletApi = {
     // Contenu d'un menu de la barre (Météo, Profil, En ligne), affiché dans un panneau sur iPad
     menuContent: (id) => menuContent.get(document.getElementById(id)),
     atcStation: () => atcWindow.atcButton.textContent.toUpperCase(),
-    useControl: (control, step, wheel = false) => useControl(control, step, wheel),
+    useControl: (control, step, wheel = false) => cabinPointer.useControl(control, step, wheel),
     // Menu de la barre (Profil…) : barre affichée, menu déroulé
     openBarMenu: (id) => {
         spawnUi.setMenuBar(true);
@@ -5314,7 +4937,7 @@ addEventListener('keydown', (event) => {
     captureDiagnostic({
         renderer, graphics, settings, journal,
         state: () => ({
-            phase: gamePhase(), avion: aircraftType, vue: chaseView ? 'exterieure' : 'cabine',
+            phase: freezes.gamePhase(), avion: aircraftType, vue: chaseView ? 'exterieure' : 'cabine',
             kt: Math.round(controls.getSpeed() * 1.94384), ft: Math.round(aircraft.position.y / 0.3048), cap: Math.round(controls.getHeading()),
         }),
         extra: () => ({
@@ -5710,7 +5333,7 @@ renderer.setAnimationLoop((time) => {
     try {
         drawFrame(time);
     } catch (error) {
-        recordError('image', error);
+        freezes.recordError('image', error);
         try { graphics.render(); } catch { /* rien de plus à faire pour cette image */ }
     }
 });
@@ -5865,7 +5488,7 @@ function sendNetworkState() {
 }
 function sendNetworkStateNow() {
     const own = aircraftLoop();
-    guard('réseau', () => multiplayer.update( aircraft, own.sentThrottle?.() ?? controls.getThrottle() * systems.power, {
+    freezes.guard('réseau', () => multiplayer.update( aircraft, own.sentThrottle?.() ?? controls.getThrottle() * systems.power, {
         crashed: controls.isCrashed() || game.choosingSpawn || Boolean(replay), crashes: crashCount, spawns: spawnCount, lights: systems.lights, rpm: systems.rpm, weather: weatherName,
         metar: weatherName === 'reel' ? realMetar?.raw ?? null : null,
         jet: own.network?.() ?? null,   // (F-15 : train, aérofrein, volets, postcombustion, verrière)
@@ -5894,17 +5517,17 @@ function drawFrame(time) {
     }
     frameRan = true;
     const frameStart = performance.now();
-    freezeFrameStart(frameStart);
+    freezes.freezeFrameStart(frameStart);
     const delta = clock.getDelta();
     simClock += Math.min(delta, 0.1);   // (la part de l'image ; le temps accéléré : simulateStep)
-    try { updateGamepads(delta); } catch (error) { recordError('périphériques', error); }
+    try { updateGamepads(delta); } catch (error) { freezes.recordError('périphériques', error); }
     // Choix de la carte : la vidéo du fond couvre l'écran, rien n'est dessiné. Seul le réseau continue (on reste joignable) ;
     // physique, sons, relief, décor, HUD : rien à montrer, ils reprennent à l'image où la vidéo s'efface
     // (showMapPreview(null) remet mapPreviewCovers à faux tout de suite : cette image-là refait tout avant son dessin)
     if (mapPreviewCovers && !mainMenuUi.mapChoicePanel.hidden && !replay) {
         sendNetworkState();
-        lap('réseau (envoi)');
-        freezeFrameEnd();
+        freezes.lap('réseau (envoi)');
+        freezes.freezeFrameEnd();
         updatePerf(performance.now() - frameStart);
         return;
     }
@@ -5920,7 +5543,7 @@ function drawFrame(time) {
 
     if (replay) {
         // Rejeu : physique figée, l'échantillon enregistré est posé sur l'avion (voir replayFrame)
-        try { logbook.replayFrame(delta); } catch (error) { recordError('rejeu', error); }
+        try { logbook.replayFrame(delta); } catch (error) { freezes.recordError('rejeu', error); }
     } else {
         flightFrame(delta);   // (vent, pilote automatique, physique, systèmes, enregistreur : par pas fixes)
         physicsChecks(delta);
@@ -5928,7 +5551,7 @@ function drawFrame(time) {
     aircraft.updateMatrixWorld();
     if (delta > 0) aircraftVelocity.subVectors(aircraft.position, lastAircraftPosition).divideScalar(delta);
     lastAircraftPosition.copy(aircraft.position);
-    lap('vol');
+    freezes.lap('vol');
 
     // Secousses : s'amortissent, entretenues au roulage (plus fort dans l'herbe). Elles croissent avec la vitesse
     // jusqu'à ~40 km/h, puis diminuent : à l'approche du décollage, l'aile porte l'avion et déleste les roues
@@ -5955,7 +5578,7 @@ function drawFrame(time) {
     spawnUi.updateSpawnMarkers();
     if (!replay) atcWindow.updateAtc( lessonDelta );
     updateCamera( delta );
-    lap('caméra, ATC, initiation');
+    freezes.lap('caméra, ATC, initiation');
     // Molette de trim (touches W / X, ou à la souris) : un cran entendu tous les 0,6°
     trimTravel += Math.abs(controls.getTrim() - lastTrim);
     lastTrim = controls.getTrim();
@@ -6003,8 +5626,8 @@ function drawFrame(time) {
     updateSounds();
     waterSpray.update(delta, controls.getSurface() === 'water' && controls.isOnGround() && !controls.isCrashed());
     updateLoad();
-    guard('HUD', () => updateHud(delta));
-    lap('systèmes, sons, HUD');
+    freezes.guard('HUD', () => updateHud(delta));
+    freezes.lap('systèmes, sons, HUD');
     // Envoyé aussi au menu, au hangar et au choix du départ (avion masqué chez les autres, comme une épave) : avant,
     // rien ne partait tant que le joueur n'avait pas choisi son départ, et personne ne pouvait rejoindre sa partie
     // (« Aucune partie avec le code… » alors que le code était bon)
@@ -6017,15 +5640,15 @@ function drawFrame(time) {
     engineSound.setListener( camera );
     jetSound.setListener( camera );
     r44Sound.setListener( camera );
-    lap('réseau (envoi)');
+    freezes.lap('réseau (envoi)');
     remotePlayers.engineVolume = chaseView ? 1 : 0.6; // moteurs des autres étouffés en cabine
-    guard('autres joueurs', () => remotePlayers.update( delta, aircraft.position, camera, clock.elapsedTime ));
-    guard('explosions', () => mainMenuUi.updateRemoteCrashes( delta ));
-    lap('autres joueurs');
-    guard('combat', () => touchPanels.updateCombat( delta ));
+    freezes.guard('autres joueurs', () => remotePlayers.update( delta, aircraft.position, camera, clock.elapsedTime ));
+    freezes.guard('explosions', () => mainMenuUi.updateRemoteCrashes( delta ));
+    freezes.lap('autres joueurs');
+    freezes.guard('combat', () => touchPanels.updateCombat( delta ));
     if (!chaseView && performance.now() - cabinOverlayAt > 2000) updateCabinOverlay();
-    lap('combat');
-    guard('carte', () => mainMenuUi.updateMap( delta ));
+    freezes.lap('combat');
+    freezes.guard('carte', () => mainMenuUi.updateMap( delta ));
     // Liste "En ligne" ouverte : distances et altitudes mises à jour chaque seconde
     if ((mainMenuUi.onlineTimer -= delta) <= 0) {
         mainMenuUi.onlineTimer = 1;
@@ -6042,7 +5665,7 @@ function drawFrame(time) {
     }
     nightSky.update( camera );
     storm.update( delta, camera, aircraftVelocity, chaseView ? 0 : 3 );
-    lap('carte, nuages, ciel');
+    freezes.lap('carte, nuages, ciel');
     // PAPI : couleur vue de l'œil du pilote, même en vue extérieure
     pilotEyeWorld.copy(cockpit.eye).multiplyScalar(CABIN_SCALE).add(COCKPIT_POSITION).applyMatrix4(aircraft.matrixWorld);
     // Dessin limité à ce qui est visible : dalles du terrain et aérodromes au-delà du brouillard cachés
@@ -6057,7 +5680,7 @@ function drawFrame(time) {
     decorShadowCenter.set(aircraft.position.x, terrain.heightAt(aircraft.position.x, aircraft.position.z), aircraft.position.z);
     scenery.update( camera.position, clock.elapsedTime, decorShadowCenter );
     terrain.animate( clock.elapsedTime );
-    lap('relief, aérodromes, décor');
+    freezes.lap('relief, aérodromes, décor');
     crashEffect.update( delta );
     aircraftLights.update( camera, clock.elapsedTime );
     nav.updateIls(delta);
@@ -6073,7 +5696,7 @@ function drawFrame(time) {
     updateFog();
     updateStallWarning(delta);
     updateNavAudio(delta);
-    lap('cabine, instruments');
+    freezes.lap('cabine, instruments');
 
     // Ombres : zone centrée sur l'avion (elle s'étend dans l'axe du soleil : l'ombre de l'avion au sol y reste, même en
     // vol) ; en cabine, zone resserrée (ombres fines dans l'habitacle)
@@ -6100,9 +5723,9 @@ function drawFrame(time) {
         simulatorElement.style.setProperty('--tactile-largeur-gauche', `${touchControls.insetWidth.left}px`);
         simulatorElement.style.setProperty('--tactile-largeur-droite', `${touchControls.insetWidth.right}px`);
     }
-    lap('ombres, alarmes, tactile');
+    freezes.lap('ombres, alarmes, tactile');
     checkNewShaders(performance.now());
-    if (gamePhase() === 'vol' && !replay) precompileNightLights(performance.now());
+    if (freezes.gamePhase() === 'vol' && !replay) precompileNightLights(performance.now());
     // Compilation en arrière-plan : le dessin l'attend au plus MAX_RENDER_PAUSE ms (avant : jusqu'à 8 s, et sans fin si
     // three.js ne signalait jamais la fin, par exemple après une erreur dans un shader)
     // (en vol seulement ; au menu, au hangar et au choix du départ, l'image attend la fin de la compilation comme avant :
@@ -6122,9 +5745,9 @@ function drawFrame(time) {
         // instantané une fois la restauration vérifiée)
         if (pendingSnapshot && !renderer.getContext().isContextLost() && !/^(perdu|rendu)$/.test(contextEvents.at(-1)?.type)) diagnostic.takeAnomalySnapshot();
     }
-    lap('rendu');
+    freezes.lap('rendu');
     diagnostic.anomalyFrame(delta);
-    freezeFrameEnd();
+    freezes.freezeFrameEnd();
     updatePerf(performance.now() - frameStart);
 }
 
