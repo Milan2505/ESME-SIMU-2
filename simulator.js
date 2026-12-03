@@ -129,7 +129,6 @@ import { VERSION, VERSION_DATE } from './js/Version.js';
 import { seededRandom } from './js/Random.js';
 import { Weapons } from './js/Weapons.js';
 import { Damage, SmokeTrail } from './js/Damage.js';
-import { Shield } from './js/Shield.js';
 import { WeaponHud } from './js/WeaponHud.js';
 import { markOverlay, unmarkOverlay, isOverlay } from './js/Overlay.js';
 import { readHelp, helpVisible, countHelpFlight, toggleHelp, HELP_KEY } from './js/WeaponHelp.js';
@@ -145,32 +144,54 @@ import { R44Sound } from './js/R44Sound.js';
 import { GameState } from './js/GameState.js';
 import { R44Cockpit, cloneR44, paintR44, R44_LIVERIES, R44_DEFAULT_LIVERY, isR44Livery, R44_LIGHT_LAYOUT, R44_SKID_HEIGHT } from './js/R44Model.js';
 import { installDiagnostic } from './js/sim/Diagnostic.js';
+import { installCombat } from './js/sim/Combat.js';
 
 // S : variables du fichier lues par les modules de simulator.js (tools/extraire-module.mjs) : début
 const S = {
     get aircraft() { return aircraft; },
+    get aircraftLoop() { return aircraftLoop; },
     get aircraftType() { return aircraftType; },
     get anomalies() { return anomalies; },
+    get camera() { return camera; },
     get chaseView() { return chaseView; },
+    get chat() { return chat; },
+    get clock() { return clock; },
+    get controlAt() { return controlAt; },
     get controls() { return controls; },
+    get damage() { return damage; },
+    get drag() { return drag; }, set drag(v) { drag = v; },
+    get dragDistance() { return dragDistance; },
+    get f15Warnings() { return f15Warnings; },
+    get flashScore() { return flashScore; },
     get freezeLog() { return freezeLog; },
+    get game() { return game; },
     get gamePhase() { return gamePhase; },
     get gpuName() { return gpuName; },
     get graphics() { return graphics; },
+    get isEnemy() { return isEnemy; },
+    get isTypingTarget() { return isTypingTarget; },
+    get jetSystems() { return jetSystems; },
     get journal() { return journal; },
     get loopErrors() { return loopErrors; },
     get MAP() { return MAP; },
     get multiplayer() { return multiplayer; },
     get pendingSnapshot() { return pendingSnapshot; }, set pendingSnapshot(v) { pendingSnapshot = v; },
     get perfPanel() { return perfPanel; },
+    get POINTS_PER_KILL() { return POINTS_PER_KILL; },
     get remotePlayers() { return remotePlayers; },
     get renderer() { return renderer; },
     get replay() { return replay; },
     get scene() { return scene; },
     get settings() { return settings; },
+    get shake() { return shake; }, set shake(v) { shake = v; },
     get simTimeScale() { return simTimeScale; },
+    get sounds() { return sounds; },
+    get startExplosion() { return startExplosion; },
     get TEST_MODE() { return TEST_MODE; },
+    get view() { return view; },
+    get wardog() { return wardog; },
     get weaponHud() { return weaponHud; },
+    get weapons() { return weapons; },
     get weatherName() { return weatherName; },
 };
 // S : fin
@@ -272,10 +293,10 @@ const AIRCRAFT_LOOP = {
         // F-15 : Y sort / rentre le train, U sort / rentre l'aérofrein (pas de mixture sur un réacteur)
         key: (event) => { if (event.code === 'KeyY') toggleGear(); if (event.code === 'KeyU') toggleSpeedbrake(); },
         pad: ({ edges, crashed }) => {
-            if (edges.pressed.has('fire')) { padFiring = true; pullTrigger(true); }
+            if (edges.pressed.has('fire')) { padFiring = true; combat.pullTrigger(true); }
             if (crashed) return;
-            if (edges.pressed.has('weapon')) switchWeapon();
-            if (edges.pressed.has('flares')) dropFlares();
+            if (edges.pressed.has('weapon')) combat.switchWeapon();
+            if (edges.pressed.has('flares')) combat.dropFlares();
             if (edges.pressed.has('gear')) jetCommand('gear');
             if (edges.pressed.has('speedbrake')) jetCommand('speedbrake');
         },
@@ -848,7 +869,7 @@ function launchPower(realistic) {
     return Boolean(carrierAircraft()?.launchPower(realistic));
 }
 function carrierMessage(text, red = false) {
-    if (combatAircraft()) weaponHud.message(text, red);   // (aussi sur le HUD de l'avion armé)
+    if (combat.combatAircraft()) weaponHud.message(text, red);   // (aussi sur le HUD de l'avion armé)
     showRadioMessage(text);
 }
 // Roulette de nez : distance (m) devant l'origine de l'avion, le long de son axe. Sur une catapulte, c'est elle qui est
@@ -3259,7 +3280,7 @@ async function openTeamHangar() {
     const allowed = allowedFields();
     const home = airport.list[HOME_TEAMS.indexOf(multiplayer.team)];
     selectAirport(allowed.includes(home) ? home : allowed[0]);
-    if (!combatAircraft()) {
+    if (!combat.combatAircraft()) {
         try {
             await setAircraftType('f15');
         } catch (error) {
@@ -5616,7 +5637,7 @@ function jetCockpitState() {
         fuelFlowKgH: jetSystems.engines.map((e) => (e.running ? jetSystems.fuelFlow / Math.max(1, jetSystems.engines.filter((x) => x.running).length) : 0)),
         alarms: f15Warnings.alarms,   // voyants d'alarme (F15Warnings.js)
         // MPCD : armement réel (avant le 01/12/2026, toujours « NO STORES » et « SAFE ») ; missiles sur les pylônes
-        armed: weaponsArmed(),
+        armed: combat.weaponsArmed(),
         stores: { aa: (weapons.stores?.aa ?? []).map((m) => Boolean(m?.visible)), ag: (weapons.stores?.ag ?? []).map((m) => Boolean(m?.visible)) },
         // HUD : symboles des armes (cabine, WeaponHud.hudSymbols), œil et attitude de l'avion pour les placer sur le verre
         weaponSymbols: weaponHud.hudSymbols, eye: camera.getWorldPosition(_hudEye), attitude: aircraft.quaternion,
@@ -6228,7 +6249,7 @@ function updateGamepads(delta) {
     const active = gamepads.pads.length > 0 && !game.inMenu && !game.inHangar && !game.choosingSpawn && !document.querySelector('dialog[open]');
     if (!active) {
         controls.setAxisInput(null);
-        if (padFiring) { padFiring = false; pullTrigger(false); }
+        if (padFiring) { padFiring = false; combat.pullTrigger(false); }
         return;
     }
     const { axes, buttons } = state;
@@ -6256,7 +6277,7 @@ function updateGamepads(delta) {
     if (edges.pressed.has('apDisc')) kap.press('disc', autopilotSensors());
     if (edges.pressed.has('view')) toggleView();
     aircraftLoop().pad?.({ edges, axes, lever, crashed });   // (poignée du R44 ; tir, armes, train, aérofrein du F-15)
-    if (padFiring && edges.released.has('fire')) { padFiring = false; pullTrigger(false); }
+    if (padFiring && edges.released.has('fire')) { padFiring = false; combat.pullTrigger(false); }
     // Regard libre : comme la souris (la tête en cabine, l'orbite en vue extérieure)
     const { x, y } = state.look;
     if (x || y) {
@@ -7092,9 +7113,9 @@ const touchControls = new TouchControls(document.getElementById('tactile'), cont
     flaps: (step) => controls.setFlapLevel(controls.getFlapLevel() + step),
     train: () => toggleGear(),
     aerofrein: () => toggleSpeedbrake(),
-    feu: (on) => pullTrigger(on),
-    arme: () => switchWeapon(),
-    leurres: () => dropFlares(),
+    feu: (on) => combat.pullTrigger(on),
+    arme: () => combat.switchWeapon(),
+    leurres: () => combat.dropFlares(),
 });
 // Boutons propres au F-15 (train, aérofrein) : montrés seulement en F-15 ; allumés train sorti / aérofrein sorti
 document.addEventListener('aircraft-change', ({ detail }) => {
@@ -7313,317 +7334,8 @@ const diagnostic = installDiagnostic(S);
 // (anomalies relevées pendant le chargement, avant le diagnostic : traitées maintenant)
 for (const entry of anomalyBacklog?.splice(0) ?? []) anomalyFound(entry);
 
-const OWN_SMOKE_SOURCE = { f15: new THREE.Vector3(0, 0.4, 8.5), c172: new THREE.Vector3(0, 0.3, -4), r44: new THREE.Vector3(0, 0.2, 0) };
-const _smokeSource = new THREE.Vector3();
-let pointerNdc = null;   // souris sur la vue (coordonnées -1 -> 1) : la croix rouge la suit
-
-// Bouclier après le décollage (multijoueur, convention de la partie) : pendant SHIELD_TIME s après avoir quitté le sol,
-// l'avion ne peut être ni touché ni verrouillé, et ne peut pas tirer. Bulle bleue visible de tous (Shield.js).
-// Il faut être resté SHIELD_GROUND s au sol (rebond à l'atterrissage, touch-and-go : pas de nouveau bouclier) ; un
-// départ, même en vol, et l'arrivée dans une partie en vol en donnent un.
-const SHIELD_TIME = 10, SHIELD_GROUND = 3;   // s
-let shieldUntil = 0, shieldGroundTime = SHIELD_GROUND;
-const ownShield = new Shield(aircraftType);
-aircraft.add(ownShield.mesh);
-controls.addEventListener('reset', () => {
-    shieldUntil = 0;
-    shieldGroundTime = SHIELD_GROUND;
-});
-const shieldLeft = () => Math.max(0, (shieldUntil - performance.now()) / 1000);
-function updateShield(delta) {
-    if (!multiplayer.code || controls.isCrashed() || game.choosingSpawn || game.inHangar) {
-        shieldUntil = 0;
-        shieldGroundTime = SHIELD_GROUND;
-    } else if (controls.isOnGround()) {
-        shieldGroundTime += delta;
-    } else {
-        if (shieldGroundTime >= SHIELD_GROUND) shieldUntil = performance.now() + SHIELD_TIME * 1000;
-        shieldGroundTime = 0;
-    }
-    ownShield.setType(aircraftType);
-    ownShield.update(shieldLeft(), clock.elapsedTime, chaseView);   // (en cabine : seulement le bandeau du HUD)
-}
-
-// En vol, prêt au combat (leurres) ; armes : en plus, hors bouclier. Jamais pendant un rejeu (avant le 01/12/2026, le F-15
-// tirait pendant le rejeu, et les flèches du rejeu affichaient « Armes : seulement sur le F-15 » en Cessna)
-// Appareil armé (canon, missiles, leurres, alerte radar) : AIRCRAFT_LOOP, combat ; les autres sont fragiles (dégâts)
-const combatAircraft = () => Boolean(aircraftLoop().combat);
-const combatReady = () => combatAircraft() && !replay && !game.choosingSpawn && !game.inHangar && !game.inMenu && !controls.isCrashed()
-    && !controls.isOnGround();
-const weaponsArmed = () => combatReady() && shieldLeft() === 0;
-function weaponsBlocked() {
-    if (controls.isOnGround()) return "Armes : seulement en vol (décollez d'abord)";
-    const left = shieldLeft();
-    return left > 0 ? `Armes bloquées encore ${Math.ceil(left)} s après le décollage (bouclier)` : 'Armes indisponibles';
-}
-const inFlightScreen = () => !replay && !game.choosingSpawn && !game.inHangar && !game.inMenu && !document.querySelector('dialog[open]');
-function screenNdc(event) {
-    const r = view.getBoundingClientRect();
-    return { x: (event.clientX - r.left) / r.width * 2 - 1, y: -((event.clientY - r.top) / r.height) * 2 + 1 };
-}
-// Commandes de tir (F-15, en vol) : deux armes, on en choisit une (cartes en haut de l'écran, voir WeaponHud.js)
-// - clic droit (ou ↓) : changer d'arme (CANON <-> MISSILE) ;
-// - clic gauche (ou → ou ↑) : tirer avec l'arme choisie. Canon : tant qu'on tient (il chauffe : lâcher pour le refroidir) ;
-//   missile : la croix rouge suit la souris au sol, le clic tire le missile exactement là (point d'impact marqué,
-//   compte à rebours), puis le pylône suivant se recharge (1,5 s).
-// Le clic droit glissé tourne toujours la caméra. Tablette : boutons ARME et FEU (missile : ou toucher le sol).
-let mouseFiring = false;
-view.addEventListener('pointermove', (event) => {
-    if (event.pointerType === 'mouse') pointerNdc = screenNdc(event);
-});
-view.addEventListener('pointerleave', () => { pointerNdc = null; });
-view.addEventListener('pointerdown', (event) => {
-    if (event.button !== 0 || !weaponsArmed() || controlAt(event)) return;
-    if (event.pointerType === 'mouse') {
-        drag = null;   // (le clic gauche tire : pas de rotation de la caméra)
-        if (weapons.selected === 'gun') {
-            mouseFiring = true;
-            setTrigger(true);
-        } else if (weapons.selected === 'aa') {
-            fireAA();
-        } else {
-            camera.updateMatrixWorld();
-            fireMissile(screenNdc(event));
-        }
-    }
-});
-view.addEventListener('pointerup', (event) => {
-    if (event.button === 0 && mouseFiring) {
-        mouseFiring = false;
-        setTrigger(false);
-        return;
-    }
-    if (!weaponsArmed() || dragDistance > 6) return;
-    if (event.pointerType === 'mouse' && event.button === 2) switchWeapon();   // clic droit (sans glisser)
-    else if (event.pointerType !== 'mouse' && weapons.selected === 'missile' && !controlAt(event)) {
-        // Doigt sur le sol, en mode missile : missile sur ce point
-        camera.updateMatrixWorld();
-        fireMissile(screenNdc(event));
-    }
-});
-
-function switchWeapon() {
-    if (!combatAircraft()) return weaponHud.message('Armes : seulement sur le F-15');
-    mouseFiring = false;
-    weapons.select();
-}
-weapons.addEventListener('select', ({ detail }) => {
-    // Petit « clac » du sélecteur d'arme
-    sounds.click(0.6, detail.weapon === 'gun' ? 1800 : 1100);
-    setTimeout(() => sounds.click(0.45, detail.weapon === 'gun' ? 1300 : 800), 70);
-});
-weapons.addEventListener('overheat', () => {
-    weaponHud.message('Canon en surchauffe : lâchez la détente', true);
-    sounds.click(0.5, 500);
-});
-function setTrigger(on) {
-    weapons.trigger = on;
-    if (on && combatAircraft() && !weaponsArmed() && inFlightScreen()) {
-        weaponHud.message(weaponsBlocked());
-    }
-}
-// Missile sur le point visé à l'écran (ndc ; null : là où est la croix, sous la souris ou au centre)
-function fireMissile(ndc = null) {
-    if (!combatAircraft()) return weaponHud.message('Armes : seulement sur le F-15');
-    if (!weaponsArmed()) return weaponHud.message(weaponsBlocked());
-    if (weapons.selected !== 'missile') weapons.select('missile');
-    camera.updateMatrixWorld();
-    weapons.fireMissileAt(camera, ndc ?? pointerNdc, aircraft, controls.model.velocity, multiplayer.id, multiplayer.name);
-}
-// Missile air-air sur l'avion verrouillé
-function fireAA() {
-    if (!weaponsArmed()) return weaponHud.message(weaponsBlocked());
-    weapons.fireAA(aircraft, controls.model.velocity, multiplayer.id, multiplayer.name);
-}
-// Tir avec l'arme choisie (clavier ↑, bouton FEU)
-function pullTrigger(on) {
-    if (weapons.selected === 'gun') setTrigger(on);
-    else if (!on) return;
-    else if (weapons.selected === 'aa') fireAA();
-    else fireMissile();
-}
-// Autodirecteur verrouillé : « LOCK, LOCK » (voix d'alarme du F-15)
-weapons.addEventListener('lock', ({ detail }) => {
-    f15Warnings.announce('lock');
-    weaponHud.message(`LOCK : ${detail.name} — tirez !`, true);
-});
-// Notre missile air-air part : refait chez les autres joueurs (et la cible est prévenue)
-weapons.addEventListener('aamissile', ({ detail }) => {
-    multiplayer.sendAAMissile(detail);
-    weaponHud.message('FOX 2 !', true);
-    f15Warnings.announce('fox2');
-});
-// Leurres (←) : envoyés aux autres (ils les voient, et les missiles leurrés le sont chez tous)
-function dropFlares() {
-    if (!combatAircraft()) return weaponHud.message('Leurres : seulement sur le F-15');
-    if (!combatReady()) return weaponHud.message("Leurres : seulement en vol (décollez d'abord)");
-    weapons.dropFlares(aircraft, controls.model.velocity, multiplayer.id, { afterburner: jetSystems.afterburner });
-}
-weapons.addEventListener('flares', ({ detail }) => {
-    multiplayer.sendFlares(detail);
-    sounds.click(0.5, 600);
-    setTimeout(() => sounds.click(0.4, 500), 90);
-    if (detail.decoyed.length) weaponHud.message(`Missile leurré ! (${detail.decoyed.length})`);
-});
-multiplayer.addEventListener('flares', ({ detail }) => {
-    weapons.addRemoteFlares(new THREE.Vector3().fromArray(detail.position), new THREE.Vector3().fromArray(detail.velocity), detail.decoyed);
-});
-multiplayer.addEventListener('aamissile', ({ detail }) => {
-    weapons.addRemoteAA({ from: new THREE.Vector3().fromArray(detail.from), velocity: new THREE.Vector3().fromArray(detail.velocity),
-        targetId: detail.targetId, missileId: detail.missileId }, detail.id, detail.name, camera.position);
-    if (detail.atMe && !controls.isCrashed() && shieldLeft() === 0) {
-        // (alerte de tir : tonalité du détecteur radar du vrai F-15, voir WeaponSounds.rwr ; plus de voix « Missile »)
-        weaponHud.message(`MISSILE EN APPROCHE ! (${detail.name}) ← : LEURRES`, true);
-    }
-});
-window.addEventListener('keydown', (event) => {
-    if (isTypingTarget(event.target) || event.altKey || event.ctrlKey || event.metaKey) return;
-    if (!['ArrowUp', 'ArrowDown', 'ArrowRight', 'ArrowLeft'].includes(event.code)) return;
-    if (!inFlightScreen()) return;
-    event.preventDefault();
-    if (event.repeat) return;
-    if (!combatAircraft()) return weaponHud.message('Armes : seulement sur le F-15');
-    // → (ou ↑) : tire avec l'arme choisie, comme le clic gauche (canon : tant qu'on la tient ; AIM-9 : sur l'avion
-    // verrouillé ; AGM-65 : sur la croix rouge). Avant, → tirait toujours au canon, quelle que soit l'arme choisie
-    if (event.code === 'ArrowUp' || event.code === 'ArrowRight') pullTrigger(true);
-    else if (event.code === 'ArrowLeft') dropFlares();
-    else switchWeapon();
-});
-window.addEventListener('keyup', (event) => {
-    if (event.code === 'ArrowUp' || event.code === 'ArrowRight') setTrigger(false);
-});
-window.addEventListener('blur', () => {
-    setTrigger(false);
-    weapons.gunKey = false;
-});
-
-// Nos obus touchent un joueur : envoyé au joueur touché ; nos missiles : refaits chez les autres
-// Le message porte de quoi vérifier le coup chez la victime (HitCheck.js) : l'instant où nous la voyions, dans son horloge
-// (tampon de son avion, SnapshotBuffer.renderTime, au premier coup), notre position, vitesse et orientation
-weapons.addEventListener('hits', ({ detail }) => {
-    const buffer = remotePlayers.planes.get(detail.id)?.buffer;
-    const t = buffer?.offset !== null && buffer?.offset !== undefined ? buffer.renderTime(detail.at ?? performance.now()) * 1000 : null;
-    multiplayer.sendHit(detail.id, detail.zones, { kind: detail.kind, t, p: aircraft.position, v: controls.model.velocity, q: aircraft.quaternion });
-});
-// Coup reçu invraisemblable (HitCheck.js) : ignoré, compté et noté au journal
-multiplayer.addEventListener('suspect', ({ detail }) => {
-    if (detail.count === 1 || detail.count % 50 === 0) journal.event('coup-refuse', `${detail.name} : ${detail.reason} (${detail.count})`);
-});
-weapons.addEventListener('missile', ({ detail }) => multiplayer.sendMissile(detail));
-weapons.addEventListener('message', ({ detail }) => weaponHud.message(detail.text));
-// Missile qui explose (le nôtre ou celui d'un autre joueur) : boule de feu, bruit (retardé de loin), souffle sur notre avion
-weapons.addEventListener('explosion', ({ detail }) => {
-    startExplosion(detail.position);
-    const distance = detail.position.distanceTo(camera.position);
-    // Explosion de missile enregistrée (F-15 de FlightGear) ; pas encore chargée : bruit d'explosion du jeu
-    const blastVolume = THREE.MathUtils.clamp(150 / distance, 0.08, 1), blastDelay = Math.min(4, distance / 343);
-    if (!weapons.sounds.explosion(blastVolume, blastDelay)) sounds.play('crash', { volume: blastVolume, delay: blastDelay });
-    if (distance < 400) shake = Math.max(shake, 0.8 * (1 - distance / 400));
-    if (controls.isCrashed() || game.choosingSpawn || game.inHangar) return;
-    if (detail.kind === 'aa') return;   // (missile air-air : les dégâts viennent du tireur, voir Weapons.js)
-    if (controls.isOnGround() || shieldLeft() > 0) return;   // au sol ou sous bouclier : intouchable (anti spawn-kill)
-    if (!detail.own && !isEnemy(detail.ownerId)) return;   // (Wardog : missile d'un équipier, sans effet sur nous)
-    const attacker = detail.own ? { id: null, name: 'votre propre missile' } : { id: detail.ownerId, name: detail.ownerName };
-    damage.applyBlast(aircraft.position.distanceTo(detail.position), attacker, !combatAircraft());
-});
-multiplayer.addEventListener('missile', ({ detail }) => {
-    weapons.addRemoteMissile({
-        from: new THREE.Vector3().fromArray(detail.from), velocity: new THREE.Vector3().fromArray(detail.velocity),
-        target: new THREE.Vector3().fromArray(detail.target),
-    }, detail.id, detail.name, camera.position);
-});
-// Obus d'un autre joueur sur notre avion
-multiplayer.addEventListener('hit', ({ detail }) => {
-    // Au sol : intouchable (pas d'avion abattu au départ, au parking ou en roulant) ; Wardog : pas de tir ami
-    if (controls.isCrashed() || game.choosingSpawn || game.inHangar || controls.isOnGround() || shieldLeft() > 0 || !isEnemy(detail.id)) return;
-    damage.applyHits(detail.zones, { id: detail.id, name: detail.name }, !combatAircraft());
-});
-damage.addEventListener('hit', () => {
-    weaponHud.flash = 1;
-    shake = Math.max(shake, 0.3);
-    weapons.sounds.strike();   // obus qui frappent le fuselage (enregistrement du F-15)
-});
-// Abattu : annoncé une seule fois par vie (le tireur s'ajoute la victoire, voir l'événement 'kill'), compté dans notre
-// score. Avant, seule la destruction par les dégâts comptait : un avion touché qui finissait au sol (réacteurs coupés,
-// commandes molles) ne rapportait rien à personne, et c'était le cas le plus fréquent
-let deathReported = false;
-const KILL_CREDIT_TIME = 30000;   // ms : crash dans les 30 s après un coup reçu -> victoire au dernier tireur
-function reportDeath(attackerId, reason) {
-    if (deathReported) return;
-    deathReported = true;
-    multiplayer.sendKill(attackerId, reason);
-    if (multiplayer.code) {
-        multiplayer.score.deaths++;   // (score : voir updateScores)
-        flashScore(attackerId);
-    }
-    // Wardog troll : abattu par un joueur (pas un simple crash) ; console : pourquoi l'écran n'apparaît pas, le cas échéant
-    console.info('[troll] abattu', { tireur: attackerId, mode: multiplayer.mode, troll: multiplayer.troll });
-    if (attackerId && wardog() && multiplayer.troll) showTroll();
-}
-
-// Wardog troll : abattu -> image en grand et refrain de « What is Love » (TROLL_SONGS, extrait à fournir, voir
-// asset/troll/LISEZMOI.txt), de TROLL_START à TROLL_START + TROLL_TIME ; un clic ferme plus tôt
-const TROLL_SONGS = ['mp3', 'm4a', 'ogg', 'wav'].map((ext) => `asset/troll/what-is-love.${ext}`);   // (le premier présent)
-const TROLL_START = 15;     // s : début du refrain dans le fichier (15 : entrée du lead synthé de la boucle générée)
-const TROLL_TIME = 12000;   // ms
-const trollPanel = document.getElementById('troll');
-const trollMissing = document.createElement('small');   // (musique introuvable : dit quel fichier ajouter)
-trollPanel.append(trollMissing);
-let trollAudio = null, trollTimer = 0;
-function hideTroll() {
-    clearTimeout(trollTimer);
-    trollPanel.hidden = true;
-    trollAudio?.pause();
-}
-// Premier fichier de la liste qui se lit (null : aucun)
-async function trollSong() {
-    for (const src of TROLL_SONGS) {
-        const audio = new Audio(src);
-        const ok = await new Promise((resolve) => {
-            audio.addEventListener('canplay', () => resolve(true), { once: true });
-            audio.addEventListener('error', () => resolve(false), { once: true });
-            audio.load();
-        });
-        if (ok) return audio;
-    }
-    return null;
-}
-let trollLoading = null;
-async function showTroll() {
-    trollPanel.hidden = false;
-    trollMissing.textContent = '';
-    clearTimeout(trollTimer);
-    trollTimer = setTimeout(hideTroll, TROLL_TIME);
-    if (TEST_MODE) return;   // (mode test : l'image sans la musique)
-    trollAudio ??= await (trollLoading ??= trollSong());
-    if (!trollAudio) {
-        trollLoading = null;   // (fichier ajouté entre-temps : retrouvé la fois suivante)
-        trollMissing.textContent = 'Musique introuvable : ajoutez asset/troll/what-is-love.mp3';
-        return;
-    }
-    if (trollPanel.hidden) return;   // (fermé pendant le chargement)
-    trollAudio.volume = 0.9;
-    trollAudio.currentTime = TROLL_START;
-    trollAudio.play().catch((error) => { trollMissing.textContent = `Musique bloquée par le navigateur (${error.name})`; });
-}
-trollPanel.addEventListener('click', hideTroll);
-damage.addEventListener('destroyed', ({ detail }) => {
-    if (controls.isCrashed()) return;
-    reportDeath(detail.attackerId, detail.reason);
-    controls.collide(detail.reason);
-});
-controls.addEventListener('crash', ({ reason }) => {
-    if (deathReported || !damage.attackerId || performance.now() - damage.lastHit > KILL_CREDIT_TIME) return;
-    reportDeath(damage.attackerId, `Abattu par ${damage.attacker} (${reason.toLowerCase()})`);
-});
-multiplayer.addEventListener('kill', ({ detail }) => {
-    chat.add(null, detail.byName ? `💥 ${detail.byName} a abattu ${detail.name}` : `💥 ${detail.name} : ${detail.reason}`);
-    if (detail.mine) {
-        multiplayer.score.kills++;   // la victime nous désigne comme tireur : victoire pour nous
-        weaponHud.message(`${detail.name} abattu ! +${POINTS_PER_KILL} points`, true);
-    }
-    flashScore(detail.mine ? multiplayer.id : detail.by);
-});
+// Combat (F-15) : bouclier, armes, missiles, leurres, dégâts, victoires, mode troll : ./js/sim/Combat.js
+const combat = installCombat(S);
 
 // --- Mode Wardog : deux équipes, capture des terrains ---------------------------------------------------------------
 // Équipe bleue au départ d'ESME (premier aérodrome), rouge au départ du second. Un terrain se capture en restant dans sa
@@ -7926,7 +7638,7 @@ function layoutTouchOverlays() {
 if (isTablet()) setInterval(layoutTouchOverlays, 250);
 // Nouveau départ : avion réparé, réarmé
 controls.addEventListener('reset', () => {
-    deathReported = false;
+    combat.deathReported = false;
     damage.reset();
     weapons.rearm();
     ownSmoke.jump();
@@ -7965,9 +7677,9 @@ function updateF15Warnings(frameDelta) {
 let lastCombatTargets = [];   // (diagnostic : cibles de la dernière image, voir esmeDebug.cibles)
 function updateCombat(frameDelta) {
     const delta = Math.min(frameDelta, 0.1);   // même pas maximal que le modèle de vol (onglet en arrière-plan, à-coup)
-    const jet = combatAircraft();
-    updateShield(delta);
-    const armed = weaponsArmed();
+    const jet = combat.combatAircraft();
+    combat.updateShield(delta);
+    const armed = combat.weaponsArmed();
     // (vol où l'aide des armes est à l'écran : compté une fois, voir WeaponHelp.js)
     if (armed && weaponHud.helpVisible && weaponHelpSpawn !== spawnCount) {
         weaponHelpSpawn = spawnCount;
@@ -7987,7 +7699,7 @@ function updateCombat(frameDelta) {
     // Alerte radar : un autre joueur nous accroche ou nous a verrouillés
     let threat = { state: 'off', name: '' };
     // (sous bouclier : personne ne peut nous accrocher, pas d'alerte même si un joueur d'une ancienne version le fait)
-    if (multiplayer.code && !controls.isCrashed() && !game.choosingSpawn && shieldLeft() === 0) {
+    if (multiplayer.code && !controls.isCrashed() && !game.choosingSpawn && combat.shieldLeft() === 0) {
         for (const player of multiplayer.players.values()) {
             if (player.lockOn !== multiplayer.id || player.crashed) continue;
             if (player.lockOnLocked) threat = { state: 'lock', name: player.name };
@@ -7996,11 +7708,11 @@ function updateCombat(frameDelta) {
     }
     // (alerte radar et conseil « ← : LEURRES » seulement sur le F-15, le seul équipé : avant le 01/12/2026, le Cessna et le
     // R44 l'entendaient sans rien afficher)
-    weapons.threat = combatAircraft() ? threat.state : 'off';
+    weapons.threat = combat.combatAircraft() ? threat.state : 'off';
     weapons.threatName = threat.name;   // (RWR : nouvelle menace, « new guy »)
     camera.updateMatrixWorld();
     // Mode missile : la croix rouge suit la souris au sol (au centre de l'écran sans souris)
-    if (armed && weapons.selected === 'missile') weapons.aim(camera, pointerNdc);
+    if (armed && weapons.selected === 'missile') weapons.aim(camera, combat.pointerNdc);
     weapons.update(delta, {
         own: { aircraft, velocity: controls.model.velocity, armed, id: multiplayer.id, alive: !controls.isCrashed() && !game.choosingSpawn },
         camera, targets, cabin: !chaseView,
@@ -8010,12 +7722,12 @@ function updateCombat(frameDelta) {
     // Fumée et flammes derrière notre avion touché
     const crashed = controls.isCrashed();
     if (!game.choosingSpawn && !crashed) damage.update(delta, controls.model, jet);
-    _smokeSource.copy(OWN_SMOKE_SOURCE[aircraftType] ?? OWN_SMOKE_SOURCE.c172).applyQuaternion(aircraft.quaternion).add(aircraft.position);
-    ownSmoke.update(delta, _smokeSource, crashed || game.choosingSpawn ? 0 : damage.smoke, damage.onFire && !crashed && !game.choosingSpawn, controls.model.velocity);
+    combat._smokeSource.copy(combat.OWN_SMOKE_SOURCE[aircraftType] ?? combat.OWN_SMOKE_SOURCE.c172).applyQuaternion(aircraft.quaternion).add(aircraft.position);
+    ownSmoke.update(delta, combat._smokeSource, crashed || game.choosingSpawn ? 0 : damage.smoke, damage.onFire && !crashed && !game.choosingSpawn, controls.model.velocity);
     const visible = !game.inMenu && !game.inHangar && !game.choosingSpawn && !simulatorElement.classList.contains('photo');
     weaponHud.update(delta, visible, {
         camera, aircraft, velocity: controls.model.velocity, weapons, damage, jet, armed, targets, touch: touchControls.enabled, threat, cabin: !chaseView,
-        shield: shieldLeft(),
+        shield: combat.shieldLeft(),
     });
 }
 
@@ -8539,7 +8251,7 @@ function sendNetworkStateNow() {
         jet: own.network?.() ?? null,   // (F-15 : train, aérofrein, volets, postcombustion, verrière)
         // (dégâts envoyés comme épaisseur de fumée × 70 : voir RemotePlayers)
         combat: { firing: weapons.firing, damage: controls.isCrashed() ? 0 : damage.smoke * 70, burning: damage.onFire && !controls.isCrashed(),
-            lock: weapons.lockId, locked: weapons.locked, shield: shieldLeft() },
+            lock: weapons.lockId, locked: weapons.locked, shield: combat.shieldLeft() },
     } ));
 }
 
@@ -8921,7 +8633,7 @@ async function startReplay(flight, t = 0, id = null) {
     const chaseBefore = replay ? replay.chaseBefore : chaseView;
     const begin = async () => {
         endFlight('rejeu', { propose: false });
-        mouseFiring = false;   // (détente relâchée : le canon ne tire pas pendant le rejeu)
+        combat.mouseFiring = false;   // (détente relâchée : le canon ne tire pas pendant le rejeu)
         if (weapons) Object.assign(weapons, { trigger: false, gunKey: false });
         if (initiation?.active) initiation.stop();
         if (['c172', 'f15', 'r44'].includes(flight.meta?.aircraft) && flight.meta.aircraft !== aircraftType) await setAircraftType(flight.meta.aircraft);
