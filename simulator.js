@@ -8658,9 +8658,11 @@ let simClock = 0;   // temps simulé (mode test : window.__sim.simTime)
 // beforeTick(dt) / afterTick(dt) : au pas fixe de la physique, avant / après le pas (afterTick aussi une fois par image
 // sans physique : choix du départ, crash) ; frame(delta) : une fois par pas de simulation de l'image (simulateStep) ;
 // engineRpm() : régime calculé par le modèle de vol, donné aux systèmes (null : les systèmes le calculent) ;
-// recordedRpm() : régime enregistré au carnet de vols (sinon celui des systèmes) ; rotor() : régime du rotor (% ; R44)
+// recordedRpm() : régime enregistré au carnet de vols (sinon celui des systèmes) ; rotor() : régime du rotor (% ; R44) ;
+// buffet() : vibrations avant le décrochage, 0 à 1 (cabine qui tremble) ; stallFlash : écran qui clignote au décrochage ;
+// mixtureLever : levier de mixture aux touches U / Y
 const AIRCRAFT_LOOP = {
-    c172: { engineRpm: () => controls.model.rpm },
+    c172: { engineRpm: () => controls.model.rpm, buffet: () => controls.model.buffet ?? 0, stallFlash: true, mixtureLever: true },
     f15: { afterTick: () => jetTick(), frame: (delta) => updateJet(delta),
         recordedRpm: () => jetSystems.engines.reduce((a, e) => a + (e.n2 ?? 0), 0) / Math.max(1, jetSystems.engines.length) },
     r44: { beforeTick: (dt) => heliTick(dt), frame: () => updateHeli(),
@@ -8824,7 +8826,8 @@ function drawFrame(time) {
     shake *= Math.exp(-4 * delta);
     // Buffet avant le décrochage (modèle réaliste du 172, RigidBodyModel : model.buffet de 0 à 1) : la cabine tremble, au
     // plus ~3 mm à l'œil (BUFFET_SHAKE × 0,3 × 0,5), rien en vol normal
-    if (aircraftType === 'c172' && !controls.isCrashed()) shake = Math.max(shake, BUFFET_SHAKE * (controls.model.buffet ?? 0));
+    const buffet = aircraftLoop().buffet?.() ?? 0;
+    if (buffet && !controls.isCrashed()) shake = Math.max(shake, BUFFET_SHAKE * buffet);
     if (controls.isOnGround() && !controls.isCrashed()) {
         const speed = controls.getSpeed();
         const wheelLoad = Math.max(0.15, 1 - (speed / (controls.rotateSpeed * 1.5)) ** 2);
@@ -8854,7 +8857,7 @@ function drawFrame(time) {
 
     updatePropeller( delta );
     // Systèmes : moteur, carburant, électricité ; le modèle de vol en reçoit la puissance et l'alimentation des volets
-    const mixtureInput = aircraftType === 'c172' ? mixtureKeys.KeyU - mixtureKeys.KeyY : 0;
+    const mixtureInput = aircraftLoop().mixtureLever ? mixtureKeys.KeyU - mixtureKeys.KeyY : 0;
     if (mixtureInput && !choosingSpawn) systems.setMixture(systems.mixture + mixtureInput * MIXTURE_RATE * Math.min(delta, 0.1));
     if (panelLightsKey && !choosingSpawn) {
         const before = systems.panelLights;
@@ -8967,7 +8970,7 @@ function drawFrame(time) {
     // vol) ; en cabine, zone resserrée (ombres fines dans l'habitacle)
     shadowCenter.copy(aircraft.position);
     graphics.update( shadowCenter, !chaseView, decorShadowCenter );
-    graphics.setAlarm( aircraftType === 'c172' && controls.isStalled() ? 0.5 + 0.3 * Math.sin(clock.elapsedTime * 10) : 0 );
+    graphics.setAlarm( aircraftLoop().stallFlash && controls.isStalled() ? 0.5 + 0.3 * Math.sin(clock.elapsedTime * 10) : 0 );
     updateF15Warnings( delta );
     touchControls.update(!inMenu && !inHangar && !choosingSpawn && !replay && !simulatorElement.classList.contains('photo'));
     tabletPanels?.update(delta, !inMenu && !inHangar && !choosingSpawn && !replay && !simulatorElement.classList.contains('photo'));
