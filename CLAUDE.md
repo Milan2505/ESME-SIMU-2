@@ -136,12 +136,25 @@ Ne jamais modifier `js/Version.js` à la main.
 Site statique : `index.html` (page, menus, fenêtres, scripts en ligne : relance après un démarrage raté, menu contextuel
 coupé, contexte audio créé pendant le téléchargement des modules sauf sur iPhone / iPad, import map three / mqtt servis
 par le site depuis `lib/<nom>@<version>/`, copiés de node_modules par `tools/vendor.mjs` : fermeture des imports du jeu,
-vérifiée par `tests/import-map.test.js` ; ez-tree et voix neuronales restent sur des CDN, facultatifs), `style.css`, `simulator.js` (cœur : ~6 500 lignes, voir plus bas), les
+vérifiée par `tests/import-map.test.js` ; ez-tree et voix neuronales restent sur des CDN, facultatifs), `css/` (feuille de style en 9 morceaux contigus chargés dans l'ordre : `01-page-vol` à
+`09-carnet-diagnostic`, lot 9), `simulator.js` (cœur : ~4 000 lignes, voir plus bas) et ses sections dans `js/sim/`, les
 modules de `js/`, `sw.js` (service worker : dernière version servie malgré le cache de GitHub Pages, assets et CDN en
 cache ; fichiers à empreinte `?h=` et `lib/` gardés sans revérification), `manuel.html` + `manuel.js` + `manuel.css` (manuel du joueur), `asset/` (modèles 3D, sons, textures, vidéos du
 menu ; `asset/blender/` : scripts et sources Blender), `data/` (CSV du décor), `tools/` (version.sh, musique du mode troll, banc du rendu `mesure-vol.mjs` (`--preset`, `--gpu=intel`, `--distants=N`, `--copie=`) et captures fixes `captures.mjs` (`docs/captures/`), `sonde-gpu.mjs`, `hud-f15.mjs` (captures du HUD du F-15 en cabine, en vol, par arme, cible factice), `cabine-transparents.mjs` (transparents des cabines face à un nuage et dedans : relevé et captures), `scintillement.mjs` (scintillement, netteté du sol, marches des dégradés du ciel, régularité du mouvement de la caméra, `--iphone` (réglages d'iPhone sur la carte graphique du PC), `--resolution`, `--avion=f15 --vitesse --tangage --tranche` : haut au-dessus des nuages, caméra fixe ou en vol, effets coupés un par un), `mesure-charge-tests.mjs` (durée et charge processeur d'une vérification),
 mesures de l'arrivée au menu principal sur la vraie carte graphique : `mesure-*.mjs`, documentées en tête, résultats dans
 `test-results/mesure-menu/`).
+
+Découpage de simulator.js (lot 9, 03/12/2026) : état du jeu dans `js/GameState.js` (`game.inMenu`, `game.inHangar`,
+`game.choosingSpawn`, transitions `menu()`, `hangar()`, `spawnChoice()`, `fly()`…). Sections déplacées dans `js/sim/`
+(MainMenu, SpawnChoice, Camera, CameraControls, Combat, Carrier, Wardog, AtcWindow, NavRadios, Lessons, HudState,
+SettingsUi, Peripherals, TouchUi, TouchPanels, CabinPointer, PilotKeys, PlaneCollisions, Logbook, Diagnostic,
+FreezeRecorder, FreezeWatch, Warmup, WorldLoading, TestApi) : chacune `export function install<Nom>(S)`, appelée à la
+place exacte de la section (même ordre d'exécution) ; `S` (en tête de simulator.js, entre les marqueurs « S : ») : un
+getter (et un setter si écrit) par variable du fichier lue par un module ; ce qu'un module rend est lu par sa poignée
+(`combat.x`, `nav.ils`…). Outils : `tools/extraire-module.mjs` (déplace une section, analyse de portée d'ESLint),
+`tools/verifier-installations.mjs` (aucune utilisation d'un module avant son installation ; à lancer après chaque
+déplacement), `tools/nettoyer-imports.mjs`. Un accès par `S` au moment de l'installation à un module installé plus bas
+n'est vu que par les tests e2e.
 
 `simulator.js` tient la scène three.js, la boucle d'images (`drawFrame`), les menus (principal, carte, aérodrome, hangar,
 départ), les caméras, les fenêtres (paramètres, météo, carte, tour, en ligne, profil, masse et centrage), le mode test

@@ -551,7 +551,39 @@ entrée par appareil (fonctions et drapeaux : pas de physique, image, HUD, cabin
 départ, hangar, livrées, réseau), lue par `aircraftLoop()`. Tests `aircraftType === / !==` : 64 -> 3, en 9 étapes
 commitées une par une, `npm run check` vert à chacune, `check:full` en fin. Restent : les trois moteurs de son mis à
 jour à chaque image (chacun se tait quand il n'est pas l'appareil piloté : le test est ce silence) et l'interface
-tablette (`tabletApi.jet()` / `heli()` : contrat de TabletRegistry.js). Points 2 à 5 à faire.
+tablette (`tabletApi.jet()` / `heli()` : contrat de TabletRegistry.js).
+
+**Fait** (03/12/2026, points 2 à 5, une étape par commit, `npm run check` vert à chacune) :
+- Point 2 : `js/GameState.js` (menu, aérodrome, hangar, choix du départ, vol ; transitions nommées, chacune écrit ce
+  qu'écrivait le code remplacé ; `tests/game-state.test.js`). Les phases chargement, carte, crash restent lues par
+  `gamePhase()` (fenêtres et état du vol, pas des booléens).
+- Point 3 : 25 modules dans `js/sim/`, chacun `install<Nom>(S)` à la place exacte de la section d'origine (même ordre
+  d'exécution, mêmes écouteurs), déplacés par `tools/extraire-module.mjs` (analyse de portée d'ESLint : variables du
+  fichier lues par l'objet `S` de getters, rien de copié ni de figé) ; `tools/verifier-installations.mjs` refuse toute
+  utilisation d'un module avant son installation ; `tools/nettoyer-imports.mjs`.
+- Point 4 : `css/01` à `css/09`, morceaux contigus de l'ancien style.css chargés dans le même ordre (cascade identique,
+  concaténation vérifiée égale à l'ancien fichier).
+- Point 5 : rien de déplacé, voir plus bas.
+
+| Fichier | Lignes avant | Lignes après |
+|---|---|---|
+| simulator.js | 9 388 | 3 964 |
+| style.css -> css/ (9 fichiers) | 5 590 | 5 599 (222 à 1 633 par fichier) |
+| index.html | 986 | 995 (9 feuilles au lieu d'une) |
+| js/GameState.js | | 53 |
+| js/sim/ : MainMenu 693, SpawnChoice 672, Warmup 383, AtcWindow 376, CameraControls 342, Logbook 340, Combat 333, Diagnostic 327, WorldLoading 315, Carrier 277, Wardog 234, NavRadios 211, Lessons 195, TouchPanels 189, FreezeRecorder 186, Camera 164, CabinPointer 163, HudState 140, TouchUi 121, TestApi 116, SettingsUi 106, Peripherals 99, FreezeWatch 97, PilotKeys 90, PlaneCollisions 76 | | 6 245 |
+
+Pas déplacé, et pourquoi :
+- La boucle d'images (`drawFrame`, `simulateStep`, `physicsChecks`, crochets `beforeTick` / `afterTick`) : cœur lu par
+  les tests de source (`tests/interpolation.test.js`, `tests/cabin-overlay.test.js`), et chaque image touche presque tout ;
+  la sortir n'ôterait rien de simulator.js sans y ajouter autant d'accès par `S`.
+- `AIRCRAFT_LOOP`, `setAircraftType`, `buildWorld`, `updateView`, `updateCabinOverlay`, la météo (`setWeather`,
+  `updateFog`), la fenêtre multijoueur : liés à des dizaines de variables du fichier, à faire quand un besoin les touche.
+- Les scripts en ligne d'index.html (point 5) : tous petits (43 lignes au plus) et ce sont les filets du démarrage
+  (feuille de style ratée rechargée, import map, couverture du menu, menu contextuel, relance après un démarrage raté,
+  contexte audio) : ils doivent marcher quand un fichier ne se charge pas, donc rester dans la page.
+- `S` : getters écrits par l'outil (un par variable lue par un module), pas une API conçue ; à réduire quand un module
+  est retravaillé.
 
 ---
 
