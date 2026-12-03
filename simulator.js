@@ -210,10 +210,14 @@ let aircraftType = 'c172';
 // propres à l'appareil (manette, Gamepads.js) ; combat : appareil armé ; carrier : catapulte et brins d'arrêt (carte Mer) ;
 // planeAircraft() : caractéristiques données au modèle de vol des avions (absent : R44) ; gearLights : phares sur le train
 // avant, éteints train rentré ; airStartFloor : départ en vol jamais sous airStartSpeed ; skids : patins (ni frein de parc
-// ni phare de roulage) ; reset() : après chaque remise au départ
+// ni phare de roulage) ; reset() : après chaque remise au départ ; canopy : verrière (fermée sous les yeux au hangar) ;
+// registrationTitle : bulle de l'immatriculation ; hangarView : caméra du hangar (rayon, hauteur, visée, champ) ;
+// liveries : livrées (liste, validité, livrée par défaut, clé localStorage, peinture du modèle)
 const AIRCRAFT_LOOP = {
     c172: { engineRpm: () => controls.model.rpm, buffet: () => controls.model.buffet ?? 0, stallWarning: true, mixtureLever: true, carbHeat: true,
         bankAlarm: true, navRadios: true, weightBalance: true, pistonEngine: true, planeAircraft: () => CESSNA_172,
+        liveries: { list: LIVERIES, valid: isLivery, fallback: DEFAULT_LIVERY, key: 'livree',
+            paint: (id) => { if (aircraftModel) paintAircraft(aircraftModel, id); } },
         // Porte-avions (Cessna, sans postcombustion) : gaz à 80 % (95 % en réaliste)
         carrier: { launchSpeed: () => LAUNCH_SPEED_C172, launchPower: (realistic) => controls.throttle >= (realistic ? 0.95 : 0.8),
             power: (realistic) => (realistic ? 'plein gaz (≥ 95 %)' : 'gaz à fond (≥ 80 %)'),
@@ -221,7 +225,12 @@ const AIRCRAFT_LOOP = {
             noseWheel: () => gear?.gear.spins[0] },
         hud: () => ({ carbHeat: systems.switches.carbHeat }) },
     f15: { afterTick: () => jetTick(), frame: (delta) => updateJet(delta), combat: true, planeAircraft: () => jetFlight,
-        gearLights: true, airStartFloor: true,
+        gearLights: true, airStartFloor: true, canopy: true,
+        registrationTitle: 'Indicatif radio (le numéro peint est celui de la livrée)',
+        // (hangar : 19,5 m de long, cercle de 13 m, plus haut, champ plus large)
+        hangarView: { radius: 13, height: 4.5, target: 0.5, fov: 72 },
+        liveries: { list: F15_LIVERIES, valid: isF15Livery, fallback: F15_DEFAULT_LIVERY, key: 'livree-f15',
+            paint: (id) => { if (jetModel) paintF15(jetModel, id); } },
         // Porte-avions : postcombustion allumée (manette au-delà du plein gaz sec, flammes visibles)
         carrier: { launchSpeed: () => LAUNCH_SPEED, launchPower: () => controls.throttle > JET_MIL && jetSystems.afterburner > 0.05,
             power: () => 'postcombustion', arcadeLaunch: 'Arcade : la catapulte lance l\'avion dès la postcombustion',
@@ -240,6 +249,8 @@ const AIRCRAFT_LOOP = {
         hud: () => ({ n2: jetSystems.engines.map((e) => e.n2), ab: jetSystems.afterburner }),
         cockpit: () => ({ jet: jetCockpitState() }) },
     r44: { beforeTick: (dt) => heliTick(dt), frame: () => updateHeli(), flaps: false, key: heliKey, skids: true, reset: () => heliReset(),
+        liveries: { list: R44_LIVERIES, valid: isR44Livery, fallback: R44_DEFAULT_LIVERY, key: 'livree-r44',
+            paint: (id) => { if (heliCockpit.ready) paintR44(heliCockpit.model, id); } },
         pad: ({ axes, lever }) => { if (!choosingSpawn) lever('grip', axes.grip, (v) => heliSystems.setGrip(v)); },
         recordedRpm: () => heliModel.rotorPercent ?? 0, rotor: () => heliModel.rotorPercent ?? null,
         // (pas collectif, 0 en bas -> 1 en haut, et son angle de pale en degrés, à la place des volets et du trim)
@@ -2052,13 +2063,13 @@ function updateCamera(delta, snap = false) {
     if (inHangar) {
         // Hangar : la caméra tourne lentement autour de l'avion, à hauteur d'homme (cercle de 11 m, dans les murs)
         // (F-15, 19,5 m de long : cercle de 13 m, plus haut, champ plus large)
-        const jet = aircraftType === 'f15';
-        const angle = 2.2 + clock.elapsedTime * 0.06, radius = jet ? 13 : 11;
+        const view = aircraftLoop().hangarView ?? {};   // (AIRCRAFT_LOOP : F-15)
+        const angle = 2.2 + clock.elapsedTime * 0.06, radius = view.radius ?? 11;
         const p = aircraft.position;
-        camera.position.set(p.x + Math.cos(angle) * radius, p.y + (jet ? 4.5 : 3), p.z + Math.sin(angle) * radius);
+        camera.position.set(p.x + Math.cos(angle) * radius, p.y + (view.height ?? 3), p.z + Math.sin(angle) * radius);
         camera.up.set(0, 1, 0);
-        camera.lookAt(p.x, p.y + (jet ? 0.5 : 1), p.z);
-        const fov = jet ? 72 : CAM_FOV;
+        camera.lookAt(p.x, p.y + (view.target ?? 1), p.z);
+        const fov = view.fov ?? CAM_FOV;
         if (camera.fov !== fov) {
             camera.fov = fov;
             camera.updateProjectionMatrix();
@@ -3216,7 +3227,7 @@ async function openTeamHangar() {
     const allowed = allowedFields();
     const home = airport.list[HOME_TEAMS.indexOf(multiplayer.team)];
     selectAirport(allowed.includes(home) ? home : allowed[0]);
-    if (aircraftType !== 'f15') {
+    if (!combatAircraft()) {
         try {
             await setAircraftType('f15');
         } catch (error) {
@@ -3978,10 +3989,10 @@ function openHangar() {
     aircraft.visible = true;
     // F-15 : verrière d'abord ouverte, puis elle se ferme sous les yeux du joueur (animation, sans bruit au hangar)
     clearTimeout(hangarCanopyTimer);
-    if (aircraftType === 'f15') {
+    if (aircraftLoop().canopy) {
         jetCanopy = 1;
         hangarCanopyTimer = setTimeout(() => {
-            if (inHangar && aircraftType === 'f15') jetSystems.switches.canopy = false;
+            if (inHangar && aircraftLoop().canopy) jetSystems.switches.canopy = false;
         }, 1200);
     }
     // Vue extérieure (en vue cabine, la carrosserie est masquée)
@@ -4023,7 +4034,7 @@ function updateAircraftChoice() {
     for (const id of ['hangar-aerodromes', 'retour-aerodrome']) document.getElementById(id).hidden = jetOnly;
     document.getElementById('hangar-description').textContent = HANGAR_DESCRIPTIONS[aircraftType];
     // Immatriculation : peinte sur le Cessna ; sur le F-15, le numéro est celui de la livrée (indicatif radio seulement)
-    for (const input of registrationInputs) input.title = aircraftType === 'f15' ? 'Indicatif radio (le numéro peint est celui de la livrée)' : '';
+    for (const input of registrationInputs) input.title = aircraftLoop().registrationTitle ?? '';
 }
 for (const button of aircraftButtons) {
     button.addEventListener('click', async () => {
@@ -4493,23 +4504,18 @@ updateModes();
 const liverySelects = ['profil-livree', 'multi-livree', 'hangar-livree'].map((id) => document.getElementById(id)).filter(Boolean);
 // Listes des livrées : celles de l'avion piloté (couleurs du Cessna, ou livrées d'escadrons du F-15)
 function refreshLiveryOptions() {
-    const list = aircraftType === 'f15' ? F15_LIVERIES : aircraftType === 'r44' ? R44_LIVERIES : LIVERIES;
+    const list = aircraftLoop().liveries.list;
     for (const select of liverySelects) {
         select.replaceChildren(...Object.entries(list).map(([id, livery]) => new Option(livery.label, id)));
     }
 }
 refreshLiveryOptions();
 function setLivery(id, save = true) {
-    const jet = aircraftType === 'f15', heli = aircraftType === 'r44';
-    multiplayer.livery = jet ? (isF15Livery(id) ? id : F15_DEFAULT_LIVERY)
-        : heli ? (isR44Livery(id) ? id : R44_DEFAULT_LIVERY) : (isLivery(id) ? id : DEFAULT_LIVERY);
+    const liveries = aircraftLoop().liveries;
+    multiplayer.livery = liveries.valid(id) ? id : liveries.fallback;
     for (const select of liverySelects) select.value = multiplayer.livery;
-    if (jet) {
-        if (jetModel) paintF15(jetModel, multiplayer.livery);
-    } else if (heli) {
-        if (heliCockpit.ready) paintR44(heliCockpit.model, multiplayer.livery);
-    } else if (aircraftModel) paintAircraft(aircraftModel, multiplayer.livery);
-    if (save) try { localStorage.setItem(jet ? 'livree-f15' : heli ? 'livree-r44' : 'livree', multiplayer.livery); } catch { /* stockage indisponible */ }
+    liveries.paint(multiplayer.livery);
+    if (save) try { localStorage.setItem(liveries.key, multiplayer.livery); } catch { /* stockage indisponible */ }
 }
 let savedLivery = null;
 try { savedLivery = localStorage.getItem('livree'); } catch { /* stockage indisponible */ }
