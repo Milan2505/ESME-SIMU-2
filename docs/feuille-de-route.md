@@ -548,6 +548,16 @@ lignes par fichier, et liste de ce que tu n'as pas déplacé et pourquoi.
 
 ### Lot 10. Multijoueur et combat : fiabilité
 
+**Fait** : point 2 (débit par joueur, messages bornés : 01/12/2026, `tests/multiplayer-messages.test.js`). Point 3
+(03/12/2026) : tampon de 0,2 s (`js/SnapshotBuffer.js`), horloge commune par l'instant d'envoi de chaque message
+(plus court trajet sur 4 s, horloge montrée rattrapée à 2 % au plus), courbe de Hermite entre deux états, prédiction
+de 0,5 s au plus, saut (remise au départ) montré d'un coup ; tests `snapshot-buffer.test.js` (F-15 en virage : écart
+à la trajectoire 0,76 m au lieu de 9,15 m, à-coups 4,3 m/s au lieu de 99,5) et `e2e/multijoueur-fluide.spec.js`
+(relais local à latence, gigue et pertes, pilote simulé par un client mqtt plutôt qu'une seconde page : trajectoire
+connue exactement ; écart au cercle 1,1 m au lieu de 6,7 m). Conséquence : l'avion d'un autre est montré ~0,2 s plus
+la latence dans le passé ; les coups au but restent décidés par le tireur sur ce qu'il voit (point 1 à faire : la
+victime les vérifie sur sa trajectoire enregistrée). **Reste** : points 1 et 4.
+
 **Pourquoi** : `Weapons.js` le dit lui-même : « le tireur décide des coups au but ». Sur des relais publics, n'importe qui peut envoyer des coups au but inventés. Pas de serveur possible sur GitHub Pages, mais nous pouvons rendre la triche plus difficile.
 
 **Prompt à coller :**

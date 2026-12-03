@@ -13,8 +13,19 @@ const matches = (filter, topic) => {
     return f.length === t.length;
 };
 
-// Lance le relais sur un port libre ; rend { url, close() }
-export function startRelay() {
+// Lance le relais sur un port libre ; rend { url, close() }. Réseau simulé (tests/e2e/multijoueur-fluide.spec.js) :
+// chaque publication retransmise après latency ms plus un tirage de 0 à jitter ms (l'ordre peut changer), ou perdue
+// (drop : part des publications, tirage à graine)
+export function startRelay({ latency = 0, jitter = 0, drop = 0, seed = 1 } = {}) {
+    let state = seed >>> 0;
+    const random = () => {   // (mulberry32, comme js/Random.js)
+        state = (state + 0x6D2B79F5) >>> 0;
+        let t = state;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const timers = new Set();
     return new Promise((resolve) => {
         const clients = new Set();
         const server = new WebSocketServer({ port: 0, handleProtocols: (protocols) => (protocols.has('mqtt') ? 'mqtt' : false) });
@@ -36,9 +47,15 @@ export function startRelay() {
                     break;
                 case 'publish':
                     for (const other of clients) {
-                        if ([...other.filters].some((f) => matches(f, packet.topic)) && other.socket.readyState === 1) {
-                            other.socket.send(mqttPacket.generate({ cmd: 'publish', topic: packet.topic, payload: packet.payload, qos: 0, retain: false, dup: false }));
-                        }
+                        if (![...other.filters].some((f) => matches(f, packet.topic)) || other.socket.readyState !== 1) continue;
+                        const out = mqttPacket.generate({ cmd: 'publish', topic: packet.topic, payload: packet.payload, qos: 0, retain: false, dup: false });
+                        if (!latency && !jitter && !drop) { other.socket.send(out); continue; }
+                        if (random() < drop) continue;
+                        const timer = setTimeout(() => {
+                            timers.delete(timer);
+                            if (other.socket.readyState === 1) other.socket.send(out);
+                        }, latency + random() * jitter);
+                        timers.add(timer);
                     }
                     break;
                 case 'pingreq': send({ cmd: 'pingresp' }); break;
@@ -52,7 +69,11 @@ export function startRelay() {
         });
         server.on('listening', () => resolve({
             url: `ws://localhost:${server.address().port}`,
-            close: () => new Promise((done) => { for (const c of clients) c.socket.terminate(); server.close(() => done()); }),
+            close: () => new Promise((done) => {
+                for (const t of timers) clearTimeout(t);
+                for (const c of clients) c.socket.terminate();
+                server.close(() => done());
+            }),
         }));
     });
 }

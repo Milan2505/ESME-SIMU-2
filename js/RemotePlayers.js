@@ -17,6 +17,7 @@ import { Shield } from './Shield.js';
 import { paintR44, releaseR44, setRotorProps, R44_LIVERIES, R44_LIGHT_LAYOUT } from './R44Model.js';
 import { VISIBLE } from './CloudField.js';
 import { markOverlay } from './Overlay.js';   // (dessinés après les nuages volumiques)
+import { SnapshotBuffer } from './SnapshotBuffer.js';
 
 const SMOOTHING = 8;            // lissage de l'orientation
 const POSITION_CORRECTION = 3;  // rapidité du recalage sur la position prédite
@@ -268,27 +269,42 @@ class RemotePlayers extends EventTarget {
                 queueMicrotask(() => { this._resyncing = false; this._sync(); });
             }
 
-            // Prédiction : position reçue + vitesse × ancienneté du message
-            // (temps depuis la réception + attente sur le serveur + trajets réseau aller/retour)
-            const age = Math.min(MAX_EXTRAPOLATION,
-                (now - state.receivedAt + (state.age ?? 0)) / 1000 + this.multiplayer.latency);
-            this._velocity.fromArray(state.v ?? [0, 0, 0]);
-            // Hors ligne : l'avion est figé chez ce joueur, on ne le fait plus avancer
+            // Tampon (lot 10, SnapshotBuffer.js) : l'avion est montré ~0,2 s dans le passé de son pilote, entre deux états
+            // reçus (horloge commune : instant d'envoi de chaque message), prédiction limitée si les messages manquent
             const offline = this.isOffline(state);
-            if (offline) this._velocity.set(0, 0, 0);
-            this._targetPosition.fromArray(state.p).addScaledVector(this._velocity, state.crashed ? 0 : age);
-            this._targetQuaternion.fromArray(state.q);
+            if (state.receivedAt !== plane.receivedAt) {
+                plane.receivedAt = state.receivedAt;
+                plane.buffer.push(state.sent, state.receivedAt, state.p, state.v ?? [0, 0, 0], state.q);
+            }
+            const buffered = Number.isFinite(state.sent) && !state.crashed && !offline
+                && plane.buffer.sample(now, this._targetPosition, this._targetQuaternion, this._velocity);
+            if (!buffered) {
+                // Sans tampon (ancienne version du jeu, sans instant d'envoi ; épave ; hors ligne) : prédiction d'avant,
+                // position reçue + vitesse × ancienneté du message (temps depuis la réception + attente sur le serveur +
+                // trajets réseau aller/retour)
+                const age = Math.min(MAX_EXTRAPOLATION,
+                    (now - state.receivedAt + (state.age ?? 0)) / 1000 + this.multiplayer.latency);
+                this._velocity.fromArray(state.v ?? [0, 0, 0]);
+                // Hors ligne : l'avion est figé chez ce joueur, on ne le fait plus avancer
+                if (offline) this._velocity.set(0, 0, 0);
+                this._targetPosition.fromArray(state.p).addScaledVector(this._velocity, state.crashed ? 0 : age);
+                this._targetQuaternion.fromArray(state.q);
+            }
             // (filet : jamais de position non finie, qui ferait lever le son et les étiquettes à chaque image ; les états reçus
             // sont déjà bornés, voir Multiplayer.cleanState)
             if (!Number.isFinite(this._targetPosition.x + this._targetPosition.y + this._targetPosition.z)) continue;
 
             const group = plane.group;
             const snap = Math.max(SNAP_DISTANCE, this._velocity.length() * SNAP_TIME);
-            if (plane.fresh || group.position.distanceTo(this._targetPosition) > snap) {
+            if (buffered && !plane.fresh) {
+                // (tampon : la courbe est déjà régulière, montrée telle quelle)
+                group.position.copy(this._targetPosition);
+                group.quaternion.copy(this._targetQuaternion);
+            } else if (plane.fresh || group.position.distanceTo(this._targetPosition) > snap) {
                 group.position.copy(this._targetPosition);
                 group.quaternion.copy(this._targetQuaternion);
                 plane.fresh = false;
-                    } else {
+            } else {
                 // L'avion avance avec sa vitesse, puis se recale en douceur sur la prédiction
                 group.position.addScaledVector(this._velocity, delta).lerp(this._targetPosition, positionAlpha);
                 group.quaternion.slerp(this._targetQuaternion, rotationAlpha);
@@ -547,7 +563,7 @@ class RemotePlayers extends EventTarget {
                 lightPhase: Math.random() * 10,   // clignotements décalés d'un avion à l'autre
                 livery: player.livery,
                 crashes: player.crashes,   // les crashs d'avant notre arrivée ne font pas exploser l'avion
-                fresh: true,
+                fresh: true, buffer: new SnapshotBuffer(),
                 ready: !this.prepare,
             };
             this.planes.set(id, plane);
@@ -572,7 +588,7 @@ class RemotePlayers extends EventTarget {
         plane.lights.setNight(this.night);
         Object.assign(plane, {
             label, anim: { time: 0 }, engine: null, rpm: undefined, livery: player.livery, crashes: player.crashes,
-            fresh: true, ready: !this.prepare, lightPhase: Math.random() * 10,
+            fresh: true, buffer: new SnapshotBuffer(), receivedAt: null, ready: !this.prepare, lightPhase: Math.random() * 10,
         });
         this.scene.add(plane.group, label.sprite);
         this.planes.set(id, plane);

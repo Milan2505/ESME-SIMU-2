@@ -806,7 +806,8 @@ class Multiplayer extends EventTarget {
             if (this.isHost || (current && current !== id && this.players.has(current))) state.owner = false;
             else this._ownerId = id;
         }
-        this.players.set(id, { ...state, age: 0, receivedAt: now });
+        // (sent : instant d'envoi dans l'horloge de sa page, pour le tampon des avions distants, SnapshotBuffer.js)
+        this.players.set(id, { ...state, age: 0, receivedAt: now, sent: Number.isFinite(data.sent) ? data.sent : null });
         // Mode de la partie : celui du créateur (les joueurs arrivés en cours de partie l'apprennent ainsi). Créateur absent
         // (parti, ou pas encore entendu) : celui d'un joueur qui se sait en Wardog. Avant, seul le créateur comptait : en
         // rejoignant avec le code, si un autre joueur répondait d'abord (ou si le créateur était parti), la partie restait
