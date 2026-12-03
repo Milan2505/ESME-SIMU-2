@@ -8657,11 +8657,14 @@ let simClock = 0;   // temps simulé (mode test : window.__sim.simTime)
 // Ce que chaque appareil ajoute à la boucle de simulation (lot 9, étape 1 : plus de branche aircraftType dans la boucle).
 // beforeTick(dt) / afterTick(dt) : au pas fixe de la physique, avant / après le pas (afterTick aussi une fois par image
 // sans physique : choix du départ, crash) ; frame(delta) : une fois par pas de simulation de l'image (simulateStep) ;
-// engineRpm() : régime calculé par le modèle de vol, donné aux systèmes (null : les systèmes le calculent)
+// engineRpm() : régime calculé par le modèle de vol, donné aux systèmes (null : les systèmes le calculent) ;
+// recordedRpm() : régime enregistré au carnet de vols (sinon celui des systèmes) ; rotor() : régime du rotor (% ; R44)
 const AIRCRAFT_LOOP = {
     c172: { engineRpm: () => controls.model.rpm },
-    f15: { afterTick: () => jetTick(), frame: (delta) => updateJet(delta) },
-    r44: { beforeTick: (dt) => heliTick(dt), frame: () => updateHeli() },
+    f15: { afterTick: () => jetTick(), frame: (delta) => updateJet(delta),
+        recordedRpm: () => jetSystems.engines.reduce((a, e) => a + (e.n2 ?? 0), 0) / Math.max(1, jetSystems.engines.length) },
+    r44: { beforeTick: (dt) => heliTick(dt), frame: () => updateHeli(),
+        recordedRpm: () => heliModel.rotorPercent ?? 0, rotor: () => heliModel.rotorPercent ?? null },
 };
 const aircraftLoop = () => AIRCRAFT_LOOP[aircraftType] ?? {};
 function systemsTick(dt) {
@@ -9036,8 +9039,7 @@ function flightSample() {
     const m = controls.model, p = aircraft.position, q = aircraft.quaternion, inputs = controls.getInputs();
     const levels = m.aircraft.flapLevels ?? [0], flapMax = levels[levels.length - 1] || 0;
     const ilsOn = ilsByKhz.has(avionics.nav1.active) && ils.state.available;
-    const rpm = aircraftType === 'f15' ? jetSystems.engines.reduce((a, e) => a + (e.n2 ?? 0), 0) / Math.max(1, jetSystems.engines.length)
-        : aircraftType === 'r44' ? heliModel.rotorPercent ?? 0 : systems.rpm;
+    const rpm = aircraftLoop().recordedRpm?.() ?? systems.rpm;
     const onGround = controls.isOnGround();
     return {
         x: p.x, y: p.y, z: p.z, qx: q.x, qy: q.y, qz: q.z, qw: q.w,
@@ -9050,7 +9052,7 @@ function flightSample() {
         throttle: controls.getThrottle(), rpm, flaps: controls.getFlaps() * flapMax, trim: controls.getTrim(),
         gear: m.gearDown === false ? 0 : 1, ground: onGround ? 1 : 0, stall: controls.isStalled() ? 1 : 0,
         loc: ilsOn ? ils.state.localizer : null, gsDev: ilsOn ? ils.state.glideslope : null,
-        speedbrake: m.speedbrake ?? 0, rotor: aircraftType === 'r44' ? heliModel.rotorPercent ?? null : null,
+        speedbrake: m.speedbrake ?? 0, rotor: aircraftLoop().rotor?.() ?? null,
         phase: controls.isCrashed() ? 'crash' : onGround ? (controls.getSpeed() > 2 ? 'roulage' : 'sol') : 'vol',
     };
 }
