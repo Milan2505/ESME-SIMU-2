@@ -6157,23 +6157,16 @@ function updateGamepads(delta) {
         if (was !== undefined && Math.abs(value - was) > 0.004) apply(value);
     };
     lever(aircraftType, axes[PAD_THROTTLE[aircraftType]], (v) => { controls.throttle = v; });
-    if (aircraftType === 'c172') lever('mixture', axes.mixture, (v) => systems.setMixture(v));
-    if (aircraftType === 'r44' && !choosingSpawn) lever('grip', axes.grip, (v) => heliSystems.setGrip(v));
+    if (aircraftLoop().mixtureLever) lever('mixture', axes.mixture, (v) => systems.setMixture(v));
     const crashed = controls.isCrashed();
-    if (!crashed && aircraftType !== 'r44') {
+    if (!crashed && aircraftLoop().flaps !== false) {
         if (edges.pressed.has('flapsDown')) controls.setFlapLevel(controls.getFlapLevel() + 1);
         if (edges.pressed.has('flapsUp')) controls.setFlapLevel(controls.getFlapLevel() - 1);
     }
     if (edges.pressed.has('carbHeat')) toggleCarbHeat();
     if (edges.pressed.has('apDisc')) kap.press('disc', autopilotSensors());
     if (edges.pressed.has('view')) toggleView();
-    if (aircraftType === 'f15' && edges.pressed.has('fire')) { padFiring = true; pullTrigger(true); }
-    if (aircraftType === 'f15' && !crashed) {
-        if (edges.pressed.has('weapon')) switchWeapon();
-        if (edges.pressed.has('flares')) dropFlares();
-        if (edges.pressed.has('gear')) jetCommand('gear');
-        if (edges.pressed.has('speedbrake')) jetCommand('speedbrake');
-    }
+    aircraftLoop().pad?.({ edges, axes, lever, crashed });   // (poignée du R44 ; tir, armes, train, aérofrein du F-15)
     if (padFiring && edges.released.has('fire')) { padFiring = false; pullTrigger(false); }
     // Regard libre : comme la souris (la tête en cabine, l'orbite en vue extérieure)
     const { x, y } = state.look;
@@ -6576,10 +6569,9 @@ const MIXTURE_RATE = 0.4;
 const mixtureKeys = { KeyU: 0, KeyY: 0 };
 window.addEventListener('keydown', (event) => {
     if (event.code in mixtureKeys && !isTypingTarget(event.target)) mixtureKeys[event.code] = 1;
-    // F-15 : Y sort / rentre le train, U sort / rentre l'aérofrein (pas de mixture sur un réacteur)
-    if (aircraftType !== 'f15' || event.repeat || isTypingTarget(event.target) || choosingSpawn || controls.isCrashed()) return;
-    if (event.code === 'KeyY') toggleGear();
-    if (event.code === 'KeyU') toggleSpeedbrake();
+    // Touches propres à l'appareil (AIRCRAFT_LOOP, key : train et aérofrein du F-15, interrupteurs du R44)
+    if (event.repeat || isTypingTarget(event.target) || choosingSpawn || controls.isCrashed()) return;
+    aircraftLoop().key?.(event);
 });
 window.addEventListener('keyup', (event) => {
     if (event.code in mixtureKeys) mixtureKeys[event.code] = 0;
@@ -6587,7 +6579,7 @@ window.addEventListener('keyup', (event) => {
 // Réchauffe carburateur (Cessna) : tirette CARB HEAT à gauche de la manette des gaz, touche ² (Backquote) ou périphérique
 // (CarbIcing.js : air chaud moins dense, chute de ~100 tr/min ; fond la glace du carburateur)
 function toggleCarbHeat() {
-    if (aircraftType !== 'c172' || choosingSpawn || controls.isCrashed()) return;
+    if (!aircraftLoop().carbHeat || choosingSpawn || controls.isCrashed()) return;
     systems.toggle('carbHeat');
     sounds.click(0.5);
     showViewLabel(systems.switches.carbHeat ? 'Réchauffe carburateur : tirée (CARB HEAT)' : 'Réchauffe carburateur : repoussée');
@@ -6601,13 +6593,12 @@ window.addEventListener('blur', () => { mixtureKeys.KeyU = mixtureKeys.KeyY = 0;
 // R44 au clavier (en plus des commandes du cockpit, à la souris) : Y / U ferment / ouvrent la poignée des gaz (voir
 // updateHeli) ; T embraye ou débraye le rotor (CLUTCH), Maj + T : MASTER BATT ; G : régulateur (GOVERNOR), Maj + G :
 // alternateur ; X tourne la clé vers START (démarreur), Maj + X en arrière (portes : clic sur leur poignée).
-// (W / X, trim des avions, et G / T, volets : sans objet sur le R44)
-window.addEventListener('keydown', (event) => {
-    if (aircraftType !== 'r44' || event.repeat || isTypingTarget(event.target) || choosingSpawn || controls.isCrashed()) return;
+// (W / X, trim des avions, et G / T, volets : sans objet sur le R44 ; écoute du clavier : AIRCRAFT_LOOP, key)
+function heliKey(event) {
     const name = event.code === 'KeyT' ? (event.shiftKey ? 'masterBat' : 'clutch')
         : event.code === 'KeyG' ? (event.shiftKey ? 'alternator' : 'governor') : event.code === 'KeyX' ? 'key' : null;
     if (name) heliCommand(name, event.shiftKey ? -1 : 1);
-});
+}
 // Commandes du R44 (clavier, tablette) : interrupteurs (masterBat, clutch, alternator, governor, nav, strobe, land),
 // clé (key, step : +1 vers START, -1 vers OFF), mixture ; message affiché, déclic
 function heliCommand(name, step = 1) {
@@ -8669,15 +8660,28 @@ let simClock = 0;   // temps simulé (mode test : window.__sim.simTime)
 // engineRpm() : régime calculé par le modèle de vol, donné aux systèmes (null : les systèmes le calculent) ;
 // recordedRpm() : régime enregistré au carnet de vols (sinon celui des systèmes) ; rotor() : régime du rotor (% ; R44) ;
 // buffet() : vibrations avant le décrochage, 0 à 1 (cabine qui tremble) ; stallFlash : écran qui clignote au décrochage ;
-// mixtureLever : levier de mixture aux touches U / Y
+// mixtureLever : levier de mixture aux touches U / Y et à la manette ; carbHeat : réchauffe carburateur ; flaps (false :
+// pas de volets) ; key(event) : touches propres à l'appareil ; pad({ edges, axes, lever, crashed }) : boutons et axes
+// propres à l'appareil (manette, Gamepads.js) ; combat : appareil armé
 const AIRCRAFT_LOOP = {
-    c172: { engineRpm: () => controls.model.rpm, buffet: () => controls.model.buffet ?? 0, stallFlash: true, mixtureLever: true,
+    c172: { engineRpm: () => controls.model.rpm, buffet: () => controls.model.buffet ?? 0, stallFlash: true, mixtureLever: true, carbHeat: true,
         hud: () => ({ carbHeat: systems.switches.carbHeat }) },
     f15: { afterTick: () => jetTick(), frame: (delta) => updateJet(delta), combat: true,
+        // F-15 : Y sort / rentre le train, U sort / rentre l'aérofrein (pas de mixture sur un réacteur)
+        key: (event) => { if (event.code === 'KeyY') toggleGear(); if (event.code === 'KeyU') toggleSpeedbrake(); },
+        pad: ({ edges, crashed }) => {
+            if (edges.pressed.has('fire')) { padFiring = true; pullTrigger(true); }
+            if (crashed) return;
+            if (edges.pressed.has('weapon')) switchWeapon();
+            if (edges.pressed.has('flares')) dropFlares();
+            if (edges.pressed.has('gear')) jetCommand('gear');
+            if (edges.pressed.has('speedbrake')) jetCommand('speedbrake');
+        },
         recordedRpm: () => jetSystems.engines.reduce((a, e) => a + (e.n2 ?? 0), 0) / Math.max(1, jetSystems.engines.length),
         hud: () => ({ n2: jetSystems.engines.map((e) => e.n2), ab: jetSystems.afterburner }),
         cockpit: () => ({ jet: jetCockpitState() }) },
-    r44: { beforeTick: (dt) => heliTick(dt), frame: () => updateHeli(),
+    r44: { beforeTick: (dt) => heliTick(dt), frame: () => updateHeli(), flaps: false, key: heliKey,
+        pad: ({ axes, lever }) => { if (!choosingSpawn) lever('grip', axes.grip, (v) => heliSystems.setGrip(v)); },
         recordedRpm: () => heliModel.rotorPercent ?? 0, rotor: () => heliModel.rotorPercent ?? null,
         // (pas collectif, 0 en bas -> 1 en haut, et son angle de pale en degrés, à la place des volets et du trim)
         hud: () => ({ collective: heliModel.throttle, collectivePitch: THREE.MathUtils.radToDeg(heliModel.collective) }),
