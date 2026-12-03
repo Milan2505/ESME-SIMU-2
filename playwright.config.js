@@ -59,8 +59,8 @@ export default defineConfig({
     // (tests/e2e/webkit-iphone.js), le parcours iPhone seulement (mémoire sous le budget, voir iphone.spec.js). Mêmes
     // workers pour les deux projets
     projects: [
-        { name: 'chromium', use: { browserName: 'chromium' }, testIgnore: ['**/initiation.spec.js', '**/initiation-provence.spec.js', '**/iphone.spec.js', '**/chargement-robuste.spec.js', '**/anomalies-vol.spec.js'] },
-        { name: 'webkit-iphone', use: { ...iphoneUse, launchOptions: {} }, testMatch: '**/iphone.spec.js' },
+        { name: 'chromium', use: { browserName: 'chromium' }, testIgnore: ['**/initiation.spec.js', '**/initiation-provence.spec.js', '**/iphone.spec.js', '**/parcours-iphone.spec.js', '**/chargement-robuste.spec.js', '**/anomalies-vol.spec.js'] },
+        { name: 'webkit-iphone', use: { ...iphoneUse, launchOptions: {} }, testMatch: ['**/iphone.spec.js', '**/parcours-iphone.spec.js'] },
     ],
     webServer: { command: 'node tests/e2e/server.js', env: { PORT: String(PORT) }, port: PORT, reuseExistingServer: false, timeout: 30_000 },
 });
