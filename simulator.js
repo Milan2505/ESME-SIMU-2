@@ -69,7 +69,7 @@ import { allowReload, resetReloads, MAX_RELOADS } from './js/ReloadGuard.js';
 import { inventoryMB, formatInventory, overBudget, IPHONE_BUDGET } from './js/MemoryInventory.js';
 import { releasedTextures, enableEagerUpload, keepForRestore, restoreReleased, paintedTextures, uploadWaiting, capTextureSize } from './js/CanvasMemory.js';
 import { frameBudget } from './js/FrameBudget.js';
-// Tablette : marque sur la page (bande de la barre d'état d'iOS en plein écran, voir style.css)
+// Tablette : marque sur la page (bande de la barre d'état d'iOS en plein écran, voir css/)
 document.documentElement.classList.toggle('tablette', isTablet());
 document.documentElement.classList.toggle('telephone', isPhone());   // (téléphone : interface tactile compacte)
 // iPhone / iPad : canvas dessinés une fois envoyés à la carte graphique dès que possible, puis rendus (CanvasMemory)
@@ -78,7 +78,7 @@ if (memoryLimited()) enableEagerUpload();
 else keepForRestore();
 // Tablette : ni zoom de la page, ni sélection de texte. Safari (iPad) ignore « user-scalable=no » du viewport : deux
 // touchers rapides sur un bouton zoomaient la page, et un doigt posé un peu longtemps (freins, manche, gaz) sélectionnait
-// le texte voisin (loupe, poignées bleues, menu Copier). En plus des règles de style.css (touch-action, user-select) :
+// le texte voisin (loupe, poignées bleues, menu Copier). En plus des règles de css/ (touch-action, user-select) :
 // - pincement à deux doigts : les « gesture » de Safari sont annulés (le zoom de la caméra, lui, lit les pointeurs) ;
 // - double toucher : le 2e toucher rapide est annulé (sinon zoom) et son clic rejoué à la main, pour que deux touchers
 //   rapides sur un bouton (volets, trim…) comptent bien deux fois ;
@@ -146,6 +146,7 @@ import { installTouchPanels } from './js/sim/TouchPanels.js';
 import { installLogbook } from './js/sim/Logbook.js';
 import { installAtcWindow } from './js/sim/AtcWindow.js';
 import { installMainMenu } from './js/sim/MainMenu.js';
+import { installSpawnChoice } from './js/sim/SpawnChoice.js';
 
 // S : variables du fichier lues par les modules de simulator.js (tools/extraire-module.mjs) : début
 const S = {
@@ -155,19 +156,19 @@ const S = {
     get aircraftModel() { return aircraftModel; },
     get aircraftType() { return aircraftType; },
     get airport() { return airport; },
-    get airportPanel() { return airportPanel; },
     get altimeterIndicated() { return altimeterIndicated; },
     get anomalies() { return anomalies; },
+    get applyLights() { return applyLights; },
     get atc() { return atc; },
     get atcWindow() { return atcWindow; },
     get avionics() { return avionics; },
     get camera() { return camera; },
-    get chaseView() { return chaseView; },
+    get cancelCrashReturn() { return cancelCrashReturn; },
+    get chaseView() { return chaseView; }, set chaseView(v) { chaseView = v; },
     get chat() { return chat; },
     get city() { return city; },
     get clock() { return clock; },
     get closeMenus() { return closeMenus; },
-    get closeSpawnDialog() { return closeSpawnDialog; },
     get combat() { return combat; },
     get controlAt() { return controlAt; },
     get controls() { return controls; },
@@ -175,7 +176,6 @@ const S = {
     get crashTimer() { return crashTimer; },
     get createMap() { return createMap; }, set createMap(v) { createMap = v; },
     get createRules() { return createRules; }, set createRules(v) { createRules = v; },
-    get currentSpawn() { return currentSpawn; },
     get damage() { return damage; },
     get drag() { return drag; }, set drag(v) { drag = v; },
     get dragDistance() { return dragDistance; },
@@ -187,42 +187,50 @@ const S = {
     get freezeLog() { return freezeLog; },
     get game() { return game; },
     get gamePhase() { return gamePhase; },
+    get gloveboxOpen() { return gloveboxOpen; }, set gloveboxOpen(v) { gloveboxOpen = v; },
     get gpuName() { return gpuName; },
     get graphics() { return graphics; },
     get guard() { return guard; },
     get heliCockpit() { return heliCockpit; },
     get heliModel() { return heliModel; },
+    get heliSystems() { return heliSystems; },
     get holdUncompiled() { return holdUncompiled; },
     get ils() { return ils; },
     get ilsByKhz() { return ilsByKhz; },
     get initiation() { return initiation; },
-    get jetCanopy() { return jetCanopy; },
+    get jetCanopy() { return jetCanopy; }, set jetCanopy(v) { jetCanopy = v; },
+    get jetModel() { return jetModel; },
     get jetSystems() { return jetSystems; },
     get journal() { return journal; },
     get kap() { return kap; },
-    get leaveHangar() { return leaveHangar; },
     get loadingScreen() { return loadingScreen; },
+    get logbook() { return logbook; },
     get loopErrors() { return loopErrors; },
-    get mainMenu() { return mainMenu; },
+    get mainMenuUi() { return mainMenuUi; },
     get MAP() { return MAP; },
     get MAP_LABELS() { return MAP_LABELS; },
     get mapAddress() { return mapAddress; },
     get mapPreviewCovers() { return mapPreviewCovers; }, set mapPreviewCovers(v) { mapPreviewCovers = v; },
+    get markHeavyLoad() { return markHeavyLoad; },
+    get markSpawnView() { return markSpawnView; },
+    get menuContent() { return menuContent; },
     get menuCover() { return menuCover; },
+    get menus() { return menus; },
     get multiDialog() { return multiDialog; },
     get multiJoueurs() { return multiJoueurs; },
     get multiplayer() { return multiplayer; },
     get multiResume() { return multiResume; },
     get newWind() { return newWind; },
-    get openAirportChoice() { return openAirportChoice; },
+    get onCatapult() { return onCatapult; },
     get openInitiation() { return openInitiation; },
-    get openMainMenu() { return openMainMenu; },
     get openMultiDialog() { return openMultiDialog; },
     get openSettings() { return openSettings; },
+    get openTeamHangar() { return openTeamHangar; },
     get ownSmoke() { return ownSmoke; },
     get pendingSnapshot() { return pendingSnapshot; }, set pendingSnapshot(v) { pendingSnapshot = v; },
     get perfPanel() { return perfPanel; },
     get PROVENCE() { return PROVENCE; },
+    get provenceReady() { return provenceReady; },
     get r44Sound() { return r44Sound; },
     get radio() { return radio; },
     get radioSync() { return radioSync; },
@@ -238,19 +246,21 @@ const S = {
     get SEA() { return SEA; },
     get setAircraftType() { return setAircraftType; },
     get setHidden() { return setHidden; },
-    get setMenuBar() { return setMenuBar; },
+    get setSpawnView() { return setSpawnView; },
     get settings() { return settings; },
     get setWeather() { return setWeather; },
     get shake() { return shake; }, set shake(v) { shake = v; },
+    get showFullscreenGuideOnce() { return showFullscreenGuideOnce; },
     get showViewLabel() { return showViewLabel; },
     get simTimeScale() { return simTimeScale; },
     get simulatorElement() { return simulatorElement; },
     get soloCarrierRules() { return soloCarrierRules; }, set soloCarrierRules(v) { soloCarrierRules = v; },
     get sounds() { return sounds; },
-    get spawnAt() { return spawnAt; },
+    get SPAWN_VIEWS() { return SPAWN_VIEWS; },
     get spawnCam() { return spawnCam; },
     get spawnCount() { return spawnCount; },
-    get spawnDialog() { return spawnDialog; },
+    get spawnViewState() { return spawnViewState; },
+    get syncPlaneModel() { return syncPlaneModel; },
     get systems() { return systems; },
     get tabletPanels() { return tabletPanels; },
     get teams() { return teams; },
@@ -260,6 +270,7 @@ const S = {
     get touchControls() { return touchControls; },
     get updateCamera() { return updateCamera; },
     get updateCreateChoice() { return updateCreateChoice; },
+    get updateView() { return updateView; },
     get view() { return view; },
     get watchNewShaders() { return watchNewShaders; },
     get weaponHelp() { return weaponHelp; },
@@ -270,6 +281,7 @@ const S = {
     get weatherName() { return weatherName; },
     get WEATHERS() { return WEATHERS; },
     get WHEEL_HEIGHT() { return WHEEL_HEIGHT; },
+    get wind() { return wind; },
 };
 // S : fin
 
@@ -380,7 +392,7 @@ const AIRCRAFT_LOOP = {
         recordedRpm: () => jetSystems.engines.reduce((a, e) => a + (e.n2 ?? 0), 0) / Math.max(1, jetSystems.engines.length),
         hud: () => ({ n2: jetSystems.engines.map((e) => e.n2), ab: jetSystems.afterburner }),
         cockpit: () => ({ jet: jetCockpitState() }) },
-    r44: { beforeTick: (dt) => heliTick(dt), frame: () => updateHeli(), flaps: false, key: heliKey, skids: true, reset: () => heliReset(), body: () => heliFrame,
+    r44: { beforeTick: (dt) => heliTick(dt), frame: () => updateHeli(), flaps: false, key: heliKey, skids: true, reset: () => spawnUi.heliReset(), body: () => heliFrame,
         liveries: { list: R44_LIVERIES, valid: isR44Livery, fallback: R44_DEFAULT_LIVERY, key: 'livree-r44',
             paint: (id) => { if (heliCockpit.ready) paintR44(heliCockpit.model, id); } },
         pad: ({ axes, lever }) => { if (!game.choosingSpawn) lever('grip', axes.grip, (v) => heliSystems.setGrip(v)); },
@@ -1506,7 +1518,7 @@ function heliTick(dt) {
 function updateHeli() {
     const sys = heliSystems, model = heliModel;
     const quiet = controls.isCrashed() || game.choosingSpawn || game.inMenu;
-    const volume = quiet ? 0 : (chaseView ? 1 : 0.7) * spawnFade * spawnFade;
+    const volume = quiet ? 0 : (chaseView ? 1 : 0.7) * spawnUi.spawnFade * spawnUi.spawnFade;
     r44Sound.setCabin(!chaseView);
     const warn = sys.warnings;
     r44Sound.update({
@@ -1542,7 +1554,7 @@ function updateJet(delta) {
     // Hangar, menu, choix du départ, arrivée sur le départ (son qui monte) : verrière, train et aérofrein prennent
     // directement leur position, sans bruit (avant : à l'arrivée au hangar, la verrière s'ouvrait en jouant le vérin)
     // (au hangar, la verrière s'anime quand même, en silence : elle se ferme après le choix du F-15, voir openHangar)
-    const quiet = game.choosingSpawn || game.inMenu || spawnFade < 1 || controls.isCrashed();
+    const quiet = game.choosingSpawn || game.inMenu || spawnUi.spawnFade < 1 || controls.isCrashed();
     const canopyBefore = jetCanopy;
     jetCanopy = quiet && !game.inHangar ? (jetCanopyOpen ? 1 : 0)
         : THREE.MathUtils.clamp(jetCanopy + (jetCanopyOpen ? 1 : -1) * delta / CANOPY_TIME, 0, 1);
@@ -1726,7 +1738,7 @@ async function setAircraftType(type) {
     mainMenuUi.setLivery(saved ?? (jet ? F15_DEFAULT_LIVERY : heli ? R44_DEFAULT_LIVERY : DEFAULT_LIVERY), false);
     updateView();
     applyLights();
-    updateAircraftChoice();
+    spawnUi.updateAircraftChoice();
     document.dispatchEvent(new CustomEvent('aircraft-change', { detail: type }));
 }
 
@@ -2088,7 +2100,7 @@ function applyZoom(zoom) {
 // Après une réinitialisation (bouton ou touche R), la caméra se replace d'un coup
 controls.addEventListener('reset', () => {
     // Retour au point de départ : même état qu'au départ choisi (prêt à voler, ou éteint au parking)
-    applySpawnState();
+    spawnUi.applySpawnState();
     aircraft.updateMatrixWorld();
     updateCamera(0, true);
     crashEffect.stop();
@@ -3281,7 +3293,7 @@ function renderTeams() {
     // le choix de l'équipe s'ouvrait par-dessus en apprenant que c'était du Wardog)
     enterButton.hidden = !(multiplayer.joined && (game.inMenu || wardog));
     enterButton.textContent = game.inMenu ? 'Rejoindre la partie →' : 'Changer d’équipe →';
-    updateAircraftChoice();
+    spawnUi.updateAircraftChoice();
     if (!wardog) return;
     for (const team of ['bleu', 'rouge']) {
         const button = document.getElementById(`equipe-${team}`);
@@ -3331,10 +3343,10 @@ function enterMultiplayerGame() {
     if (multiDialog.open) multiDialog.close();
     if (game.inMenu) {
         mainMenuUi.closeMainMenu();
-        enterGame(team ? openTeamHangar : openAirportChoice);
+        enterGame(team ? openTeamHangar : spawnUi.openAirportChoice);
     } else if (team) openTeamHangar();
 }
-// Wardog : étape du choix de l'équipe (le reste de la fenêtre est masqué, voir style.css : etape-equipe)
+// Wardog : étape du choix de l'équipe (le reste de la fenêtre est masqué, voir css/ : etape-equipe)
 // Derrière, seulement l'aérodrome d'ESME en direct (survol du menu) : textes et cases du menu principal masqués
 function setTeamStep(on) {
     multiDialog.classList.toggle('etape-equipe', on);
@@ -3351,12 +3363,12 @@ multiDialog.addEventListener('close', () => setTeamStep(false));
 // Wardog : hangar du terrain de l'équipe (le sien au départ, d'ailleurs l'un de ceux qu'elle tient), en F-15 : le Cessna
 // n'est pas fait pour le combat
 async function openTeamHangar() {
-    leaveFlightScreens();
-    leaveHangar();
-    airportPanel.hidden = true;
+    spawnUi.leaveFlightScreens();
+    spawnUi.leaveHangar();
+    spawnUi.airportPanel.hidden = true;
     const allowed = teams.allowedFields();
     const home = airport.list[teams.HOME_TEAMS.indexOf(multiplayer.team)];
-    selectAirport(allowed.includes(home) ? home : allowed[0]);
+    spawnUi.selectAirport(allowed.includes(home) ? home : allowed[0]);
     if (!combat.combatAircraft()) {
         try {
             await setAircraftType('f15');
@@ -3365,7 +3377,7 @@ async function openTeamHangar() {
             mainMenuUi.showRadioMessage('F-15 : chargement impossible (vérifiez la connexion), réessayez');
         }
     }
-    openHangar();
+    spawnUi.openHangar();
 }
 for (const type of ['players', 'mode', 'team', 'status']) multiplayer.addEventListener(type, () => renderTeams());
 // Fenêtre fermée en vol, en Wardog, sans équipe (partie révélée Wardog après coup) : l'équipe qui a le moins de pilotes.
@@ -3477,7 +3489,7 @@ function resumeAfterUpdate() {
         resumeState = null;
         setTimeout(() => {
             mainMenuUi.closeMainMenu();
-            enterGame(openAirportChoice);
+            enterGame(spawnUi.openAirportChoice);
         });
         return;
     }
@@ -3592,649 +3604,13 @@ const chat = new Chat({
     root: document.getElementById('tchat'),
     canType: (event) => !mainMenuUi.isTypingTarget(event.target) && !document.querySelector('dialog[open]')
         && !event.target.closest?.('button, a, select, [role=button]')   // Entrée sur un bouton : le bouton seul
-        && !game.inMenu && !game.inHangar && spawnDialog.hidden && airportPanel.hidden,
+        && !game.inMenu && !game.inHangar && spawnUi.spawnDialog.hidden && spawnUi.airportPanel.hidden,
     onClose: () => view.focus(),   // le clavier repart au pilotage
 });
 
-// --- Choix du point de départ ---------------------------------------------------------------
-// Au lancement (et bouton "Changer de départ") : carte de l'aérodrome, seuils de piste (prêt à décoller) et places
-// de parking libres (avion éteint)
-let currentSpawn = airport.spawns[0];
-const spawnDialog = document.getElementById('depart-dialog');
-const spawnList = document.getElementById('depart-liste');
-let spawnHover = null;
+// Choix du point de départ, de l'aérodrome et de l'avion (hangar), barre de menus : ./js/sim/SpawnChoice.js
+const spawnUi = installSpawnChoice(S);
 
-// Cases jaunes virtuelles posées sur les points de départ (visibles seulement pendant le choix) : contour au sol,
-// volume translucide, flèche du cap de départ et numéro au-dessus. Cliquables dans la vue 3D
-const spawnMarkers = new THREE.Group();
-spawnMarkers.visible = false;
-scene.add(spawnMarkers);
-// caption : mot écrit à droite du numéro, dans une pastille allongée (porte-avions : « CATAPULTE »)
-function numberSprite(text, caption = '') {
-    const canvas = document.createElement('canvas');
-    canvas.height = 128;
-    canvas.width = caption ? 512 : 128;
-    const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#ffd400';
-    ctx.beginPath();
-    if (caption) ctx.roundRect(8, 8, canvas.width - 16, 112, 56);
-    else ctx.arc(64, 64, 56, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.lineWidth = 8;
-    ctx.strokeStyle = '#1a1a1a';
-    ctx.stroke();
-    ctx.fillStyle = '#1a1a1a';
-    ctx.font = 'bold 72px DejaVu Sans, Arial, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(text, 64, 70);
-    if (caption) {
-        ctx.font = 'bold 50px DejaVu Sans, Arial, sans-serif';
-        ctx.textAlign = 'left';
-        ctx.fillText(caption, 116, 68, canvas.width - 140);
-    }
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthTest: false, toneMapped: false, sizeAttenuation: false }));
-    sprite.scale.set(0.055 * canvas.width / 128, 0.055, 1);
-    sprite.center.set(0.5, -0.35);   // numéro au-dessus de la case (ne la cache pas)
-    sprite.renderOrder = 12;
-    return sprite;
-}
-// Une case par départ de chaque aérodrome ; seules celles de l'aérodrome choisi sont montrées (voir openSpawnDialog)
-for (const field of airport.list) field.spawns.forEach((spawn, i) => {
-    const size = 24, height = 8;
-    const marker = new THREE.Group();
-    marker.position.set(spawn.x, terrain.heightAt(spawn.x, spawn.z) + 0.1, spawn.z);   // (porte-avions : sur le pont)
-    marker.rotation.y = spawn.heading;
-    const fill = new THREE.MeshBasicMaterial({ color: 0xffd400, transparent: true, opacity: 0.22, depthWrite: false, toneMapped: false });
-    const box = new THREE.Mesh(new THREE.BoxGeometry(size, height, size), fill);
-    box.position.y = height / 2;
-    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(box.geometry), new THREE.LineBasicMaterial({ color: 0xffe14d, toneMapped: false }));
-    edges.position.copy(box.position);
-    // Flèche au sol : direction dans laquelle l'avion sera tourné
-    const arrowShape = new THREE.Shape([new THREE.Vector2(0, 10), new THREE.Vector2(5, 3), new THREE.Vector2(1.6, 3), new THREE.Vector2(1.6, -8),
-        new THREE.Vector2(-1.6, -8), new THREE.Vector2(-1.6, 3), new THREE.Vector2(-5, 3)]);
-    const arrow = new THREE.Mesh(new THREE.ShapeGeometry(arrowShape), new THREE.MeshBasicMaterial({ color: 0xffd400, toneMapped: false, depthWrite: false, side: THREE.DoubleSide }));
-    arrow.rotation.x = -Math.PI / 2;   // plan (x, y) -> sol ; pointe vers -z (nord local = cap de l'avion)
-    arrow.position.y = 0.15;
-    // (catapulte d'un porte-avions : « CATAPULTE » à côté du numéro)
-    const label = numberSprite(String(i + 1), /^Catapulte/.test(spawn.name) ? 'CATAPULTE' : '');
-    label.position.y = height + 10;
-    marker.add(box, edges, arrow, label);
-    marker.userData = { spawn, fill, edges };
-    box.userData.spawn = spawn;
-    spawnMarkers.add(marker);
-});
-// (carte « Provence » : cases reposées sur le relief réel une fois chargé ; départ en vol : case à son altitude)
-provenceReady.then(() => {
-    for (const marker of spawnMarkers.children) {
-        const { spawn } = marker.userData;
-        marker.position.y = spawn.air ? spawn.air.altitudeFt * 0.3048 : terrain.heightAt(spawn.x, spawn.z) + 0.1;
-    }
-});
-
-// Case survolée : plus lumineuse ; les autres pulsent doucement
-const SPAWN_EDGE_HOVER = new THREE.Color(0xffffff), SPAWN_EDGE = new THREE.Color(0xffe14d);   // (pas d'allocation par image)
-function updateSpawnMarkers() {
-    if (!spawnMarkers.visible) return;
-    const pulse = 0.5 + 0.5 * Math.sin(clock.elapsedTime * 3);
-    for (const marker of spawnMarkers.children) {
-        const hover = marker.userData.spawn === spawnHover;
-        marker.userData.fill.opacity = hover ? 0.55 : 0.16 + 0.12 * pulse;
-        marker.userData.edges.material.color.setScalar(1).multiply(hover ? SPAWN_EDGE_HOVER : SPAWN_EDGE);
-        marker.scale.setScalar(hover ? 1.15 : 1);
-    }
-    for (const button of spawnList.children) button.classList.toggle('survol', button.dataset.spawn === spawnHover?.id);
-}
-
-// Case jaune sous le pointeur, dans la vue 3D
-const spawnRaycaster = new THREE.Raycaster();
-function spawnUnderPointer(event) {
-    if (!game.choosingSpawn || game.inHangar) return null;
-    const rect = view.getBoundingClientRect();
-    const ndc = new THREE.Vector2(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
-    spawnRaycaster.setFromCamera(ndc, camera);
-    const shown = spawnMarkers.children.filter((marker) => marker.visible);   // (cases de l'aérodrome choisi)
-    const boxes = shown.map((marker) => marker.children[0]);
-    const hit = spawnRaycaster.intersectObjects(boxes, false)[0];
-    if (hit) return hit.object.userData.spawn;
-    // Au loin, les cases sont petites à l'écran : tolérance autour de leur centre
-    let best = null, bestDistance = 40;
-    for (const marker of shown) {
-        const p = marker.position.clone().project(camera);
-        const d = Math.hypot((p.x - ndc.x) * rect.width / 2, (p.y - ndc.y) * rect.height / 2);
-        if (d < bestDistance) [best, bestDistance] = [marker.userData.spawn, d];
-    }
-    return best;
-}
-
-// Régime du gyroscope de l'indicateur de virage (0 -> 1) et état de la pompe, pour les bruits (voir updateSounds)
-let gyroSpin = 0, lastGyroTime = performance.now(), fuelPumpOn = false, beaconWasOn = false;
-let spawnFade = 0;   // montée du son du moteur après un départ (0 -> 1)
-
-// État de l'avion au point de départ : prêt à voler sur la piste, éteint au parking (frein serré, gaz réduits)
-function applySpawnState() {
-    systems.reset();
-    // Toupie déjà lancée sur la piste, arrêtée au parking (pas de ralentissement entendu au départ)
-    gyroSpin = currentSpawn.cold ? 0 : 1;
-    spawnFade = 0;
-    atc.reset(currentSpawn);
-    avionics.reset(Boolean(currentSpawn.cold));
-    // Avion prêt à partir : altimètre déjà calé au QNH du jour ; éteint au parking : calage d'origine (1013), à régler
-    if (!currentSpawn.cold) avionics.baro = Math.round(wind.qnh);
-    gloveboxOpen = false;
-    avionics.com1.active = parseFrequency(airport.aerodrome.frequencies[atc.freq]);
-    // Radios réglées sur l'aérodrome de départ : COM 2 sur son Info, NAV 1 et 2 sur son VOR, ILS en attente sur la NAV 1
-    avionics.com2.active = parseFrequency(airport.aerodrome.frequencies.info);
-    avionics.nav1.active = avionics.nav2.active = parseFrequency(airport.vor.frequency);
-    // (aérodrome sans ILS, LFMA : attente laissée telle quelle ; avant le 01/12/2026, réglée à 0,00)
-    if (airport.current.ilsFrequency) avionics.nav1.standby = parseFrequency(airport.current.ilsFrequency);
-    radioSync.freq = atc.freq;
-    radioSync.code = avionics.xpdr.code = atc.transponder;
-    if (currentSpawn.cold) {
-        systems.coldAndDark();
-        controls.throttle = 0;
-        // (R44 : pas de frein de parc sur des patins ; le frein rotor se serre à la touche B, voir updateHeli)
-        controls.parkingBrake = systems.brake = !aircraftLoop().skids;
-    } else {
-        // Sur la piste, prêt au décollage : phare d'atterrissage et de roulage (pas sur le R44), strobes, anticollision
-        // et feux de navigation allumés (volets : voir runwayFlaps)
-        controls.parkingBrake = systems.brake = false;
-        Object.assign(systems.switches, aircraftLoop().skids ? { land: true, strobe: true, beacon: true, nav: true }
-            : { land: true, taxi: true, strobe: true, beacon: true, nav: true });
-    }
-    applyLights();
-}
-// R44 : après chaque remise au départ, le rotor tourne à son régime si le moteur tourne et qu'il est embrayé (prêt à
-// décoller), il est arrêté sinon ; collectif en bas
-function heliReset() {
-    if (heliSystems.running && heliSystems.clutch >= 1) heliModel.spinUp();
-    else if (heliModel.onGround) heliModel.rotorSpeed = 0;
-    if (heliModel.onGround) controls.throttle = 0;
-}
-controls.addEventListener('reset', () => aircraftLoop().reset?.());
-
-// Départ de piste : volets au 1er cran (10°), déjà sortis. Après chaque remise au point de départ (choix du départ,
-// touche R, après un crash) : la remise à zéro du modèle rentre les volets
-const RUNWAY_FLAP_LEVEL = 1;
-function runwayFlaps() {
-    if (currentSpawn.cold || !controls.model.onGround) return;
-    const model = controls.model, levels = model.aircraft.flapLevels;
-    controls.setFlapLevel(RUNWAY_FLAP_LEVEL);
-    model.flaps = levels[RUNWAY_FLAP_LEVEL] / levels[levels.length - 1];
-}
-controls.addEventListener('reset', runwayFlaps);
-
-// Départ : relief proche construit en entier, shaders compilés, cabine affichée : pic de mémoire. Page fermée pendant ces
-// secondes (téléphone) : qualité réduite d'un cran à la réouverture (voir LOAD_MARK). Avant, seuls l'écran de chargement
-// et le chargement du F-15 étaient couverts
-let spawnMarkTimer = 0;
-function spawnAt(spawn) {
-    markHeavyLoad('depart', true);
-    clearTimeout(spawnMarkTimer);
-    spawnMarkTimer = setTimeout(() => markHeavyLoad('depart', false), 15000);   // (F-15 : sa propre raison, voir setupJet)
-    watchNewShaders();
-    currentSpawn = spawn;
-    aircraft.position.set(spawn.x, 0, spawn.z);
-    aircraft.rotation.set(0, spawn.heading, 0);
-    if (spawn.catapult) {   // (porte-avions : roulette de nez sur la navette)
-        const held = onCatapult(spawn.catapult, 0);
-        aircraft.position.set(held.x, 0, held.z);
-    }
-    syncPlaneModel();
-    controls.placeOnGround();
-    applySpawnState();
-    if (spawn.air) placeInFlight(spawn.air);
-    controls.saveState();
-    controls.reset();   // repart de là (même chemin que la touche R : caméra, effets, bandeau de crash)
-}
-
-// Départ en vol (carte « Provence » : au-dessus de la Sainte-Victoire) : { altitudeFt (altitude, ft), speedKt (vitesse
-// indiquée), headingDeg } ; moteur en marche, volets rentrés, trim de croisière, altimètre au QNH (comme startAirborne)
-function placeInFlight({ altitudeFt, speedKt = 100, headingDeg = 0 }) {
-    const model = controls.model;
-    const ground = terrain.heightAt(aircraft.position.x, aircraft.position.z);
-    aircraft.position.y = Math.max(altitudeFt * 0.3048, ground + 150);
-    aircraft.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -headingDeg * Math.PI / 180);
-    model.restart(false);
-    model.throttle = 0.7;
-    cruiseState({ speedKt });
-    avionics.baro = Math.round(wind.qnh);
-}
-// Vitesse, volets et trim de croisière du départ en vol, repris après chaque remise au départ (controls.reset : choix du
-// départ, touche R, après un crash), qui remet le modèle à zéro ; avant le 01/12/2026, ils étaient aussitôt écrasés
-// (vitesse de départ en vol du modèle, trim nul). F-15 : jamais sous sa vitesse de départ en vol (100 kt : décroché)
-function cruiseState({ speedKt = 100 }) {
-    const model = controls.model;
-    const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(aircraft.quaternion);
-    const tas = Math.max(casToTas(speedKt * 0.514444, aircraft.position.y), aircraftLoop().airStartFloor ? model.aircraft.airStartSpeed ?? 0 : 0);
-    model.velocity.copy(forward).multiplyScalar(tas);
-    model.airspeed = tas;
-    if (!aircraftLoop().planeAircraft) return;   // (R44 : ni volets ni trim)
-    model.setFlapLevel(0);
-    model.flaps = 0;
-    model.trim = THREE.MathUtils.degToRad(14);
-}
-controls.addEventListener('reset', () => {
-    if (currentSpawn?.air && !controls.model.onGround && !replay) cruiseState(currentSpawn.air);
-});
-
-function openSpawnDialog() {
-    logbook.endFlight('changement de départ');
-    spawnList.replaceChildren(...airport.spawns.map((spawn, i) => {
-        const button = document.createElement('button');
-        button.dataset.spawn = spawn.id;
-        const number = document.createElement('span');
-        number.className = 'depart-numero';
-        number.textContent = String(i + 1);
-        const text = document.createElement('span');
-        text.textContent = spawn.name;
-        const detail = document.createElement('small');
-        detail.textContent = spawn.detail;
-        text.append(detail);
-        button.append(number, text);
-        button.addEventListener('click', () => chooseSpawn(spawn));
-        button.addEventListener('pointerenter', () => { spawnHover = spawn; });
-        button.addEventListener('pointerleave', () => { spawnHover = null; });
-        return button;
-    }));
-    spawnDialog.hidden = false;
-    // L'avion disparaît du monde (ni visible, ni physique, ni son, ni envoyé aux autres joueurs) jusqu'au choix ;
-    // vue en temps réel au-dessus de l'aérodrome, cases jaunes sur les départs possibles
-    game.spawnChoice();
-    aircraft.visible = false;
-    spawnMarkers.visible = true;
-    for (const marker of spawnMarkers.children) marker.visible = marker.userData.spawn.airport === airport.current;
-    renderAirportTabs();
-    setSpawnView('ensemble', true);
-}
-// Onglets des aérodromes, en haut du choix du départ : changer d'aérodrome refait la liste et la vue
-const airportTabs = document.getElementById('depart-aerodromes');
-function renderAirportTabs() {
-    // Vues préréglées : numéros des pistes de l'aérodrome choisi
-    const [first, second] = airport.current.runways;
-    document.getElementById('depart-carte').hidden = Boolean(multiplayer.code);   // (partie : carte de la partie)
-    for (const button of spawnViewButtons.children) {
-        if (airport.current.spawnViews) break;   // (porte-avions : ses propres vues, voir labelSpawnViews)
-        if (button.dataset.vue === 'rwy36') button.textContent = `Piste ${first.name}`;
-        if (button.dataset.vue === 'rwy18') button.textContent = `Piste ${second.name}`;
-    }
-    airportTabs.replaceChildren(...teams.allowedFields().map((field) => {
-        const button = document.createElement('button');
-        button.textContent = `${field.label} · ${field.runways.map((rw) => rw.name).join('/')}`;
-        button.title = field.description;
-        button.classList.toggle('actif', field === airport.current);
-        button.addEventListener('click', () => {
-            selectAirport(field);
-            openSpawnDialog();
-            button.blur();
-        });
-        return button;
-    }));
-}
-// Boutons des vues préréglées (au-dessus de la liste des départs) ; survoler un départ de la liste n'y bouge pas
-const spawnViewButtons = document.getElementById('depart-vues');
-for (const [name, v] of Object.entries(SPAWN_VIEWS)) {
-    const button = document.createElement('button');
-    button.textContent = v.label;
-    button.dataset.vue = name;
-    button.addEventListener('click', () => { setSpawnView(name); button.blur(); });
-    spawnViewButtons.append(button);
-}
-// Noms des vues selon le terrain choisi (porte-avions : catapultes, piste oblique, pont arrière)
-function labelSpawnViews() {
-    for (const button of spawnViewButtons.children) {
-        button.textContent = (airport.current.spawnViews ?? SPAWN_VIEWS)[button.dataset.vue]?.label ?? button.textContent;
-    }
-}
-airport.addEventListener('change', labelSpawnViews);
-labelSpawnViews();
-
-function closeSpawnDialog() {
-    leaveHangar();
-    spawnDialog.hidden = true;
-    game.fly();
-    spawnHover = null;
-    spawnMarkers.visible = false;
-    aircraft.visible = true;
-    view.style.cursor = '';
-}
-
-function chooseSpawn(spawn) {
-    closeSpawnDialog();
-    spawnAt(spawn);
-    view.focus();
-    setMenuBar(true);
-}
-
-// Barre de menus (Commandes, Météo, Carte, Tour, En ligne, Profil, Paramètres) : affichée en début de partie, Échap la
-// cache ou la réaffiche. Pas pendant le menu principal, au hangar, au choix du départ, ni quand une fenêtre est ouverte (Échap
-// la ferme) ; un menu déroulé est d'abord refermé (voir closeMenus)
-const escapeHint = document.getElementById('astuce-echap');
-let escapeHintTimer = 0;
-function showEscapeHint() {
-    if (simulatorElement.classList.contains('barre')) return;
-    escapeHint.classList.remove('cache');
-    clearTimeout(escapeHintTimer);
-    escapeHintTimer = setTimeout(() => escapeHint.classList.add('cache'), 5000);
-}
-function setMenuBar(visible) {
-    simulatorElement.classList.toggle('barre', visible);
-    if (!visible) closeMenus();
-    else {
-        escapeHint.classList.add('cache');
-        fitMenuBar();
-    }
-}
-// Barre du haut : la même que sur ordinateur (mêmes cases, libellés et couleurs). Si elle dépasse la largeur de
-// l'écran, texte et marges de toutes les cases sont réduits d'un même facteur jusqu'à ce qu'elle tienne (voir
-// style.css). Si le texte devenait trop petit pour être lu (tablette en portrait), la barre passe sur deux lignes
-// (rien n'est masqué ni regroupé). Refait au redimensionnement, au changement d'orientation et quand un libellé change
-// (fréquence, nombre de joueurs, météo)
-const MENU_BAR_READABLE = 0.7;   // en dessous (texte < ~10 px), deux lignes plutôt qu'une
-const MENU_BAR_MIN_SCALE = 0.45;
-const menuBarCells = ['commandes', 'météo', 'carte-case', 'atc-case', 'online', 'profil', 'paramètre', 'masse-bouton',
-    'mode-photo', 'barre-plein-ecran', 'quitter-partie'].map((id) => document.getElementById(id));
-// Facteur de réduction pour que la barre tienne dans la largeur (dans sa disposition actuelle)
-function shrinkMenuBar() {
-    const style = simulatorElement.style;
-    const box = simulatorElement.getBoundingClientRect();
-    const limit = box.right - (parseFloat(getComputedStyle(simulatorElement).paddingRight) || 0);
-    const span = () => {
-        const cells = menuBarCells.filter((cell) => cell.offsetWidth > 0).map((cell) => cell.getBoundingClientRect());
-        return { left: Math.min(...cells.map((r) => r.left)), right: Math.max(...cells.map((r) => r.right)) };
-    };
-    let scale = 1;
-    style.setProperty('--barre-echelle', '1');
-    for (let i = 0; i < 6; i++) {
-        const { left, right } = span();
-        if (right <= limit + 0.5) break;
-        // Les bordures ne rétrécissent pas : on vise un peu plus bas que la simple règle de trois
-        scale = Math.max(MENU_BAR_MIN_SCALE, scale * ((limit - left) / (right - left)) * 0.98);
-        style.setProperty('--barre-echelle', scale.toFixed(3));
-        if (scale === MENU_BAR_MIN_SCALE) break;
-    }
-    return scale;
-}
-function fitMenuBar() {
-    if (!simulatorElement.classList.contains('barre')) return;
-    simulatorElement.classList.remove('barre-2-lignes');
-    if (shrinkMenuBar() >= MENU_BAR_READABLE) return;
-    simulatorElement.classList.add('barre-2-lignes');
-    shrinkMenuBar();
-}
-let menuBarFitQueued = false;
-function queueFitMenuBar() {
-    if (menuBarFitQueued) return;
-    menuBarFitQueued = true;
-    requestAnimationFrame(() => { menuBarFitQueued = false; fitMenuBar(); });
-}
-window.addEventListener('resize', queueFitMenuBar);
-window.addEventListener('orientationchange', queueFitMenuBar);
-document.fonts?.ready.then(queueFitMenuBar);
-const menuBarObserver = new MutationObserver(queueFitMenuBar);
-for (const cell of menuBarCells) menuBarObserver.observe(cell, { childList: true, characterData: true, subtree: true });
-window.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape' || event.repeat) return;
-    if (event.target?.id === 'tchat-saisie') return;   // Échap ferme le champ du tchat (voir Chat.js)
-    if (replay && !document.querySelector('dialog[open]')) { logbook.stopReplay(); return; }
-    if (game.inMenu || game.inHangar || !spawnDialog.hidden || !airportPanel.hidden || document.querySelector('dialog[open]')) return;
-    if (menus.some((menu) => menu.contains(menuContent.get(menu)) && !menuContent.get(menu).hidden)) return;   // Échap referme d'abord le menu
-    const visible = !simulatorElement.classList.contains('barre');
-    setMenuBar(visible);
-    if (!visible) showEscapeHint();   // barre cachée : rappel pour la retrouver
-}, true);
-
-view.addEventListener('pointermove', (event) => {
-    if (!game.choosingSpawn) return;
-    spawnHover = spawnUnderPointer(event);
-    view.style.cursor = spawnHover ? 'pointer' : '';
-});
-view.addEventListener('click', (event) => {
-    if (dragDistance > 6) return;   // fin d'un glisser de la caméra, pas un clic
-    const spawn = spawnUnderPointer(event);
-    if (spawn) chooseSpawn(spawn);
-});
-// Échap : on garde le départ en cours
-window.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && !spawnDialog.hidden) {
-        closeSpawnDialog();
-        updateCamera(0, true);
-        view.focus();
-    }
-});
-document.getElementById('depart').addEventListener('click', (event) => {
-    closeMenus();
-    openSpawnDialog();
-    event.currentTarget.blur();
-});
-// Retours en arrière depuis le vol (menu Commandes, panneau SOL de la tablette), le choix du départ ou le hangar : au
-// hangar (changer d'avion, de livrée) ou au choix de l'aérodrome. Avant, une fois en vol, seul le départ se changeait :
-// pour prendre un autre avion, il fallait repasser par le menu principal (et quitter la partie multijoueur)
-function leaveFlightScreens() {
-    logbook.endFlight('retour au hangar ou à l\'aérodrome', { propose: false });
-    cancelCrashReturn();
-    if (initiation?.active) initiation.stop();   // (la leçon se fait sur le Cessna, au départ prévu)
-    closeMenus();
-    setMenuBar(false);
-    tabletPanels?.closeAll();
-    spawnDialog.hidden = true;
-    spawnHover = null;
-    spawnMarkers.visible = false;
-    view.style.cursor = '';
-}
-function backToHangar() {
-    if (teams.wardog() && multiplayer.team) return openTeamHangar();   // (en F-15, au terrain de l'équipe)
-    leaveFlightScreens();
-    openHangar();
-}
-function backToAirportChoice() {
-    leaveFlightScreens();
-    leaveHangar();
-    openAirportChoice();
-}
-for (const [id, action] of [['retour-hangar', backToHangar], ['depart-hangar', backToHangar], ['retour-aerodrome', backToAirportChoice],
-    ['hangar-aerodromes', backToAirportChoice]]) {
-    document.getElementById(id).addEventListener('click', (event) => {
-        action();
-        event.currentTarget.blur();
-    });
-}
-// Hangar : au lancement, l'avion est présenté dans le hangar de l'aéro-club, éteint, portes ouvertes et plafonniers
-// allumés (l'avion est tout près des portes, voir Airport.updateHangars). À côté : livrée et immatriculation ; le
-// bouton passe au choix du départ. Comme pendant le choix du départ, rien ne bouge (ni physique, ni son, ni réseau)
-// Aérodrome choisi : départs, hangar, tour de contrôle, radios ; le départ par défaut devient sa première piste
-function selectAirport(field) {
-    airport.setCurrent(field);
-    if (currentSpawn.airport !== airport.current) currentSpawn = airport.current.spawns[0];
-}
-
-// Choix de l'aérodrome (après Vol libre / Multijoueur, avant le hangar) : une case par terrain (pistes, fréquences,
-// balises) ; la survoler y amène la caméra, la cliquer ouvre son hangar
-const airportPanel = document.getElementById('aerodrome-panneau');
-const airportList = document.getElementById('aerodrome-liste');
-function openAirportChoice() {
-    cancelCrashReturn();
-    game.leaveHangar();
-    hangarPanel.hidden = true;
-    spawnDialog.hidden = true;
-    game.airportChoice();
-    aircraft.visible = false;
-    spawnMarkers.visible = false;
-    airportPanel.hidden = false;
-    setSpawnView('ensemble', true);
-    // (Wardog : seulement les terrains tenus par notre équipe)
-    const allowed = teams.allowedFields();
-    if (!allowed.includes(airport.current)) selectAirport(allowed[0]);
-    airportList.replaceChildren(...airport.list.filter((field) => allowed.includes(field)).map((field, i) => {
-        const button = document.createElement('button');
-        const number = document.createElement('span');
-        number.className = 'depart-numero';
-        number.textContent = String(i + 1);
-        const text = document.createElement('span');
-        text.textContent = `${field.aerodrome.name} (${field.aerodrome.icao})`;
-        const detail = document.createElement('small');
-        detail.textContent = `${field.description} · pistes ${field.runways.map((rw) => rw.name).join(' / ')} · `
-            + `Tour ${field.aerodrome.frequencies.tower} · VOR ${field.vor.ident} ${field.vor.frequency}${field.ilsFrequency ? ` · ILS ${field.ilsFrequency}` : " · pas d'ILS"}`;
-        text.append(detail);
-        button.append(number, text);
-        button.classList.toggle('survol', field === airport.current);
-        button.addEventListener('pointerenter', () => {
-            // Saut direct (sans survol de la carte entre les deux : le relief n'aurait pas le temps d'être construit)
-            spawnCam.goal = spawnViewState(SPAWN_VIEWS.ensemble, field);
-            Object.assign(spawnCam, spawnViewState(SPAWN_VIEWS.ensemble, field));
-            markSpawnView(null);
-        });
-        button.addEventListener('click', () => {
-            selectAirport(field);
-            openHangar();
-        });
-        return button;
-    }));
-}
-document.getElementById('aerodrome-menu').addEventListener('click', () => {
-    airportPanel.hidden = true;
-    openMainMenu();
-});
-
-const hangarPanel = document.getElementById('hangar-panneau');
-let viewBeforeHangar = null;
-let hangarCanopyTimer = 0;
-function openHangar() {
-    const hangar = airport.hangars[0];   // (aérodrome choisi)
-    const entering = !game.inHangar;   // (changement d'avion au hangar : rouvert sans en sortir)
-    game.hangar();
-    airportPanel.hidden = true;
-    hangarPanel.hidden = false;
-    systems.reset();
-    systems.coldAndDark();
-    controls.throttle = 0;
-    applyLights();
-    // Au milieu du hangar, nez vers les portes
-    aircraft.position.set(hangar.spot.x, 0, hangar.spot.z);
-    aircraft.rotation.set(0, hangar.spot.heading, 0);
-    controls.placeOnGround();
-    aircraft.position.y += 0.05;   // sol du hangar, un peu au-dessus du terrain
-    aircraft.visible = true;
-    // F-15 : verrière d'abord ouverte, puis elle se ferme sous les yeux du joueur (animation, sans bruit au hangar)
-    clearTimeout(hangarCanopyTimer);
-    if (aircraftLoop().canopy) {
-        jetCanopy = 1;
-        hangarCanopyTimer = setTimeout(() => {
-            if (game.inHangar && aircraftLoop().canopy) jetSystems.switches.canopy = false;
-        }, 1200);
-    }
-    // Vue extérieure (en vue cabine, la carrosserie est masquée)
-    // (vue d'avant le hangar gardée quand on change d'avion au hangar ; avant le 01/12/2026, oubliée)
-    if (entering) viewBeforeHangar = chaseView;
-    if (!chaseView) {
-        chaseView = true;
-        updateView();
-    }
-}
-function leaveHangar() {
-    if (!game.inHangar) return;
-    game.leaveHangar();
-    hangarPanel.hidden = true;
-    if (viewBeforeHangar === false) {
-        chaseView = false;
-        updateView();
-    }
-}
-// Choix de l'avion au hangar : Cessna 172 ou F-15C (chargé à la première demande, ~11 Mo)
-const aircraftButtons = [...document.querySelectorAll('#hangar-avions [data-avion]')];
-const HANGAR_DESCRIPTIONS = {
-    c172: "Cessna 172 de l'aéro-club, au hangar. Personnalisez-le avant de partir.",
-    f15: 'F-15C Eagle, au hangar, éteint. Mise en route : BATT, JFS, ENG MASTER, puis lancement de '
-        + 'chaque réacteur (voir le manuel). Train : touche Y, aérofrein : U, postcombustion : gaz au-delà de 85 %.',
-    r44: 'Robinson R44 Raven II, au hangar, éteint. Mise en route : MASTER BATT, gaz fermés, clé sur START ; '
-        + 'moteur parti : CLUTCH (touche T), puis gaz (U) vers 80 % et GOVERNOR (touche G). Collectif : Espace / Ctrl, '
-        + 'cyclique : Z Q S D, palonniers : A / E. Aide au stationnaire : menu Paramètres.',
-};
-function updateAircraftChoice() {
-    // Wardog : F-15 seulement (le Cessna n'est pas fait pour le combat) : la case du Cessna est retirée du hangar
-    const jetOnly = Boolean(multiplayer.code) && multiplayer.mode === 'wardog';   // (pas wardog() : appelé dès le chargement)
-    for (const button of aircraftButtons) {
-        button.classList.toggle('actif', button.dataset.avion === aircraftType);
-        button.hidden = jetOnly && button.dataset.avion !== 'f15';
-        button.disabled = button.hidden;
-    }
-    // Wardog : le terrain est celui de l'équipe, pas de choix de l'aérodrome
-    for (const id of ['hangar-aerodromes', 'retour-aerodrome']) document.getElementById(id).hidden = jetOnly;
-    document.getElementById('hangar-description').textContent = HANGAR_DESCRIPTIONS[aircraftType];
-    // Immatriculation : peinte sur le Cessna ; sur le F-15, le numéro est celui de la livrée (indicatif radio seulement)
-    for (const input of atcWindow.registrationInputs) input.title = aircraftLoop().registrationTitle ?? '';
-}
-for (const button of aircraftButtons) {
-    button.addEventListener('click', async () => {
-        const type = button.dataset.avion;
-        if (type === aircraftType) return;
-        const label = button.textContent;
-        // (boutons du hangar, Partir compris, grisés pendant le chargement : avant le 01/12/2026, partir pendant le
-        // chargement du F-15 ou du R44 faisait changer l'appareil en plein vol à la fin du chargement)
-        const hangarButtons = [...hangarPanel.querySelectorAll('button:not([disabled])')];
-        for (const b of hangarButtons) b.disabled = true;
-        if ((type === 'f15' && !jetModel) || (type === 'r44' && !heliCockpit.ready)) button.textContent = 'Chargement…';
-        try {
-            await setAircraftType(type);
-            if (game.inHangar) openHangar();   // l'avion choisi, éteint, au milieu du hangar
-        } catch (error) {
-            console.error(error);
-            mainMenuUi.showRadioMessage(`${type === 'r44' ? 'R44' : 'F-15'} : chargement impossible (vérifiez la connexion), réessayez`);
-        } finally {
-            button.textContent = label;
-            for (const b of hangarButtons) b.disabled = false;
-            updateAircraftChoice();   // (Wardog : Cessna toujours grisé)
-            button.blur();
-        }
-    });
-}
-
-document.getElementById('hangar-partir').addEventListener('click', () => {
-    leaveHangar();
-    openSpawnDialog();
-});
-
-// Menu principal : au lancement (et depuis le menu Commandes), par-dessus la page ; derrière, l'aérodrome en direct,
-// survolé lentement. Vol libre et Multijoueur mènent au hangar, puis au choix du départ ; Initiation part directement
-const mainMenu = document.getElementById('menu-principal');
-function openMainMenu() {
-    logbook.endFlight('retour au menu', { propose: false });
-    cancelCrashReturn();
-    if (initiation?.active) initiation.stop();
-    // Le menu ne garde rien du vol : fenêtre radio fermée, contrôleurs remis à zéro (émission coupée), journal vidé
-    atc.reset();
-    atc.clearLog();
-    document.getElementById('atc').hidden = true;
-    document.getElementById('atc-bouton').setAttribute('aria-pressed', 'false');
-    document.getElementById('atc-sous-titre').hidden = true;
-    game.leaveHangar();
-    hangarPanel.hidden = true;
-    airportPanel.hidden = true;
-    document.getElementById('carte-panneau').hidden = true;
-    // (vidéo du choix de la carte : retirée, et la scène de nouveau dessinée)
-    mapPreviewCovers = false;
-    const preview = document.getElementById('carte-apercu');
-    preview.classList.remove('visible');
-    preview.pause();
-    preview.hidden = true;
-    spawnDialog.hidden = true;
-    spawnMarkers.visible = false;
-    game.menu();
-    aircraft.visible = false;
-    mainMenu.hidden = false;
-    showFullscreenGuideOnce();
-    setMenuBar(false);
-    mainMenuUi.setPhotoMode(false);
-    document.getElementById('mp-multi-detail').textContent = multiplayer.code
-        ? `Partie ${multiplayer.code} en cours` : 'Partie privée entre amis';
-    document.getElementById('mp-vol-libre').focus();
-    mainMenuUi.checkVersion();
-}
-
-// Numéro de version (nombre de commits, voir tools/version.sh) au menu principal ; à chaque ouverture du menu, celui
-// publié en ligne est relu : plus récent (page restée ouverte pendant une mise à jour) -> bouton pour recharger
 // Menu principal : version et mises à jour, choix de la carte, modes, photo, solo et multijoueur : ./js/sim/MainMenu.js
 const mainMenuUi = installMainMenu(S);
 // Contrôle aérien : fenêtre de la tour, fréquences, messages au choix : ./js/sim/AtcWindow.js
@@ -4257,15 +3633,15 @@ var initiation = new Initiation({
         multiplayer.leave();
         newWind(TEST_MODE ? 1 : Math.floor(Math.random() * 2 ** 32));   // chaque leçon : nouveau vent, donc piste en service tirée à nouveau
         atc.clearLog();
-        selectAirport(airport.main);   // les leçons ont lieu à ESME
-        airportPanel.hidden = true;
+        spawnUi.selectAirport(airport.main);   // les leçons ont lieu à ESME
+        spawnUi.airportPanel.hidden = true;
         const spawn = airport.spawns.find((sp) => sp.id === 'stand4') ?? airport.spawns.find((sp) => sp.cold);
         mainMenuUi.closeMainMenu();
-        leaveHangar();
-        if (game.choosingSpawn) closeSpawnDialog();
-        spawnAt(spawn);
+        spawnUi.leaveHangar();
+        if (game.choosingSpawn) spawnUi.closeSpawnDialog();
+        spawnUi.spawnAt(spawn);
         setCabinViewPreset(1);
-        setMenuBar(true);
+        spawnUi.setMenuBar(true);
     },
     // Leçon pilote automatique : en vol à 3 000 ft au-dessus d'ESME, cap de la piste en service, croisière ~100 kt, moteur
     // en marche, avionique et KAP 140 sous tension (le test au démarrage se fait en vol)
@@ -4276,13 +3652,13 @@ var initiation = new Initiation({
         multiplayer.leave();
         newWind(TEST_MODE ? 1 : Math.floor(Math.random() * 2 ** 32));
         atc.clearLog();
-        selectAirport(airport.main);
-        airportPanel.hidden = true;
+        spawnUi.selectAirport(airport.main);
+        spawnUi.airportPanel.hidden = true;
         const spawn = airport.spawns.find((sp) => !sp.cold && sp.runway) ?? airport.spawns.find((sp) => !sp.cold) ?? airport.spawns[0];
         mainMenuUi.closeMainMenu();
-        leaveHangar();
-        if (game.choosingSpawn) closeSpawnDialog();
-        spawnAt(spawn);
+        spawnUi.leaveHangar();
+        if (game.choosingSpawn) spawnUi.closeSpawnDialog();
+        spawnUi.spawnAt(spawn);
         const model = controls.model, forward = new THREE.Vector3(0, 0, -1).applyQuaternion(aircraft.quaternion);
         aircraft.position.addScaledVector(forward, -4000);
         aircraft.position.y = terrain.heightAt(aircraft.position.x, aircraft.position.z) + 3000 * 0.3048;
@@ -4296,7 +3672,7 @@ var initiation = new Initiation({
         controls.saveState();
         avionics.baro = Math.round(wind.qnh);
         setCabinViewPreset(1);
-        setMenuBar(true);
+        spawnUi.setMenuBar(true);
     },
     // Leçons du registre (lot 6, js/lessons/index.js) : départ, fin, panne moteur, radionavigation, écarts, élève aux commandes
     endAirborne: () => { lessonRealistic = false; },   // (modèle du réglage au prochain départ)
@@ -4354,11 +3730,11 @@ function startLessonSetup(setup = {}) {
     newWind(TEST_MODE ? 1 : Math.floor(Math.random() * 2 ** 32));
     if (setup.wind === 'calm') wind.set({ wind: 360, knots: 0, variation: 0, gust: 0, real: true });
     atc.clearLog();
-    selectAirport(airport.main);
-    airportPanel.hidden = true;
+    spawnUi.selectAirport(airport.main);
+    spawnUi.airportPanel.hidden = true;
     mainMenuUi.closeMainMenu();
-    leaveHangar();
-    if (game.choosingSpawn) closeSpawnDialog();
+    spawnUi.leaveHangar();
+    if (game.choosingSpawn) spawnUi.closeSpawnDialog();
     const runways = atc.airport.runways;
     const named = setup.runway && setup.runway !== 'active' ? runways.find((r) => r.name === String(setup.runway)) : null;
     const rw = named ?? atc.departureRunway;
@@ -4374,7 +3750,7 @@ function startLessonSetup(setup = {}) {
     const place = setup.place ?? 'air';
     const spawn = place === 'stand' ? airport.spawns.find((sp) => sp.id === 'stand4') ?? airport.spawns.find((sp) => sp.cold)
         : airport.spawns.find((sp) => sp.id === `rwy${rw.name}`) ?? airport.spawns.find((sp) => !sp.cold) ?? airport.spawns[0];
-    spawnAt(spawn);
+    spawnUi.spawnAt(spawn);
     if (place === 'air') {
         // Position : le long de l'axe (along, m, > 0 vers le bout de piste), à gauche (lateral, m) ; ou finale (distanceNm,
         // plan de 3° qui passe à 50 ft au seuil : OACI annexe 14, hauteur du repère ILS ~15 m), vent arrière (travers du seuil,
@@ -4414,7 +3790,7 @@ function startLessonSetup(setup = {}) {
     if (setup.obs !== undefined) vor.setCourse(setup.obs);
     avionics.baro = Math.round(wind.qnh);
     setCabinViewPreset(1);
-    setMenuBar(true);
+    spawnUi.setMenuBar(true);
     return { runway: rw };
 }
 // Fin d'une leçon du registre : modèle de vol du réglage (au prochain départ), chargement et vent d'avant, moteur rendu
@@ -5085,21 +4461,21 @@ function updateSounds() {
     // Pompe à carburant électrique (pompe auxiliaire du c182s) : bourdonnement tant qu'elle tourne, bruit de
     // ralentissement à l'arrêt (sous le plancher, à peine audible dehors ; fichiers enregistrés bas, -34 dBFS)
     const pumpOn = systems.fuelPumpRunning && !game.choosingSpawn;
-    if (fuelPumpOn && !pumpOn && !game.choosingSpawn) sounds.play('fuelPumpStop', { volume: chaseView ? 0.04 : 0.25 });
-    fuelPumpOn = pumpOn;
+    if (spawnUi.fuelPumpOn && !pumpOn && !game.choosingSpawn) sounds.play('fuelPumpStop', { volume: chaseView ? 0.04 : 0.25 });
+    spawnUi.fuelPumpOn = pumpOn;
     sounds.setLoop('fuelPump', pumpOn ? (chaseView ? 0.04 : 0.25) : 0, 1);
     // Gyroscope électrique de l'indicateur de virage (gyro.wav du c172p) : sous tension, la toupie monte en régime
     // en ~3 s ; coupée, elle ralentit en roue libre (~45 s). Hauteur du son = régime ; volume en racine du régime
     // pour que le sifflement reste audible pendant toute la décélération
     const now = performance.now();
-    const dt = Math.min(0.1, (now - lastGyroTime) / 1000);
-    lastGyroTime = now;
-    if (game.choosingSpawn) gyroSpin = 0;
-    else gyroSpin = systems.turnCoordinatorPowered
-        ? Math.min(1, gyroSpin + dt / 3)
-        : Math.max(0, gyroSpin - dt / 45);
-    const gyroLevel = game.choosingSpawn ? 0 : Math.sqrt(gyroSpin) * (chaseView ? 0.02 : 0.13);
-    sounds.setLoop('gyro', gyroLevel, Math.max(0.05, gyroSpin));
+    const dt = Math.min(0.1, (now - spawnUi.lastGyroTime) / 1000);
+    spawnUi.lastGyroTime = now;
+    if (game.choosingSpawn) spawnUi.gyroSpin = 0;
+    else spawnUi.gyroSpin = systems.turnCoordinatorPowered
+        ? Math.min(1, spawnUi.gyroSpin + dt / 3)
+        : Math.max(0, spawnUi.gyroSpin - dt / 45);
+    const gyroLevel = game.choosingSpawn ? 0 : Math.sqrt(spawnUi.gyroSpin) * (chaseView ? 0.02 : 0.13);
+    sounds.setLoop('gyro', gyroLevel, Math.max(0.05, spawnUi.gyroSpin));
     // Ambiance extérieure : léger souffle d'air et oiseaux, avion au sol seulement, très étouffée en cabine. Couverte
     // par le moteur : presque plus rien dès le ralenti (~800 tr/min). Pas d'oiseaux la nuit ni sous la pluie ; le
     // souffle suit le vent de la météo
@@ -5112,8 +4488,8 @@ function updateSounds() {
     // Feu anticollision : petit tic à chaque allumage (double éclat, en phase avec AircraftLights), rien à l'extinction.
     // Entendu de l'extérieur seulement
     const beaconLit = systems.lights.beacon && !game.choosingSpawn && beaconOn(clock.elapsedTime);
-    if (beaconLit && !beaconWasOn && chaseView) sounds.click(0.1, 1300 + Math.random() * 200);
-    beaconWasOn = beaconLit;
+    if (beaconLit && !spawnUi.beaconWasOn && chaseView) sounds.click(0.1, 1300 + Math.random() * 200);
+    spawnUi.beaconWasOn = beaconLit;
 }
 
 const aircraftVelocity = new THREE.Vector3();
@@ -5518,9 +4894,9 @@ window.esmeJournal = () => {
 // Où en est le jeu : 'chargement', 'menu', 'carte', 'aerodrome', 'hangar', 'depart', 'vol', 'rejeu' ou 'crash'
 function gamePhase() {
     if (loadingScreen.active || menuCover.active) return 'chargement';
-    if (game.inMenu && !mainMenu.hidden) return 'menu';
+    if (game.inMenu && !spawnUi.mainMenu.hidden) return 'menu';
     if (!mainMenuUi.mapChoicePanel.hidden) return 'carte';
-    if (!airportPanel.hidden) return 'aerodrome';
+    if (!spawnUi.airportPanel.hidden) return 'aerodrome';
     if (game.inHangar) return 'hangar';
     if (game.choosingSpawn) return 'depart';
     if (replay) return 'rejeu';
@@ -5643,7 +5019,7 @@ window.__sim = {
     },
     setInput(input) { controls.setTouchInput(input); },
     // Mode test : avion placé en vol (comme un départ en vol : altitude, vitesse, cap ; tests/e2e/anomalies-vol.spec.js)
-    placeInFlight(air) { if (TEST_MODE) placeInFlight(air); },
+    placeInFlight(air) { if (TEST_MODE) spawnUi.placeInFlight(air); },
     // Périphériques branchés (Gamepad API) : liste, dernière lecture combinée, profils
     gamepads, gamepadProfiles, openDevices: () => openDevices(),
     setFlapLevel(level) { controls.setFlapLevel(level); },
@@ -6100,10 +5476,10 @@ function endMenuCover(reason) {
     }
     const screen = document.getElementById('chargement');
     screen.classList.remove('demarrage');
-    mainMenu.inert = false;
+    spawnUi.mainMenu.inert = false;
     // (partie lancée entre-temps : l'écran sert maintenant à son chargement, voir LoadingScreen.open)
     if (!loadingScreen.active) screen.hidden = true;
-    if (game.inMenu && !mainMenu.hidden && !document.activeElement?.closest?.('dialog[open]')) document.getElementById('mp-vol-libre').focus();
+    if (game.inMenu && !spawnUi.mainMenu.hidden && !document.activeElement?.closest?.('dialog[open]')) document.getElementById('mp-vol-libre').focus();
 }
 
 // Préparation de ce qui est retenu, par tranches entre les images (voir FrameBudget) : programmes lancés, puis, une fois
@@ -6183,7 +5559,7 @@ async function warmUp() {
 const touchControls = new TouchControls(document.getElementById('tactile'), controls, {
     view: () => toggleView(),
     recenter: () => recenterCamera(),
-    menu: () => setMenuBar(!simulatorElement.classList.contains('barre')),
+    menu: () => spawnUi.setMenuBar(!simulatorElement.classList.contains('barre')),
     flaps: (step) => controls.setFlapLevel(controls.getFlapLevel() + step),
     train: () => toggleGear(),
     aerofrein: () => toggleSpeedbrake(),
@@ -6215,7 +5591,7 @@ const tabletApi = {
     useControl: (control, step, wheel = false) => useControl(control, step, wheel),
     // Menu de la barre (Profil…) : barre affichée, menu déroulé
     openBarMenu: (id) => {
-        setMenuBar(true);
+        spawnUi.setMenuBar(true);
         const title = document.querySelector(`#${id} .menu-titre`);
         if (title?.getAttribute('aria-expanded') !== 'true') title?.click();
     },
@@ -6282,7 +5658,7 @@ function tabletLeftReserve() {
     const monitorRight = monitor && !monitor.hidden && monitor.offsetWidth ? monitor.getBoundingClientRect().right - area.left : 0;
     return Math.max(cap && !document.getElementById('hud').hidden ? cap.x + cap.w : 0, monitorRight) + 8;
 }
-if (touchControls.enabled) escapeHint.textContent = '☰ Menus : afficher les menus';
+if (touchControls.enabled) spawnUi.escapeHint.textContent = '☰ Menus : afficher les menus';
 
 // Collision avec les autres avions : garés (aérodromes) et ceux des autres joueurs, à leur forme (voir PlaneCollision.js)
 const _unitScale = new THREE.Vector3(1, 1, 1);
@@ -6667,9 +6043,9 @@ async function warmUpWorld() {
     const compiling = task('shaders', 'Shaders', { weight: views.length });
     const warming = task('prechauffage', 'Images de préchauffage', { weight: views.length });
     const saved = { position: aircraft.position.clone(), quaternion: aircraft.quaternion.clone(), visible: aircraft.visible,
-        chaseView, game: game.save(), markers: spawnMarkers.visible,
+        chaseView, game: game.save(), markers: spawnUi.spawnMarkers.visible,
         spawnCam: { ...spawnCam, target: spawnCam.target.clone() } };
-    spawnMarkers.visible = false;
+    spawnUi.spawnMarkers.visible = false;
     try {
         uploadTextures();
         for (const [i, [kind, field]] of views.entries()) {
@@ -6700,7 +6076,7 @@ async function warmUpWorld() {
         aircraft.visible = saved.visible;
         chaseView = saved.chaseView;
         game.restore(saved.game);
-        spawnMarkers.visible = saved.markers;
+        spawnUi.spawnMarkers.visible = saved.markers;
         Object.assign(spawnCam, saved.spawnCam);
         updateView();
         applyLights();
@@ -7017,7 +6393,7 @@ function drawFrame(time) {
     // Une erreur de la leçon ne doit jamais figer le simulateur (radio, caméra et rendu viennent après)
     try { initiation.update( delta ); }
     catch (error) { if (!initiationErrorShown) { initiationErrorShown = true; console.error('Initiation :', error); } }
-    updateSpawnMarkers();
+    spawnUi.updateSpawnMarkers();
     if (!replay) atcWindow.updateAtc( lessonDelta );
     updateCamera( delta );
     lap('caméra, ATC, initiation');
@@ -7054,17 +6430,17 @@ function drawFrame(time) {
     else logbook.replayHeliSound(heli);
     // Au départ (choix du spawn, touche R), le moteur qui tourne déjà monte en ~1 s au lieu d'arriver d'un coup :
     // ses graves, relevés, faisaient un "boum" comme un coup de tonnerre
-    spawnFade = game.choosingSpawn ? 0 : Math.min(1, spawnFade + delta / 1.2);
+    spawnUi.spawnFade = game.choosingSpawn ? 0 : Math.min(1, spawnUi.spawnFade + delta / 1.2);
     // En cabine : plus faible et étouffé (passe-bas)
     engineSound.setCabin(!chaseView);
-    const engineVolume = controls.isCrashed() || game.choosingSpawn ? 0 : (chaseView ? 1 : 0.45) * spawnFade * spawnFade;
+    const engineVolume = controls.isCrashed() || game.choosingSpawn ? 0 : (chaseView ? 1 : 0.45) * spawnUi.spawnFade * spawnUi.spawnFade;
     engineSound.update(cessna ? systems.rpm : 0, cessna ? engineVolume : 0, { running: cessna && systems.running, cranking: cessna && systems.cranking, roughness: cessna ? systems.roughness : 0 });
     jetSound.setCabin(!chaseView);
     jetSound.update({
         engines: jet && replay ? logbook.replayJetEngines() : jetSystems.engines, jfs: jet && jetSystems.jfsRunning, jfsLevel: jetSystems.jfs, speed: controls.getSpeed(),
         aoaWarning: jet && controls.isNearStall() && !game.choosingSpawn,
         gearMoving: jet && controls.model.gearPosition > 0 && controls.model.gearPosition < 1,
-    }, jet ? (controls.isCrashed() || game.choosingSpawn ? 0 : (chaseView ? 0.6 : 0.4) * spawnFade * spawnFade) : 0);   // (avant 1 / 0,7 : couvrait les alarmes)
+    }, jet ? (controls.isCrashed() || game.choosingSpawn ? 0 : (chaseView ? 0.6 : 0.4) * spawnUi.spawnFade * spawnUi.spawnFade) : 0);   // (avant 1 / 0,7 : couvrait les alarmes)
     updateSounds();
     waterSpray.update(delta, controls.getSurface() === 'water' && controls.isOnGround() && !controls.isCrashed());
     updateLoad();
