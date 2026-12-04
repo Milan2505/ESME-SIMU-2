@@ -3,6 +3,7 @@
 // reste du jeu utilise (dans simulator.js : worldLoading.<nom>).
 import * as THREE from 'three';
 import { task, LoadingScreen } from '../Loading.js';
+import { frameBudget } from '../FrameBudget.js';
 
 export function installWorldLoading(S) {
     const loadingScreen = new LoadingScreen(document.getElementById('chargement'));
@@ -66,19 +67,26 @@ export function installWorldLoading(S) {
             if (!nightLightsDue) nightLightsDue = now + 3000;   // (pas pendant les premières images de la partie)
             if (now < nightLightsDue) return;
             nightLightsDue = 0;
-            nightLightsCompiled.add(S.aircraftType);
-            // Un maillage par combinaison matériau / sorte d'objet (le reste donne les mêmes programmes)
-            const seen = new Set();
-            nightQueue = [];
-            nightQueue.type = S.aircraftType;
-            S.scene.traverse((object) => {
-                if (!(object.isMesh || object.isPoints || object.isLine || object.isSprite) || !object.material) return;
-                const key = `${[object.material].flat().map((m) => m.uuid).join()}|${object.isInstancedMesh}|${object.isSkinnedMesh}|${object.isBatchedMesh}|${!!object.geometry?.morphAttributes?.position}`;
-                if (seen.has(key)) return;
-                seen.add(key);
-                nightQueue.push(object);
-            });
+            buildNightQueue();
         }
+        nightStep(NIGHT_PROGRAMS_PER_FRAME, 4);
+    }
+    function buildNightQueue() {
+        nightLightsCompiled.add(S.aircraftType);
+        // Un maillage par combinaison matériau / sorte d'objet (le reste donne les mêmes programmes)
+        const seen = new Set();
+        nightQueue = [];
+        nightQueue.type = S.aircraftType;
+        S.scene.traverse((object) => {
+            if (!(object.isMesh || object.isPoints || object.isLine || object.isSprite) || !object.material) return;
+            const key = `${[object.material].flat().map((m) => m.uuid).join()}|${object.isInstancedMesh}|${object.isSkinnedMesh}|${object.isBatchedMesh}|${!!object.geometry?.morphAttributes?.position}`;
+            if (seen.has(key)) return;
+            seen.add(key);
+            nightQueue.push(object);
+        });
+    }
+    // Une part de la file : maxPrograms nouveaux programmes ou maxMs au plus
+    function nightStep(maxPrograms, maxMs) {
         const lights = [S.landingLight, S.taxiLight, ...S.aircraftLights.castLights];
         if (S.cockpit.cabinLight) lights.push(S.cockpit.cabinLight);
         const shown = lights.filter((light) => !light.visible);
@@ -87,7 +95,7 @@ export function installWorldLoading(S) {
         S.renderer.setRenderTarget(S.graphics.composer.renderTarget1);   // (variante de la cible du post-traitement, voir compileScene)
         const programs = S.renderer.info.programs.length, start = performance.now();
         try {
-            while (nightQueue.length && S.renderer.info.programs.length - programs < NIGHT_PROGRAMS_PER_FRAME && performance.now() - start < 4) {
+            while (nightQueue.length && S.renderer.info.programs.length - programs < maxPrograms && performance.now() - start < maxMs) {
                 const object = nightQueue.pop();
                 if (object.parent) {
                     keepCurrentPrograms([object.material].flat(),
@@ -102,6 +110,27 @@ export function installWorldLoading(S) {
             for (const light of shown) light.visible = false;
         }
         if (!nightQueue.length) nightQueue = null;
+    }
+    // La même chose tout de suite, hors du vol (écran de chargement, appareil choisi au hangar), par tranches entre les
+    // images, et attendue jusqu'à la fin de la compilation (8 s au plus). Faite en vol, même sans premier usage, la
+    // compilation des ~70 programmes de nuit occupait le processus graphique du navigateur (Chromium : traduction ANGLE et
+    // compilation Direct3D) : images de 100 à 183 ms sans travail du fil principal à +4 s de vol (mesure du 04/12/2026,
+    // docs/images-premier-vol.md, cause A). En vol, precompileNightLights ne fait plus rien pour cet appareil
+    async function precompileNightLightsNow(maxWait = 8000) {
+        if ((S.weather?.night ?? 0) >= 0.3 || nightLightsCompiled.has(S.aircraftType)) return;
+        const start = performance.now();
+        const before = new Set(S.renderer.info.programs);
+        nightLightsDue = 0;
+        buildNightQueue();
+        while (nightQueue) {
+            await frameBudget.nextSlice();
+            if (nightQueue?.type !== S.aircraftType) return;   // (appareil changé entretemps : la file de l'autre est abandonnée)
+            nightStep(Infinity, 8);
+        }
+        const programs = S.renderer.info.programs.filter((program) => !before.has(program));
+        while (programs.some((program) => !program.isReady()) && performance.now() - start < maxWait) {
+            await new Promise((resolve) => setTimeout(resolve, 10));
+        }
     }
     const nightLightsState = () => ({ compiled: [...nightLightsCompiled], pending: nightQueue?.length ?? 0 });
 
@@ -139,33 +168,84 @@ export function installWorldLoading(S) {
         });
     }
 
-    function prepareForDisplay(object) {
-        singlePassTransparents(object);
-        const seen = new Set();
+    // Textures d'un objet pas encore envoyées à la carte graphique (image arrivée)
+    function unsentTextures(object) {
+        const textures = new Set();
         object.traverse((child) => {
             for (const material of [child.material].flat()) {
                 if (!material) continue;
                 for (const value of [...Object.values(material), ...Object.values(material.uniforms ?? {}).map((u) => u?.value)]) {
-                    if (!value?.isTexture || seen.has(value) || value.isRenderTargetTexture) continue;
-                    seen.add(value);
+                    if (!value?.isTexture || value.isRenderTargetTexture) continue;
                     const image = value.image;
                     if (!image || image.complete === false || (image.width ?? 1) === 0) continue;
-                    try { S.renderer.initTexture(value); } catch { /* envoyée à sa première image */ }
+                    if (S.renderer.properties.get(value).__version !== value.version) textures.add(value);
                 }
             }
         });
+        return textures;
+    }
+
+    // Shaders lancés (compileAsync) et textures envoyées, par tranches entre les images (FrameBudget) : avant, toutes les
+    // textures du F-15 et de son cockpit (~11 Mo) partaient d'un coup, sur une seule image (piste du trou de 11,5 s au
+    // hangar sur iPhone, docs/images-premier-vol.md). Lumières : celles de la scène seulement. three.js
+    // (WebGLRenderer.compile) compte aussi celles de l'objet, une seconde fois s'il est déjà dans la scène : les phares du
+    // F-15 comptés en double donnaient une clé à 4 projecteurs, autre variante que celle du vol (cause C : « fusion (2) »
+    // du cockpit compilé au premier dessin du départ, 77 à 112 ms)
+    async function prepareForDisplay(object) {
+        singlePassTransparents(object);
         const previous = S.renderer.getRenderTarget();
         let compiling;
         try {
             S.renderer.setRenderTarget(S.graphics.composer.renderTarget1);   // (variante des shaders du rendu réel, voir checkNewShaders)
             object.updateMatrixWorld(true);
-            compiling = S.renderer.compileAsync(object, S.camera, S.scene);
+            compiling = S.renderer.compileAsync({ traverse: (visit) => object.traverse(visit), traverseVisible: () => {} }, S.camera, S.scene);
         } catch (error) {
             compiling = Promise.reject(error);
         } finally {
             S.renderer.setRenderTarget(previous);
         }
+        const textures = unsentTextures(object);
+        if (textures.size) await frameBudget.nextSlice();
+        for (const texture of textures) {
+            if (frameBudget.overBudget()) await frameBudget.nextSlice();
+            try { S.renderer.initTexture(texture); } catch { /* envoyée à sa première image */ }
+        }
         return Promise.race([compiling, new Promise((resolve) => setTimeout(resolve, 8000))]);
+    }
+
+    // Appareil choisi au hangar, prêt pour le vol avant que le joueur puisse partir (boutons du hangar grisés pendant ce
+    // temps, voir SpawnChoice.js) : extérieur et cockpit, pièces cachées comprises (flammes, pétales des tuyères), passe
+    // d'ombre comprise (compileShadows), textures envoyées ; programmes attendus jusqu'à leur fin de compilation, puis leur
+    // premier usage fait ici, par tranches entre les images (comme warmUp au menu). Sinon : premier dessin du départ ou du
+    // premier passage en cabine figé le temps de finir chaque programme (cause C de docs/images-premier-vol.md : F-15 200
+    // à 483 ms au départ, R44 197 ms). 8 s au plus. Lumières : celles de la scène au hangar, les mêmes qu'en vol de jour
+    // (phares et feux réels présents la nuit seulement, voir applyLights)
+    const usedPrograms = new WeakSet();
+    async function prepareAircraft(roots, maxWait = 8000) {
+        const start = performance.now();
+        await Promise.all(roots.map((root) => prepareForDisplay(root).catch(() => {})));
+        const meshes = [];
+        for (const root of roots) root.traverse((o) => { if ((o.isMesh || o.isPoints || o.isLine || o.isSprite) && o.material) meshes.push(o); });
+        const programs = new Set();
+        for (const material of [...meshes.flatMap((m) => [m.material].flat()), ...S.warmup.compileShadows(meshes)]) {
+            const properties = material && S.renderer.properties.get(material);
+            for (const program of properties?.programs?.values() ?? []) if (!usedPrograms.has(program)) programs.add(program);
+        }
+        while ([...programs].some((program) => !program.isReady()) && performance.now() - start < maxWait) {
+            await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+        await frameBudget.nextSlice();
+        for (const program of programs) {
+            if (frameBudget.overBudget()) await frameBudget.nextSlice();
+            try {
+                program.getUniforms();
+                program.getAttributes();
+            } catch (error) {
+                S.freezes.recordError('shaders', error);
+            }
+            usedPrograms.add(program);
+        }
+        await precompileNightLightsNow(Math.max(0, maxWait - (performance.now() - start)));
     }
 
     // Mise à jour de ce qui dépend de la caméra (sans physique, ni son, ni réseau), comme le fait chaque image du vol
@@ -319,6 +399,7 @@ export function installWorldLoading(S) {
             await loadingScreen.open(async () => {
                 if (worldWarm) return;
                 await warmUpWorld();
+                await precompileNightLightsNow();   // (appareil du départ ; les autres : au hangar, voir prepareAircraft)
                 worldWarm = true;
             }, async () => {
                 await start();   // (hangar d'équipe en Wardog : attend le F-15)
@@ -334,9 +415,11 @@ export function installWorldLoading(S) {
         loadingScreen,
         compileScene,
         precompileNightLights,
+        precompileNightLightsNow,
         nightLightsState,
         singlePassTransparents,
         prepareForDisplay,
+        prepareAircraft,
         enterGame,
     };
 }
