@@ -14,13 +14,23 @@
 // (Device.memoryLimitedPhone vrai) dans Chromium (carte graphique du PC, comme tools/scintillement.mjs --iphone) ET dans
 // WebKit (projet webkit-iphone ; WebGL logiciel sous Windows : voir docs/images-premier-vol.md pour la fidélité).
 // Relevé : mesures/images-vol/<projet>-<profil>-<carte>.json (et joint au rapport). Mesures : docs/images-premier-vol.md.
-// Durées d'image : à mesurer seul sur le poste (npx playwright test tests/e2e/images-vol.spec.js --workers=1) ; en
-// parallèle avec d'autres simulateurs (check:full), la carte graphique et le processeur sont partagés.
+// Durées d'image : mesurées seul sur le poste (05/12/2026) : npm run test:images (playwright.images.config.js : un
+// simulateur à la fois, hors de test:e2e et de check:full, où 3 simulateurs partagent la carte graphique). Poste libre
+// (poste-libre.js) : avant chaque appareil, le banc attend la fin de tout autre banc (30 min au plus) ; un autre banc
+// encore là, ou apparu pendant le vol, rend la mesure de cet appareil NON VALABLE (échec nommé « poste partagé ») : le
+// seuil n'est jamais assoupli, le jeu n'est simplement pas jugé sur des images que le poste a ralenties.
+// WebKit (projet webkit-iphone) : sous Windows, WebGL y tourne à ~10 i/s sur toutes les cartes (rendu logiciel, carte
+// « Apple GPU » masquée) : chaque image y dure plus de 50 ms, une image de plus de 100 ms et « pas-manques » n'y disent
+// rien du jeu. Les durées n'y sont donc PAS jugées (annotation du test) ; ce qui y est fidèle l'est : aucun programme
+// dessiné pour la première fois pendant la minute de vol (premier usage = compilation ou attente de sa fin, la cause
+// des images figées des rapports iPhone), aucun accident, aucune erreur de page. Les durées du profil iPhone sont jugées
+// dans Chromium (mêmes branches du code, carte graphique du PC), au même seuil.
 // ESME_IMAGES_CARTES=ville,mer et ESME_IMAGES_AVIONS=f15 : sous-ensemble, pour refaire une mesure ; ESME_IMAGES_CPU=1
 // (Chromium) : profil du processeur pendant chaque vol, fonctions qui ont rempli chaque image longue (ramasse-miettes compris).
 import { test, expect } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { IPHONE_CONTEXT, analyse, describeLong, flyFromHangar, openMap, playerPreset, probePage } from './images-commun.js';
+import { otherBenches, waitFreeStation } from './poste-libre.js';
 
 const LIMIT = 100;   // ms
 const ORDER = { campagne: ['c172', 'f15', 'r44'], ville: ['f15', 'r44', 'c172'], mer: ['f15', 'c172', 'r44'], provence: ['r44', 'c172', 'f15'] };
@@ -33,6 +43,9 @@ for (const profile of ['ordinateur', 'iphone']) {
         for (const map of maps) {
             test(`${profile} · ${map} : première minute de vol de chaque appareil sans image de plus de ${LIMIT} ms`, async ({ context, browserName }, testInfo) => {
                 test.skip(profile === 'ordinateur' && browserName !== 'chromium', 'profil ordinateur : Chromium seulement');
+                // (WebKit sous Windows : ~10 i/s quoi qu'il arrive, durées non jugées ; voir l'en-tête)
+                const durations = browserName !== 'webkit';
+                if (!durations) testInfo.annotations.push({ type: 'durées non jugées', description: "WebKit sous Windows : rendu à ~10 i/s, durées d'image non fidèles ; jugé : programmes au premier usage en vol" });
                 const log = (text) => console.log(`[images ${testInfo.project.name} ${profile}] ${text}`);
                 const page = await probePage(context, { iphone: profile === 'iphone' });
                 const errors = [];
@@ -50,8 +63,12 @@ for (const profile of ['ordinateur', 'iphone']) {
                     writeFileSync(file, JSON.stringify(results, null, 1));
                 };
                 for (const aircraft of ORDER[map].filter((a) => !only || only.includes(a))) {
+                    const label = `${profile} ${map} ${aircraft}`;
+                    const busyBefore = await waitFreeStation({ log });
                     const m = { profil: profile, projet: testInfo.project.name, carte: map, premier: results.length === 0, ...analyse(await flyFromHangar(page, { aircraft, since, cpu, log })) };
                     since = null;
+                    // (poste partagé avant ou pendant le vol : mesure non valable, rangée telle quelle dans le relevé)
+                    m.postePartage = [...busyBefore, ...otherBenches()];
                     results.push(m);
                     save();
                     log(`${map} ${aircraft} (${m.preset}) : pire ${m.pire} ms, > 50 ms : ${m.plus50}, > 100 ms : ${m.plus100}, ${m.images} images en ${m.secondes} s ;`
@@ -59,11 +76,17 @@ for (const profile of ['ordinateur', 'iphone']) {
                     for (const l of m.longues) log(`  ${describeLong(l)}`);
                     if (m.tailles.length) log(`  taille de l'image : ${m.tailles.map((c) => `${c.taille} à +${c.vol} s`).join(', ')}`);
                     for (const a of m.anomalies) log(`  anomalie ${a.type} ${JSON.stringify(a.valeurs)} ×${a.fois}`);
-                    const label = `${profile} ${map} ${aircraft}`;
+                    if (m.postePartage.length) log(`  POSTE PARTAGÉ, mesure non valable : ${m.postePartage.join(' | ')}`);
+                    if (m.programmesEnVol.length) log(`  programmes au premier usage en vol : ${m.programmesEnVol.map((p) => `${p.n} à +${p.vol} s (${p.vue})`).join(', ')}`);
+                    expect.soft(m.postePartage, `${label} : poste partagé avec un autre banc, mesure non valable (à refaire poste libre)`).toEqual([]);
+                    expect.soft(m.etatFin.crashed, `${label} : pas d'accident pendant la mesure`).toBe(false);
+                    if (!durations) {
+                        expect.soft(m.programmesEnVol, `${label} : programmes dessinés pour la première fois pendant la minute de vol`).toEqual([]);
+                        continue;
+                    }
                     expect.soft(m.longues.filter((l) => l.ms > LIMIT).map(describeLong), `${label} : images de plus de ${LIMIT} ms dans la première minute de vol`).toEqual([]);
                     expect.soft(m.anomalies.filter((a) => a.type === 'pas-manques').map((a) => JSON.stringify(a.valeurs)), `${label} : diagnostic « pas-manques »`).toEqual([]);
                     expect.soft(m.anomalies.filter((a) => a.type === 'image-longue' && a.dansLeVol && a.valeurs.ms > LIMIT).map((a) => JSON.stringify(a.valeurs)), `${label} : diagnostic « image-longue » > ${LIMIT} ms`).toEqual([]);
-                    expect.soft(m.etatFin.crashed, `${label} : pas d'accident pendant la mesure`).toBe(false);
                 }
                 await testInfo.attach(`images-vol-${profile}-${map}.json`, { body: JSON.stringify(results, null, 1), contentType: 'application/json' });
                 expect(errors, 'aucune erreur de page').toEqual([]);

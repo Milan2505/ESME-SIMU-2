@@ -1,0 +1,64 @@
+// Poste libre pour une mesure de durées d'image (05/12/2026, tests/e2e/images-vol.spec.js) : les images « hors image »
+// (fil principal inactif, processus graphique occupé) des mesures du 04/12/2026 venaient d'un autre banc de rendu lancé
+// sur le même poste (tools/nuages/banc.mjs d'une autre copie, carte graphique pleine). Une mesure faite pendant qu'un
+// autre simulateur tourne ne dit rien du jeu : le banc attend que le poste soit libre avant de mesurer, et déclare la
+// mesure non valable si un autre banc a tourné pendant (au lieu de juger le jeu sur des images que le poste a ralenties).
+// Le seuil des images n'est jamais touché : seule la validité de la mesure est vérifiée.
+// Autres bancs reconnus (ligne de commande des processus, sauf ceux de ce lancement Playwright) : lanceurs Playwright,
+// bancs de rendu de tools/ (nuages, mesure-*, scintillement, stabilité, captures, diagnostic, sonde) et navigateurs
+// pilotés par Playwright (dossier ms-playwright). Windows (PowerShell, Get-CimInstance) ; ailleurs : ps.
+import { execFileSync } from 'node:child_process';
+
+const BENCH = /tools[\\/](nuages[\\/]banc|mesure-[\w-]+|scintillement|stabilite|captures|diagnostic|sonde-[\w-]+|hud-f15|cabine-transparents)\.mjs|@playwright[\\/]test[\\/]cli\.js|playwright[\\/]cli\.js|ms-playwright[\\/]/i;
+
+// Processus : [{ pid, ppid, cmd }]
+function processes() {
+    if (process.platform === 'win32') {
+        const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+            'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId)`t$($_.ParentProcessId)`t$($_.CommandLine)" }'],
+        { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+        return out.split(/\r?\n/).filter(Boolean).map((l) => {
+            const [pid, ppid, ...cmd] = l.split('\t');
+            return { pid: Number(pid), ppid: Number(ppid), cmd: cmd.join('\t') };
+        });
+    }
+    const out = execFileSync('ps', ['-eo', 'pid=,ppid=,args='], { encoding: 'utf8' });
+    return out.split('\n').filter(Boolean).map((l) => {
+        const m = l.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/);
+        return m ? { pid: Number(m[1]), ppid: Number(m[2]), cmd: m[3] } : null;
+    }).filter(Boolean);
+}
+
+// Autres bancs en cours (lignes de commande abrégées) : tout processus reconnu (BENCH) qui n'est ni un ancêtre de ce
+// processus (lanceur Playwright de ce lancement) ni un descendant de son lanceur (ce worker, ses navigateurs)
+export function otherBenches() {
+    let list;
+    try { list = processes(); } catch { return []; }   // (liste des processus impossible : rien à dire)
+    const byPid = new Map(list.map((p) => [p.pid, p]));
+    const ancestors = new Set();
+    for (let pid = process.pid; pid && byPid.has(pid) && !ancestors.has(pid); pid = byPid.get(pid).ppid) ancestors.add(pid);
+    // (les nôtres : ancêtres et descendants du lanceur Playwright de ce lancement, ou de ce processus à défaut)
+    const roots = [...ancestors].filter((pid) => /playwright/i.test(byPid.get(pid).cmd));
+    const ours = new Set([...ancestors]);
+    const stack = roots.length ? roots : [process.pid];
+    while (stack.length) {
+        const pid = stack.pop();
+        for (const p of list) if (p.ppid === pid && !ours.has(p.pid)) { ours.add(p.pid); stack.push(p.pid); }
+    }
+    return list.filter((p) => !ours.has(p.pid) && BENCH.test(p.cmd))
+        // (un navigateur d'un autre banc compte une fois : son processus principal, sans --type=)
+        .filter((p) => !/ms-playwright/i.test(p.cmd) || !/--type=/.test(p.cmd))
+        .map((p) => `${p.pid} ${p.cmd.replace(/\s+/g, ' ').slice(0, 160)}`);
+}
+
+// Attend que le poste soit libre (aucun autre banc), au plus `maxMs` ; rend la liste des bancs encore là (vide : libre)
+export async function waitFreeStation({ maxMs = 30 * 60_000, everyMs = 30_000, log = () => {} } = {}) {
+    const end = Date.now() + maxMs;
+    let others = otherBenches();
+    while (others.length && Date.now() < end) {
+        log(`poste partagé, mesure en attente : ${others.join(' | ')}`);
+        await new Promise((resolve) => setTimeout(resolve, everyMs));
+        others = otherBenches();
+    }
+    return others;
+}
