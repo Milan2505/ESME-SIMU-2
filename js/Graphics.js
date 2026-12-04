@@ -56,13 +56,42 @@ class OverlayPass extends Pass {
         this._root.background = null;
         this._root.matrixWorldAutoUpdate = false;   // (sinon three.js recalculerait les objets dans le repère de la racine)
         this._root.layers.set(OVERLAY_LAYER);
+        this._lights = [];
+        this._lightsAge = Infinity;
+    }
+
+    // Lumières de la scène comme la passe de la scène les voit (visibles, elles et leurs parents ; sur un calque de la
+    // caméra), passées aussi à cette passe. Sans elles, chaque matière éclairée dessinée ici (vitres et verres des
+    // instruments en vue cabine, HUD) avait une autre variante de programme que dans la scène (aucune lumière dans sa
+    // clé), compilée à son premier dessin : 100 à 250 ms au premier passage en cabine (docs/images-premier-vol.md, cause
+    // B), et ces matières étaient dessinées sans soleil. Liste refaite toutes les 300 images (les lumières n'arrivent
+    // qu'au chargement des appareils et des aérodromes) ; visibilité relue à chaque image (quelques lumières)
+    _sceneLights(mask) {
+        if (++this._lightsAge > 300) {
+            this._lightsAge = 0;
+            this._lights.length = 0;
+            this.scene.traverse((object) => { if (object.isLight) this._lights.push(object); });
+        }
+        const lights = [];
+        for (const light of this._lights) {
+            if ((light.layers.mask & mask) === 0) continue;
+            let node = light;
+            while (node && node !== this.scene && node.visible) node = node.parent;
+            if (node === this.scene) lights.push(light);
+        }
+        return lights;
     }
 
     render(renderer, writeBuffer, readBuffer) {
         const shown = overlayRoots(this.scene);
         if (!shown.length) return;
         const root = this._root, camera = this.camera;
-        root.children = shown;
+        // (lumières posées sur la racine comme les objets marqués, sans changer de parent ; vues par la caméra, réglée sur le
+        // calque des objets marqués, par ce calque ajouté le temps du rendu ; leurs enfants n'y sont pas)
+        const lights = this._sceneLights(camera.layers.mask);
+        const lightMasks = lights.map((light) => light.layers.mask);
+        for (const light of lights) light.layers.enable(OVERLAY_LAYER);
+        root.children = lights.length ? [...lights, ...shown] : shown;
         root.fog = this.scene.fog;
         root.environment = this.scene.environment;
         const mask = camera.layers.mask, autoClear = renderer.autoClear, shadows = renderer.shadowMap.autoUpdate;
@@ -77,6 +106,7 @@ class OverlayPass extends Pass {
             renderer.autoClear = autoClear;
             renderer.shadowMap.autoUpdate = shadows;
             root.children = [];
+            lights.forEach((light, i) => { light.layers.mask = lightMasks[i]; });
         }
     }
 }
