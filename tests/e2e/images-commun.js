@@ -244,7 +244,7 @@ export function analyse(raw) {
     const at = (f) => (firstFlight ? Math.round((f.t - firstFlight.t) / 100) / 10 : null);
     const describe = (f) => ({
         ms: f.ms, vol: at(f), etape: stageAt(marks, f.debut), phase: f.phase, vue: f.vue, cause: f.cause, sautees: f.sautees,
-        travail: f.travail, gl: f.gl, programmesNeufs: f.programmesNeufs, appels: topCalls(lents, f), cpu: cpuByFunction(raw.cpu, f.debut, f.t),
+        travail: f.travail, gl: f.gl, programmesNeufs: f.programmesNeufs, taille: f.taille, appels: topCalls(lents, f), cpu: cpuByFunction(raw.cpu, f.debut, f.t),
     });
     const inFlight = firstFlight ? visible.filter((f) => f.debut >= firstFlight.t && f.t <= endAt) : [];
     const entry = firstFlight ? visible.find((f) => f.t === firstFlight.t) ?? null : null;
@@ -263,6 +263,8 @@ export function analyse(raw) {
         entree: entry ? describe(entry) : null,
         hangar: worstBefore ? describe(worstBefore) : null,
         hangarLongues: beforeFlight.filter((f) => f.ms > 100).map(describe),
+        // (changements de taille de l'image rendue pendant le vol, résolution automatique : instant depuis le début du vol)
+        tailles: inFlight.filter((f, i) => i > 0 && f.taille !== inFlight[i - 1].taille).map((f) => ({ vol: at(f), taille: f.taille })),
         anomalies: raw.anomalies, cles: raw.cles ?? [],
         aCoups: raw.aCoups, tachesLongues: raw.tachesLongues,
     };
@@ -273,6 +275,6 @@ export function describeLong(l) {
     const calls = l.appels.map((c) => `${c.cat} ${c.objet} ${c.appels}× ${Math.round(c.ms)} ms`).join(' ; ');
     const gl = Object.entries(l.gl).filter(([, ms]) => ms >= 5).map(([k, ms]) => `${k} ${Math.round(ms)}`).join(', ');
     const cpu = l.cpu ? ` ; processeur : ${l.cpu.join(', ')}` : '';
-    return `${Math.round(l.ms)} ms [${l.vol !== null ? `vol +${l.vol} s` : l.etape}, ${l.phase}, ${l.vue}, ${l.cause}] travail ${Math.round(l.travail)} ms`
+    return `${Math.round(l.ms)} ms [${l.vol !== null ? `vol +${l.vol} s` : l.etape}, ${l.phase}, ${l.vue}, ${l.cause}${l.taille ? `, ${l.taille}` : ''}] travail ${Math.round(l.travail)} ms`
         + `${l.sautees ? `, ${l.sautees} image(s) sans dessin` : ''} ; ${gl}${calls ? ` ; ${calls}` : ''}${cpu}`;
 }

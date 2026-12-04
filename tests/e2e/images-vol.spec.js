@@ -57,6 +57,7 @@ for (const profile of ['ordinateur', 'iphone']) {
                     log(`${map} ${aircraft} (${m.preset}) : pire ${m.pire} ms, > 50 ms : ${m.plus50}, > 100 ms : ${m.plus100}, ${m.images} images en ${m.secondes} s ;`
                         + ` entrée en vol ${m.entree?.ms ?? '?'} ms ; hangar -> vol : pire ${m.hangar?.ms ?? '?'} ms (${m.hangar?.etape}, ${m.hangar?.cause})`);
                     for (const l of m.longues) log(`  ${describeLong(l)}`);
+                    if (m.tailles.length) log(`  taille de l'image : ${m.tailles.map((c) => `${c.taille} à +${c.vol} s`).join(', ')}`);
                     for (const a of m.anomalies) log(`  anomalie ${a.type} ${JSON.stringify(a.valeurs)} ×${a.fois}`);
                     const label = `${profile} ${map} ${aircraft}`;
                     expect.soft(m.longues.filter((l) => l.ms > LIMIT).map(describeLong), `${label} : images de plus de ${LIMIT} ms dans la première minute de vol`).toEqual([]);
