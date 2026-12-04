@@ -13,6 +13,7 @@
     "test:initiation": "playwright test -c playwright.initiation.config.js",
     "test:chargement": "playwright test -c playwright.chargement.config.js",
     "test:anomalies": "playwright test -c playwright.anomalies.config.js",
+    "test:images": "playwright test -c playwright.images.config.js",
     "check:full": "node tools/check-full.mjs",
     "fusion": "node tools/fusion.mjs"
   },

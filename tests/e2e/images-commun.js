@@ -251,6 +251,9 @@ export function analyse(raw) {
     const beforeFlight = visible.filter((f) => !firstFlight || f.t <= firstFlight.t);
     const worstBefore = beforeFlight.reduce((w, f) => (f.ms > (w?.ms ?? 0) ? f : w), null);
     const rafInFlight = firstFlight ? frames.filter((f) => f.t > firstFlight.t && f.t <= endAt) : [];
+    // (programmes dessinés pour la première fois pendant la minute de vol : instant depuis le début du vol et nombre ;
+    // compilés ou non avant, leur premier usage coûte : jugé sans la durée des images, d'où le critère du profil WebKit)
+    const newPrograms = rafInFlight.filter((f) => f.programmesNeufs).map((f) => ({ vol: at(f), n: f.programmesNeufs, vue: f.vue }));
     return {
         avion: frames.find((f) => f.phase === 'vol')?.avion ?? null,
         preset: raw.preset, renderer: raw.renderer, parallel: raw.parallel, programmes: raw.programs, etatFin: raw.state,
@@ -259,6 +262,7 @@ export function analyse(raw) {
         plus50: inFlight.filter((f) => f.ms > 50).length,
         plus100: inFlight.filter((f) => f.ms > 100).length,
         pireRaf: Math.max(0, ...rafInFlight.map((f) => f.ms)),
+        programmesEnVol: newPrograms,
         longues: inFlight.filter((f) => f.ms > 50).map(describe),
         entree: entry ? describe(entry) : null,
         hangar: worstBefore ? describe(worstBefore) : null,
