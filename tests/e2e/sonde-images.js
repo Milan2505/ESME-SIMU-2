@@ -7,7 +7,8 @@
 // - tampons : bufferData, bufferSubData (géométries envoyées) ;
 // - premier-dessin : dessin fait avec un programme jamais utilisé pour dessiner (le pilote finit alors souvent la
 //   compilation ou l'état du programme : compilation différée) ; dessin : tous les autres dessins ;
-// - lecture : readPixels, clientWaitSync, finish (attente de la carte graphique) ;
+// - lecture : readPixels, clientWaitSync, finish, getBufferSubData (attente de la carte graphique ; getBufferSubData :
+//   relecture asynchrone de three.js, readRenderTargetPixelsAsync, rendue hors des images) ;
 // - minuteries : rappels de setTimeout / setInterval et messages des workers, hors des images (tranches de FrameBudget,
 //   chargements, relief construit en arrière-plan).
 // Une image = un instant de requestAnimationFrame (tous les rappels de cet instant) ; sa durée = intervalle depuis
@@ -38,11 +39,33 @@ export function frameProbeInit(options = {}) {
         // Nom des objets en cause des appels lents (indices de refs) : programme -> maillage et matière qui l'utilisent
         // (sinon nom du programme de three.js et uniformes de son fragment shader : post-traitement, ombre, nuages),
         // source d'une texture -> texture, maillage et matière (sinon sorte et taille de la source)
+        // Clé de cache (three.js) des programmes en cause (indices de refs), et ce qui la distingue de la clé la plus proche
+        // d'un autre programme de même nom déjà fait : la variante qui a obligé à compiler (lumières, brouillard, ombres…)
+        cles(indices) {
+            const programs = window.esmeDebug?.renderer?.info.programs ?? [];
+            const out = {};
+            for (const i of new Set(indices)) {
+                const three = programs.find((p) => p.program === refs[i]?.program);
+                if (!three || out[three.id]) continue;
+                const mine = three.cacheKey.split(',');
+                let best = null;
+                for (const other of programs) {
+                    if (other === three || other.name !== three.name) continue;
+                    const theirs = other.cacheKey.split(',');
+                    if (theirs.length !== mine.length) continue;
+                    const diff = mine.map((v, k) => (v === theirs[k] ? null : `#${k} ${theirs[k].slice(0, 40)} -> ${v.slice(0, 40)}`)).filter(Boolean);
+                    if (!best || diff.length < best.length) best = diff;
+                }
+                out[three.id] = { nom: three.name, ref: i, differe: best ?? 'aucun programme de même nom', cle: three.cacheKey.length > 600 ? `${three.cacheKey.slice(0, 600)}…` : three.cacheKey };
+            }
+            return Object.values(out);
+        },
         nommer(indices) {
             const renderer = window.esmeDebug?.renderer, scene = window.esmeDebug?.scene;
             const gl = renderer?.getContext();
             const byProgram = new Map(), bySource = new Map();
-            const label = (o) => o?.name || o?.parent?.name || o?.parent?.parent?.name || o?.type || '?';
+            // (nom de l'objet ou de ses parents, puis sorte d'objet et de géométrie : « aerodromes / InstancedMesh CylinderGeometry »)
+            const label = (o) => `${o?.name || o?.parent?.name || o?.parent?.parent?.name || '?'} / ${o?.type ?? '?'} ${o?.geometry?.type ?? ''}`.trim();
             const visitMaterial = (mesh, material) => {
                 if (!material || !renderer) return;
                 const props = renderer.properties.get(material);
@@ -188,7 +211,7 @@ export function frameProbeInit(options = {}) {
         textures: ['texImage2D', 'texSubImage2D', 'texStorage2D', 'texImage3D', 'texSubImage3D', 'texStorage3D', 'compressedTexImage2D',
             'compressedTexSubImage2D', 'generateMipmap', 'copyTexSubImage2D', 'copyTexImage2D'],
         tampons: ['bufferData', 'bufferSubData'],
-        lecture: ['readPixels', 'clientWaitSync', 'finish'],
+        lecture: ['readPixels', 'clientWaitSync', 'finish', 'getBufferSubData'],
     };
     const DRAWS = ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced', 'drawRangeElements'];
     // Objet en cause d'un appel lent (programme ; texture : source de l'image ; tampon : taille) et détail

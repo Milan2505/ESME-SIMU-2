@@ -134,10 +134,13 @@ export async function flyFromHangar(page, { aircraft, seconds = 60, since = null
         const lents = probe.lents.filter((c) => c.t !== null && c.t >= t0);
         const names = probe.nommer(lents.map((c) => c.ref));
         lents.forEach((c, i) => { c.nom = names[i]; });
+        // (programmes compilés au premier usage, plus de 20 ms : leur clé de cache et ce qui la distingue d'un programme déjà fait)
+        const cles = probe.cles(lents.filter((c) => c.ms > 20 && /programmes|premier-dessin/.test(c.cat)).map((c) => c.ref));
+        for (const k of cles) k.objet = names[lents.findIndex((c) => c.ref === k.ref)];
         const gl = window.esmeDebug.renderer.getContext();
         const ext = gl.getExtension('WEBGL_debug_renderer_info');
         return {
-            t0, flightStart, marks: probe.marks.filter((m) => m.t >= t0), frames: probe.frames.filter((f) => f.t >= t0), lents,
+            t0, flightStart, cles, marks: probe.marks.filter((m) => m.t >= t0), frames: probe.frames.filter((f) => f.t >= t0), lents,
             anomalies: window.__sim.anomalies.entries.filter((e) => e.derniere * 1000 >= flightStart)
                 .map(({ type, valeurs, fois, t, derniere }) => ({ type, valeurs, fois, t, derniere })),
             aCoups: window.esmeFreezes().aCoups.filter((a) => a.at * 1000 >= t0 - 1000),
@@ -259,7 +262,7 @@ export function analyse(raw) {
         entree: entry ? describe(entry) : null,
         hangar: worstBefore ? describe(worstBefore) : null,
         hangarLongues: beforeFlight.filter((f) => f.ms > 100).map(describe),
-        anomalies: raw.anomalies,
+        anomalies: raw.anomalies, cles: raw.cles ?? [],
         aCoups: raw.aCoups, tachesLongues: raw.tachesLongues,
     };
 }
