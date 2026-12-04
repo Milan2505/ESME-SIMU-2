@@ -366,6 +366,7 @@ export function installWarmup(S) {
     }
     return {
         countSceneObjects,
+        compileShadows,
         MAX_RENDER_PAUSE,
         MENU_FPS,
         get shaderWarmupStart() { return shaderWarmupStart; },

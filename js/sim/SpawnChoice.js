@@ -562,13 +562,14 @@ export function installSpawnChoice(S) {
             + 'moteur parti : CLUTCH (touche T), puis gaz (U) vers 80 % et GOVERNOR (touche G). Collectif : Espace / Ctrl, '
             + 'cyclique : Z Q S D, palonniers : A / E. Aide au stationnaire : menu Paramètres.',
     };
+    let aircraftChanging = false;   // (appareil en chargement ou en préparation : boutons du choix grisés, voir plus bas)
     function updateAircraftChoice() {
         // Wardog : F-15 seulement (le Cessna n'est pas fait pour le combat) : la case du Cessna est retirée du hangar
         const jetOnly = Boolean(S.multiplayer.code) && S.multiplayer.mode === 'wardog';   // (pas wardog() : appelé dès le chargement)
         for (const button of aircraftButtons) {
             button.classList.toggle('actif', button.dataset.avion === S.aircraftType);
             button.hidden = jetOnly && button.dataset.avion !== 'f15';
-            button.disabled = button.hidden;
+            button.disabled = button.hidden || aircraftChanging;
         }
         // Wardog : le terrain est celui de l'équipe, pas de choix de l'aérodrome
         for (const id of ['hangar-aerodromes', 'retour-aerodrome']) document.getElementById(id).hidden = jetOnly;
@@ -585,15 +586,20 @@ export function installSpawnChoice(S) {
             // chargement du F-15 ou du R44 faisait changer l'appareil en plein vol à la fin du chargement)
             const hangarButtons = [...hangarPanel.querySelectorAll('button:not([disabled])')];
             for (const b of hangarButtons) b.disabled = true;
+            aircraftChanging = true;
             if ((type === 'f15' && !S.jetModel) || (type === 'r44' && !S.heliCockpit.ready)) button.textContent = 'Chargement…';
             try {
                 await S.setAircraftType(type);
+                // Programmes, ombres et textures de l'appareil prêts avant de pouvoir partir (voir prepareAircraft) : tous les
+                // boutons du hangar grisés pendant ce temps (openHangar, après, remet ceux du choix de l'appareil)
+                if (type === S.aircraftType) await S.prepareAircraft();
                 if (S.game.inHangar) openHangar();   // l'avion choisi, éteint, au milieu du hangar
             } catch (error) {
                 console.error(error);
                 S.mainMenuUi.showRadioMessage(`${type === 'r44' ? 'R44' : 'F-15'} : chargement impossible (vérifiez la connexion), réessayez`);
             } finally {
                 button.textContent = label;
+                aircraftChanging = false;
                 for (const b of hangarButtons) b.disabled = false;
                 updateAircraftChoice();   // (Wardog : Cessna toujours grisé)
                 button.blur();

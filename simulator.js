@@ -353,6 +353,7 @@ const S = {
     get scenery() { return scenery; },
     get SEA() { return SEA; },
     get setAircraftType() { return setAircraftType; },
+    get prepareAircraft() { return prepareCurrentAircraft; },
     get setCabinViewPreset() { return views.setCabinViewPreset; },
     get setHidden() { return setHidden; },
     get setMenuBar() { return spawnUi.setMenuBar; },
@@ -1217,6 +1218,9 @@ const heliTaxiLight = new THREE.SpotLight(0xfff3d6, 0, 140, THREE.MathUtils.degT
 heliTaxiLight.position.set(0.065, -0.85, -4.6);
 heliTaxiLight.target.position.set(0.5, -12, -30);
 heliFrame.add(heliLandingLight, heliLandingLight.target, heliTaxiLight, heliTaxiLight.target);
+// Phares présents la nuit seulement (applyLights) : cachés dès leur création. Visibles par défaut (three.js), ceux d'un
+// appareil chargé mais pas encore choisi comptaient dans les shaders préparés à son chargement (autre variante qu'en vol)
+for (const light of [cessnaLandingLight, cessnaTaxiLight, jetLandingLight, jetTaxiLight, heliLandingLight, heliTaxiLight]) light.visible = false;
 heliCockpit.group.visible = false;
 aircraft.add(heliCockpit.group);
 // Avion non piloté (Cessna en F-15, F-15 en Cessna) et son cockpit : cachés, leurs positions ne sont plus recalculées à
@@ -1553,6 +1557,11 @@ function savedJetLivery() {
 
 // Changement d'avion (hangar) : modèle, cabine, systèmes, modèle de vol, sons, caméras, livrée. F-15 : chargé à la
 // première demande. L'avion repart du hangar, éteint (voir openHangar)
+// Appareil piloté (extérieur et cockpit) prêt pour le vol : voir prepareAircraft (js/sim/WorldLoading.js)
+function prepareCurrentAircraft() {
+    return worldLoading.prepareAircraft([aircraftType === 'f15' ? jetFrame : aircraftType === 'r44' ? heliFrame : airframe, cockpit.group]);
+}
+
 async function setAircraftType(type) {
     type = type === 'f15' || type === 'r44' ? type : 'c172';
     // Le dernier appareil demandé l'emporte : un F-15 ou un R44 encore en chargement (dernier appareil de la session
