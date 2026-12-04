@@ -30,7 +30,7 @@ export function frameProbeInit(options = {}) {
     const empty = () => Object.fromEntries(CATEGORIES.map((c) => [c, { n: 0, ms: 0 }]));
     const refs = [];   // objets en cause des appels lents (programmes, sources des textures), nommés à la fin
     const probe = window.__images = {
-        frames: [],           // { t, ms, travail, avant, pendant, dessins, phase, vue, avion, programmesNeufs }
+        frames: [],           // { t, ms, travail, avant, pendant, dessins, phase, vue, avion, programmesNeufs, taille (canvas : largeur x hauteur) }
         marks: [],            // { t, nom }
         lents: [],            // { t (instant de l'image en cours, ou de celle qui suit), cat, ms, ref (indice de refs), info }
         mark(nom) { probe.marks.push({ t: now(), nom }); },
@@ -127,6 +127,7 @@ export function frameProbeInit(options = {}) {
     const drawnPrograms = new WeakSet();
     const shaderProgram = new WeakMap();   // shader -> programme (attachShader)
     let program = null, newPrograms = 0;
+    let lastCanvas = null;   // (canvas du dernier dessin : taille de l'image rendue, changements de résolution)
     // Image terminée : rangée (ses comptes arrondis)
     const round = (b) => Object.fromEntries(Object.entries(b).filter(([, v]) => v.n).map(([k, v]) => [k, { n: v.n, ms: Math.round(v.ms * 10) / 10 }]));
     function closeFrame() {
@@ -134,6 +135,7 @@ export function frameProbeInit(options = {}) {
         frame.pendant = round(current);
         frame.programmesNeufs = newPrograms;
         frame.dessins = draws;
+        if (lastCanvas) frame.taille = `${lastCanvas.width}x${lastCanvas.height}`;
         probe.frames.push(frame);
         if (probe.frames.length > 40000) probe.frames.splice(0, 10000);
         current = empty();
@@ -269,6 +271,7 @@ export function frameProbeInit(options = {}) {
                     if (inFrame) newPrograms++;
                 }
                 if (inFrame) draws++;
+                if (this.canvas) lastCanvas = this.canvas;
                 const t = now();
                 try { return native.apply(this, args); } finally {
                     const ms = now() - t;
