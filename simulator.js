@@ -11,6 +11,7 @@ import { Terrain } from './js/Terrain.js';
 import { Clouds } from './js/Clouds.js';
 import { CloudLayer } from './js/CloudLayer.js';
 import { StallWarning } from './js/StallWarning.js';
+import { AlarmGate, StallAlarm, kiasOf } from './js/AlarmGate.js';
 import { EngineSound } from './js/EngineSound.js';
 import { SoundEffects } from './js/SoundEffects.js';
 import { Graphics } from './js/Graphics.js';
@@ -2257,6 +2258,13 @@ document.getElementById('reset').addEventListener('click', (event) => {
 const alarme = document.getElementById('alarme');
 const bankAlarm = document.getElementById('alarme-inclinaison');
 const terrainAlarm = document.getElementById('alarme-terrain');   // « SINK RATE » / « PULL UP », voir TerrainWarning.js
+// Bandeaux : allumés seulement en vol, sans scintillement (AlarmGate.js : hystérésis 0,3 s / 1 s ; jamais à l'accueil, au
+// hangar, au choix du départ, en rejeu, ni au sol). Décrochage : seuil et vitesse minimale propres à chaque appareil
+// (STALL_ALARMS : bandeau du Cessna, tonalité d'incidence du F-15, rien sur le R44)
+const stallAlarms = { c172: new StallAlarm('c172'), f15: new StallAlarm('f15'), r44: new StallAlarm('r44') };
+const bankGate = new AlarmGate();
+const terrainGate = new AlarmGate();
+let terrainText = 'SINK RATE';
 
 // Le navigateur n'autorise le son qu'après une action du joueur
 // À chaque geste, pas seulement au premier : sur iPad, seul un toucher relâché ou un clic autorise le son, et un son
@@ -2291,11 +2299,25 @@ function updateNavAudio(delta) {
     markerLamps.a = lit && marker === 'IM';
 }
 
-function updateStallWarning(delta) {
+function updateStallWarning(frameDelta) {
+    const delta = Math.min(frameDelta, 0.1);   // (même pas maximal que la physique : onglet en arrière-plan, à-coup)
     // (hors du vol : menu, hangar, choix du départ, physique figée ; l'avertisseur et le buffet gardaient l'état du moment
     // où l'on avait quitté le vol et sonnaient au menu ; audit du 30/11/2026. Rejeu compris : il donne l'état rejoué)
-    const cessna = aircraftLoop().stallWarning && !game.choosingSpawn && !game.inMenu && !game.inHangar;
-    alarme.classList.toggle('actif', cessna && controls.isStalled());
+    const inFlight = !game.choosingSpawn && !game.inMenu && !game.inHangar;
+    const cessna = Boolean(aircraftLoop().stallWarning) && inFlight;
+    // (Boolean : toggle('actif', undefined) inverse la classe au lieu de l'ôter ; avec le F-15, stallWarning absent, le
+    // bandeau DÉCROCHAGE basculait à chaque image au hangar, au départ et à l'accueil : rapport iPhone du 03/12/2026)
+    const model = controls.model;
+    const allowed = inFlight && !replay;
+    for (const [type, alarm] of Object.entries(stallAlarms)) {
+        if (type !== aircraftType) { alarm.reset(); continue; }
+        // Marge d'incidence au seuil de l'avertisseur : modèle réaliste du Cessna (warningAlpha, POH p. 4-17), sinon 4°
+        // sous l'incidence de décrochage (FlightModel.nearStall)
+        const threshold = model.warningAlpha?.() ?? (model.stallAlpha?.() ?? Infinity) - THREE.MathUtils.degToRad(4);
+        alarm.update(delta, { allowed, onGround: controls.isOnGround(), crashed: controls.isCrashed(),
+            kias: kiasOf(model.indicatedSpeed ?? controls.getSpeed()), margin: (model.alpha ?? 0) - threshold, stalled: controls.isStalled() });
+    }
+    alarme.classList.toggle('actif', Boolean(stallAlarms[aircraftType]?.spec?.banner) && stallAlarms[aircraftType].active);
     // (buffet : modèle réaliste seulement, 0 au simplifié)
     stallWarning.update(cessna && controls.isNearStall(), cessna && !controls.isCrashed() ? aircraftLoop().buffet?.() ?? 0 : 0);
     const p = aircraft.position;
@@ -2306,16 +2328,19 @@ function updateStallWarning(delta) {
     const bank = alarmBank(deg(controls.getRoll()), deg(Math.atan(controls.getPitchRate())), deg(wingTilt));
     // (pas d'alarme d'inclinaison sur le F-15 : un chasseur vire couramment à plus de 45°)
     bankAngleWarning.update(bank, Boolean(aircraftLoop().bankAlarm) && !controls.isOnGround() && !controls.isCrashed() && !game.choosingSpawn, height);
-    bankAlarm.classList.toggle('actif', bankAngleWarning.active);
+    bankAlarm.classList.toggle('actif', bankGate.update(delta, bankAngleWarning.active, allowed && !controls.isOnGround() && !controls.isCrashed()));
     // Proximité du sol (EGPWS) : SINK RATE, TERRAIN TERRAIN, PULL UP
     terrainWarning.update(delta, {
         airborne: cessna && !controls.isOnGround() && !controls.isCrashed() && !game.choosingSpawn,
         position: p, velocity: controls.model.velocity, height,
         ground: (x, z) => terrain.heightAt(x, z), offset: WHEEL_HEIGHT,
     });
-    terrainAlarm.classList.toggle('actif', terrainWarning.level !== null);
-    terrainAlarm.classList.toggle('pull-up', terrainWarning.level === 'pull');
-    setText(terrainAlarm, terrainWarning.level === 'sink' ? 'SINK RATE' : 'PULL UP');
+    // (texte de la dernière alerte gardé pendant l'extinction différée : pas de PULL UP qui redevient SINK RATE)
+    if (terrainWarning.level !== null) terrainText = terrainWarning.level === 'sink' ? 'SINK RATE' : 'PULL UP';
+    const terrainOn = terrainGate.update(delta, terrainWarning.level !== null, allowed && cessna && !controls.isOnGround() && !controls.isCrashed());
+    terrainAlarm.classList.toggle('actif', terrainOn);
+    terrainAlarm.classList.toggle('pull-up', terrainOn && terrainText === 'PULL UP');
+    setText(terrainAlarm, terrainText);
 }
 
 // Écritures du DOM faites à chaque image : seulement quand la valeur change. Réécrire la même valeur (hidden, texte)
@@ -3852,7 +3877,7 @@ function drawFrame(time) {
     jetSound.setCabin(!chaseView);
     jetSound.update({
         engines: jet && replay ? logbook.replayJetEngines() : jetSystems.engines, jfs: jet && jetSystems.jfsRunning, jfsLevel: jetSystems.jfs, speed: controls.getSpeed(),
-        aoaWarning: jet && controls.isNearStall() && !game.choosingSpawn,
+        aoaWarning: jet && stallAlarms.f15.active,   // (tonalité d'incidence : même règle que les bandeaux, AlarmGate.js)
         gearMoving: jet && controls.model.gearPosition > 0 && controls.model.gearPosition < 1,
     }, jet ? (controls.isCrashed() || game.choosingSpawn ? 0 : (chaseView ? 0.6 : 0.4) * spawnUi.spawnFade * spawnUi.spawnFade) : 0);   // (avant 1 / 0,7 : couvrait les alarmes)
     updateSounds();

@@ -98,7 +98,8 @@ export function installTouchPanels(S) {
     let f15AlarmText = '';
     function updateF15Warnings(frameDelta) {
         const delta = Math.min(frameDelta, 0.1);
-        const active = Boolean(S.aircraftLoop().warnings) && !S.game.choosingSpawn && !S.game.inMenu && !S.game.inHangar;
+        // (rejeu : aucune alarme, AlarmGate.js)
+        const active = Boolean(S.aircraftLoop().warnings) && !S.game.choosingSpawn && !S.game.inMenu && !S.game.inHangar && !S.replay;
         S.f15Warnings.volume = S.chaseView ? 0.8 : 1;
         S.f15Warnings.update(delta, active ? {
             powered: S.jetSystems.busPowered, airborne: !S.controls.isOnGround(), crashed: S.controls.isCrashed(),

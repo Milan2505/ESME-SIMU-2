@@ -1,4 +1,10 @@
 import { sharedAudioContext, audioOutput, loadSound } from './AudioUnlock.js';
+import { AlarmGate } from './AlarmGate.js';
+
+// Alarmes de vol (HUD, voix) : même règle que les bandeaux du Cessna (AlarmGate.js : seulement en vol, allumées après
+// 0,3 s, éteintes après 1 s, jamais de bascule image par image). Les voyants de pannes (feu, génératrices, carburant…)
+// gardent leur logique : ils valent aussi au sol
+const FLIGHT_ALARMS = ['pullUp', 'overG', 'gearWarning', 'altLow'];
 
 // Alarmes du F-15 (seulement sur le F-15 : les alarmes du Cessna — DÉCROCHAGE, BANK ANGLE, SINK RATE / PULL UP de
 // l'EGPWS Airbus — n'y sonnent plus). Comme sur le vrai avion :
@@ -99,6 +105,7 @@ class F15Warnings {
         this._gearBeep = 0;
         this._altArmed = false;
         this._pullUpHold = 0;
+        this._gates = Object.fromEntries(FLIGHT_ALARMS.map((key) => [key, new AlarmGate()]));
         this._audio = null;
         this.volume = 1;
         this._announced = new Set();      // annonces ponctuelles demandées (lock, missile)
@@ -300,6 +307,7 @@ class F15Warnings {
         this._time += delta;
         if (!s) {
             this.alarms = {};
+            for (const gate of Object.values(this._gates)) gate.reset();
             this._active.clear();
             this._said.clear();
             this._announced.clear();
@@ -382,6 +390,7 @@ class F15Warnings {
         }
         this._pullUpHold = pullUp ? PULL_UP_HOLD : Math.max(0, this._pullUpHold - delta);
         a.pullUp = this._pullUpHold > 0;
+        for (const key of FLIGHT_ALARMS) a[key] = this._gates[key].update(delta, a[key], flying);
 
         // Sans courant : ni voyants, ni voix
         if (!powered) {
