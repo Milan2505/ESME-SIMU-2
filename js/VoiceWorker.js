@@ -2,6 +2,12 @@
 // simulateur (et retardait la suite du message) pendant 1 à 5 s. Reçoit { id, type: 'synth', model, base, text,
 // speaker, lengthScale } et renvoie { id, type: 'audio', samples, sampleRate } ; { type: 'load' } prépare un modèle
 // à l'avance ; { type: 'progress' } suit le téléchargement.
+// Erreur : { id, type: 'error', message, kind, status } ; kind (cause, pour la gravité de l'anomalie, voir
+// RadioVoices.voiceFailureGravity) : 'reseau' (CDN injoignable : hors ligne, coupure, import refusé), 'http' (réponse
+// en erreur, status), 'calcul' (ONNX Runtime, phonèmes, phrase illisible).
+// Un modèle « prêt » (load) a tout ce qu'il faut pour parler : configuration, modèle, ONNX Runtime ET phonétiseur (avant le
+// 04/12/2026, le phonétiseur venait du CDN à la première phrase : un CDN joignable au chargement puis plus du tout faisait
+// rater les premiers messages un par un au lieu d'un repli d'emblée sur la voix de l'ordinateur)
 
 const ORT_URL = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.18.0/dist/esm/ort.wasm.min.js';
 const ORT_WASM = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.18.0/dist/';
@@ -58,8 +64,18 @@ async function handle(data) {
             self.postMessage({ id, type: 'audio', samples, sampleRate }, [samples.buffer]);
         }
     } catch (error) {
-        self.postMessage({ id, type: 'error', message: String(error?.message ?? error) });
+        const message = String(error?.message ?? error);
+        self.postMessage({ id, type: 'error', message, kind: failureKind(error), status: error?.status ?? 0 });
     }
+}
+
+// Cause d'un échec. Fetch ou import impossible (réseau coupé, CDN injoignable, bloqué) : TypeError de « Failed to fetch »
+// (Chrome), « Load failed » (Safari), « NetworkError when attempting to fetch resource » (Firefox), « Failed to fetch
+// dynamically imported module », « Importing a module script failed », « error loading dynamically imported module »
+function failureKind(error) {
+    if (error?.kind) return error.kind;
+    const text = String(error?.message ?? error);
+    return error instanceof TypeError && /fetch|load failed|network|import|module/i.test(text) ? 'reseau' : 'calcul';
 }
 
 function ort() {
@@ -68,6 +84,7 @@ function ort() {
         module.env.wasm.numThreads = 1;
         return module;
     });
+    ortPromise.catch(() => { ortPromise = null; });   // (import raté : refait à la demande suivante)
     return ortPromise;
 }
 
@@ -78,6 +95,7 @@ function load(model, base) {
             const bytes = await fetchCached(`${base}.onnx`, (loaded, total) => self.postMessage({ type: 'progress', model, loaded, total }));
             const runtime = await ort();
             const session = await runtime.InferenceSession.create(bytes);
+            await phonemizer();   // (voir en tête : tout ce qui vient du CDN est là avant le premier message)
             return { session, config, runtime };
         })();
         promise.catch(() => models.delete(model));   // nouvel essai plus tard
@@ -98,8 +116,7 @@ async function fetchCached(url, onProgress = null) {
             return buffer;
         }
     } catch { /* cache indisponible (navigation privée…) */ }
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`${url} : ${response.status}`);
+    const response = await fetchRetried(url);
     const total = Number(response.headers.get('Content-Length')) || 0;
     const reader = response.body.getReader();
     const chunks = [];
@@ -114,6 +131,26 @@ async function fetchCached(url, onProgress = null) {
     const blob = new Blob(chunks);
     try { await cache?.put(url, new Response(blob)); } catch { /* quota dépassé : retéléchargé la prochaine fois */ }
     return blob.arrayBuffer();
+}
+
+// Téléchargement réessayé (comme Net.js pour les fichiers du jeu, en plus court) : une coupure passagère ou un CDN
+// occupé (5xx, 408, 429) ne fait pas abandonner les voix réalistes pour la session ; jamais plus de FETCH_ATTEMPTS
+// essais (pas de boucle). Réponse 4xx : pas de nouvel essai (adresse à corriger chez nous)
+const FETCH_ATTEMPTS = 3, FETCH_DELAYS = [1000, 3000];
+const retryable = (status) => status >= 500 || status === 408 || status === 429;
+async function fetchRetried(url) {
+    for (let attempt = 1; ; attempt++) {
+        let error;
+        try {
+            const response = await fetch(url);
+            if (response.ok) return response;
+            error = Object.assign(new Error(`${url} : ${response.status}`), { kind: 'http', status: response.status });
+        } catch (caught) {
+            error = caught;   // (réseau : TypeError)
+        }
+        if (attempt >= FETCH_ATTEMPTS || (error.kind === 'http' && !retryable(error.status))) throw error;
+        await new Promise((resolve) => setTimeout(resolve, FETCH_DELAYS[attempt - 1]));
+    }
 }
 
 // Texte -> phonèmes (espeak-ng, version WebAssembly de Piper).
@@ -137,7 +174,7 @@ async function phonemize(text, voice) {
     }
 }
 
-async function phonemizeWith(text, voice) {
+function phonemizer() {
     phonemizerPromise ??= (async () => {
         const { createPiperPhonemize } = await import(PHONEMIZER_URL);
         const state = { ids: null };
@@ -149,7 +186,12 @@ async function phonemizeWith(text, voice) {
         });
         return { module, state };
     })();
-    const { module, state } = await phonemizerPromise;
+    phonemizerPromise.catch(() => { phonemizerPromise = null; });   // (import raté : refait à la demande suivante)
+    return phonemizerPromise;
+}
+
+async function phonemizeWith(text, voice) {
+    const { module, state } = await phonemizer();
     state.ids = null;
     module.callMain(['-l', voice, '--input', JSON.stringify([{ text }]), '--espeak_data', '/espeak-ng-data']);
     if (!state.ids) throw new Error('phonèmes introuvables');

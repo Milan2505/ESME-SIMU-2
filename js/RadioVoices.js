@@ -4,6 +4,16 @@
 // (gardés dans le cache du navigateur). Le son passe par un filtre
 // radio (bande étroite, saturation légère, souffle). Si les voix réalistes sont indisponibles : voix de
 // l'ordinateur (synthèse vocale du navigateur). Chaque rôle garde toujours la même voix.
+//
+// Voix réalistes indisponibles (04/12/2026 ; tests/radio-voices.test.js) : réseau coupé, CDN en panne, modèle introuvable,
+// fil de calcul qui échoue. Le fil de calcul réessaie lui-même un téléchargement raté (3 essais, VoiceWorker.js) ; un
+// modèle encore en échec n'est plus jamais redemandé de la session (_unavailable : pas de nouvel essai à chaque message,
+// à chaque ouverture de la fenêtre radio ou à chaque alarme du F-15). Si aucune voix réaliste n'a encore parlé, elles
+// sont abandonnées pour la session (_abandon) : tous les messages suivants passent par la voix de l'ordinateur, une
+// seule anomalie « cdn-indisponible » (gravité : voiceFailureGravity), un seul avertissement dans la console (pas
+// d'erreur : le repli est prévu). Si elles ont déjà parlé, seuls les rôles du modèle en échec prennent la voix de
+// l'ordinateur (chacun garde ainsi une seule voix). Pas de retour automatique aux voix réalistes en cours de session
+// (un rôle changerait de voix) : seulement à la partie suivante, ou si le joueur les choisit de nouveau (setMode).
 
 import { sharedAudioContext, audioOutput } from './AudioUnlock.js';
 import { wait, timeScale } from './TimeScale.js';   // attentes au temps de jeu (accéléré en mode test)
@@ -67,6 +77,21 @@ const PHONETIC_FR = {
 };
 const MALE_VOICE = /paul|henri|claude|thomas|david|mark|george|guy|daniel|ryan|male|homme/i;
 
+// Gravité de l'anomalie « cdn-indisponible » d'après la cause de l'échec (erreur du fil de calcul : kind, status) et le
+// repli (fallback : voix de l'ordinateur disponible). Logique d'AnomalyThresholds.js : 'alerte' = à regarder par les
+// développeurs (voyant, rapport envoyé), 'info' = notée seulement. Voix réalistes facultatives dont le repli marche :
+// - réseau injoignable ou CDN en panne (5xx, 408, 429) : 'info' (joueur hors ligne ou réseau filtrant, panne passagère
+//   chez l'hébergeur ; rien à corriger chez nous, le joueur entend la voix de l'ordinateur) ;
+// - réponse 4xx (adresse ou version du modèle qui n'existe plus) ou échec du calcul (ONNX Runtime, fil de calcul) :
+//   'alerte' (à corriger chez nous) ;
+// - pas de voix de l'ordinateur non plus (messages seulement écrits) : 'alerte'.
+export function voiceFailureGravity({ kind = 'calcul', status = 0 } = {}, { fallback = true } = {}) {
+    if (!fallback) return 'alerte';
+    if (kind === 'reseau') return 'info';
+    if (kind === 'http' && (status >= 500 || status === 408 || status === 429)) return 'info';
+    return 'alerte';
+}
+
 
 class RadioVoices extends EventTarget {
     constructor() {
@@ -82,6 +107,8 @@ class RadioVoices extends EventTarget {
         this._playing = new Set();        // lectures en cours (terminées d'un coup par stop())
         this._cast = CAST;
         this.lowMemory = false;
+        this._unavailable = new Map();    // modèle -> erreur (téléchargement ou préparation en échec : plus redemandé)
+        this._signalled = false;          // anomalie « cdn-indisponible » déjà signalée (une par session)
     }
 
     // Mémoire comptée (voir LOW_MEMORY_CAST) : un seul modèle par langue
@@ -98,7 +125,14 @@ class RadioVoices extends EventTarget {
     }
 
     setMode(mode) {
+        const before = this.mode;
         this.mode = mode === 'system' || mode === 'silent' ? mode : 'neural';
+        // Voix réalistes choisies de nouveau par le joueur après un abandon : nouvel essai (seul retour prévu en cours de
+        // session : c'est lui qui change de voix)
+        if (this.mode === 'neural' && before !== 'neural' && this.status.state === 'error') {
+            this._unavailable.clear();
+            this.status = { state: 'idle', progress: 0 };
+        }
         if (this.mode === 'neural') this.preload();
         this._emit();
     }
@@ -111,26 +145,37 @@ class RadioVoices extends EventTarget {
     }
 
     // Télécharge et prépare toutes les voix de la langue (pilote d'abord)
+    // (abandonnées pour la session : rien ; déjà en cours pour ces modèles : rien, avant le 04/12/2026 un second
+    // téléchargement en parallèle et deux échecs signalés au lieu d'un, setLanguage suivant de près l'ouverture)
     preload() {
-        if (this.mode !== 'neural') return;
-        const models = [...new Set(ROLE_ORDER.map((role) => this._cast[this.lang][role].model))];
+        if (this.mode !== 'neural' || this.status.state === 'error') return;
+        const models = [...new Set(ROLE_ORDER.map((role) => this._cast[this.lang][role].model))]
+            .filter((m) => !this._unavailable.has(m));
+        const key = models.join(',');
         if (models.every((m) => this._loaded.has(m))) {
             this.status = { state: 'ready', progress: 1 };
             this._emit();
             return;
         }
+        if (this.status.state === 'loading' && this._preloading === key) return;
+        this._preloading = key;
         this.status = { state: 'loading', progress: this._progress(models) };
         this._emit();
         (async () => {
             try {
                 for (const model of models) await this._load(model);
+                if (this._preloading !== key || this.status.state === 'error') return;
                 this.status = { state: 'ready', progress: 1 };
-            } catch (error) {
-                console.error('Voix réalistes indisponibles :', error);
-                signalCdnFailure('voix', error);
-                this.status = { state: 'error', progress: 0 };
+                this._emit();
+            } catch {
+                // (échec déjà traité par _load : abandon pour la session ou rôles repliés sur la voix de l'ordinateur)
+                if (this._preloading === key && this.status.state === 'loading') {
+                    this.status = { state: 'ready', progress: 1 };
+                    this._emit();
+                }
+            } finally {
+                if (this._preloading === key) this._preloading = null;
             }
-            this._emit();
         })();
     }
 
@@ -160,9 +205,10 @@ class RadioVoices extends EventTarget {
         const language = this._cast[lang] ? lang : this.lang;
         if (this.mode === 'silent') return this._silent(text);
         const spoken = language === 'fr' ? text.replace(/\b(Alpha|Charlie|Echo|Foxtrot|Hotel|India|Juliett|Mike|November|Quebec|Romeo|Sierra|Uniform|Whiskey|X-ray|Yankee|Zulu)\b/g, (w) => PHONETIC_FR[w]) : text;
-        if (this.mode === 'neural' && this.status.state !== 'error') {
-            const pilot = role === 'pilot' || role === 'otherPilot';
-            const cast = pilot ? this._cast[language][role === 'pilot' && this.student ? 'student' : 'pilot'] : this._cast[language][role] ?? this._cast[language].tower;
+        const pilot = role === 'pilot' || role === 'otherPilot';
+        const cast = pilot ? this._cast[language][role === 'pilot' && this.student ? 'student' : 'pilot'] : this._cast[language][role] ?? this._cast[language].tower;
+        // (modèle de ce rôle en échec : voix de l'ordinateur pour ce rôle, toujours la même ; voir en tête)
+        if (this.mode === 'neural' && this.status.state !== 'error' && !this._unavailable.has(cast.model)) {
             // Voix pas encore téléchargée (premier lancement) : message muet, le temps de le lire (sous-titre et journal) ;
             // la radio n'attend pas la fin du téléchargement. Même voix pour ce rôle dès qu'elle est là
             if (!this._loaded.has(cast.model)) {
@@ -249,7 +295,8 @@ class RadioVoices extends EventTarget {
     // Phrase calculée sans être jouée ({ samples, sampleRate }) : voix d'alarme du F-15 (voir F15Warnings.js), en
     // priorité basse (la radio passe avant) ; null si les voix réalistes sont indisponibles
     async synthesize(text, { model = 'en_GB-jenny_dioco-medium', lengthScale = 0.85 } = {}) {
-        if (this.mode !== 'neural') return null;
+        // (voix réalistes abandonnées ou modèle en échec : pas de nouvel essai à chaque alarme)
+        if (this.mode !== 'neural' || this.status.state === 'error' || this._unavailable.has(model)) return null;
         // (mémoire comptée : pas de modèle de plus pour les alarmes ; voix de l'ordinateur à la place)
         if (this.lowMemory && !this._loaded.has(model)) return null;
         try {
@@ -311,10 +358,11 @@ class RadioVoices extends EventTarget {
                 const request = this._requests.get(data.id);
                 if (!request) return;
                 this._requests.delete(data.id);
-                if (data.type === 'error') request.reject(new Error(data.message));
+                if (data.type === 'error') request.reject(Object.assign(new Error(data.message), { kind: data.kind ?? 'calcul', status: data.status ?? 0 }));
                 else request.resolve(data);
             };
             this._voiceWorker.onerror = (event) => {
+                event.preventDefault?.();   // (échec traité ici : pas d'erreur dans la console en plus)
                 for (const request of this._requests.values()) request.reject(new Error(event.message || 'voix : erreur du fil de calcul'));
                 this._requests.clear();
                 // Fil planté : recréé à la prochaine demande (modèles relus depuis le cache du navigateur)
@@ -327,7 +375,13 @@ class RadioVoices extends EventTarget {
     }
 
     _ask(message, ids = null) {
-        const worker = this._worker();
+        let worker;
+        try {
+            worker = this._worker();
+        } catch (error) {   // (fil de calcul impossible à créer : navigateur sans worker de module, politique de sécurité)
+            this._voiceWorker = null;
+            return Promise.reject(Object.assign(new Error(`voix : fil de calcul impossible (${error?.message ?? error})`), { kind: 'calcul' }));
+        }
         const id = this._nextId++;
         ids?.push(id);
         return new Promise((resolve, reject) => {
@@ -336,13 +390,40 @@ class RadioVoices extends EventTarget {
         });
     }
 
+    // Modèle téléchargé et préparé ; en échec (le fil de calcul a déjà réessayé) : plus redemandé de la session
     _load(model) {
+        if (this._unavailable.has(model)) return Promise.reject(this._unavailable.get(model));
         if (!this._models.has(model)) {
-            const promise = this._ask({ type: 'load', model, base: VOICES_URL + MODELS[model] }).then(() => this._loaded.add(model));
-            promise.catch(() => this._models.delete(model));   // nouvel essai plus tard
+            const promise = this._ask({ type: 'load', model, base: VOICES_URL + MODELS[model] }).then(() => { this._loaded.add(model); });
+            promise.catch((error) => {
+                this._models.delete(model);
+                this._unavailable.set(model, error);
+                // Aucune voix réaliste n'a encore parlé : abandon pour la session (toutes les voix de l'ordinateur) ;
+                // sinon, seuls les rôles de ce modèle passent à la voix de l'ordinateur
+                if (!this._worked) this._abandon(error);
+                else this._signal(error);
+            });
             this._models.set(model, promise);
         }
         return this._models.get(model);
+    }
+
+    // Voix réalistes abandonnées pour la session : voix de l'ordinateur pour tous les messages suivants, une anomalie
+    _abandon(error) {
+        if (this.status.state !== 'error') {
+            this.status = { state: 'error', progress: 0 };
+            this._emit();
+        }
+        this._signal(error);
+    }
+
+    // Une anomalie et un avertissement par session (pas d'erreur dans la console : le repli est prévu)
+    _signal(error) {
+        if (this._signalled) return;
+        this._signalled = true;
+        const fallback = typeof globalThis.window?.speechSynthesis?.speak === 'function';
+        console.warn(`Voix réalistes indisponibles (${error?.message ?? error}) : voix de l'ordinateur`);
+        signalCdnFailure('voix', error, voiceFailureGravity(error, { fallback }));
     }
 
     // Les calculs passent un par un dans le fil de calcul, par priorité (moniteur 2, radio 1, ATIS 0)
@@ -435,7 +516,7 @@ class RadioVoices extends EventTarget {
             if (token === this._instructorToken) this._silentInstructor = null;
             return;
         }
-        if (this.mode === 'neural' && this.status.state !== 'error') {
+        if (this.mode === 'neural' && this.status.state !== 'error' && !this._unavailable.has(this._cast[this.lang].instructor.model)) {
             // Voix du moniteur pas encore téléchargée : il se tait, sa consigne reste affichée (la leçon continue)
             if (!this._loaded.has(this._cast[this.lang].instructor.model)) {
                 this._load(this._cast[this.lang].instructor.model).catch(() => {});
