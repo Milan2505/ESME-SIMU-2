@@ -229,7 +229,8 @@ test('planchers : plus grand écart d’un passage à la médiane de son scénar
 });
 
 test('coût : médiane des tours, rapport B / A et bruit, passages perturbés écartés', () => {
-    const passage = (tour, copie, nuages, perturbe = false) => ({ tour, copie, scenario: 's', perturbe, gpu: { passes: { nuages: [nuages, nuages] }, image: [nuages * 4], ips: 1000 / (nuages * 4) } });
+    // (gpu.nuages : somme des passes des nuages image par image, nappe de 0,1 ms comprise)
+    const passage = (tour, copie, nuages, perturbe = false) => ({ tour, copie, scenario: 's', perturbe, gpu: { passes: { nuages: [nuages, nuages], nappe: [0.1] }, nuages: [nuages + 0.1, nuages + 0.1], image: [nuages * 4], ips: 1000 / (nuages * 4) } });
     const doc = { tours: 3, passages: [passage(1, 'A', 1.0), passage(1, 'B', 1.05), passage(2, 'A', 1.0), passage(2, 'B', 1.07), passage(3, 'A', 2.0, true), passage(3, 'B', 1.06)] };
     const r = resumeCout(doc, [{ id: 's' }]).s;
     assert.equal(r.perturbes, 1);
@@ -238,6 +239,13 @@ test('coût : médiane des tours, rapport B / A et bruit, passages perturbés é
     assert.ok(Math.abs(r.passes.nuages.bruit - 0.01 / 1.06) < 1e-9);
     assert.equal(r.passes.nuages.jugeable, true);
     assert.ok(r.passes.image && r.passes.ips);
+    assert.equal(r.passes.gpuNuages.A.mediane, 1.1);
+    assert.ok(Math.abs(r.passes.gpuNuages.rapport - 1.16 / 1.1) < 1e-9);
+    // Aucune passe des nuages dessinée : gpuNuages sans valeur, pas de rapport
+    const vide = { tours: 1, passages: [{ ...passage(1, 'A', 1), gpu: { passes: {}, nuages: [], image: [4], ips: 250 } }, { ...passage(1, 'B', 1), gpu: { passes: {}, nuages: [], image: [4], ips: 250 } }] };
+    const rv = resumeCout(vide, [{ id: 's' }]).s;
+    assert.equal(rv.passes.gpuNuages.A, null);
+    assert.equal(rv.passes.gpuNuages.rapport, null);
 });
 
 test('comparaison avant / après : statistiques, dépassements, page sans dépendance', () => {

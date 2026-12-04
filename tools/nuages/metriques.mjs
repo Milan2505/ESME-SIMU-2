@@ -78,7 +78,7 @@ export const METRIQUES = Object.freeze({
     monteeIrregularite: { unite: 'points', sens: 'bas', description: 'Déplacement vertical des nuages à l\'écran d\'une image à la suivante (composante verticale de la compensation, au centre du cadrage) : pire écart à sa tendance (médiane glissante ± 3 images).' },
     pompage: { unite: 'part par s', sens: 'bas', description: 'Caméra fixe : plus grande variation relative par seconde (sur 0,5 s) de la luminance moyenne des points hors nuages.' },
     remisesInattendues: { unite: 'remises', sens: 'bas', description: 'Remises à zéro de l\'historique (nuages, TAA) en plus de celles que le scénario attend pour la même cible.' },
-    gpuNuages: { unite: 'ms', sens: 'bas', description: 'Segment de coût : médiane du temps GPU de la passe des nuages.' },
+    gpuNuages: { unite: 'ms', sens: 'bas', description: 'Segment de coût : médiane, image par image, du temps GPU des passes des nuages (marche, résolution de l\'historique, composition, nappe, bouffées).' },
     gpuImage: { unite: 'ms', sens: 'bas', description: 'Segment de coût : médiane du temps GPU de l\'image entière.' },
     ips: { unite: 'i/s', sens: 'haut', description: 'Segment de coût : images par seconde en temps réel.' },
 });
@@ -862,12 +862,38 @@ export function remisesInattendues(remises = [], attendues = []) {
     return { nombre: inattendues.length, inattendues, attendues: couvertes };
 }
 
-// Résumé du segment de coût : médianes des temps GPU (ms) par passe et de l'image, i/s
+// Résumé du segment de coût : médianes des temps GPU (ms) par passe et de l'image, i/s. gpuNuages : médiane, image par
+// image, de la somme des passes des nuages (gpu.nuages : marche, résolution, composition, nappe, bouffées ; sonde
+// seriesCout), pas la somme des médianes ; relevé d'avant cette série (pas de gpu.nuages) : passe volumique seule
 export function resumeCout(gpu) {
     if (!gpu) return null;
     const med = (t) => (t?.length ? mediane(t) : null), passes = {};
     for (const [nom, t] of Object.entries(gpu.passes ?? {})) passes[nom] = med(t);
-    return { gpuNuages: passes.nuages ?? null, gpuImage: med(gpu.image), ips: Number.isFinite(gpu.ips) ? gpu.ips : null, passes };
+    const gpuNuages = Array.isArray(gpu.nuages) ? med(gpu.nuages) : passes.nuages ?? null;
+    return { gpuNuages, gpuImage: med(gpu.image), ips: Number.isFinite(gpu.ips) ? gpu.ips : null, passes, coherence: coherenceCout(passes, med(gpu.image)) };
+}
+
+// Passes des nuages mesurées par la sonde dans les images de sorte 2 ; les autres noms sont des passes du composeur
+export const PASSES_NUAGES = ['marche', 'resolution', 'composition', 'nappe', 'bouffees'];
+
+// Contrôle du segment de coût (médianes d'images différentes : tolérances) : la somme des passes du composeur ne dépasse
+// pas l'image entière (5 % ou 0,05 ms), et la passe volumique entière vaut la somme de ses trois dessins (10 % ou
+// 0,05 ms). ok : null quand rien n'est à comparer
+export function coherenceCout(passes, image) {
+    const composeur = Object.entries(passes).filter(([n]) => !PASSES_NUAGES.includes(n)).reduce((a, [, v]) => a + (v ?? 0), 0);
+    const r = { composeur, image, ok: null, notes: [] };
+    if (Number.isFinite(image) && composeur > 0) {
+        r.ok = composeur <= image + Math.max(0.05, image * 0.05);
+        if (!r.ok) r.notes.push(`somme des passes du composeur ${composeur.toFixed(3)} ms > image entière ${image.toFixed(3)} ms`);
+    }
+    if (Number.isFinite(passes.nuages)) {
+        r.volumique = passes.nuages;
+        r.dessins = ['marche', 'resolution', 'composition'].reduce((a, n) => a + (passes[n] ?? 0), 0);
+        const ok = Math.abs(r.volumique - r.dessins) <= Math.max(0.05, r.volumique * 0.1);
+        if (!ok) r.notes.push(`passe volumique ${r.volumique.toFixed(3)} ms, ses trois dessins ${r.dessins.toFixed(3)} ms`);
+        r.ok = (r.ok ?? true) && ok;
+    }
+    return r;
 }
 
 // --- Relevé entier -----------------------------------------------------------------------------------------------------
@@ -888,10 +914,10 @@ export function mesurer(releve, scenario = releve?.scenario ?? {}) {
     details.remises = remises.inattendues;
     const cout = resumeCout(releve?.gpu);
     const sansCout = 'pas de segment de coût dans ce relevé';
-    poser('gpuNuages', cout?.gpuNuages, cout ? 'passe des nuages absente du segment de coût (pas de nuages volumiques)' : sansCout);
+    poser('gpuNuages', cout?.gpuNuages, cout ? 'aucune passe des nuages dessinée pendant le segment de coût (ni volumiques, ni nappe, ni bouffées)' : sansCout);
     poser('gpuImage', cout?.gpuImage, cout ? 'temps de l\'image absent du segment de coût' : sansCout);
     poser('ips', cout?.ips, cout ? 'i/s absentes du segment de coût' : sansCout);
-    if (cout) details.passes = cout.passes;
+    if (cout) { details.passes = cout.passes; details.coherence = cout.coherence; }
 
     // Clignotement lointain : cellules de présence, images où la caméra tourne trop vite écartées
     const loin = releve?.lointain;

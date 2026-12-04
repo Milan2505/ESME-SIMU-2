@@ -877,6 +877,11 @@ export async function cout(opt, api = null) {
                         })(), DELAI_SCENARIO, `coût ${s.id}`);
                         passage.gpu = releve?.gpu ?? null;
                         if (!passage.gpu) passage.raison = 'pas de segment de coût dans le relevé';
+                        else {
+                            // (somme des passes du composeur ≤ image entière ; passe volumique = ses trois dessins)
+                            passage.coherence = api.metriques.resumeCout(passage.gpu).coherence;
+                            if (passage.coherence.ok === false) console.log(`   ${s.id} : coût incohérent (${passage.coherence.notes.join(' ; ')})`);
+                        }
                     } catch (e) {
                         passage.raison = e.message.split('\n')[0];
                         await fermerPage(courante); courante = null;
@@ -886,7 +891,7 @@ export async function cout(opt, api = null) {
                     passage.perturbe = perturbe || autres.length > 0;
                     doc.passages.push(passage);
                     ecrireJson(fichier, doc);
-                    console.log(`   tour ${t + 1} ${nom} ${s.id} : ${passage.gpu ? `nuages ${fmt(mediane(passage.gpu.passes?.nuages ?? []))} ms, image ${fmt(mediane(passage.gpu.image ?? []))} ms, ${fmt(passage.gpu.ips)} i/s` : passage.raison}${passage.perturbe ? ' (perturbé)' : ''}`);
+                    console.log(`   tour ${t + 1} ${nom} ${s.id} : ${passage.gpu ? `nuages ${fmt(mediane(passage.gpu.nuages ?? []))} ms (${Object.entries(passage.gpu.passes ?? {}).map(([n, v]) => `${n} ${fmt(mediane(v))}`).join(', ')}), image ${fmt(mediane(passage.gpu.image ?? []))} ms, ${fmt(passage.gpu.ips)} i/s` : passage.raison}${passage.perturbe ? ' (perturbé)' : ''}`);
                 }
             } finally {
                 await fermerPage(courante);
@@ -918,8 +923,10 @@ export function resumeCout(doc, liste) {
         const tous = doc.passages.filter((p) => p.scenario === s.id && p.gpu);
         const calmes = tous.filter((p) => !p.perturbe);
         const garder = ['A', 'B'].every((c) => calmes.some((p) => p.copie === c)) ? calmes : tous;
-        const valeur = (p, passe) => (passe === 'image' ? mediane(p.gpu.image ?? []) : passe === 'ips' ? p.gpu.ips : mediane(p.gpu.passes?.[passe] ?? []));
-        const passes = [...new Set(garder.flatMap((p) => Object.keys(p.gpu.passes ?? {})))].concat('image', 'ips');
+        // (gpuNuages : somme des passes des nuages image par image, comme la métrique ; vide : pas de nuages dessinés)
+        const valeur = (p, passe) => (passe === 'image' ? mediane(p.gpu.image ?? []) : passe === 'ips' ? p.gpu.ips
+            : passe === 'gpuNuages' ? (p.gpu.nuages?.length ? mediane(p.gpu.nuages) : NaN) : mediane(p.gpu.passes?.[passe] ?? []));
+        const passes = [...new Set(garder.flatMap((p) => Object.keys(p.gpu.passes ?? {})))].concat('gpuNuages', 'image', 'ips');
         const r = { passes: {}, perturbes: tous.length - garder.length };
         for (const passe of passes) {
             const parCopie = {};

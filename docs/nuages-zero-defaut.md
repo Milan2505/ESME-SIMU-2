@@ -193,9 +193,26 @@ mesurée.
   anomalies: [...],                               // entrées du diagnostic continu nées pendant la mesure
   etat: { phaseJeu, phases, volumiques, taa, rendu: [l, h], ratio, images, erreurs, notes, imagesSautees, imagesRedessinees,
           nuagesDessines, taaDessine, test, tempsSimule, tempsReel },
-  gpu: null | { passes: { nuages: [ms], taa: [ms], ... }, image: [ms], ips, ecartees, enAttente, disponible },   // segment de coût seulement
+  gpu: null | { passes: { rendu: [ms], nuages: [ms], taa: [ms], ..., marche: [ms], resolution: [ms], composition: [ms],
+                          nappe: [ms], bouffees: [ms] },
+                nuages: [ms], image: [ms], ips, ecartees, enAttente, disponible },   // segment de coût seulement
 }
 ```
+
+Segment de coût : les images tournent par trois sortes (rang de l'image modulo 3 ; une requête
+`EXT_disjoint_timer_query_webgl2` ne s'imbrique pas dans une autre) : 0, l'image entière (`graphics.render`) ; 1, chaque
+passe du composeur (`rendu`, `ao`, `nuages` = passe volumique entière, `transparents`, `taa`, `halo`, `exposition`,
+`sondeJeu`, `finale`) ; 2, chaque passe des nuages : les trois dessins plein écran de la passe volumique (`marche`,
+`resolution` de l'historique, `composition` sur l'image de la scène : `clouds3d.march / resolve / composite`, enveloppés
+par instance) et les deux objets dessinés dans la passe `rendu` (`nappe` : `cloudLayer.mesh`, `bouffees` :
+`clouds.mesh`, par `onBeforeRender` / `onAfterRender` de leurs maillages, chaînés à ceux du jeu). Une série par passe,
+une valeur par image où elle a été dessinée (ms au µs). `gpu.nuages` : somme des passes des nuages de chaque image de
+sorte 2 (0 si aucune n'y est dessinée ; vide si aucune ne l'a été de tout le segment) ; `gpuNuages` en est la médiane
+(pas la somme des médianes). Une requête « disjoint » écarte toute son image (`ecartees`). Contrôle (`coherenceCout`,
+écrit dans chaque passage de `cout.json`) : somme des passes du composeur ≤ image entière (+5 % ou 0,05 ms) ; passe
+volumique = ses trois dessins (±10 % ou 0,05 ms). Vérifié le 04/12/2026 : Ultra (cout-001) volumique 0,97 ms = marche
+0,89 + résolution 0,01 + composition 0,06 ; composeur 4,61 ≤ image 5,15 ms ; Bas (rtx-010) pas de passe volumique,
+bouffées 0,01 ms, composeur 2,04 ≤ image 2,17 ms.
 
 Luminance : Rec. 709 sur les valeurs sRGB 8 bits du canvas final (après exposition, tone mapping et tramage : ce que voit
 le joueur). Masque : jamais un seuil de luminance de l'image (faux la nuit). Volumiques : transmittance de la cible des
@@ -246,7 +263,7 @@ luminance sur 255 sauf mention. Formule exacte de chacune : en tête de sa fonct
 | `monteeIrregularite` | montées et descentes : déplacement vertical des nuages à l'écran d'une image à la suivante (composante verticale de la compensation) ; pire écart à sa tendance (médiane glissante ± 3), en points |
 | `pompage` | exposition : plus grande variation relative par seconde de la luminance moyenne hors nuages, phase fixe |
 | `remisesInattendues` | remises à zéro de l'historique (nuages et TAA) en plus de `remisesAttendues`, appariées par cible |
-| `gpuNuages`, `gpuImage`, `ips` | segment de coût : médiane du temps GPU de la passe des nuages et de l'image entière (ms), i/s |
+| `gpuNuages`, `gpuImage`, `ips` | segment de coût : médiane, image par image, de la somme des passes des nuages (marche, résolution, composition, nappe, bouffées) et médiane de l'image entière (ms), i/s |
 
 Chaque métrique a deux tests Node : un cas sain (séquence de synthèse lisse, translatée, tramée à ± 0,5 niveau) sous le
 seuil et un défaut injecté (bruit par image, palier, ligne, image isolée, fantôme qui décroît, cellule qui clignote,
@@ -424,8 +441,8 @@ node tools/nuages/rapport.mjs [--avant=<dossier>] [--apres=<dossier>] [--sortie=
   Code de sortie 1 s'il reste un échec. Délai de garde : 120 s par scénario.
 - Série normale : pas de segment de coût, `gpuNuages`, `gpuImage` et `ips` sont sans objet. Coût : segment à part
   (`--cout`), en temps réel, sans lecture d'image, 300 images après 2 s de chauffe, temps GPU par passe
-  (`EXT_disjoint_timer_query_webgl2`, passes du composeur enveloppées, image entière et passes mesurées une image sur
-  deux). Comparaison de deux copies par tours alternés (A, B, A, B…) ; le banc attend une machine calme (charge
+  (`EXT_disjoint_timer_query_webgl2` ; image entière, passes du composeur et passes des nuages mesurées chacune une image
+  sur trois, §3.4). Comparaison de deux copies par tours alternés (A, B, A, B…) ; le banc attend une machine calme (charge
   processeur < 15 %, pas d'autre Chromium de mesure) et marque `perturbe` sinon. Le bruit du rapport B / A doit rester
   sous 3 % pour juger les 10 %. Résultat : `docs/captures/nuages-zero-defaut/cout/cout.json`.
 - `--copie` donne le serveur et le commit mesurés ; les préréglages (`PRESETS` de `startFlight`) sont ceux de la copie

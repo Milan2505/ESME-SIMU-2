@@ -184,6 +184,12 @@ function pageSonde(opt) {
         if (!d.clouds?.mesh) notes.push('bouffées : esmeDebug.clouds.mesh absent');
         if (!d.cloudLayer?.mesh) notes.push('nappe : esmeDebug.cloudLayer.mesh absent');
         m.tousObjetsNuages = () => [d.clouds?.mesh, d.cloudLayer?.mesh].filter((o) => o?.isObject3D);
+        // Coût par passe des nuages (segment de coût) : les trois dessins plein écran de la passe volumique (marche,
+        // résolution de l'historique, composition sur l'image de la scène) et les deux objets de la scène, dessinés dans
+        // la passe « rendu » (nappe, bouffées) : la somme de ces cinq temps est le coût GPU des nuages
+        m.sousPassesNuages = p ? [[p.march, 'marche'], [p.resolve, 'resolution'], [p.composite, 'composition']].filter(([q]) => typeof q?.render === 'function') : [];
+        if (p && m.sousPassesNuages.length < 3) notes.push('coût : marche, résolution ou composition de la passe volumique absente (clouds3d.march / resolve / composite)');
+        m.piecesNuages = () => [[d.clouds?.mesh, 'bouffees'], [d.cloudLayer?.mesh, 'nappe']].filter(([o]) => o?.isObject3D);
         return m;
     }
 
@@ -489,12 +495,15 @@ function pageSonde(opt) {
     }
 
     // --- Temps GPU (EXT_disjoint_timer_query_webgl2) : requêtes jamais imbriquées, résultats lus aux images suivantes ----
+    // Trois sortes d'images, à tour de rôle (une requête ne s'imbrique pas dans une autre) : 0 image entière, 1 chaque
+    // passe du composeur, 2 chaque passe des nuages (marche, résolution, composition, nappe, bouffées). Les temps sont
+    // rangés par image (c.parImage) et mis en séries à l'export (seriesCout)
     function debutRequete(nom) {
         const c = s.cout;
         if (!c?.ext || c.active) return null;
         const q = c.gl.createQuery();
         c.gl.beginQuery(c.ext.TIME_ELAPSED_EXT, q);
-        return (c.active = { q, nom });
+        return (c.active = { q, nom, n: c.n });
     }
     function finRequete(requete) {
         const c = s.cout;
@@ -507,11 +516,57 @@ function pageSonde(opt) {
         const c = s.cout;
         if (!c?.ext) return;
         while (c.attente.length && c.gl.getQueryParameter(c.attente[0].q, c.gl.QUERY_RESULT_AVAILABLE)) {
-            const { q, nom } = c.attente.shift();
-            // (mesure « disjoint » : la carte graphique a été interrompue, le temps est faux : écartée)
-            if (c.gl.getParameter(c.ext.GPU_DISJOINT_EXT)) c.ecartees++;
-            else (nom === 'image' ? c.image : (c.passes[nom] ??= [])).push(Math.round(c.gl.getQueryParameter(q, c.gl.QUERY_RESULT) / 1000) / 1000);
+            const { q, nom, n } = c.attente.shift();
+            // (mesure « disjoint » : la carte graphique a été interrompue, le temps est faux : l'image entière est écartée)
+            if (c.gl.getParameter(c.ext.GPU_DISJOINT_EXT)) { if (!c.disjointes.has(n)) c.ecartees++; c.disjointes.add(n); }
+            else {
+                const t = c.parImage.get(n) ?? {};
+                // (ns -> ms ; un objet dessiné plusieurs fois dans l'image, par groupe de matériaux : temps cumulés)
+                t[nom] = (t[nom] ?? 0) + c.gl.getQueryParameter(q, c.gl.QUERY_RESULT) / 1e6;
+                c.parImage.set(n, t);
+            }
             c.gl.deleteQuery(q);
+        }
+    }
+
+    // Séries du segment de coût, en ms par image (au µs) : image (images de sorte 0), passes[nom] (sortes 1 et 2 : une
+    // valeur par image où la passe a été dessinée), nuages (sorte 2 : somme des passes des nuages de l'image, 0 quand
+    // aucune n'a été dessinée ; série vide si aucune ne l'a été de tout le segment)
+    function seriesCout(c) {
+        const ms = (v) => Math.round(v * 1000) / 1000;
+        const image = [], passes = {}, nuages = [];
+        let nuagesVus = false;
+        for (let n = 0; n < c.n; n++) {
+            if (c.disjointes.has(n)) continue;
+            const t = c.parImage.get(n) ?? {}, sorte = n % 3;
+            if (sorte === 0) { if (t.image !== undefined) image.push(ms(t.image)); continue; }
+            for (const [nom, v] of Object.entries(t)) (passes[nom] ??= []).push(ms(v));
+            if (sorte === 2) {
+                const somme = Object.values(t).reduce((a, v) => a + v, 0);
+                if (Object.keys(t).length) nuagesVus = true;
+                nuages.push(ms(somme));
+            }
+        }
+        return { image, passes, nuages: nuagesVus ? nuages : [] };
+    }
+
+    // Objets des nuages (nappe, bouffées) : temps GPU de leurs dessins dans les images de sorte 2 (onBeforeRender /
+    // onAfterRender de chaque maillage, chaînés à ceux du jeu ; posés à chaque mesure : la nappe se reconstruit)
+    function envelopperObjets(m) {
+        for (const [racine, nom] of m.piecesNuages()) {
+            racine.traverse((o) => {
+                if (!o.isMesh || o.__nzdCout) return;
+                o.__nzdCout = true;
+                const avant = o.onBeforeRender, apres = o.onAfterRender;
+                let requete = null;
+                o.onBeforeRender = function (...a) {
+                    requete = s.phase === 'cout' && s.cout?.sorte === 2 ? debutRequete(nom) : null;
+                    return avant.apply(this, a);
+                };
+                o.onAfterRender = function (...a) {
+                    try { return apres.apply(this, a); } finally { finRequete(requete); requete = null; }
+                };
+            });
         }
     }
 
@@ -523,7 +578,7 @@ function pageSonde(opt) {
             passe.__nzd = true;
             const rendu = passe.render;
             passe.render = function (...a) {
-                const mesuree = s.phase === 'cout' && s.cout && !s.cout.entiere ? debutRequete(nom) : null;
+                const mesuree = s.phase === 'cout' && s.cout?.sorte === 1 ? debutRequete(nom) : null;
                 const avant = nom === 'nuages' ? s.moteur?.nuages?.compteur() : nom === 'taa' ? s.moteur?.taa?.compteur() : null;
                 try { return rendu.apply(this, a); } finally {
                     finRequete(mesuree);
@@ -531,6 +586,17 @@ function pageSonde(opt) {
                 }
             };
         }
+        // Dessins plein écran de la passe volumique (FullScreenQuad : propriété d'instance), images de sorte 2
+        for (const [quad, nom] of m.sousPassesNuages) {
+            if (quad.__nzdCout) continue;
+            quad.__nzdCout = true;
+            const rendu = quad.render;
+            quad.render = function (...a) {
+                const mesuree = s.phase === 'cout' && s.cout?.sorte === 2 ? debutRequete(nom) : null;
+                try { return rendu.apply(this, a); } finally { finRequete(mesuree); }
+            };
+        }
+        envelopperObjets(m);
         const t = m.taa?.passe;
         if (t && !t.__nzdRaisons) {
             t.__nzdRaisons = true;
@@ -582,7 +648,7 @@ function pageSonde(opt) {
             if (o.cout) {
                 const gl = m.renderer.getContext(), ext = gl.getExtension('EXT_disjoint_timer_query_webgl2');
                 if (!ext) s.noter('coût : EXT_disjoint_timer_query_webgl2 absent, temps GPU non mesurés (i/s seulement)');
-                s.cout = { gl, ext, active: null, attente: [], passes: {}, image: [], ecartees: 0, n: 0, entiere: true, total: o.imagesCout, chauffe: o.chauffe };
+                s.cout = { gl, ext, active: null, attente: [], parImage: new Map(), disjointes: new Set(), ecartees: 0, n: 0, sorte: 0, total: o.imagesCout, chauffe: o.chauffe };
                 // (segment de coût en temps réel : horloge rendue au temps réel, sans saut)
                 await new Promise((fait) => { if (h.armee) h.demande = { armer: false, fait }; else fait(); });
                 s.debutChauffe = reel.now();
@@ -642,8 +708,8 @@ function pageSonde(opt) {
             // sinon le temps simulé par image relevée n'est plus 1 / cadence
             if (s.phase === 'mesure' && h.rendu && s.releveDansImage) s.defaire();
             if (s.phase !== 'cout') return null;
-            s.cout.entiere = s.cout.n % 2 === 0;   // (une image sur deux : image entière ; l'autre : passe par passe)
-            return s.cout.entiere ? debutRequete('image') : null;
+            s.cout.sorte = s.cout.n % 3;   // (0 : image entière ; 1 : passe par passe ; 2 : passes des nuages)
+            return s.cout.sorte === 0 ? debutRequete('image') : null;
         },
 
         apresRendu(requete) {
@@ -765,7 +831,7 @@ function pageSonde(opt) {
             if (s.estCout) {
                 const c = s.cout;
                 recolter();
-                meta.gpu = { passes: c.passes, image: c.image, ips: Math.round(c.n / ((s.reelFin - s.reelDebut) / 1000) * 10) / 10, ecartees: c.ecartees, enAttente: c.attente.length,
+                meta.gpu = { ...seriesCout(c), ips:Math.round(c.n / ((s.reelFin - s.reelDebut) / 1000) * 10) / 10, ecartees: c.ecartees, enAttente: c.attente.length,
                     disponible: Boolean(c.ext) };
             }
             s.binaire = new Uint8Array(taille);

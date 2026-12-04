@@ -394,6 +394,32 @@ test('coût : médianes du segment, i/s ; passe des nuages absente : null avec s
     assert.equal(M.resumeCout(null), null);
 });
 
+test('coût par passe : gpuNuages = médiane des sommes image par image ; contrôle composeur ≤ image, volumique = ses dessins', () => {
+    // Sommes des passes des nuages de cinq images (marche + résolution + composition + nappe) : la médiane des sommes
+    // (2,0) n'est pas la somme des médianes (1,9 + 0,05 + 0,1 + 0,2 = 2,25)
+    const gpu = {
+        passes: { rendu: [3.0, 3.1], nuages: [1.9, 2.0], taa: [0.1, 0.1], marche: [1.9, 1.5, 1.7, 2.1, 2.3], resolution: [0.05], composition: [0.1], nappe: [0.2] },
+        nuages: [2.0, 1.6, 1.8, 2.4, 2.6], image: [5.5, 5.6], ips: 160,
+    };
+    const c = M.resumeCout(gpu);
+    assert.equal(c.gpuNuages, 2.0);
+    assert.equal(c.coherence.ok, true);
+    assert.ok(Math.abs(c.coherence.composeur - (3.05 + 1.95 + 0.1)) < 1e-9);
+    // Aucune passe des nuages dessinée (série vide) : sans objet, pas 0
+    assert.equal(M.resumeCout({ passes: { rendu: [3] }, nuages: [], image: [4], ips: 200 }).gpuNuages, null);
+    const d = mesurerDefaut({ defaut: { gpu: { passes: { rendu: [3] }, nuages: [], image: [4], ips: 200 } } });
+    assert.equal(d.valeurs.gpuNuages, null);
+    assert.match(d.sansObjet.gpuNuages, /aucune passe des nuages/);
+    // Défauts : passes du composeur plus longues que l'image ; passe volumique sans rapport avec ses trois dessins
+    const trop = M.coherenceCout({ rendu: 4, nuages: 2 }, 5);
+    assert.equal(trop.ok, false);
+    assert.match(trop.notes[0], /composeur/);
+    const ecart = M.coherenceCout({ rendu: 2, nuages: 2, marche: 1.0, resolution: 0.05, composition: 0.05 }, 5);
+    assert.equal(ecart.ok, false);
+    assert.match(ecart.notes[0], /trois dessins/);
+    assert.equal(M.coherenceCout({}, null).ok, null);
+});
+
 // --- Fonctions unitaires -----------------------------------------------------------------------------------------------
 
 test('compensation : translation de plusieurs points, sous le point, et rotation lente suivies par le champ', () => {
