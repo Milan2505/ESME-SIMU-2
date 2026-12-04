@@ -39,10 +39,12 @@ import { png, gifGris, encoderSequence, versJpeg } from './media.mjs';
 
 export const CAPTURES = resolve(ROOT, 'docs/captures/nuages-zero-defaut');
 export const BUDGET_SERIE = 45e6;              // octets par série (consigne)
+export const SCENARIOS_SERIE = 261;            // scénarios d'une série complète (consigne du budget)
 export const RELEVES = resolve(ROOT, 'test-results/nzd/releves');   // relevés bruts gardés (--garder), hors dépôt
-// Séquence visée : 45 Mo pour 150 scénarios font 300 Ko chacun ; l'image JPEG en prend 60 à 110 Ko, la séquence le reste
-// avec une marge (le débit constant de VP9 déborde sur une séquence de 3,5 s)
-export const OCTETS_SEQUENCE = 170_000;
+// Séquence visée : 45 Mo pour 261 scénarios font 172 Ko chacun, metriques.json compris (~10 Ko par scénario) ; l'image
+// JPEG (960 de large, qualité QUALITE_JPEG de media.mjs) en prend 10 à 35 Ko, la séquence le reste avec une marge (le
+// débit constant de VP9 déborde sur une séquence de 3,5 s ; il reste souvent sous la cible). Mesures : §3.8
+export const OCTETS_SEQUENCE = 120_000;
 export const DELAI_SCENARIO = 120_000;         // ms : une page bloquée n'arrête pas la série
 const DELAI_PAGE = 300_000;                    // ms : chargement d'une page (menus, carte, hangar, départ)
 
@@ -377,7 +379,7 @@ export async function jouer(page, scenario, options = {}) {
         mkdirSync(dossier, { recursive: true });
         const image = versPng(await api.sonde.capture(page));
         if (image) {
-            if (atelier) { writeFileSync(resolve(dossier, `${scenario.id}.jpg`), await versJpeg(atelier, image, 960, 540)); fichiers.image = `${scenario.id}.jpg`; } else { writeFileSync(resolve(dossier, `${scenario.id}.png`), image); fichiers.image = `${scenario.id}.png`; }
+            if (atelier) { writeFileSync(resolve(dossier, `${scenario.id}.jpg`), await versJpeg(atelier, image, 960)); fichiers.image = `${scenario.id}.jpg`; } else { writeFileSync(resolve(dossier, `${scenario.id}.png`), image); fichiers.image = `${scenario.id}.png`; }
         }
         const s = await ecrireSequence(releve, scenario, dossier, atelier, octetsSequence);
         if (s) fichiers.sequence = s;
@@ -533,6 +535,8 @@ function options(argv) {
         cout: a('cout'), copies: o('copies')?.split(',').map((c) => resolve(c)) ?? null, tours: Number(o('tours') ?? 3),
         masques: a('masques'), garder: a('garder'), remesurer: a('remesurer'), planchers: a('planchers'), releves: o('releves') ? resolve(o('releves')) : null,
         calmeMax: Number(o('calme-max') ?? 600),   // s : attente d'une machine calme avant un passage de coût, puis « perturbe »
+        // segment de coût : images mesurées et chauffe en ms (défauts : COUT de sonde.mjs)
+        imagesCout: o('images-cout') ? Number(o('images-cout')) : undefined, chauffe: o('chauffe') ? Number(o('chauffe')) : undefined,
     };
 }
 
@@ -687,10 +691,14 @@ export async function serie(opt, api = null) {
     }
     const existant = (opt.reprise || opt.scenarios) && existsSync(fichierJson) ? JSON.parse(readFileSync(fichierJson, 'utf8')) : null;
     const doc = existant ?? { version: 1, scenarios: {} };
+    // (plusieurs lots dans la même série, par --reprise : la série « avant » réunit rtx, intel, iphone et multijoueur dans
+    // un dossier ; l'ordre et la liste des lots s'ajoutent, sinon le rapport ne montrait que le dernier lot joué)
+    const lots = [...new Set([...(doc.lots ?? (doc.lot ? [doc.lot] : [])), opt.lot])];
+    const ordre = [...new Set([...(existant?.ordre ?? []), ...liste.map((s) => s.id)])];
     Object.assign(doc, {
-        serie: serieNom, lot: opt.lot, copie: opt.copie, commit: opt.simulation ? { id: null, modifie: null, simulation: true } : commitDe(opt.copie),
+        serie: serieNom, lot: opt.lot, lots, copie: opt.copie, commit: opt.simulation ? { id: null, modifie: null, simulation: true } : commitDe(opt.copie),
         date: new Date().toISOString(), cartesGraphiques: doc.cartesGraphiques ?? {}, simulation: opt.simulation || undefined,
-        repetitions, ordre: liste.map((s) => s.id), modulesRemplaces: api.remplacants.length ? api.remplacants : undefined,
+        repetitions, ordre, modulesRemplaces: api.remplacants.length ? api.remplacants : undefined,
     });
     doc.carteGraphique ??= null;
     const sauver = () => ecrireJson(fichierJson, doc);
@@ -793,12 +801,15 @@ export async function serie(opt, api = null) {
     }
     // Bilan : budget de taille, échecs
     const entrees = liste.map((s) => doc.scenarios[s.id]).filter(Boolean);
-    const total = entrees.reduce((t, e) => t + (e.octets ?? 0), 0);
-    doc.taille = { total, parScenario: entrees.length ? Math.round(total / entrees.length) : 0, budget: BUDGET_SERIE, pour150: entrees.length ? Math.round(total / entrees.length * 150) : 0 };
+    // (images et séquences, plus la part de metriques.json : tout ce qui va dans docs/captures)
+    sauver();
+    const total = entrees.reduce((t, e) => t + (e.octets ?? 0), 0) + taille(fichierJson);
+    const parScenario = entrees.length ? Math.round(total / entrees.length) : 0;
+    doc.taille = { total, parScenario, budget: BUDGET_SERIE, scenariosSerie: SCENARIOS_SERIE, pourSerie: parScenario * SCENARIOS_SERIE };
     sauver();
     const echecs = entrees.filter((e) => e.echec), depasse = entrees.filter((e) => !e.echec && e.verdict && !e.verdict.ok);
     console.log(`[banc] ${entrees.length} scénarios en ${((Date.now() - t0) / 60000).toFixed(1)} min : ${entrees.length - echecs.length - depasse.length} sous les seuils, ${depasse.length} en dépassement, ${echecs.length} en échec`);
-    console.log(`[banc] taille : ${mo(total)} (${Math.round(doc.taille.parScenario / 1000)} Ko par scénario ; 150 scénarios : ${mo(doc.taille.pour150)}) ; budget ${mo(BUDGET_SERIE)} par série${total > BUDGET_SERIE ? ' : DÉPASSÉ' : ''}`);
+    console.log(`[banc] taille : ${mo(total)} (${Math.round(doc.taille.parScenario / 1000)} Ko par scénario, metriques.json compris ; série complète de ${SCENARIOS_SERIE} : ${mo(doc.taille.pourSerie)}) ; budget ${mo(BUDGET_SERIE)} par série${doc.taille.pourSerie > BUDGET_SERIE || total > BUDGET_SERIE ? ' : DÉPASSÉ' : ''}`);
     for (const e of echecs) console.log(`   échec ${e.scenario.id} : ${e.raison}`);
     console.log(`[banc] ${relative(ROOT, fichierJson)}`);
     return echecs.length ? 1 : 0;
@@ -854,50 +865,47 @@ export async function cout(opt, api = null) {
         copies: opt.copies.map((c, k) => ({ nom: 'AB'[k], dossier: c, commit: commitDe(c) })), cartesGraphiques: {}, passages: [],
     };
     console.log(`[coût] ${liste.length} scénarios × ${tours} tours, A = ${opt.copies[0]}, B = ${opt.copies[1]}`);
+    // Alternance fine (§3.9, bruit du rapport) : pour chaque tour et chaque scénario, les deux copies l'une après l'autre,
+    // A puis B aux tours impairs, B puis A aux tours pairs (une dérive lente du poste pèse autant sur les deux), chaque
+    // passage dans son propre lancement du navigateur. Machine calme vérifiée avant chaque paire. (Avant : une copie
+    // jouait tous les scénarios, puis l'autre ; 8 à 15 min entre les deux mesures d'un même scénario)
     for (let t = 0; t < tours; t++) {
-        for (const [k, copie] of opt.copies.entries()) {
-            const nom = 'AB'[k];
+        for (const s of liste) {
             const calme = await attendreCalme({ maxMs: opt.calmeMax * 1000 });
-            let perturbe = !calme.calme, banc = null, courante = null;
-            try {
-                for (const s of liste) {
-                    const passage = { tour: t + 1, copie: nom, scenario: s.id, perturbe: false, charge: calme.charge };
-                    try {
-                        if (!banc || banc.profil !== s.profil) { await fermerPage(courante); courante = null; await banc?.fermer(); banc = await ouvrir(s.profil, { copie }); }
-                        if (!courante || courante.cle !== cleDePage(s)) {
-                            await fermerPage(courante);
-                            courante = await ouvrirPage(banc, s, api);
-                            const carte = await carteGraphique(courante.page);
-                            if (carte) doc.cartesGraphiques[s.profil] = carte;
-                        }
-                        const releve = await avecDelai((async () => {
-                            await api.pilote.preparer(courante.page, s, optionsPilote(api));
-                            await api.sonde.demarrer(courante.page, optionsSonde(s, true));
-                            return api.sonde.arreter(courante.page, { delai: DELAI_SCENARIO - 15_000 });
-                        })(), DELAI_SCENARIO, `coût ${s.id}`);
-                        passage.gpu = releve?.gpu ?? null;
-                        if (!passage.gpu) passage.raison = 'pas de segment de coût dans le relevé';
-                        else {
-                            // (somme des passes du composeur ≤ image entière ; passe volumique = ses trois dessins)
-                            passage.coherence = api.metriques.resumeCout(passage.gpu).coherence;
-                            if (passage.coherence.ok === false) console.log(`   ${s.id} : coût incohérent (${passage.coherence.notes.join(' ; ')})`);
-                        }
-                    } catch (e) {
-                        passage.raison = e.message.split('\n')[0];
-                        await fermerPage(courante); courante = null;
+            const ordre = t % 2 === 0 ? [0, 1] : [1, 0];
+            for (const k of ordre) {
+                const copie = opt.copies[k], nom = 'AB'[k];
+                const passage = { tour: t + 1, copie: nom, scenario: s.id, perturbe: !calme.calme, charge: calme.charge };
+                let banc = null, courante = null;
+                try {
+                    banc = await ouvrir(s.profil, { copie });
+                    courante = await ouvrirPage(banc, s, api);
+                    const carte = await carteGraphique(courante.page);
+                    if (carte) doc.cartesGraphiques[s.profil] = carte;
+                    const releve = await avecDelai((async () => {
+                        await api.pilote.preparer(courante.page, s, optionsPilote(api));
+                        await api.sonde.demarrer(courante.page, { ...optionsSonde(s, true), imagesCout: opt.imagesCout, chauffe: opt.chauffe });
+                        return api.sonde.arreter(courante.page, { delai: DELAI_SCENARIO - 15_000 });
+                    })(), DELAI_SCENARIO, `coût ${s.id}`);
+                    passage.gpu = releve?.gpu ?? null;
+                    if (!passage.gpu) passage.raison = 'pas de segment de coût dans le relevé';
+                    else {
+                        // (somme des passes du composeur ≤ image entière ; passe volumique = ses trois dessins)
+                        passage.coherence = api.metriques.resumeCout(passage.gpu).coherence;
+                        if (passage.coherence.ok === false) console.log(`   ${s.id} : coût incohérent (${passage.coherence.notes.join(' ; ')})`);
                     }
-                    // (un autre Chromium de mesure apparu pendant le passage : marqué perturbé)
-                    const autres = autresChromium();
-                    passage.perturbe = perturbe || autres.length > 0;
-                    doc.passages.push(passage);
-                    ecrireJson(fichier, doc);
-                    console.log(`   tour ${t + 1} ${nom} ${s.id} : ${passage.gpu ? `nuages ${fmt(mediane(passage.gpu.nuages ?? []))} ms (${Object.entries(passage.gpu.passes ?? {}).map(([n, v]) => `${n} ${fmt(mediane(v))}`).join(', ')}), image ${fmt(mediane(passage.gpu.image ?? []))} ms, ${fmt(passage.gpu.ips)} i/s` : passage.raison}${passage.perturbe ? ' (perturbé)' : ''}`);
+                } catch (e) {
+                    passage.raison = e.message.split('\n')[0];
+                } finally {
+                    await fermerPage(courante);
+                    await banc?.fermer();
                 }
-            } finally {
-                await fermerPage(courante);
-                await banc?.fermer();
+                // (un autre Chromium de mesure apparu pendant le passage : marqué perturbé)
+                if (autresChromium().length > 0) passage.perturbe = true;
+                doc.passages.push(passage);
+                ecrireJson(fichier, doc);
+                console.log(`   tour ${t + 1} ${nom} ${s.id} : ${passage.gpu ? `nuages ${fmt(mediane(passage.gpu.nuages ?? []))} ms (${Object.entries(passage.gpu.passes ?? {}).map(([n, v]) => `${n} ${fmt(mediane(v))}`).join(', ')}), image ${fmt(mediane(passage.gpu.image ?? []))} ms, ${fmt(passage.gpu.ips)} i/s` : passage.raison}${passage.perturbe ? ' (perturbé)' : ''}`);
             }
-            perturbe = false;
         }
     }
     doc.resultats = resumeCout(doc, liste);

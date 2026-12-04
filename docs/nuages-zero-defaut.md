@@ -340,10 +340,13 @@ moins de 3 fois leur plancher). Règles :
 État au 04/12/2026 : aucun chiffre de perception n'a été relu dans une source (tous marqués « non relu » dans le
 fichier). Planchers mesurés par le lot `repetabilite` (§3.9, « Répétabilité et planchers ») et écrits dans le champ
 `plancher`, arrondis au-dessus à 2 chiffres : le plus grand écart d'un passage à la médiane de son scénario, 6 scénarios,
-6 passages par scénario, un lancement du navigateur par passage. Coût (`gpuNuages`, `gpuImage`, `ips`) : `null`, à
-mesurer par le lot `cout`. `verifierPlanchers()` rend deux métriques à revoir, `lignesH` (0,7 contre 0,31) et `trainees`
-(1 contre 0,36) : leur bruit n'a pas été résorbé, les seuils n'ont pas bougé (aucun seuil modifié, rien au §5) ; le test
-`tests/nuages-seuils.test.js` écrit cette liste, une troisième métrique bruyante ou un seuil déplacé le fait échouer.
+6 passages par scénario, un lancement du navigateur par passage. Coût : plancher de `gpuNuages` (0,022) et de
+`gpuImage` (0,082) = bruit du rapport B / A de deux mesures de la même copie (part), lot `cout` (§3.9, « Coût ») ;
+`ips` : `null` (seuil absolu). `verifierPlanchers()` juge aussi les seuils relatifs (marge `facteur - 1` contre 3 fois le
+plancher) et rend trois métriques à revoir, `lignesH` (0,7 contre 0,31), `trainees` (1 contre 0,36) et `gpuImage`
+(marge 0,10 contre 0,082) : leur bruit n'a pas été résorbé, les seuils n'ont pas bougé (aucun seuil modifié, rien au
+§5) ; le test `tests/nuages-seuils.test.js` écrit cette liste, une quatrième métrique bruyante ou un seuil déplacé le
+fait échouer.
 
 ### 3.7 Pilote (`pilote.mjs`)
 
@@ -405,16 +408,26 @@ node tools/nuages/banc.mjs --lot=<nom> --serie=<avant|apres|nom> [--copie=<dossi
 node tools/nuages/banc.mjs --remesurer --lot=<nom> --serie=<nom> [--sortie=<dossier>] [--releves=<dossier>]
 node tools/nuages/banc.mjs --planchers --lot=repetabilite --serie=<nom> [--sortie=<dossier>]
 node tools/nuages/banc.mjs --cout --copies=<A>,<B> [--tours=3] [--lot=cout] [--sortie=<dossier>] [--calme-max=s]
+                           [--images-cout=900] [--chauffe=2000] [--scenario=…] [--profil=…]
 node tools/nuages/banc.mjs --simulation --lot=<nom> --serie=<nom>      (relevés de synthèse, aucun navigateur)
 node tools/nuages/rapport.mjs [--avant=<dossier>] [--apres=<dossier>] [--sortie=<dossier>] [--verifier]
 ```
 
-- Sorties d'une série dans `docs/captures/nuages-zero-defaut/<série>/` : par scénario une image (`<id>.jpg`, 960 × 540)
-  et une séquence courte du cadrage `detail` (`<id>.webm`, VP9 encodé par WebCodecs dans une page du navigateur ; repli
+- Sorties d'une série dans `docs/captures/nuages-zero-defaut/<série>/` : par scénario une image (`<id>.jpg`, 960 points de
+  large, proportions du canvas gardées : 960 × 510 sur ordinateur, canvas de 1280 × 680 ; 960 × 444 en profil iPhone ;
+  qualité `QUALITE_JPEG` = 0,75 de `media.mjs`) et une séquence courte du cadrage `detail` (`<id>.webm`, VP9 encodé par WebCodecs dans une page du navigateur ; repli
   `<id>.gif` sans perte) ; `metriques.json` (commit mesuré, carte graphique par profil, date, puis par scénario :
   valeurs, sans objet, verdict, état avec ses contrôles et le compte rendu du pilote, fichiers, durée). Écrit après
-  chaque scénario : `--reprise` saute ce qui est fait. Budget : 45 Mo par série (mesuré : 170 à 210 Ko par scénario,
-  soit 25 à 31 Mo pour 150). Les séries des lots `cause-N` vont dans
+  chaque scénario : `--reprise` saute ce qui est fait ; plusieurs lots joués avec `--reprise` dans la même série s'y
+  ajoutent (`lots`, `ordre` cumulés : la série « avant » réunit rtx, intel, iphone et multijoueur). Budget : 45 Mo par
+  série complète de 261 scénarios, soit 172 Ko par scénario, `metriques.json` compris (`taille.pourSerie` dans
+  `metriques.json`, ligne « taille » du banc). Mesuré le 04/12/2026, lot `e2e` (5 scénarios, RTX et iPhone, Ultra) : JPEG
+  0,82 et séquence visée 170 Ko : 167 Ko par scénario sans le JSON (images 11 à 42 Ko, séquences 112 à 150 Ko) ;
+  JPEG 0,75 et séquence visée 120 Ko (`OCTETS_SEQUENCE`) : 140 Ko par scénario JSON compris (images 9 à 35 Ko,
+  séquences 93 à 110 Ko, JSON ~10 Ko), soit 36,5 Mo pour 261 (marge de 19 % pour les scènes plus chargées). Images et
+  séquences regardées dans la page du rapport : nuages nets à 0,75, aucune différence visible avec 0,82 ; séquence
+  lisible (gris du cadrage, bords des nuages nets) ; qu'un grain d'un ou deux niveaux survive à VP9 à ce débit n'est
+  pas vérifié : les métriques se lisent sur les relevés, la séquence sert à voir. Les séries des lots `cause-N` vont dans
   `docs/captures/nuages-zero-defaut/causes/cause-NN/<avant|apres>/`.
 - `--garder` : le relevé brut de chaque scénario valable est écrit dans `test-results/nzd/releves/<série>/` (lots
   `cause-N` : sous-dossier `cause-NN` ; `--releves` : autre dossier) : `<id>.releve.gz`, passages suivants
@@ -440,11 +453,55 @@ node tools/nuages/rapport.mjs [--avant=<dossier>] [--apres=<dossier>] [--sortie=
 - Un scénario non valable (§3.4) est rejoué une fois, puis noté en échec avec sa raison : jamais ignoré en silence.
   Code de sortie 1 s'il reste un échec. Délai de garde : 120 s par scénario.
 - Série normale : pas de segment de coût, `gpuNuages`, `gpuImage` et `ips` sont sans objet. Coût : segment à part
-  (`--cout`), en temps réel, sans lecture d'image, 300 images après 2 s de chauffe, temps GPU par passe
+  (`--cout`), en temps réel, sans lecture d'image, 900 images après 2 s de chauffe, temps GPU par passe
   (`EXT_disjoint_timer_query_webgl2` ; image entière, passes du composeur et passes des nuages mesurées chacune une image
-  sur trois, §3.4). Comparaison de deux copies par tours alternés (A, B, A, B…) ; le banc attend une machine calme (charge
-  processeur < 15 %, pas d'autre Chromium de mesure) et marque `perturbe` sinon. Le bruit du rapport B / A doit rester
-  sous 3 % pour juger les 10 %. Résultat : `docs/captures/nuages-zero-defaut/cout/cout.json`.
+  sur trois, §3.4). Comparaison de deux copies par tours, alternance fine : à chaque tour et pour chaque scénario, les deux copies
+  l'une après l'autre (A puis B aux tours impairs, B puis A aux tours pairs), chaque passage dans son propre lancement
+  du navigateur ; avant chaque paire, le banc attend une machine calme (charge processeur < 15 %, pas d'autre Chromium
+  de mesure ; `--calme-max` secondes au plus) et marque `perturbe` sinon. Résultat par scénario et par passe (passes
+  du composeur, passes des nuages, `gpuNuages`, `image`, `ips`) : médiane des tours de chaque copie, rapport B / A
+  (médiane des rapports tour par tour) et son bruit (demi-étendue des rapports / rapport médian), écrits dans
+  `cout.json` (`docs/captures/nuages-zero-defaut/<série, cout par défaut>/` ou `--sortie`) avec chaque passage (séries
+  image par image, contrôle `coherence`). Le bruit du rapport doit rester sous 3 % pour juger les 10 % : tenu pour
+  `gpuNuages` (2,2 % au plus), pas pour `gpuImage` sur la RTX et en profil iPhone (8,2 % au plus), mesures au §3.9.
+  Durée : ~45 s par passage (lancement du navigateur, chargement, placement, 2 s de chauffe, 900 images), soit ~36 min
+  pour le lot `cout` en 3 tours.
+- `rapport.mjs` : la page montre l'image entière (480 points de large) et la séquence du cadrage agrandie 2 fois
+  (512 × 288) ; `--verifier` (Chromium sans fenêtre) : `rapport.mjs --avant=test-results/nzd/essai-a
+  --apres=test-results/nzd/essai-b --sortie=test-results/nzd/essai-rapport-ab --verifier` le 04/12/2026 : 5 scénarios,
+  10 images et 10 WebM lus (256 × 144, 3,50 s).
+
+#### Série « avant » : les commandes, dans l'ordre (écrites le 04/12/2026, pas encore lancées)
+
+Sur la copie de référence (`main` d40d305, `../ESME-SIMU-2-chantiers/nzd-reference`, jamais modifiée), mesurée depuis
+la copie de travail (banc du commit qui porte ce paragraphe ou plus récent ; aucun fichier du jeu changé par rapport à la
+référence). Poste calme, un seul navigateur, rien d'autre de lancé ; chaque commande se relance telle quelle après une
+coupure (`--reprise` saute ce qui est fait ; code de sortie 1 s'il reste un échec : relancer une fois, puis lire la
+raison dans `metriques.json`). Avant tout : `cd` dans la copie de travail et
+`R="C:/Users/melia/Documents/IronCraft 25/ESME-SIMU-2-chantiers/nzd-reference"` (Git Bash ; le chemin a une espace :
+guillemets autour de chaque option qui le porte). Durées : estimation de `matrice.duree`
+(25 s par page, 8 s de préparation, images à la cadence) ; mesuré à côté : lot `e2e` 1,4 min pour 5 scénarios sur
+3 pages, ~45 s par passage de coût.
+
+| # | Commande (depuis la copie de travail) | Sortie | Durée estimée |
+|---|---|---|---|
+| 1 | `node tools/nuages/banc.mjs --lot=rtx --serie=avant "--copie=$R" --garder --reprise` | `docs/captures/nuages-zero-defaut/avant/` (129 scénarios, 23 pages) | 39 min |
+| 2 | `node tools/nuages/banc.mjs --lot=intel --serie=avant "--copie=$R" --garder --reprise` | même dossier (26) | 13 min |
+| 3 | `node tools/nuages/banc.mjs --lot=iphone --serie=avant "--copie=$R" --garder --reprise` | même dossier (26) | 13 min |
+| 4 | `node tools/nuages/banc.mjs --lot=multijoueur --serie=avant "--copie=$R" --garder --reprise` | même dossier (5) | 3 min |
+| 5 | `node tools/nuages/banc.mjs --lot=cause-N --serie=avant "--copie=$R" --garder --reprise`, N = 1 à 13, une commande par lot | `docs/captures/nuages-zero-defaut/causes/cause-NN/avant/` (3 à 5 chacun, 59 en tout) | 1,5 à 2,8 min chacune, 31 min en tout |
+| 6 | `node tools/nuages/banc.mjs --cout "--copies=$R,$R" --tours=3 --serie=cout-avant` | `docs/captures/nuages-zero-defaut/cout-avant/cout.json` (8 scénarios, 48 passages) | 36 min |
+| 7 | `node tools/nuages/rapport.mjs --verifier` | `docs/captures/nuages-zero-defaut/comparaison.md`, `index.html` (série « avant » seule) | 1 min |
+
+Total : ~2 h 20. Lot `repetabilite` : pas rejoué (planchers déjà mesurés sur le même moteur, §3.9 ; il mélangerait 3
+passages par scénario dans la série « avant »). Lot `e2e` : test de bout en bout, hors série. Relevés gardés dans
+`test-results/nzd/releves/avant/` (et `…/avant/cause-NN/`) : 4 à 12 Mo chacun, ~2 Go pour la série, hors dépôt.
+Taille attendue des sorties dans `docs/captures/` : ~140 Ko par scénario, ~26 Mo pour les 186 scénarios de
+`avant/` et ~8 Mo pour les 59 des causes. Puis vérifier : `metriques.json` de `avant/` porte `lots` = rtx, intel,
+iphone, multijoueur et 186 scénarios, 0 échec ; `cout-avant/cout.json` sans passage perturbé ni incohérent.
+Les seuils de coût ne se jugent pas sur une série normale (pas de segment de coût) : après une correction, le coût se
+compare par `node tools/nuages/banc.mjs --cout "--copies=$R,<copie de travail>" --tours=3 --serie=cout-apres`, rapport
+B / A de `gpuNuages` ≤ 1,10 (bruit 2,2 % au plus) et, sur la carte Intel, de `image`.
 - `--copie` donne le serveur et le commit mesurés ; les préréglages (`PRESETS` de `startFlight`) sont ceux de la copie
   de travail.
 - `rapport.mjs` : `comparaison.md` (tableau avant / après par métrique : médiane, pire cas, scénarios au-dessus du seuil)
@@ -472,7 +529,8 @@ partait en F-15 (« appareil f15 en vol, c172 demandé »).
 3. Répétabilité : lot `repetabilite`, 3 passages par jet, un lancement du navigateur par passage ; plancher de chaque
    métrique reporté dans `seuils.mjs`. Fait (04/12/2026, « Répétabilité et planchers » ci-dessous) : 11 métriques à
    7 fois ou plus sous leur seuil, 4 identiques à tous les passages, 2 à revoir (`lignesH`, `trainees`).
-4. Coût : bruit du rapport de deux mesures de la même copie. À refaire sur une machine calme.
+4. Coût : bruit du rapport de deux mesures de la même copie. Fait (04/12/2026, « Coût » ci-dessous) : `gpuNuages` 2,2 %
+   au plus (jugeable), `gpuImage` 8,2 % au plus sur la RTX et en profil iPhone, 1,1 % sur la carte Intel (à revoir).
 5. Un scénario de chaque lot joué en entier, relevé gardé. Fait (04/12/2026, « Un scénario de chaque lot » ci-dessous).
 
 Essai de fumée de l'assemblage (04/12/2026) : lot `e2e` sur la copie de travail (5 scénarios valables), deux scénarios
@@ -676,7 +734,9 @@ jets 2 et 3), soit le plus grand écart vu. Écrit dans `seuils.mjs` arrondi au-
 | `monteeIrregularite` | 0,0046 | 0,5 | 108 | rep-001 (hors portée, rep-003 : 0,022) | bon |
 | `pompage` | 0,00064 | 0,05 | 79 | rep-001 | bon |
 | `remisesInattendues` | 0 | 0 | – | – | bon |
-| `gpuNuages`, `gpuImage`, `ips` | non mesuré | – | – | lot `cout` | à faire |
+| `gpuNuages` | 0,022 (part) | marge 0,10 | 4,5 | lot `cout` | bon (§3.9, « Coût ») |
+| `gpuImage` | 0,082 (part) | marge 0,10 | 1,2 | lot `cout` | À REVOIR : attentes de la carte comptées dans le temps de l'image (RTX, iPhone) |
+| `ips` | non mesuré (seuil absolu) | 30 | – | lot `cout` | bruit du rapport 1,2 à 15 % (§3.9) |
 
 Les deux métriques à revoir (seuils intacts) :
 
@@ -696,6 +756,45 @@ Les deux métriques à revoir (seuils intacts) :
 
 Tant que ces deux points sont ouverts, un écart de `lignesH` ou de `trainees` entre deux séries ne se lit qu'au-delà
 de leur plancher, et une comparaison se fait dans le même jet.
+
+#### Coût (04/12/2026, lot `cout`, `banc.mjs --cout`, les deux copies au même moteur)
+
+Coût par passe, copie de référence, médiane des tours (ms par image, temps GPU). `gpuNuages` = marche + résolution de
+l'historique + composition (+ nappe et bouffées quand elles sont dessinées à part) ; la marche fait 87 à 97 % du coût
+des nuages.
+
+| Scénario | Profil | Marche | Résolution | Composition | `gpuNuages` | Image entière | i/s |
+|---|---|---|---|---|---|---|---|
+| cout-001 C172 au-dessus, Ultra | rtx | 0,88 | 0,01 | 0,06 | 0,96 | 4,6 | 193 |
+| cout-002 C172 dans un nuage, Ultra | rtx | 2,06 | 0,01 | 0,06 | 2,14 | 5,0 | 187 |
+| cout-003 F-15 rapide sous la couche, Ultra | rtx | 0,87 | 0,01 | 0,06 | 0,95 | 3,9 | 207 |
+| cout-004 F-15 rapide au-dessus, Provence, Haut, cabine | rtx | 0,56 | 0,01 | 0,06 | 0,63 | 2,4 | 333 |
+| cout-005 C172 dans un nuage, Ultra | intel | 17,5 | 0,2 | 1,1 | 19,0 | 36,8 | 26 |
+| cout-006 F-15 rapide sous la couche, Moyen | intel | 9,0 | 0,2 | 0,8 | 10,0 | 19,1 | 51 |
+| cout-007 | iphone | – | – | – | 1,25 | 4,4 | 180 |
+| cout-008 | iphone | – | – | – | 3,05 | 5,9 | 160 |
+
+Le profil iPhone tourne sur la carte du PC avec les réglages d'un iPhone : ses i/s ne sont pas celles d'un iPhone, seul
+le rapport entre deux copies s'y lit.
+
+Bruit du rapport B / A, A = B = copie de référence (demi-étendue des rapports des tours / rapport médian) :
+
+| Jet | `gpuNuages` | Image entière | i/s |
+|---|---|---|---|
+| 1 : 3 tours, 300 images, A en entier puis B | 0,2 à 0,7 % | 0,2 à 6,9 % | 1,2 à 6,7 % |
+| 2 : 5 tours, 900 images, alternance fine A B / B A (rtx, iphone) | 0,2 à 2,2 % | 2,7 à 8,1 % | 3,2 à 15 % |
+
+- `gpuNuages` : rapport médian entre 0,997 et 1,008, bruit 2,2 % au plus : la limite de + 10 % de la consigne se juge.
+- Image entière et i/s : bruit jusqu'à 8 % (15 % pour les i/s) sur la RTX et en profil iPhone ; il vient de la passe de
+  rendu de la scène (± 43 % d'un passage à l'autre : attentes de soumission comptées dans le temps GPU), pas des
+  nuages. Allonger le segment et alterner plus finement n'y change rien. Sur la carte Intel, 1,1 % au plus. L'image
+  entière ne juge donc pas un écart de 10 % sur la RTX : on y lit le coût des nuages, et l'image entière sur Intel.
+- Référence contre copie de travail (même moteur, dossiers différents), tours 1 et 2 seulement (mesure coupée par la
+  limite d'utilisation) : `gpuNuages` 0,95 / 0,96, 2,15 / 2,13, 0,95 / 0,94, 0,63 / 0,65 (rtx), 10,07 / 10,05,
+  18,79 / 18,98 (intel) : rapport de 1 au bruit près, aucun biais dû au dossier mesuré.
+
+Budget lu sur ces chiffres : + 10 % de `gpuNuages` valent 0,06 à 0,21 ms sur la RTX et 1,0 à 1,9 ms sur la carte Intel,
+où les nuages coûtent déjà la moitié de l'image (19 ms sur 37 en Ultra dans un nuage, 26 i/s).
 
 ## 4. Causes : ordre de correction
 

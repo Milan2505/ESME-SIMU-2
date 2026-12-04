@@ -29,8 +29,11 @@ const MONTEES = ['montee', 'montee5000', 'descente', 'pique25'];
 // dans son propre lancement du navigateur (`banc.mjs --repetitions --garder`, puis `--planchers` ; cumul de deux jets
 // de 3 lancements joués avec le même placement), RTX 5070 Ti et carte Intel du même poste. Valeur arrondie au-dessus,
 // à 2 chiffres : un plancher ne se sous-estime pas. 0 : métrique identique à tous les passages. Coût (`gpuNuages`,
-// `gpuImage`, `ips`) : null, il se mesure par le lot `cout` (§3.8), pas encore joué.
-// À REVOIR (seuil à moins de 3 fois le plancher, `verifierPlanchers`) : `lignesH` et `trainees`, voir leur commentaire.
+// `gpuImage`) : bruit du rapport B / A de deux mesures de la même copie (part : demi-étendue des rapports des tours sur
+// le rapport médian), lot `cout` joué deux fois sur la copie de référence (`banc.mjs --cout`, 3 tours puis 5 tours en
+// alternance fine, §3.9) ; `ips` : null (seuil absolu de 30 i/s, pas de rapport).
+// À REVOIR (seuil à moins de 3 fois le plancher, `verifierPlanchers`) : `lignesH`, `trainees` et `gpuImage`, voir leur
+// commentaire.
 
 export const SEUILS = Object.freeze({
     scintillementFixe: {
@@ -110,11 +113,18 @@ export const SEUILS = Object.freeze({
         justification: 'Une remise à zéro de l\'historique rend une image brute (grain entier, puis reconvergence sur une dizaine d\'images) : toujours visible. Seules celles que le scénario attend sont admises (coupure de vue, préréglage, cran de résolution sur ordinateur).',
     },
     gpuNuages: {
-        relatif: { serie: 'avant', facteur: 1.10 }, unite: 'ms', plancher: null,
+        // Plancher 0,022 sur cout-004 (Provence, Haut, cabine : 0,63 ms), 5 tours ; ailleurs 0,0017 à 0,0096. Rapport
+        // médian des deux jets : 0,994 à 1,008. 10 % = 4,5 fois le plancher : jugeable.
+        relatif: { serie: 'avant', facteur: 1.10 }, unite: 'ms', plancher: 0.022,
         justification: 'Consigne du chantier : coût GPU des nuages ≤ coût actuel + 10 %, même scénario, série « avant ». Le bruit du rapport de deux mesures doit rester sous 3 % pour juger ces 10 % (§3.8).',
     },
     gpuImage: {
-        relatif: { serie: 'avant', facteur: 1.10 }, unite: 'ms', plancher: null,
+        // Plancher 0,082 sur cout-003 (F-15 rapide, RTX) ; profils rtx et iphone 0,021 à 0,082, intel 0,002 à 0,011.
+        // Le temps de l'image compte les attentes de la carte graphique entre deux commandes (la passe « rendu », des
+        // milliers de dessins, varie de ±43 % d'un lancement à l'autre sur la RTX, les passes plein écran de ±1 %) : il
+        // ne mesure le coût que quand la carte est le goulot (intel). Rapport médian : 0,959 à 1,060. 10 % < 3 fois le
+        // plancher : à revoir (seuil intact) ; sur rtx et iphone, un dépassement de gpuImage seul se lit dans ses passes.
+        relatif: { serie: 'avant', facteur: 1.10 }, unite: 'ms', plancher: 0.082,
         justification: 'Même règle pour l\'image entière : une correction des nuages ne doit pas reporter son coût sur une autre passe.',
     },
     ips: {
@@ -158,13 +168,16 @@ export function juger(valeurs, scenario = {}, reference = null) {
     return { ok: !depassements.length, depassements, nonJuges };
 }
 
-// Seuils à moins de 3 fois leur plancher mesuré (§3.6) : la métrique est alors à revoir. Un plancher null (pas encore
-// mesuré) et un seuil sans maximum (coût relatif, i/s) ne se jugent pas ici.
+// Seuils à moins de 3 fois leur plancher mesuré (§3.6) : la métrique est alors à revoir. Seuil relatif (coût) : la marge
+// (facteur - 1, part) contre le plancher (bruit du rapport, part) ; rendu avec `marge` au lieu de `max`. Un plancher null
+// (pas encore mesuré) et un seuil minimal (i/s) ne se jugent pas ici.
 export function verifierPlanchers(seuils = SEUILS) {
     const trop = [];
     for (const [nom, s] of Object.entries(seuils)) {
-        if (typeof s.plancher !== 'number' || s.max === undefined) continue;
-        if (s.max < 3 * s.plancher) trop.push({ nom, max: s.max, plancher: s.plancher });
+        if (typeof s.plancher !== 'number') continue;
+        if (s.max !== undefined) { if (s.max < 3 * s.plancher) trop.push({ nom, max: s.max, plancher: s.plancher }); continue; }
+        const marge = s.relatif ? Math.round((s.relatif.facteur - 1) * 1e9) / 1e9 : null;
+        if (marge !== null && marge < 3 * s.plancher) trop.push({ nom, marge, plancher: s.plancher });
     }
     return trop;
 }

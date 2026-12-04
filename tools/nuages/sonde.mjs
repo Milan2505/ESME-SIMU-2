@@ -25,7 +25,9 @@ export const DETAIL = [256, 144];         // cadrage en points natifs de l'image
 export const CELLULE = 8;                 // cellule de la présence lointaine (points de plein)
 export const LOINTAIN = 8000;             // m : au-delà, un nuage est « lointain »
 export const MASQUE_TOUS_LES = 6;         // un masque toutes les 6 images (première et dernière comprises)
-export const COUT = { chauffe: 2000, images: 300 };   // segment de coût : ms de chauffe en temps réel, images mesurées
+// Segment de coût : ms de chauffe en temps réel, images mesurées (300 de chaque sorte, voir debutRequete ; 900 et non 300 :
+// 04/12/2026, même bruit du rapport, mais 100 images par sorte laissaient la médiane d'un passage à la merci d'une seconde)
+export const COUT = { chauffe: 2000, images: 900 };
 // Date imposée à la première image de la stabilisation de chaque mesure (ms) : la nappe dérive sur Date.now
 // (CloudLayer.clock), le vent tourne dessus (Wind.now) ; sans elle, deux passages du même scénario n'ont ni la même nappe
 // ni le même vent. Valeur quelconque, la même pour toutes les séries
@@ -877,11 +879,11 @@ export function attendreImages(page, n) {
 // window.__nzd.depart?.() avant la physique de la première image mesurée, `mouvement` images puis `fixe` images.
 // Segment de coût (cout: true) : temps réel, aucune lecture d'image, COUT.images images après COUT.chauffe ms.
 // cadre : { x, y } impose le cadrage detail (points natifs, coin haut gauche) au lieu de le choisir sur un bord de nuage.
-export async function demarrer(page, { stabilisation = 0, mouvement = 0, fixe = 0, cout = false, scenario = null, cadence = null, cadre = null, masqueTousLes = MASQUE_TOUS_LES } = {}) {
+export async function demarrer(page, { stabilisation = 0, mouvement = 0, fixe = 0, cout = false, scenario = null, cadence = null, cadre = null, masqueTousLes = MASQUE_TOUS_LES, imagesCout = COUT.images, chauffe = COUT.chauffe } = {}) {
     const r = await page.evaluate((o) => {
         if (!window.__nzd?.sonde) return { erreur: 'sonde non installée (installer(page) avant le chargement)' };
         return window.__nzd.sonde.demarrer({ ...o, cadence: o.cadence ?? window.__nzd.horloge.cadence });
-    }, { stabilisation, mouvement, fixe, cout, scenario, cadence, cadre, masqueTousLes, imagesCout: COUT.images, chauffe: COUT.chauffe });
+    }, { stabilisation, mouvement, fixe, cout, scenario, cadence, cadre, masqueTousLes, imagesCout, chauffe });
     if (!r?.ok) throw new Error(`sonde : ${r?.erreur ?? 'démarrage refusé'}`);
 }
 

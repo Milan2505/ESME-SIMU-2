@@ -7,6 +7,9 @@
 // Lu par Chromium : node tools/nuages/rapport.mjs --verifier ouvre la page index.html et vérifie images et séquences.
 import { deflateSync } from 'node:zlib';
 
+// Qualité des JPEG des séries (voir versJpeg ; réglée pour le budget de 45 Mo par série, docs/nuages-zero-defaut.md §3.8)
+export const QUALITE_JPEG = 0.75;
+
 // --- Octets ------------------------------------------------------------------------------------------------------------
 
 // Tampon qui grandit (les GIF et WebM s'écrivent octet par octet)
@@ -240,11 +243,14 @@ export async function encoderSequence(page, { largeur, hauteur, images, cadence,
     return { donnees: webm({ largeur, hauteur, codec: essai.codec.startsWith('vp09') ? 'V_VP9' : 'V_VP8', images: blocs, duree: duree * 1000 }), codec: essai.codec };
 }
 
-// Image fixe : PNG (Buffer) -> JPEG largeur × hauteur (qualité 0 à 1), redimensionnée par le navigateur
-export async function versJpeg(page, pngDonnees, largeur = 960, hauteur = 540, qualite = 0.82) {
+// Image fixe : PNG (Buffer) -> JPEG de largeur points (qualité 0 à 1), redimensionnée par le navigateur. Hauteur null : celle
+// qui garde les proportions de l'image (le canvas du jeu fait 1280 × 680 en CSS sur ordinateur, 1,88 : forcé en 960 × 540,
+// 1,78, il était écrasé de 5,5 % en largeur ; 844 × 390 en profil iPhone, 2,16)
+export async function versJpeg(page, pngDonnees, largeur = 960, hauteur = null, qualite = QUALITE_JPEG) {
     const b64 = await page.evaluate(async ({ b64, largeur, hauteur, qualite }) => {
         const blob = await (await fetch(`data:image/png;base64,${b64}`)).blob();
         const bmp = await createImageBitmap(blob);
+        hauteur ??= Math.max(1, Math.round(largeur * bmp.height / bmp.width));
         const c = new OffscreenCanvas(largeur, hauteur);
         const ctx = c.getContext('2d');
         ctx.imageSmoothingQuality = 'high';

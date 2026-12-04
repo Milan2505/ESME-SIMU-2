@@ -22,9 +22,9 @@ test('les seuils couvrent exactement les métriques, chacun avec une limite, son
         assert.equal(formes.length, 1, `${nom} : une seule limite (max, min ou relatif)`);
         assert.equal(s.unite, METRIQUES[nom].unite, `${nom} : même unité que la métrique`);
         assert.ok(typeof s.justification === 'string' && s.justification.length >= 80, `${nom} : justification en clair`);
-        // Plancher mesuré par le lot de répétabilité (§3.9), jamais deviné ; le coût (seuil relatif, i/s) se mesure
-        // par le lot `cout`, pas encore joué : null
-        if (s.max === undefined) assert.equal(s.plancher, null, `${nom} : plancher du coût pas encore mesuré`);
+        // Plancher mesuré par le lot de répétabilité (§3.9), jamais deviné ; coût relatif : bruit du rapport mesuré par
+        // le lot `cout` (part) ; i/s (seuil absolu, pas de rapport) : null
+        if (s.min !== undefined) assert.equal(s.plancher, null, `${nom} : pas de plancher pour un seuil minimal`);
         else assert.ok(typeof s.plancher === 'number' && s.plancher >= 0 && s.plancher < 1, `${nom} : plancher mesuré`);
         // Le sens de la limite suit celui de la métrique
         assert.equal(METRIQUES[nom].sens === 'haut', formes[0] === 'min', `${nom} : sens de la limite`);
@@ -110,12 +110,17 @@ test('limite : valeur et sens pour un scénario, null hors portée ou sans réf�
     assert.equal(limite('inconnue', C172), null);
 });
 
-test('planchers : un seuil à moins de 3 fois son plancher est signalé ; deux métriques à revoir au 04/12/2026', () => {
+test('planchers : un seuil à moins de 3 fois son plancher est signalé ; trois métriques à revoir au 04/12/2026', () => {
     // État mesuré (dossier §3.9) : `lignesH` (bord du masque sous la nappe) et `trainees` (deux états stables de la
     // montée à travers) sont sous 3 fois leur plancher, bruit non résorbé, seuils intacts. La liste est écrite ici pour
     // qu'une troisième métrique bruyante, ou un seuil déplacé, fasse échouer le test ; elle se vide quand le bruit
     // est corrigé, jamais en relevant un seuil.
-    assert.deepEqual(verifierPlanchers(), [{ nom: 'lignesH', max: 0.7, plancher: 0.31 }, { nom: 'trainees', max: 1, plancher: 0.36 }]);
+    // `gpuImage` : bruit du rapport de 8,2 % sur la RTX (attentes de la carte comptées dans le temps de l'image), marge
+    // de 10 % ; `gpuNuages` (2,2 %) reste jugeable
+    assert.deepEqual(verifierPlanchers(), [{ nom: 'lignesH', max: 0.7, plancher: 0.31 }, { nom: 'trainees', max: 1, plancher: 0.36 },
+        { nom: 'gpuImage', marge: 0.1, plancher: 0.082 }]);
+    assert.equal(SEUILS.gpuNuages.plancher, 0.022);
+    assert.ok(SEUILS.gpuNuages.relatif.facteur - 1 >= 3 * SEUILS.gpuNuages.plancher);
     assert.equal(SEUILS.lignesH.max, 0.7);
     assert.equal(SEUILS.trainees.max, 1);
     // Toutes les autres : au moins 6 fois au-dessus de leur plancher (la plus proche : sautes, 1 contre 0,15)
@@ -123,6 +128,7 @@ test('planchers : un seuil à moins de 3 fois son plancher est signalé ; deux m
         if (['lignesH', 'trainees'].includes(nom) || s.max === undefined || !s.plancher) continue;
         assert.ok(s.max >= 6 * s.plancher, `${nom} : seuil ${s.max}, plancher ${s.plancher}`);
     }
-    const essai = { a: { max: 1, plancher: 0.3 }, b: { max: 1, plancher: 0.4 }, c: { min: 30, plancher: 2 }, d: { max: 0, plancher: null } };
-    assert.deepEqual(verifierPlanchers(essai), [{ nom: 'b', max: 1, plancher: 0.4 }]);
+    const essai = { a: { max: 1, plancher: 0.3 }, b: { max: 1, plancher: 0.4 }, c: { min: 30, plancher: 2 }, d: { max: 0, plancher: null },
+        e: { relatif: { serie: 'avant', facteur: 1.1 }, plancher: 0.03 }, f: { relatif: { serie: 'avant', facteur: 1.1 }, plancher: 0.034 } };
+    assert.deepEqual(verifierPlanchers(essai), [{ nom: 'b', max: 1, plancher: 0.4 }, { nom: 'f', marge: 0.1, plancher: 0.034 }]);
 });

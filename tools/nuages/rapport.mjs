@@ -64,7 +64,7 @@ function descriptionSerie(nom, s) {
     if (!s) return `- ${nom} : absente`;
     const e = Object.values(s.scenarios), echecs = e.filter((x) => x.echec).length;
     const cartes = Object.entries(s.cartesGraphiques ?? {}).map(([p, c]) => `${p} : ${c}`).join(' ; ') || s.carteGraphique || '?';
-    return `- ${nom} (${relative(ROOT, s.dossier).replaceAll('\\', '/')}) : lot ${s.lot}, ${e.length} scénarios dont ${echecs} en échec, commit ${s.commit?.id?.slice(0, 7) ?? (s.simulation ? 'simulation' : '?')}${s.commit?.modifie ? ' (copie modifiée)' : ''}, ${s.date?.slice(0, 16).replace('T', ' ') ?? '?'}, carte graphique ${cartes}`;
+    return `- ${nom} (${relative(ROOT, s.dossier).replaceAll('\\', '/')}) : lot${s.lots?.length > 1 ? `s ${s.lots.join(", ")}` : ` ${s.lot}`}, ${e.length} scénarios dont ${echecs} en échec, commit ${s.commit?.id?.slice(0, 7) ?? (s.simulation ? 'simulation' : '?')}${s.commit?.modifie ? ' (copie modifiée)' : ''}, ${s.date?.slice(0, 16).replace('T', ' ') ?? '?'}, carte graphique ${cartes}`;
 }
 
 export function comparaisonMd(avant, apres, { metriques = null, seuils = {}, infos = {} } = {}) {
@@ -140,7 +140,7 @@ main { padding: 12px 16px; }
 .cote h3 { font-size: 12px; margin: 0 0 4px; color: #9aa6b2; }
 .medias { display: flex; gap: 6px; align-items: flex-start; flex-wrap: wrap; }
 .medias img.image { width: 480px; max-width: 100%; height: auto; background: #000; }
-.medias .sequence { width: 256px; height: 144px; image-rendering: pixelated; background: #000; }
+.medias .sequence { width: 512px; max-width: 100%; aspect-ratio: 16 / 9; height: auto; image-rendering: pixelated; background: #000; }   /* (cadrage de 256 × 144 agrandi 2 fois : à 256, les commandes de la vidéo cachaient la moitié du nuage) */
 .vide { color: #6c7680; font-style: italic; }
 table { border-collapse: collapse; font-size: 12px; margin-top: 8px; width: 100%; }
 td, th { border-bottom: 1px solid #2d343c; padding: 2px 6px; text-align: right; }

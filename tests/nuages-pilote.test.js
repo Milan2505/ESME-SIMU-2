@@ -65,6 +65,7 @@ test('sonde : constantes du relevé (§3.4) et fonctions du côté Node', () => 
     assert.equal(sonde.PLEIN_LARGEUR, 320);
     assert.deepEqual(sonde.DETAIL, [256, 144]);
     assert.equal(sonde.LOINTAIN, 8000);
-    assert.deepEqual(sonde.COUT, { chauffe: 2000, images: 300 });
+    // (900 images : 300 de chaque sorte de mesure, image entière, passes du composeur, passes des nuages)
+    assert.deepEqual(sonde.COUT, { chauffe: 2000, images: 900 });
     for (const f of ['installer', 'armer', 'desarmer', 'attendreImages', 'demarrer', 'arreter', 'capture', 'etat']) assert.equal(typeof sonde[f], 'function', f);
 });
