@@ -9,7 +9,41 @@ simplifié, sans effet ici).
 Rapport d'origine : iPhone, v587, F-15 sur la Ville en vue extérieure, 4 images figées de 0,4 à 1,6 s (étape « rendu »)
 dans les 30 premières secondes, et un trou de 11,5 s sans image vers le hangar.
 
-Ce document mesure et attribue ; **rien n'est corrigé dans le jeu**. Branche `chantier/net-prechauffage`.
+Mesure et attribution du 04/12/2026 (sections « Résultats » à « Reproductibilité » : état AVANT correction), puis
+corrections des causes A, B et C (section « Corrections », mesures après). Branche `chantier/net-prechauffage`.
+
+## Corrections (04/12/2026, un commit par cause)
+
+| Cause | Correction | Commit |
+|---|---|---|
+| A, programmes de nuit utilisés de jour | `keepCurrentPrograms` (`js/sim/WorldLoading.js`) : après la compilation des variantes de nuit, l'état de dessin de chaque matière (programme courant, uniformes, version des lumières) est remis ; le programme de nuit reste rangé dans ses variantes | fix(scenery): feux de nuit précompilés sans changer le programme de dessin du jour |
+| B, verres de la cabine recompilés sans lumières | `OverlayPass` (`js/Graphics.js`) dessine avec les lumières visibles de la scène (posées sur sa racine, calque OVERLAY ajouté le temps du rendu) : même variante que dans la scène, et ces matières reçoivent de nouveau le soleil | fix(scenery): passe des transparents dessinée avec les lumières de la scène |
+| C, pièces du F-15 et du R44 compilées au départ ; A bis, compilation des programmes de nuit en vol | phares cachés dès leur création ; `prepareForDisplay` compile avec les lumières de la scène seulement (three.js comptait aussi celles de l'objet, deux fois s'il est dans la scène) et envoie les textures par tranches ; `prepareAircraft` au choix de l'appareil au hangar (boutons grisés jusqu'à la fin : extérieur, cockpit, pièces cachées, passe d'ombre, attente de la fin de compilation, premier usage par tranches, variantes de nuit, 8 s au plus) ; `precompileNightLightsNow` sous l'écran de chargement pour l'appareil du départ | fix(scenery): appareil choisi au hangar prêt pour le vol, feux de nuit compilés hors du vol |
+
+A bis : la cause A corrigée seule, les images « hors image » de 100 à 183 ms vers +4 s restaient (Campagne C172 : 183 ms
+à +4,2 s) : la compilation des ~70 programmes de nuit occupait le processus graphique de Chromium (traduction ANGLE,
+compilation Direct3D) même sans premier usage. Faite hors du vol, elle ne gêne plus.
+
+Mesures après (ordinateur, Chromium, Ultra, `--workers=1`, poste libre) :
+
+| Carte | C172 | F-15 | R44 |
+|---|---|---|---|
+| Campagne | 33 ms (0 > 50) | 17 ms (0 > 50) | 33 ms (0 > 50) |
+| Ville | 33 ms (0 > 50) | 17 ms (0 > 50) | 17 ms (0 > 50) |
+| Mer | 17 ms (0 > 50) | 17 ms (0 > 50) | 133 ms (2 > 100) : poste partagé, voir plus bas |
+| Provence | 33 ms (0 > 50) | 50 ms (0 > 50) | 33 ms (0 > 50) |
+
+Avant : 67 à 300 ms (tableau « Résultats »). Plus aucune image « etat-programmes » dans la première minute de vol, sur
+aucune carte ni aucun profil ; pas de « pas-manques » dans Chromium.
+
+Hors critère, toujours là : l'image du départ (hangar -> vol, avant la première image du vol) reste de 250 à 433 ms pour
+le F-15 et le R44 (« etat-programmes », programmes du décor vus pour la première fois depuis la piste) ; le choix de la carte
+(cause D) n'a pas changé.
+
+**Poste partagé** : pendant les mesures du profil iPhone et du R44 sur Mer, un autre chantier faisait tourner son banc de
+rendu (`tools/nuages/banc.mjs`, carte graphique pleine) sur le même poste. Les images restantes sont toutes « hors image »
+ou « lecture » (fil principal inactif, processus graphique occupé : cause E), sans travail du jeu ; mesurées poste libre,
+les mêmes combinaisons n'en ont aucune. Le profil iPhone est à refaire poste libre (voir la fin de la section).
 
 ## Banc
 
