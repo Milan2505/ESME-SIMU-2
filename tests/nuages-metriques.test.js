@@ -65,7 +65,10 @@ const SCENARIO = { id: 'synthese', appareil: 'c172', manoeuvre: 'montee', positi
 //   bruit { sigma, phase, zone? } bruit blanc par image ; motif { sigma } bruit fixe à l'écran ; palier (niveaux) ;
 //   ligneH / ligneV { rang, niveaux } ; isolee { image, niveaux } sur le nuage ; fantome { niveaux, images } tache
 //   douce fixe à l'écran qui s'éteint après l'arrêt ; acoup { image, points } vertical ; clignote { cellule, periode } ;
-//   pompage (part par seconde, ciel de l'image entière) ; remises ; gpu.
+//   pompage (part par seconde, ciel de l'image entière) ; remises ; gpu ;
+//   exposition { amplitude, periode } exposition en triangle avant la courbe de ton, toute l'image ; absent { image }
+//   nuages absents d'une image (ciel seul, masque vide) ; remise { image, sigma } image brute puis bruit qui s'éteint
+//   (× 0,9 par image) ; toutNuage : l'image entière est un nuage (pompage sans ciel).
 function releve(o = {}) {
     const { cadence = 30, vitesse = [0.3, 0.2], roulis = 0, zoom = 0, nuit = false, derive = 0, genre = 'nuages', defaut = {} } = o;
     const mouvement = 2 * cadence, fixe = 1.5 * cadence, n = mouvement + fixe, t = toile(genre), rnd = mulberry32(o.graine ?? 5);
@@ -73,6 +76,9 @@ function releve(o = {}) {
     const motif = defaut.motif ? Float32Array.from({ length: L * H }, () => defaut.motif.sigma * gauss(rnd)) : null;
     const tache = defaut.fantome ? Float32Array.from({ length: L * H }, (_, k) => Math.exp(-(((k % L) - 150) ** 2 + (Math.floor(k / L) - 70) ** 2) / (2 * 14 * 14))) : null;
     const images = [], masques = [], presence = [];
+    // Exposition avant la courbe de ton (sortie = 255 (1 - (1 - v / 255)^g)) : un nuage presque blanc bouge moins qu'un gris
+    const exposition = defaut.exposition ? (i) => 1 + defaut.exposition.amplitude * (1 - 4 * Math.abs(((i / cadence / defaut.exposition.periode) % 1) - 0.5)) : null;
+    const ton = (v, g) => 255 * (1 - Math.max(0, 1 - v / 255) ** g);
     let opaciteFixe = null;
     for (let i = 0; i < n; i++) {
         const pas = Math.min(i, mouvement), apres = Math.max(0, i - mouvement), angle = roulis * pas, echelle = 1 / (1 + zoom * pas), c = Math.cos(angle) * echelle, s = Math.sin(angle) * echelle;
@@ -93,15 +99,22 @@ function releve(o = {}) {
             if (defaut.ligneV?.rang === x) lum += defaut.ligneV.niveaux;
             if (defaut.isolee?.image === i && op >= 0.2) lum += defaut.isolee.niveaux;
             if (fantome) lum += fantome * tache[k];
+            if (defaut.absent?.image === i) lum = 95;
+            if (defaut.remise && i >= defaut.remise.image) lum += defaut.remise.sigma * 0.9 ** (i - defaut.remise.image) * gauss(rnd);
+            if (exposition) lum = ton(lum, exposition(i));
             if (nuit) lum = 2 + (lum - 80) * 18 / 160;
             detail[k] = Math.max(0, Math.min(255, Math.round(lum + trame[k])));
-            if (opacite) opacite[k] = Math.round(op * 255);
+            if (opacite) opacite[k] = defaut.absent?.image === i ? 0 : Math.round(op * 255);
         }
         // Image entière : nuage opaque sur les 128 colonnes de gauche, ciel en dégradé à droite
         const plein = new Uint8Array(PL * PH), gainCiel = 1 + (defaut.pompage ?? 0) * apres / cadence;
-        for (let k = 0; k < PL * PH; k++) plein[k] = Math.round((k % PL < 128 ? 180 : (100 + 20 * Math.floor(k / PL) / PH) * gainCiel) * (nuit ? 0.08 : 1) + trameP[k]);
+        for (let k = 0; k < PL * PH; k++) {
+            let v = defaut.toutNuage ? 180 * gainCiel : k % PL < 128 ? 180 : (100 + 20 * Math.floor(k / PL) / PH) * gainCiel;
+            if (exposition) v = ton(v, exposition(i));
+            plein[k] = Math.round(v * (nuit ? 0.08 : 1) + trameP[k]);
+        }
         images.push({ phase, t: i / cadence, plein, detail, camera: { position: [0, 0, 0], quaternion: [0, 0, 0, 1], fov: 60, aspect: 16 / 9 }, exposition: null });
-        if (prise) masques.push({ image: i, plein: Uint8Array.from({ length: PL * PH }, (_, k) => (k % PL < 128 ? 255 : 0)), detail: opacite });
+        if (prise) masques.push({ image: i, plein: Uint8Array.from({ length: PL * PH }, (_, k) => (defaut.toutNuage || k % PL < 128 ? 255 : 0)), detail: opacite });
         if (phase === 'fixe' && opacite) opaciteFixe = opacite;
         // Présence lointaine : une cellule sur 4 porte un nuage ; la cellule du défaut disparaît une image par période
         presence.push(Uint8Array.from({ length: COLONNES * LIGNES }, (_, k) => (k % 4 === 0 && !(defaut.clignote?.cellule === k && i % defaut.clignote.periode === 7) ? 1 : 0)));
@@ -468,10 +481,21 @@ test('clignotement lointain : apparition durable et mouvement rapide de la camé
     // La même bascule pendant que la caméra tourne vite : écartée
     const rapides = Array.from({ length: images }, (_, t) => t >= 28 && t <= 34);
     assert.equal(M.clignotementLointain(deux, 60, rapides).bascules, 0);
-    // Trop peu de cellules lointaines : sans objet
-    const peu = Array.from({ length: images }, () => { const p = new Uint8Array(cellules); p[1] = p[2] = 1; return p; });
-    assert.equal(M.clignotementLointain(peu, 60).taux, null);
-    assert.match(M.clignotementLointain(peu, 60).raison, /cellules/);
+    // Nuages lointains sur moins de 1 % de l'image (grille de la sonde : 40 × 21 cellules) : sans objet ; dès 1 % : mesuré
+    const grille = (presentes) => Array.from({ length: images }, () => { const p = new Uint8Array(840); p.fill(1, 100, 100 + presentes); return p; });
+    assert.equal(M.clignotementLointain(grille(8), 60).taux, null);
+    assert.match(M.clignotementLointain(grille(8), 60).raison, /moins de 1 % des cellules/);
+    assert.equal(M.clignotementLointain(grille(9), 60).taux, 0);
+    // Clignotement qui vide l'image une fois sur 8 : la moyenne passe sous 1 % (7,9 cellules), la métrique garde son objet
+    const vide = grille(9);
+    for (let t = 3; t < images; t += 8) vide[t].fill(0);
+    assert.equal(M.clignotementLointain(vide, 60).bascules, 9 * 7);
+    assert.ok(M.clignotementLointain(vide, 60).taux > 1000);
+    const petit = grille(9);
+    petit[30][103] = 0;
+    // (1 bascule sur 9 cellules pendant 1 s : 111 par millier de cellules et par seconde)
+    assert.equal(M.clignotementLointain(petit, 60).bascules, 1);
+    assert.ok(Math.abs(M.clignotementLointain(petit, 60).taux - 1000 / (9 - 1 / 60)) < 1, `${M.clignotementLointain(petit, 60).taux}`);
     // Vitesse du décor lointain : 0,5° de lacet par image sur une image de 320 × 180 à 60° de champ
     const q = (deg) => [0, Math.sin(deg * Math.PI / 360), 0, Math.cos(deg * Math.PI / 360)];
     const v = M.vitesseLointaine({ quaternion: q(0), fov: 60 }, { quaternion: q(0.5), fov: 60 }, 320, 180);
@@ -509,6 +533,90 @@ test('présence lointaine : le bruit de distance de la marche ne fait pas cligno
     const c = M.clignotementLointain(M.presenceLointaine({ opacite: clignote, totale: clignote }), 60);
     assert.equal(c.bascules, 1);
     assert.equal(M.clignotementLointain(M.presenceLointaine({ opacite: large(opacite), totale: stable }), 60).bascules, 0);
+});
+
+// --- Fuites trouvées par les défauts provoqués dans le moteur (§3.9) ---------------------------------------------------
+
+test('exposition en dents de scie (± 10 %, 1 s, à travers la courbe de ton) : pompage seul, ni scintillement ni traînée', () => {
+    // (60 i/s comme le banc : avec un gain unique, traînées 349 pendant 29 images, 99e centile du scintillement 1,06 et
+    // rampe prise pour une dérive au vent)
+    const d = mesurerDefaut({ cadence: 60, defaut: { exposition: { amplitude: 0.1, periode: 1 } } }), sain = mesurerDefaut({ cadence: 60 });
+    depasse(d.valeurs, 'pompage');
+    assert.equal(d.details.fixe.derive, false);
+    // La variation lente est retirée tranche de niveaux par tranche de niveaux : il ne reste que le pas de quantification
+    assert.ok(d.valeurs.scintillementFixe < sain.valeurs.scintillementFixe + 0.25, `scintillementFixe ${d.valeurs.scintillementFixe} (sain ${sain.valeurs.scintillementFixe})`);
+    assert.ok(d.valeurs.scintillementFixeP99 < 0.5, `scintillementFixeP99 ${d.valeurs.scintillementFixeP99}`);
+    // (aux 3 premières images de la phase, la médiane dans le temps n'a que la moitié de sa fenêtre et laisse jusqu'à
+    // 1,5 fois le pas de la rampe : moins d'un niveau en tout, sur 2 ou 3 images)
+    assert.ok(d.valeurs.trainees < SEUILS.trainees.max && d.valeurs.traineesImages <= 3, `trainees ${d.valeurs.trainees} pendant ${d.valeurs.traineesImages} images`);
+    seuls(d.valeurs, d.scenario, ['pompage']);
+});
+
+test('variation lente : transfert par tranche de niveaux, image isolée non retirée, tranche vide prise à sa voisine', () => {
+    const n = 6000, prec = Float32Array.from({ length: n }, (_, k) => 40 + 200 * (k % 600) / 600), masque = new Uint8Array(n).fill(1);
+    // Courbe de ton : + 3 niveaux à 100, + 1 niveau à 220 (un gain unique ne peut pas rendre les deux)
+    const pente = (v) => 3 - 2 * (v - 100) / 120, cour = prec.map((v) => v + pente(v));
+    const t = M.transfert(cour, prec, masque);
+    assert.ok(Math.abs(t[6] - pente(104)) < 0.2 && Math.abs(t[13] - pente(216)) < 0.2, `transfert ${Array.from(t).map((v) => v.toFixed(2)).join(' ')}`);
+    assert.ok(Number.isNaN(t[0]), 'tranche sans point : pas de mesure');
+    // 7 paires dont une isolée (+ 6 niveaux partout) : la médiane dans le temps la laisse, bornée à 3 % du niveau
+    const suite = Array.from({ length: 7 }, (_, k) => M.transfert(prec.map((v) => v + (k === 3 ? 6 : 0.5)), prec, masque));
+    const lents = M.transfertsLents(suite, 3, 0.03);
+    assert.ok(Math.abs(lents[3][8] - 0.5) < 0.05, `image isolée retirée à tort : ${lents[3][8]}`);
+    assert.equal(lents[3][0], lents[3][2], 'tranche vide : valeur de la tranche mesurée la plus proche');
+    assert.equal(M.transfertsLents([null, suite[0]], 3, 0.03)[0], null);
+});
+
+test('nuages absents une image, tombée sur une prise du masque : saute vue, caméra fixe et en mouvement, le reste mesuré', () => {
+    for (const image of [60 + 30, 30]) {
+        const d = mesurerDefaut({ defaut: { absent: { image } } });
+        assert.ok(d.valeurs.sautes > 10, `image ${image} : sautes ${d.valeurs.sautes}`);
+        assert.equal(d.valeurs.sautesNombre, 1);
+        assert.deepEqual(d.details.sautes, [image]);
+        // (avant : masque fixe vidé par la prise sans nuage, plus rien de mesuré ; en mouvement, 6 paires perdues)
+        assert.ok(d.valeurs.scintillementFixe !== null && d.valeurs.grain !== null && d.valeurs.scintillementMouvement !== null, resume(d.valeurs));
+        // Une image isolée est une saute : elle ne compte ni dans le scintillement ni dans les traînées
+        seuls(d.valeurs, d.scenario, ['sautes', 'sautesNombre']);
+    }
+});
+
+test('remise à zéro au milieu de la phase fixe (image brute, bruit qui s\'éteint) : pas prise pour une dérive au vent', () => {
+    const d = mesurerDefaut({ cadence: 60, defaut: { remise: { image: 120 + 55, sigma: 6 } } }), sain = mesurerDefaut({ cadence: 60 });
+    assert.equal(d.details.fixe.derive, false);
+    assert.ok(Math.abs(d.valeurs.grainFige - sain.valeurs.grainFige) < 0.15, `grain figé ${d.valeurs.grainFige} (sain ${sain.valeurs.grainFige})`);
+    // Ce qui remonte au milieu de la phase n'est pas un reste de l'image d'avant l'arrêt : pas une traînée
+    assert.ok(d.valeurs.trainees < SEUILS.trainees.max && d.valeurs.traineesImages === 0, `trainees ${d.valeurs.trainees}`);
+    // Une vraie dérive reste vue et recalée
+    assert.equal(mesurerDefaut({ cadence: 60, derive: 0.25 }).details.fixe.derive, true);
+});
+
+test('traînée lente (fantôme de 50 images à 60 i/s) : durée comptée au-delà de 29 images', () => {
+    const d = mesurerDefaut({ cadence: 60, defaut: { fantome: { niveaux: 20, images: 50 } } });
+    assert.ok(d.valeurs.traineesImages > 35 && d.valeurs.traineesImages <= 59, `traineesImages ${d.valeurs.traineesImages}`);
+    depasse(d.valeurs, 'trainees');
+});
+
+test('pompage sans ciel (toute l\'image est un nuage) : mesuré sur l\'image entière', () => {
+    const d = mesurerDefaut({ defaut: { pompage: 0.1, toutNuage: true } });
+    proche(d.valeurs.pompage, 0.1, 'pompage');
+    assert.equal(d.details.pompage.touteLImage, true);
+    assert.equal(mesurerDefaut({ defaut: { pompage: 0.1 } }).details.pompage.touteLImage, false);
+});
+
+test('irrégularité de la montée : paires dont les blocs sont en désaccord non jugées, à-coup commun toujours vu', () => {
+    const n = 80, reguliere = Float64Array.from({ length: n }, (_, k) => 0.3 + 0.002 * k), accord = new Float64Array(n).fill(0.1);
+    // Appareil qui entre dans le nuage : déplacements erratiques, blocs en désaccord (0,6 à 1,5 point)
+    const dedans = reguliere.map((v, k) => (k >= 50 ? v + (k % 3 - 1) * 1.2 : v)), desaccord = accord.map((v, k) => (k >= 50 ? 0.9 : v));
+    assert.ok(M.irregulariteMontee(dedans) > 1, 'sans le désaccord, le bruit passe pour un à-coup');
+    assert.ok(M.irregulariteMontee(dedans, desaccord) < 0.02, `${M.irregulariteMontee(dedans, desaccord)}`);
+    // À-coup de tous les blocs ensemble (désaccord faible) : vu
+    const acoup = reguliere.map((v, k) => (k === 30 ? v + 1 : v));
+    assert.ok(Math.abs(M.irregulariteMontee(acoup, accord) - 1) < 0.05);
+    // La tendance ne se prend jamais à travers un trou : 3 paires mesurables isolées ne sont pas jugées
+    const troue = reguliere.map((v, k) => (k >= 40 && k < 43 ? v + 5 : v)), trous = accord.map((v, k) => ((k >= 30 && k < 40) || (k >= 43 && k < 53) ? 0.9 : v));
+    assert.ok(M.irregulariteMontee(troue, trous) < 0.02);
+    // Trop peu de paires mesurables : sans objet
+    assert.equal(M.irregulariteMontee(reguliere, accord.map((v, k) => (k >= 15 ? 0.9 : v))), null);
 });
 
 test('irrégularité de la montée, pompage, remises : cas limites', () => {

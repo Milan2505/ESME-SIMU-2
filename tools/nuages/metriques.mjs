@@ -37,8 +37,13 @@ export const TRAINEE_IMAGES = [2, 30];  // images de la phase fixe (comptées de
 export const TRAINEE_FIN = 20;          // dernières images fixes : l'image convergée
 export const TRAINEE_PLANCHER = 0.1;    // niveaux : plancher pris au moins à cette valeur (image de synthèse sans bruit)
 export const MARCHE = { pas: 5, min: 0.6, max: 4, plat: 0.3, platRelatif: 0.2, portee: 8 };
+export const PRISES_FIXES = 0.75;       // part des prises de la phase fixe où un point doit être dans le nuage pour compter
+export const MONTEE_DESACCORD = 0.4;    // points : au-delà, les blocs ne s'accordent pas sur un déplacement commun, la paire ne se juge pas
 export const LOINTAIN_VITESSE_MAX = 2;  // points de `plein` par image : au-delà, une cellule de 8 points change par le mouvement
-export const LOINTAIN_MIN_CELLULES = 20;
+// Part des cellules de l'image qui doivent porter un nuage lointain pour que le clignotement se mesure : 1 % de l'image
+// (8,4 cellules sur 840). À 20 cellules (2,4 %), 7 scénarios sur 12 du lot rtx étaient sans objet, dont 5 avec des
+// nuages lointains à l'image (3 à 9 cellules en moyenne).
+export const LOINTAIN_MIN_PART = 0.01;
 // Présence lointaine tirée de la sonde (presenceLointaine) : la cellule est « lointaine » quand la moyenne glissante
 // (± LOINTAIN_FENETRE images) de la part lointaine de son opacité passe 0,6, et le reste jusqu'à 0,4 ; un nuage y est
 // présent quand l'opacité moyenne affichée passe 0,05, et le reste jusqu'à 0,03 (opacités sur 255)
@@ -50,7 +55,7 @@ const SEUIL_MASQUE = Math.round(OPACITE_MASQUE * 255), SEUIL_VIDE = Math.round(O
 // Compensation : pénalités (niveaux² par point et par point d'écart au carré) qui ramènent un bloc sans relief au
 // mouvement d'ensemble (sans elles, le tramage décide), amortissement de Lucas-Kanade, relief minimal d'un bloc
 const LAMBDA2 = 0.02, MU = 0.01, RELIEF_MIN = 0.01;
-const GAIN_PAIRE = 0.03, GAIN_CONVERGEE = 0.1;   // bornes du gain global retiré (par image ; jusqu'à l'image convergée)
+const GAIN_PAIRE = 0.03, GAIN_CONVERGEE = 0.1;   // bornes de la variation lente retirée, en part du niveau (par image ; jusqu'à l'image convergée)
 const ISOLE = 1.5;                      // points : écart d'un bloc à sa médiane dans le temps au-delà duquel son déplacement est isolé
 const DERIVE_MIN = 0.02;                // points par image : en dessous, la phase fixe ne se recale pas
 
@@ -323,43 +328,92 @@ export function compenser(image, champ, facteur = 1) {
     return r;
 }
 
-// Gain global de `cour` sur `prec` : médiane du rapport sur un point du masque sur 7 (une tache locale ne la déplace
-// pas, contrairement au rapport des moyennes) ; 1 quand il n'y a pas de quoi le mesurer
-function gain(cour, prec, masque) {
-    const r = [];
-    for (let i = 3; i < cour.length; i += 7) if (masque[i] && prec[i] > 4 && cour[i] > 4) r.push(cour[i] / prec[i]);
-    return r.length >= 50 ? mediane(r) : 1;
+const borner = (v, a, b) => Math.max(a, Math.min(b, v));
+
+// Variation lente de toute l'image (exposition automatique, lumière qui change) entre `prec` et `cour` : elle se juge
+// par `pompage`, pas comme un scintillement ni une traînée. Ce n'est pas un gain unique : l'exposition passe par la
+// courbe de ton, un nuage presque blanc bouge moins qu'un nuage gris (un seul rapport médian laissait 0,4 niveau de
+// « scintillement » et 200 de « traînée » pour une exposition qui varie de ± 10 % par seconde). Transfert par tranche
+// de 16 niveaux de `prec` : médiane de cour - prec sur un point du masque sur 3 (une tache locale, un scintillement de
+// moyenne nulle ne la déplacent pas) ; NaN sous 40 points dans la tranche.
+const TRANCHES = 16, TRANCHE = 256 / TRANCHES, TRANCHE_MIN = 40;
+export function transfert(cour, prec, masque) {
+    const listes = Array.from({ length: TRANCHES }, () => []);
+    for (let i = 1; i < cour.length; i += 3) {
+        if (!masque[i] || Number.isNaN(prec[i]) || Number.isNaN(cour[i])) continue;
+        listes[borner(Math.floor(prec[i] / TRANCHE), 0, TRANCHES - 1)].push(cour[i] - prec[i]);
+    }
+    return Float64Array.from(listes, (v) => (v.length >= TRANCHE_MIN ? mediane(v) : NaN));
 }
 
-const borner = (v, a, b) => Math.max(a, Math.min(b, v));
+// Transferts d'une suite de paires rendus lents et bornés : médiane glissante dans le temps (± `rayon` paires : le
+// saut d'une image isolée n'est pas retiré, c'est une saute), écart borné à `borne` × le niveau de la tranche (2 niveaux
+// au moins), tranches sans mesure prises à leur voisine mesurée (0 s'il n'y en a aucune). `suite[k]` : Float64Array
+// des tranches, ou null.
+export function transfertsLents(suite, rayon, borne) {
+    const n = suite.length, sortie = suite.map((t) => (t ? new Float64Array(TRANCHES) : null));
+    for (let b = 0; b < TRANCHES; b++) {
+        const lent = rayon > 0 ? medianeGlissante(suite.map((t) => (t ? t[b] : NaN)), rayon) : suite.map((t) => (t ? t[b] : NaN));
+        const limite = Math.max(2, borne * (b + 0.5) * TRANCHE);
+        for (let k = 0; k < n; k++) if (sortie[k]) sortie[k][b] = Number.isNaN(lent[k]) ? NaN : borner(lent[k], -limite, limite);
+    }
+    for (const t of sortie) {
+        if (!t) continue;
+        const mesurees = [];
+        for (let b = 0; b < TRANCHES; b++) if (!Number.isNaN(t[b])) mesurees.push(b);
+        for (let b = 0; b < TRANCHES; b++) {
+            if (!Number.isNaN(t[b])) continue;
+            t[b] = mesurees.length ? t[mesurees.reduce((m, x) => (Math.abs(x - b) < Math.abs(m - b) ? x : m))] : 0;
+        }
+    }
+    return sortie;
+}
+
+// Valeur de `prec` portée par le transfert `t` (interpolé entre les centres des tranches)
+function porter(v, t) {
+    const u = borner(v / TRANCHE - 0.5, 0, TRANCHES - 1), b = Math.min(TRANCHES - 2, Math.floor(u)), p = u - b;
+    return v + t[b] * (1 - p) + t[b + 1] * p;
+}
 
 // Écarts d'une suite de paires { cour, prec, masque } (images lissées, prec déjà compensée, NaN hors image) : écart
 // moyen par paire (NaN sous `minPoints`), moyenne sur les points et les images des paires retenues (`retenir(i)`), 99e
 // centile des points (écart moyenné dans le temps, points vus dans un quart des paires retenues au moins).
 function ecarts(paires, l, h, { minPoints = MIN_POINTS, retenir = () => true } = {}) {
-    const lent = medianeGlissante(paires.map((p) => (p ? gain(p.cour, p.prec, p.masque) : NaN)), 3);
-    const somme = new Float32Array(l * h), vus = new Uint16Array(l * h), serie = new Float64Array(paires.length).fill(NaN);
-    let total = 0, points = 0, retenues = 0;
+    const lent = transfertsLents(paires.map((p) => (p ? transfert(p.cour, p.prec, p.masque) : null)), 3, GAIN_PAIRE);
+    const serie = new Float64Array(paires.length).fill(NaN), comptes = new Uint32Array(paires.length);
+    // Premier passage : écart moyen de chaque paire (la série des sautes)
     paires.forEach((p, k) => {
         if (!p) return;
-        const g = Number.isNaN(lent[k]) ? 1 : borner(lent[k], 1 - GAIN_PAIRE, 1 + GAIN_PAIRE), garde = retenir(k);
         let s = 0, n = 0;
-        for (let i = 0; i < l * h; i++) if (p.masque[i] && !Number.isNaN(p.prec[i])) n++;
-        if (n < minPoints) return;
         for (let i = 0; i < l * h; i++) {
             if (!p.masque[i]) continue;
-            const e = Math.abs(p.cour[i] - g * p.prec[i]);
-            if (Number.isNaN(e)) continue;
-            s += e;
-            if (garde) { somme[i] += e; vus[i]++; }
+            const e = Math.abs(p.cour[i] - porter(p.prec[i], lent[k]));
+            if (!Number.isNaN(e)) { s += e; n++; }
         }
+        if (n < minPoints) return;
         serie[k] = s / n;
-        if (garde) { total += s; points += n; retenues++; }
+        comptes[k] = n;
+    });
+    // Second passage : moyenne et centile sur les paires retenues, sans celles d'une saute comptée. Une image isolée
+    // (nuages absents une image, caméra qui saute) est une saute, jugée comme telle : laissée dans la moyenne, ses deux
+    // paires donnaient à elles seules 1 niveau de « scintillement » sur 60 images.
+    const pics = new Set(sautes(serie).toutes);
+    const somme = new Float32Array(l * h), vus = new Uint16Array(l * h);
+    let total = 0, points = 0, retenues = 0;
+    paires.forEach((p, k) => {
+        if (!p || !comptes[k] || pics.has(k) || !retenir(k)) return;
+        for (let i = 0; i < l * h; i++) {
+            if (!p.masque[i]) continue;
+            const e = Math.abs(p.cour[i] - porter(p.prec[i], lent[k]));
+            if (Number.isNaN(e)) continue;
+            somme[i] += e; vus[i]++;
+        }
+        total += serie[k] * comptes[k]; points += comptes[k]; retenues++;
     });
     const parPoint = [], besoin = Math.max(1, Math.ceil(retenues / 4));
     for (let i = 0; i < l * h; i++) if (vus[i] >= besoin) parPoint.push(somme[i] / vus[i]);
     return {
-        serie, paires: retenues, points: retenues ? Math.round(points / retenues) : 0,
+        serie, paires: retenues, points: retenues ? Math.round(points / retenues) : 0, sautes: pics.size,
         moyenne: retenues ? total / points : null,
         p99: retenues && parPoint.length >= MIN_POINTS_P99 ? centile(parPoint, 0.99) : null,
     };
@@ -378,10 +432,15 @@ export function scintillementFixe(images, masque, l, h, { fenetre = images.lengt
 // 0-255) }], une image sur 6. Chaque image est comparée à la précédente compensée, sur l'intérieur du masque transporté
 // de la dernière prise jusqu'à elle par le champ. Rend en plus `vertical` : déplacement vertical des nuages par paire
 // (points par image, au centre du cadrage, d'après les blocs de nuage au relief vertical suffisant, pondérés par ce
-// relief ; NaN s'il y en a moins de 3).
+// relief ; NaN s'il y en a moins de 3) et `desaccord` : 3e quartile de l'écart des blocs à leur déplacement commun.
 export function scintillementMouvement(images, masques, l, h, { exclues = null } = {}) {
     const prises = new Map(masques.map((m) => [m.image, eroder(binaire(m.masque), l, h, EROSION)]));
-    const n = images.length, vertical = new Float64Array(n).fill(NaN), paires = new Array(n).fill(null);
+    // Prise presque vide entre deux prises pleines (nuages absents le temps d'une image, tombée sur une prise) : écartée,
+    // le masque de la prise d'avant continue d'être transporté ; sinon les 6 paires suivantes ne seraient pas mesurées,
+    // la saute comprise
+    const rangs = [...prises.keys()].sort((a, b) => a - b), comptes = rangs.map((r) => compter(prises.get(r)));
+    for (let k = 1; k + 1 < rangs.length; k++) if (comptes[k] < comptes[k - 1] / 2 && comptes[k + 1] >= 0.75 * comptes[k - 1]) prises.delete(rangs[k]);
+    const n = images.length, vertical = new Float64Array(n).fill(NaN), desaccord = new Float64Array(n).fill(NaN), paires = new Array(n).fill(null);
     const pretes = images.map((im) => preparer(im, l, h)), champs = [null];
     for (let i = 1, centre = null; i < n; i++) { champs.push(champMouvement(pretes[i - 1], pretes[i], { centre })); centre = champs[i].ensemble; }
     ecarterIsoles(champs);
@@ -421,10 +480,10 @@ export function scintillementMouvement(images, masques, l, h, { exclues = null }
                 retenus.push([k % colonnes - (colonnes - 1) / 2, Math.floor(k / colonnes) - (lignes - 1) / 2, champ.dy[k], champ.reliefY[k]]);
             }
             // (le champ donne la source dans l'image d'avant : le nuage s'est déplacé de l'opposé)
-            if (retenus.length >= 3 && !exclues?.has(i)) vertical[i] = -deplacementAuCentre(retenus);
+            if (retenus.length >= 3 && !exclues?.has(i)) { const c = deplacementAuCentre(retenus); vertical[i] = -c.valeur; desaccord[i] = c.desaccord; }
         }
     }
-    return { ...ecarts(paires, l, h), vertical };
+    return { ...ecarts(paires, l, h), vertical, desaccord };
 }
 
 // Déplacement au centre du cadrage d'un ensemble de blocs [u, v, valeur, poids] (u, v : rang du bloc compté du centre) :
@@ -450,7 +509,10 @@ function deplacementAuCentre(blocs) {
         garde = [];
         for (let k = 0, cumul = 0; k < tri.length && cumul < 0.75 * s; k++) { garde.push(tri[k][1]); cumul += tri[k][1][3]; }
     }
-    return plan[0];
+    // Désaccord des blocs : 3e quartile de leur écart au plan (tous les blocs, pas seulement ceux gardés). Quand
+    // l'appareil entre dans un nuage, les volutes proches défilent chacune à sa vitesse et les blocs ne s'accordent plus :
+    // la valeur au centre n'est plus la mesure d'un déplacement commun
+    return { valeur: plan[0], desaccord: centile(blocs.map(([u, v, z]) => Math.abs(z - plan[0] - plan[1] * u - plan[2] * v)), 0.75) };
 }
 
 // Déplacements isolés d'un bloc : sur un dégradé, un saut de luminosité d'une seule image ressemble à un déplacement (le
@@ -475,19 +537,33 @@ function ecarterIsoles(champs) {
 
 // Dérive constante de la phase fixe (nuages portés par le vent, caméra immobile) : champ par image, mesuré entre deux
 // images tardives (traînées éteintes) ; null si elle est négligeable (c'est le cas tant que les nuages ne dérivent pas :
-// les images servent alors telles quelles, sans rééchantillonnage).
-export function deriveFixe(images, l, h, ecart = 30) {
+// les images servent alors telles quelles, sans rééchantillonnage). Une dérive est constante : elle doit se retrouver,
+// à 30 % près, entre les deux images de l'intervalle d'avant. Sans ce contrôle, des nuages remis à zéro au milieu de
+// la phase (image brute, puis reconvergence) passaient pour une dérive, et toute la phase était rééchantillonnée de
+// travers (traînées de 6 à 20, grain figé adouci).
+export function deriveFixe(images, l, h, ecart = Math.min(30, Math.floor((images.length - 1) / 2))) {
     const n = images.length;
-    if (n < ecart + 1) return null;
-    const champ = champMouvement(preparer(images[n - 1 - ecart], l, h), preparer(images[n - 1], l, h), { centre: [0, 0] });
-    // (dérive retenue si un quart au moins des blocs au relief net la montrent : un bloc isolé que le scintillement a
-    // déplacé ne suffit pas)
-    const vitesses = [];
-    for (let k = 0; k < champ.dx.length; k++) {
-        champ.dx[k] /= ecart; champ.dy[k] /= ecart;
-        if (champ.valide[k] && champ.reliefX[k] + champ.reliefY[k] >= 5 * RELIEF_MIN) vitesses.push(Math.hypot(champ.dx[k], champ.dy[k]));
-    }
-    return vitesses.length >= 4 && centile(vitesses, 0.75) >= DERIVE_MIN ? champ : null;
+    if (ecart < 10 || n < 2 * ecart + 1) return null;
+    const mesurer = (de, vers) => {
+        const champ = champMouvement(preparer(images[de], l, h), preparer(images[vers], l, h), { centre: [0, 0] });
+        // (dérive retenue si un quart au moins des blocs au relief net la montrent : un bloc isolé que le scintillement a
+        // déplacé ne suffit pas)
+        const vitesses = [], vx = [], vy = [];
+        for (let k = 0; k < champ.dx.length; k++) {
+            champ.dx[k] /= ecart; champ.dy[k] /= ecart;
+            if (!champ.valide[k] || champ.reliefX[k] + champ.reliefY[k] < 5 * RELIEF_MIN) continue;
+            vitesses.push(Math.hypot(champ.dx[k], champ.dy[k])); vx.push(champ.dx[k]); vy.push(champ.dy[k]);
+        }
+        // (et si leur déplacement médian, en vecteur, en fait la moitié : des blocs que le bruit déplace chacun de son côté
+        // ont une vitesse, pas de dérive commune)
+        const v = [mediane(vx), mediane(vy)];
+        return { champ, vue: vitesses.length >= 4 && centile(vitesses, 0.75) >= DERIVE_MIN && Math.hypot(...v) >= DERIVE_MIN / 2, v };
+    };
+    const tard = mesurer(n - 1 - ecart, n - 1);
+    if (!tard.vue) return null;
+    const tot = mesurer(n - 1 - 2 * ecart, n - 1 - ecart);
+    if (!tot.vue || Math.hypot(tard.v[0] - tot.v[0], tard.v[1] - tot.v[1]) > Math.max(DERIVE_MIN / 2, 0.3 * Math.hypot(...tard.v))) return null;
+    return tard.champ;
 }
 
 // Images de la phase fixe ramenées sur la dernière (dérive retirée) ; `dedans` : points dont la source reste dans
@@ -615,10 +691,10 @@ export function lignes(moyenne, interieur, l, h) {
 // Sautes d'une série d'écarts (NaN : paire non mesurée) : excès de chaque écart au-dessus de la médiane locale, prise
 // comme la plus grande des deux médianes des 4 écarts d'avant et des 4 d'après (un écart isolé dépasse les deux ; un
 // changement qui dure, arrêt du mouvement ou mouvement qui s'accélère, n'en dépasse qu'une : ce n'est pas une saute).
-// Rend { pire, nombre, images } ; une saute comptée dépasse SAUTE_COMPTEE, deux excès voisins n'en font qu'une (une
-// image isolée s'écarte de la précédente puis de la suivante).
+// Rend { pire, nombre, images, toutes } ; une saute comptée dépasse SAUTE_COMPTEE, deux excès voisins n'en font qu'une
+// (une image isolée s'écarte de la précédente puis de la suivante) ; `toutes` : chaque paire en excès.
 export function sautes(serie) {
-    const images = [], cote = (a, b) => mediane(Array.prototype.slice.call(serie, Math.max(0, a), Math.max(0, b)));
+    const images = [], toutes = [], cote = (a, b) => mediane(Array.prototype.slice.call(serie, Math.max(0, a), Math.max(0, b)));
     let pire = null, dernier = -2;
     for (let k = 0; k < serie.length; k++) {
         if (Number.isNaN(serie[k])) continue;
@@ -626,9 +702,9 @@ export function sautes(serie) {
         if (Number.isNaN(avant) && Number.isNaN(apres)) continue;
         const exces = serie[k] - Math.max(Number.isNaN(avant) ? -Infinity : avant, Number.isNaN(apres) ? -Infinity : apres);
         pire = Math.max(pire ?? 0, exces);
-        if (exces > SAUTE_COMPTEE) { if (k !== dernier + 1) images.push(k); dernier = k; }
+        if (exces > SAUTE_COMPTEE) { toutes.push(k); if (k !== dernier + 1) images.push(k); dernier = k; }
     }
-    return { pire, nombre: pire === null ? null : images.length, images };
+    return { pire, nombre: pire === null ? null : images.length, images, toutes };
 }
 
 // Traînées : `images` de la phase fixe (comptées de 1 dans la définition), `masque` binaire fixe. Écart moyen de chaque
@@ -640,21 +716,27 @@ export function trainees(images, masque, l, h) {
     const n = images.length, [premiere, derniere] = TRAINEE_IMAGES;
     if (n < derniere + 10 || n < TRAINEE_FIN + 20 || compter(masque) < MIN_POINTS) return null;
     const f = images.map((im) => lisser(im, l, h, 1)), convergee = moyenneTemporelle(f.slice(n - TRAINEE_FIN), l, h);
-    const lent = medianeGlissante(f.map((im) => gain(convergee, im, masque)), 3), e = new Float64Array(n);
+    const lent = transfertsLents(f.map((im) => transfert(convergee, im, masque)), 3, GAIN_CONVERGEE), e = new Float64Array(n);
     for (let k = 0; k < n; k++) {
-        const g = borner(lent[k], 1 - GAIN_CONVERGEE, 1 + GAIN_CONVERGEE);
         let s = 0, p = 0;
-        for (let i = 0; i < l * h; i++) if (masque[i]) { s += Math.abs(g * f[k][i] - convergee[i]); p++; }
+        for (let i = 0; i < l * h; i++) if (masque[i]) { s += Math.abs(porter(f[k][i], lent[k]) - convergee[i]); p++; }
         e[k] = s / p;
     }
     const plancher = mediane(e.subarray(n - TRAINEE_FIN - 10, n - TRAINEE_FIN));
     const sol = Math.max(plancher, TRAINEE_PLANCHER);
-    let somme = 0, duree = null;
-    for (let k = premiere - 1; k < derniere; k++) {
-        somme += Math.max(0, e[k] - plancher);
+    // (somme et durée poursuivies jusqu'au début de la fenêtre du plancher quand la phase est assez longue : arrêtées à
+    // l'image 30, la durée plafonnait à 29 et la somme d'une traînée 5 fois plus lente ne montait que de 1,8 fois)
+    // La traînée finit à la première image revenue au plancher : ce qui remonte ensuite (remise à zéro au milieu de la
+    // phase fixe, bruit autour du plancher) n'est pas un reste de l'image d'avant l'arrêt et ne s'y ajoute pas.
+    const fin = Math.max(derniere, n - TRAINEE_FIN - 10);
+    let somme = 0, duree = null, k = premiere - 1;
+    for (; k < fin && e[k] > plancher; k++) {
+        somme += e[k] - plancher;
         if (duree === null && e[k] < 2 * sol) duree = k - (premiere - 1);
     }
-    return { somme, images: duree ?? derniere - premiere + 1, plancher, ecarts: e };
+    // (revenue au plancher sans être passée sous 2 fois le plancher : la traînée a duré jusque-là)
+    duree ??= k - (premiere - 1);
+    return { somme, images: duree, plancher, ecarts: e };
 }
 
 // Vitesse du décor lointain à l'écran (points de `plein` par image, majorant) entre deux prises de la caméra : pour un
@@ -703,14 +785,21 @@ export function presenceLointaine(lointain, rayon = LOINTAIN_FENETRE) {
 export function clignotementLointain(presence, cadence, rapides = null) {
     const n = presence?.length ?? 0, cellules = n ? presence[0].length : 0;
     let utiles = 0, presentes = 0, bascules = 0;
+    const comptes = [];
     for (let t = 0; t < n; t++) {
         if (rapides?.[t]) continue;
         utiles++;
-        for (let c = 0; c < cellules; c++) presentes += presence[t][c] ? 1 : 0;
+        let compte = 0;
+        for (let c = 0; c < cellules; c++) compte += presence[t][c] ? 1 : 0;
+        presentes += compte;
+        comptes.push(compte);
     }
     if (utiles < 30) return { taux: null, raison: `moins de 30 images où le décor lointain est assez lent (${utiles})` };
-    const moyenne = presentes / utiles;
-    if (moyenne < LOINTAIN_MIN_CELLULES) return { taux: null, raison: `moins de ${LOINTAIN_MIN_CELLULES} cellules de nuage lointain (${moyenne.toFixed(1)} en moyenne)` };
+    // (objet jugé sur le 3e quartile du nombre de cellules par image, pas sur la moyenne : un clignotement qui vide
+    // l'image une fois sur 8 faisait passer la moyenne de 9,0 à 6,8 cellules, et la métrique devenait sans objet à cause
+    // du défaut qu'elle cherche)
+    const moyenne = presentes / utiles, typique = comptes.sort((a, b) => a - b)[Math.floor(0.75 * (comptes.length - 1))];
+    if (typique < LOINTAIN_MIN_PART * cellules) return { taux: null, raison: `nuages lointains sur moins de ${LOINTAIN_MIN_PART * 100} % des cellules de l'image (${typique} cellules sur ${cellules} au 3e quartile des images)` };
     for (let c = 0; c < cellules; c++) {
         for (let t = 1; t < n - 1; t++) {
             const avant = presence[t - 1][c] ? 1 : 0;
@@ -725,19 +814,25 @@ export function clignotementLointain(presence, cadence, rapides = null) {
             t += retour;
         }
     }
-    return { taux: bascules / (moyenne / 1000) / (utiles / cadence), bascules, cellules: moyenne, images: utiles };
+    return { taux: bascules / (Math.max(moyenne, 1) / 1000) / (utiles / cadence), bascules, cellules: moyenne, images: utiles };
 }
 
 // Irrégularité de la montée : pire écart du déplacement vertical par image à sa tendance (médiane glissante ± 3).
 // Un à-coup d'un point (une image qui avance d'un point de trop) donne 1 ; une montée régulière donne le bruit de la
 // compensation (quelques centièmes de point). null sous 20 paires mesurées.
-export function irregulariteMontee(vertical) {
-    const v = Array.from(vertical).filter((x) => !Number.isNaN(x));
-    if (v.length < 20) return null;
-    const tendance = medianeGlissante(v, 3);
-    let pire = 0;
-    for (let k = 0; k < v.length; k++) pire = Math.max(pire, Math.abs(v[k] - tendance[k]));
-    return pire;
+export function irregulariteMontee(vertical, desaccord = null) {
+    // (paires mesurables : déplacement relevé, blocs d'accord entre eux ; la tendance de chacune est la médiane des
+    // paires mesurables à ± 3 images d'elle, 5 au moins : jamais à travers un trou de la série)
+    const v = Array.from(vertical, (x, k) => (Number.isNaN(x) || desaccord?.[k] > MONTEE_DESACCORD ? NaN : x));
+    let pire = 0, jugees = 0;
+    for (let k = 0; k < v.length; k++) {
+        if (Number.isNaN(v[k])) continue;
+        const voisins = v.slice(Math.max(0, k - 3), k + 4).filter((x) => !Number.isNaN(x));
+        if (voisins.length < 5) continue;
+        pire = Math.max(pire, Math.abs(v[k] - mediane(voisins)));
+        jugees++;
+    }
+    return jugees >= 20 ? pire : null;
 }
 
 // Pompage : `moyennes` de la luminance hors nuages, une par image à caméra fixe. Chaque valeur est d'abord remplacée par
@@ -838,9 +933,10 @@ export function mesurer(releve, scenario = releve?.scenario ?? {}) {
         const raison = `nuages trop rares dans le cadrage pendant le mouvement (${m.paires} paires sur ${finMouvement} avec ${MIN_POINTS} points intérieurs)`;
         poser('scintillementMouvement', assez ? m.moyenne : null, raison);
         poser('scintillementMouvementP99', assez ? m.p99 : null, assez ? `moins de ${MIN_POINTS_P99} points suivis assez longtemps` : raison);
-        poser('monteeIrregularite', irregulariteMontee(m.vertical), 'moins de 20 paires où le déplacement vertical des nuages se mesure (relief vertical insuffisant)');
+        poser('monteeIrregularite', irregulariteMontee(m.vertical, m.desaccord), 'moins de 20 paires où le déplacement vertical des nuages se mesure (relief vertical insuffisant, ou blocs en désaccord : appareil dans le nuage)');
         for (let k = 1; k <= finMouvement; k++) serie[k] = m.serie[k];
-        details.mouvement = { paires: m.paires, points: m.points, vertical: Array.from(m.vertical, (v) => (Number.isNaN(v) ? null : Math.round(v * 1000) / 1000)) };
+        details.mouvement = { paires: m.paires, points: m.points, vertical: Array.from(m.vertical, (v) => (Number.isNaN(v) ? null : Math.round(v * 1000) / 1000)),
+            desaccord: Array.from(m.desaccord, (v) => (Number.isNaN(v) ? null : Math.round(v * 100) / 100)) };
     }
 
     // Phase fixe
@@ -850,9 +946,12 @@ export function mesurer(releve, scenario = releve?.scenario ?? {}) {
     if (nf < 30 || !prisesFixes.length) {
         for (const nom of fixesNoms) poser(nom, null, nf < 30 ? `phase fixe trop courte (${nf} images)` : 'aucun masque relevé pendant la phase fixe');
     } else {
-        // Masque fixe : points dans le nuage sur toutes les prises de la phase
-        let masque = new Uint8Array(l * h).fill(1);
-        for (const p of prisesFixes) for (let i = 0; i < l * h; i++) if (p.detail[i] < SEUIL_MASQUE) masque[i] = 0;
+        // Masque fixe : points dans le nuage sur les trois quarts des prises de la phase au moins (et non sur toutes : des
+        // nuages absents le temps d'une image, si elle tombe sur une prise, vidaient le masque ; plus rien n'était mesuré,
+        // la saute comprise)
+        const vus = new Uint16Array(l * h), besoin = Math.ceil(PRISES_FIXES * prisesFixes.length);
+        for (const p of prisesFixes) for (let i = 0; i < l * h; i++) if (p.detail[i] >= SEUIL_MASQUE) vus[i]++;
+        let masque = Uint8Array.from(vus, (v) => (v >= besoin ? 1 : 0));
         const derive = deriveFixe(fixes, l, h);
         let suite = fixes;
         if (derive) {
@@ -909,9 +1008,14 @@ export function mesurer(releve, scenario = releve?.scenario ?? {}) {
     else {
         const taille = pl.largeur * pl.hauteur, hors = new Uint8Array(taille).fill(1);
         for (const p of prisesPlein) for (let i = 0; i < taille; i++) if (p.plein[i] >= SEUIL_VIDE) hors[i] = 0;
-        const points = compter(hors);
-        if (points < MIN_POINTS) poser('pompage', null, `moins de ${MIN_POINTS} points hors nuages dans l'image (${points})`);
-        else {
+        let points = compter(hors);
+        // Tout est nuage (appareil dans la couche, nappe sous l'appareil) : la luminance moyenne de toute l'image. Caméra
+        // fixe, l'image des nuages ne change plus que par ses traînées, de moyenne presque nulle ; sans ce repli,
+        // l'exposition qui pompe dans un nuage n'était jugée par rien
+        const toute = points < MIN_POINTS;
+        if (toute) { hors.fill(1); points = taille; }
+        details.pompage = { points, touteLImage: toute };
+        {
             const moyennes = images.slice(debutFixe).map((im) => { let s = 0; for (let i = 0; i < taille; i++) if (hors[i]) s += im.plein[i]; return s / points; });
             poser('pompage', pompage(moyennes, cadence), 'image trop sombre hors nuages (moins de 2 niveaux) : variation relative sans objet');
         }

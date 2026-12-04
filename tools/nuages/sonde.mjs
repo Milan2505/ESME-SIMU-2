@@ -26,6 +26,11 @@ export const CELLULE = 8;                 // cellule de la présence lointaine (
 export const LOINTAIN = 8000;             // m : au-delà, un nuage est « lointain »
 export const MASQUE_TOUS_LES = 6;         // un masque toutes les 6 images (première et dernière comprises)
 export const COUT = { chauffe: 2000, images: 300 };   // segment de coût : ms de chauffe en temps réel, images mesurées
+// Date imposée à la première image de la stabilisation de chaque mesure (ms) : la nappe dérive sur Date.now
+// (CloudLayer.clock), le vent tourne dessus (Wind.now) ; sans elle, deux passages du même scénario n'ont ni la même nappe
+// ni le même vent. Valeur quelconque, la même pour toutes les séries
+export const DATE_MESURE = Date.UTC(2026, 5, 21, 12, 0, 0);
+export const TEMPS_JEU = 600;             // s : THREE.Clock.elapsedTime du jeu à la même image (eau, arbres, feux à éclats)
 
 // Code de la page (sérialisé par addInitScript : aucune variable de ce module n'y est visible, tout passe par opt)
 function pageSonde(opt) {
@@ -115,6 +120,18 @@ function pageSonde(opt) {
         if (!m.anomalies()) notes.push('anomalies : __sim.anomalies.entries absent, diagnostic continu non relevé');
         // Reste de pas de physique remis à zéro au début de la mesure : mêmes pas à chaque passage (PlaneControls._tickDebt)
         m.calerPhysique = () => { if (d.controls && typeof d.controls._tickDebt === 'number') { d.controls._tickDebt = 0; return true; } return false; };
+        // États du rendu qui entrent dans l'image et que rien n'impose (déterminisme, §3.3) : compteur d'images de la marche
+        // des nuages (décalage de la marche, modulo 1 024), rang du décalage du lissage temporel. Rend ce qui a été calé
+        m.calerRendu = () => {
+            const fait = [];
+            if (typeof g.clouds3d?._frame === 'number') { g.clouds3d._frame = 0; fait.push('compteur de la marche des nuages'); }
+            if (typeof g.taa?._frame === 'number') { g.taa._frame = 0; fait.push('rang du décalage du lissage temporel'); }
+            return fait;
+        };
+        // Exposition automatique : repart de la luminance de l'image (son pas d'adaptation, 1,4 % de l'écart par image,
+        // s'arrondit à zéro en demi-flottants sous ± 3,5 % d'écart : l'exposition s'arrête où son histoire l'a menée,
+        // 0,2396 ou 0,2553 pour la même image)
+        m.calerExposition = () => { const e = g.exposure; if (!e?.enabled || typeof e.reset !== 'function') return false; e.reset(); return true; };
         // Passes du composeur, nommées (segment de coût)
         const noms = new Map([[g.ao, 'ao'], [g.clouds3d, 'nuages'], [g.overlay, 'transparents'], [g.taa, 'taa'], [g.bloom, 'halo'],
             [g.exposure, 'exposition'], [g.probe, 'sondeJeu'], [g.final, 'finale']]);
@@ -185,6 +202,11 @@ function pageSonde(opt) {
         const sommet = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
         const quad = (fragment, uniforms, extra = {}) => new FullScreenQuad(new T.ShaderMaterial({ vertexShader: sommet, fragmentShader: fragment, uniforms, depthTest: false, depthWrite: false, ...extra }));
         const o = { T, cibles: new Map(), couleur: new T.Color(), quaternion: new T.Quaternion() };
+        // (horloge de la boucle du jeu, non exposée : relevée à son getDelta, une fois par image ; three.js de la page,
+        // donc la même classe que celle du jeu)
+        const delta = T.Clock.prototype.getDelta;
+        nzd.horlogesJeu = new Set();
+        T.Clock.prototype.getDelta = function () { nzd.horlogesJeu.add(this); return delta.call(this); };
         // Profondeur de la scène recopiée dans la petite cible (cadre : part de l'image), reculée de 2 % en distance : la
         // nappe écrit sa profondeur dans la scène, redessinée à profondeur égale elle serait refusée presque partout
         // (point le plus lointain de 16 prises dans le point de la petite cible : un nuage vu dans une partie du point compte)
@@ -555,7 +577,7 @@ function pageSonde(opt) {
             envelopper(m);
             Object.assign(s, { notes: [...m.notes], remises: [], images: [], masques: [], presence: [], opaciteLointaine: [], partLointaine: [], opaciteTotale: [], phases: new Set(), sautees: 0,
                 nuagesDessines: 0, taaDessine: 0, redessinees: 0, releveDansImage: false, binaire: null, cadre: null, mouvement: o.mouvement, fixe: o.fixe, total: o.mouvement + o.fixe,
-                reste: o.stabilisation, masqueTousLes: o.masqueTousLes, cadreImpose: o.cadre ?? null, scenario: o.scenario, estCout: Boolean(o.cout), lointainNul: false, cout: null,
+                reste: o.stabilisation, stabilisation: o.stabilisation, calee: false, expositionCalee: false, masqueTousLes: o.masqueTousLes, cadreImpose: o.cadre ?? null, scenario: o.scenario, estCout: Boolean(o.cout), lointainNul: false, cout: null,
                 erreursDebut: nzd.erreurs.length, bouclesDebut: m.erreursBoucle(), simDebut: null, simFin: null, anomaliesDebut: null, anomalies: [], reelDebut: null, reelFin: null });
             if (o.cout) {
                 const gl = m.renderer.getContext(), ext = gl.getExtension('EXT_disjoint_timer_query_webgl2');
@@ -577,6 +599,7 @@ function pageSonde(opt) {
         debutImage() {
             if ((s.phase === 'mesure' || s.phase === 'cout') && !h.rendu && s.commencee) s.sautees++;
             s.releveDansImage = false;
+            if (s.phase === 'stabilisation') s.caler();
             const commencer = (s.phase === 'stabilisation' && s.reste <= 0) || (s.phase === 'chauffe' && reel.now() - s.debutChauffe >= s.cout.chauffe);
             if (commencer) {
                 const m = s.moteur;
@@ -590,6 +613,26 @@ function pageSonde(opt) {
                 try { nzd.depart?.(); } catch (e) { s.noter(`depart : ${e.message}`); }
             }
             if (s.phase === 'mesure' || s.phase === 'cout') s.commencee = true;
+        },
+
+        // Déterminisme (§3.3) : ce qui entre dans l'image et dépend de l'histoire de la page est imposé à la première
+        // image de la stabilisation (date, temps du jeu, compteurs du rendu, tirages), l'exposition à la moitié de la
+        // stabilisation, une fois les historiques refaits avec ces compteurs : la mesure part du même état à chaque passage
+        caler() {
+            const m = s.moteur;
+            if (!s.calee) {
+                s.calee = true;
+                h.dateBase = opt.date - (h.t - h.base);   // (Date.now() vaut opt.date pendant cette image, puis avance d'un pas par image)
+                for (const c of nzd.horlogesJeu ?? []) c.elapsedTime = opt.tempsJeu;
+                m.calerPhysique();
+                const fait = m.calerRendu();
+                try { nzd.stabilisation?.(); } catch (e) { s.noter(`stabilisation : ${e.message}`); }
+                s.noter(`déterminisme : date et temps du jeu imposés (${nzd.horlogesJeu?.size ?? 0} horloge(s) du jeu), ${fait.join(', ') || 'aucun compteur du rendu trouvé'}`);
+            }
+            if (!s.expositionCalee && s.reste <= s.stabilisation / 2) {
+                s.expositionCalee = true;
+                if (m.calerExposition()) s.noter('déterminisme : exposition automatique repartie de l\'image à la moitié de la stabilisation');
+            }
         },
 
         avantRendu() {
@@ -749,7 +792,7 @@ export async function installer(page, { cadence = 60 } = {}) {
         erreursDePage.set(page, liste);
         page.on('pageerror', (e) => liste.push(e.message));
     }
-    await page.addInitScript(pageSonde, { cadence, plein: PLEIN_LARGEUR, detail: DETAIL, cellule: CELLULE, lointain: LOINTAIN, version: VERSION });
+    await page.addInitScript(pageSonde, { cadence, plein: PLEIN_LARGEUR, detail: DETAIL, cellule: CELLULE, lointain: LOINTAIN, version: VERSION, date: DATE_MESURE, tempsJeu: TEMPS_JEU });
 }
 
 // Horloge imposée hors mesure (placement, attente d'une image convergée). Rend quand l'image qui arme est commencée.

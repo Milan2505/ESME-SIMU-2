@@ -178,7 +178,8 @@ export function controles(releve, scenario, pilote = null, repere = null) {
     if (pilote) {
         const T = scenario.images.mouvement / cadence, r0 = pilote.releve?.[0], d = repere?.depart;
         c.pilote = { parti: pilote.parti, fige: pilote.fige, t: pilote.t, duree: T,
-            ecartDepart: r0 && d ? Math.hypot(r0.x - d.x, r0.y - d.y, r0.z - d.z) : null };
+            // (écart exact relevé par le pilote à l'appel de depart() ; à défaut celui des positions arrondies du compte rendu)
+            ecartDepart: Number.isFinite(pilote.ecartDepart) ? pilote.ecartDepart : r0 && d ? Math.hypot(r0.x - d.x, r0.y - d.y, r0.z - d.z) : null };
     }
     return c;
 }
@@ -268,6 +269,8 @@ function resumeEtat(releve, extra = {}) {
     return {
         ...(releve.etat ?? {}), compose: releve.compose ?? releve.etat?.compose ?? false,
         remises: releve.remises ?? [], anomalies: anomalies.slice(0, 20), anomaliesParFamille: familles,
+        // (cadrage detail choisi à l'exécution par une règle sur l'image : gardé, pour savoir ce qui a été mesuré)
+        detail: releve.detail ?? null,
         lointainMesurable: releve.lointain !== null && releve.lointain !== undefined, ...extra,
     };
 }
@@ -347,6 +350,10 @@ export async function ouvrirPage(banc, scenario, api) {
     if (PROFILS[banc.profil].tactile) await page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { get: () => 5 }));
     // (diagnostic continu actif, interface neutralisée : pas de proposition d'envoi pendant la mesure, §3.3)
     await page.addInitScript(() => { try { localStorage.setItem('esme-rapports-propose', 'non'); } catch { /* */ } });
+    // Appareil retenu par le jeu d'une page à l'autre du même contexte (localStorage « avion ») : oublié une fois par
+    // page. startFlight ne choisit l'appareil au hangar que s'il n'est pas le Cessna : après une page de F-15, une page
+    // de Cessna partait en F-15 (« appareil f15 en vol, c172 demandé », rtx-063 puis rtx-014).
+    await page.addInitScript(() => { try { if (!sessionStorage.getItem('nzd-avion-oublie')) { localStorage.removeItem('avion'); sessionStorage.setItem('nzd-avion-oublie', '1'); } } catch { /* */ } });
     await api.sonde.installer(page, { cadence: scenario.cadence ?? PROFILS[banc.profil].cadence });
     await api.pilote.avantChargement?.(page, scenario);
     // (fps: 0 : limite d'i/s du préréglage levée, la cadence est celle de l'horloge imposée ; Bas limite à 30 i/s et le

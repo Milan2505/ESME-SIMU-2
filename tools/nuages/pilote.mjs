@@ -522,6 +522,19 @@ async function dansLaPage({ version, G, sources, METEOS, HEURES, MANOEUVRES, GRA
             P.tournants.push({ nom: n.name || `${n.type} sans nom (${n.children.slice(0, 3).map((c) => c.name || c.type).join(', ')})`, piece: n, parent: n.parent });
             n.parent.remove(n);
         }
+        // Ce qui passe devant les nuages sans en être, et change à chaque image : symbologie du HUD du F-15 en cabine
+        // (chiffres et échelles ; le verre teinté du collimateur, fixe, reste) et traits de pluie de l'orage (tirés au
+        // hasard). Mesurés avec les nuages, ils comptaient pour du scintillement et des sautes. Détachés comme les
+        // pièces tournantes (le jeu réécrit leur `visible` à chaque image) ; les éclairs (`bolt`, éclat du ciel) restent
+        // Gouttes sur le pare-brise du Cessna (cabine non exposée : pièce « cabinOnly » dont le matériau porte uIntensity) :
+        // la planche du masque de la tempête montrait encore des traits de pluie une fois ceux de l'orage retirés
+        let gouttes = null;
+        racine.traverse((n) => { if (n.userData?.cabinOnly && n.material?.uniforms?.uIntensity) gouttes = n; });
+        for (const [nom, piece] of [['symbologie du HUD du F-15', d.jetCockpit?.hud?.mesh], ['pluie de l’orage', P.orage?.rainMesh], ['gouttes du pare-brise', gouttes]]) {
+            if (!piece?.parent) continue;
+            P.tournants.push({ nom, piece, parent: piece.parent });
+            piece.parent.remove(piece);
+        }
         return P.tournants.map((t) => t.nom);
     };
 
@@ -669,10 +682,16 @@ async function dansLaPage({ version, G, sources, METEOS, HEURES, MANOEUVRES, GRA
         st.imagesFigees = 0;
         st.camera = null;
         st.releve = [{ t: 0, fige: false, ...lirePose() }];
+        // (écart exact au point de départ : le compte rendu arrondit les positions à 0,1 m)
+        const o = controls.model.object.position, e = etatTrajectoire(st.plan, 0);
+        st.ecartDepart = Math.hypot(o.x - e.x, o.y - e.y, o.z - e.z);
         Math.random = alea(st.scenario.graine);   // (tirages du jeu pendant la mesure : les mêmes à chaque passage)
         return true;
     };
     nzd.depart = () => P.depart();
+    // Première image de la stabilisation (appelé par la sonde) : tirages du jeu à graine dès maintenant, sinon ce qui se
+    // tire pendant la stabilisation (pluie, turbulence) laisse un état différent à chaque passage
+    nzd.stabilisation = () => { if (P.st.scenario) Math.random = alea((P.st.scenario.graine ^ 0x57ab) >>> 0); };
 
     // Événements, par le chemin du jeu. Dans une trajectoire : appelés une fois par le pas qui franchit le milieu
     P.evenement = (nom) => {
@@ -741,7 +760,7 @@ async function dansLaPage({ version, G, sources, METEOS, HEURES, MANOEUVRES, GRA
     P.etat = () => {
         const st = P.st;
         return {
-            t: arrondi(st.t, 4), parti: st.parti, fige: st.fige, phase: sim.phase, vue: d.chaseView() ? 'exterieure' : 'cabine',
+            t: arrondi(st.t, 4), parti: st.parti, fige: st.fige, ecartDepart: st.ecartDepart ?? null, phase: sim.phase, vue: d.chaseView() ? 'exterieure' : 'cabine',
             pose: lirePose(), releve: st.releve.slice(), evenements: st.evenements.slice(), meteo: P.meteoNom,
             couverture: lireChamp().couverture, graine: lireChamp().graine, prereglage: sim.settings.preset, rapport: d.renderer.getPixelRatio(),
             modele: { decroche: Boolean(controls.model.stalled), alarme: Boolean(controls.model.stallWarning), buffet: controls.model.buffet ?? 0,

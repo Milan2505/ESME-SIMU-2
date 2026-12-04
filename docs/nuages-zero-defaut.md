@@ -64,6 +64,7 @@ Assemblé le 04/12/2026 : les signatures et formats ci-dessous sont ceux du code
 | sonde | `tools/nuages/sonde.mjs` (relevé dans la page, horloge imposée) | oui |
 | pilote | `tools/nuages/pilote.mjs` (placement, manœuvres, météo, heure, caméra, événements, avions distants), `tests/nuages-pilote.test.js` (trajectoires, accord avec la matrice) | oui |
 | banc | `tools/nuages/banc.mjs` (lanceur), `tools/nuages/media.mjs` (PNG, GIF, WebM, JPEG), `tools/nuages/rapport.mjs` (comparaison), `tests/nuages-banc.test.js`, options `--matrice` de `tools/scintillement.mjs` et `tools/stabilite.mjs` | oui |
+| défauts | `tools/nuages/defauts.mjs` (défauts provoqués, contrôle du masque, déterminisme, métriques refaites hors navigateur : §3.8, §3.9), `tests/nuages-defauts.test.js` | oui |
 
 `tools/` n'est pas vu par ESLint : les tests Node importent ces modules, c'est eux qui en gardent la syntaxe.
 Les usages actuels de `tools/scintillement.mjs` et `tools/stabilite.mjs` restent inchangés ; `--matrice=<lot>` y délègue
@@ -147,6 +148,16 @@ Remises permises : changement de vue : `nuages` et `taa` (profil iphone : `nuage
 - Même graine, même trajectoire (fonction du temps simulé), mêmes images : un scénario rejoué donne les mêmes métriques
   au bruit de la carte graphique près, mesuré par le lot `repetabilite`. La sonde remet à zéro le reste de pas de
   physique au départ (`controls._tickDebt`) : mêmes pas de 1/120 s à chaque passage.
+- Déterminisme (04/12/2026) : tout état qui entre dans l'image est imposé depuis la page, par la sonde, à la première
+  image de la stabilisation (`s.caler`) : la date (`DATE_MESURE`, 21 juin 2026 12 h UTC : horloge de la nappe
+  `CloudLayer.clock`, vent `Wind.now`, tout `Date.now` du jeu) ; le temps écoulé des horloges du jeu
+  (`THREE.Clock.elapsedTime` = `TEMPS_JEU`, relevées par leur `getDelta` : eau, arbres, feux) ; le compteur de la marche
+  des nuages (`clouds3d._frame`, décalage du bruit bleu) et le rang du décalage du lissage temporel (`taa._frame`,
+  Halton 8) ; `Math.random` du jeu (graine du scénario, pendant la stabilisation aussi) ; le reste de pas de physique.
+  À la moitié de la stabilisation, l'exposition automatique repart de l'image (`graphics.exposure.reset()`) : sa zone
+  morte (pas de 1,4 % par image arrondi à zéro en demi-flottant sous ± 3,5 % d'écart) la laissait à 0,240 ou 0,255
+  pour la même image selon ce que la page avait montré avant. Chaque calage est noté dans `etat.notes`. Les nuages
+  volumiques n'ont pas d'horloge propre. Preuve et chiffres : §3.9.
 - Mode joueur (pas de `?test=1`), réseau coupé, diagnostic continu actif mais interface neutralisée
   (`localStorage['esme-rapports-propose'] = 'non'`).
 
@@ -196,6 +207,14 @@ erreur de page ; le nombre d'images demandé ; cadence tenue (aucune image saut�
 mouvement ; caméra immobile pendant la phase fixe (1 mm, 0,001°). Ces contrôles sont gardés dans `metriques.json`
 (`etat.controles`, calculés par `banc.controles`).
 
+Le cadrage `detail` est choisi par une règle déterministe (`choisirCadre`) sur le masque de la première image
+mesurée : fenêtres essayées de 8 en 8 points de l'image réduite, notées par classes de 0,05 (moitié nuage, moitié
+ciel, sans avion ni cabine), la plus près du centre à classe égale : le choix ne dépend pas du bruit du masque. Il est
+écrit dans `metriques.json` (`etat.detail` : x, y, largeur, hauteur) : le même à chaque passage ((416, 192) pour
+e2e-002, (288, 256) pour e2e-001, 3 passages et 3 lancements). Pour deux séries à comparer point par point, le banc
+impose le cadrage de la première. L'écart de départ du pilote est gardé exact (`pilote.ecartDepart`, 0 m), et non
+arrondi au compte rendu.
+
 ### 3.5 Métriques (`metriques.mjs`, pur)
 
 `mesurer(releve, scenario)` → `{ valeurs: { nom: valeur | null }, sansObjet: { nom: raison }, details }`. `METRIQUES`
@@ -222,17 +241,41 @@ luminance sur 255 sauf mention. Formule exacte de chacune : en tête de sa fonct
 Chaque métrique a deux tests Node : un cas sain (séquence de synthèse lisse, translatée, tramée à ± 0,5 niveau) sous le
 seuil et un défaut injecté (bruit par image, palier, ligne, image isolée, fantôme qui décroît, cellule qui clignote,
 à-coup vertical, pompage) au-dessus, avec une valeur attendue à 20 % près ; un test croisé vérifie que chaque défaut ne
-dépasse que ses propres seuils.
+dépasse que ses propres seuils. Les fuites trouvées par les défauts provoqués dans le moteur (§3.9) ont chacune le
+leur : exposition à travers la courbe de ton, nuages absents d'une prise du masque, remise au milieu de la phase
+fixe, traînée lente, pompage sans ciel, blocs en désaccord, nuages lointains sur 1 % de l'image.
 
 Écarts, avec leur raison :
 
 - Images lissées 3 × 3 pour les scintillements, les sautes et les traînées : le tramage de la passe finale, fixe à
   l'écran, faisait sinon un plancher de 0,45 niveau en mouvement.
-- Gain global lent retiré avant les écarts (± 3 % par image au plus) : l'adaptation de l'exposition n'est ni un
-  scintillement ni une traînée ; elle est jugée par `pompage`.
+- Variation lente retirée avant les écarts, par tranche de niveaux (`transfert`, `transfertsLents`) : médiane de l'écart
+  à l'image de référence par tranche de 16 niveaux, puis médiane glissante ± 3 images dans le temps, bornée à 3 % du
+  niveau par image (10 % jusqu'à l'image convergée des traînées). L'adaptation de l'exposition n'est ni un
+  scintillement ni une traînée ; elle est jugée par `pompage`. Un gain unique ne suffisait pas : l'exposition agit
+  avant la courbe de ton, un nuage presque blanc bouge moins qu'un gris (défaut `exposition-dents` : traînées 209,
+  scintillement fixe 0,43 avec le gain ; 2,1 et 0,14 par tranche). Une image isolée n'est pas retirée (la médiane
+  dans le temps la laisse). Limite : aux 3 premières images d'une phase la fenêtre est tronquée, une rampe y laisse
+  jusqu'à 1,5 fois son pas.
+- Masque fixe : points dans le nuage sur au moins 3 prises du masque sur 4 (`PRISES_FIXES`), et non sur toutes : une
+  seule prise sans nuage (défaut `nuages-absents`, image tombée sur une prise) vidait le masque et plus rien n'était
+  mesuré (sautes 0,096 au lieu de 31,5). En mouvement, une prise presque vide entre deux pleines est écartée.
+- Les paires d'une saute comptée sortent de la moyenne et du centile des scintillements : une image isolée est une
+  saute, pas un scintillement.
 - Phase fixe : dérive constante des nuages au vent recalée avant le calcul (cause 8), sinon elle passait pour du
-  scintillement.
-- `monteeIrregularite` : pire écart et non écart type (un à-coup isolé d'un point donnait 0,09 en écart type).
+  scintillement. Elle n'est retenue que si le vecteur médian des blocs dépasse la moitié du minimum et se retrouve à
+  30 % près sur l'intervalle d'avant : une remise à zéro au milieu de la phase fixe (blocs dispersés, vecteur médian
+  nul) passait pour une dérive (traînées 6 → 19,6).
+- `monteeIrregularite` : pire écart et non écart type (un à-coup isolé d'un point donnait 0,09 en écart type). Une
+  paire dont les blocs de la compensation ne s'accordent pas (3e quartile de leur écart au plan commun > 0,4 point,
+  `MONTEE_DESACCORD`) n'est pas jugée, la tendance se prend sur les paires jugées (5 voisines au moins), et il faut
+  20 paires jugées : quand l'appareil entre dans le nuage, le déplacement mesuré n'a plus de sens (e2e-001 : 0,85 à
+  1,74 selon le passage ; 0,155 à 0,164 ensuite). Limite : un à-coup pendant que l'appareil est dans le nuage n'est
+  pas vu. Seul le déplacement vertical est jugé : une image figée en virage ou en palier ne se voit pas (§3.9).
+- Traînées : somme et durée suivies jusqu'au début de la fenêtre du plancher (59 images au lieu de 29 : la durée
+  plafonnait, un historique 5 fois plus lent ne montait la somme que de 1,8 fois), et arrêtées à la première image
+  revenue au plancher : ce qui remonte ensuite (remise au milieu de la phase fixe) n'est pas un reste de l'image
+  d'avant l'arrêt.
 - `lignesH`, `lignesV` : valeur en niveaux et non rapport au bruit (un rapport monte quand le grain baisse, à ligne égale).
 - `bandes` : part des points près d'une marche, et non « sur un palier » : indépendante de la largeur des paliers.
 - `clignotementLointain` : la présence par cellule de la sonde vient de la distance lue dans la marche de l'image
@@ -240,10 +283,17 @@ dépasse que ses propres seuils.
   (valeurs de 479 à 3 000 pour un seuil de 1). `presenceLointaine` juge la distance sur la part lointaine de l'opacité
   (`opacite / totale`) en moyenne glissante ± 15 images, avec hystérésis (0,6 / 0,4), et la présence sur l'opacité
   affichée (`totale` > 0,05, gardée jusqu'à 0,03) : seul un nuage qui apparaît et disparaît à l'écran bascule.
-- `pompage` : phase fixe seulement (en mouvement le contenu hors nuages change).
+  Elle se mesure dès que les nuages lointains couvrent 1 % des cellules de l'image (`LOINTAIN_MIN_PART`, 8,4 cellules
+  sur 840 ; 3e quartile du nombre de cellules par image, que le clignotement lui-même ne fait pas baisser) : à 20
+  cellules, 7 scénarios sur 12 du lot rtx étaient sans objet, dont 5 avec des nuages lointains à l'image (§3.9).
+- `pompage` : phase fixe seulement (en mouvement le contenu hors nuages change). Quand moins de `MIN_POINTS` points
+  sont hors nuages (appareil dans le nuage), il se mesure sur toute l'image (`details.pompage.touteLImage`).
 
 Limites connues : les lignes ne se cherchent que dans `detail` ; les marches à moins de 11 points d'écart ne comptent
-pas comme bandes ; le HUD du F-15 en cabine et la pluie de la tempête passent devant les nuages et sont mesurés avec eux.
+pas comme bandes ; `monteeIrregularite` ne juge ni l'intérieur d'un nuage ni le déplacement horizontal ; à moins de
+10 cellules lointaines, le défaut `lointain-cache` peut faire repasser `clignotementLointain` sans objet (rtx-014) ;
+dans la brume de la tempête en « Bas », le masque couvre des bouffées que la brume cache à l'image (planche
+`masque-eclair-bas`) : métriques mesurées sur une image presque unie, sans effet sur les seuils.
 
 ### 3.6 Seuils (`seuils.mjs`, pur) : le seul fichier de seuils
 
@@ -296,6 +346,11 @@ du jeu (bouton de la fenêtre météo, curseur de couverture, liste des prérég
   mouvement passait pour une traînée (190 contre 7 sur le même virage à 30°).
 - Hélice et rotors retirés de la scène (`retirerTournants`, §3.3), trouvés sans nom de pièce : tout objet proche de
   l'appareil dont la matrice locale tourne de plus de 0,05 rad par image ; liste dans `repere.piecesRetirees`.
+- Retirés de même (04/12/2026), parce qu'ils passent devant les nuages sans en être et changent à chaque image : la
+  symbologie du HUD du F-15 en cabine (`jetCockpit.hud.mesh` ; le verre teinté du collimateur, fixe, reste), les traits
+  de pluie de l'orage (`Storm.rainMesh`) et les gouttes du pare-brise du Cessna (pièce `cabinOnly` dont le matériau
+  porte `uIntensity`). Mesurés avec les nuages, ils comptaient pour du scintillement et des sautes. Les éclairs
+  (`bolt`, éclat du ciel) restent : l'événement `eclair` se mesure toujours (saut de luminance de 119 niveaux relevé).
 - Éclairs naturels retenus dès le premier `preparer` : un éclair tiré au hasard fausserait sautes et pompage. Seul
   l'événement `eclair` en tire un.
 - Avions distants placés autour du nuage présent le plus près de l'axe du nez, et non du nuage de référence (souvent
@@ -338,13 +393,24 @@ node tools/nuages/rapport.mjs [--avant=<dossier>] [--apres=<dossier>] [--sortie=
   et `index.html` (mêmes vues côte à côte, images et séquences, filtre par dimension, sans dépendance), écrits dans le
   dossier parent de la série « avant ». `--verifier` ouvre la page dans Chromium et contrôle chaque image et séquence.
 
+Validation (`tools/nuages/defauts.mjs`, `tests/nuages-defauts.test.js`) : `node tools/nuages/defauts.mjs
+[--scenario=a,b] [--defauts=x,y] [--temoins=3] [--garder]` joue chaque scénario sans défaut (témoins), puis avec chaque
+défaut posé dans la page (enveloppe de `graphics.render`), et dit pour chaque métrique qui a bougé : OK (attendue,
+au moins 3 fois la médiane des témoins et seuil passé), RATÉ, admis (avec la raison écrite dans `DEFAUTS`), INATTENDU,
+sans objet, hors portée. `--garder` range les relevés (`*.releve.gz`) ; `--refaire=<dossier>` refait métriques et
+tableau hors navigateur sur ces relevés (code de sortie 1 s'il reste un RATÉ ou un INATTENDU). `--masques` : contrôle du
+masque (13 cas, une planche PNG par cas : image, masque, masque posé sur l'image). `--determinisme [--passages=3]
+[--lancements=3]` : le même scénario rejoué dans la même page et dans d'autres lancements, dispersion de chaque
+métrique et écart point à point du cadrage. Les scénarios d'une liste peuvent changer d'appareil : `ouvrirPage` oublie
+l'appareil retenu par le jeu (`localStorage['avion']`), sinon une page de Cessna ouverte après une page de F-15
+partait en F-15 (« appareil f15 en vol, c172 demandé »).
+
 ### 3.9 Validation du banc avant la référence
 
-1. Métriques : tests Node du §3.5. Fait (60 tests des modules du banc).
-2. Dans le moteur : chaque défaut provoqué fait monter sa métrique et pas les autres (historique des nuages coupé :
-   scintillement ; remise à zéro forcée : remises ; nuages lointains cachés une image sur 8 : clignotement ; image figée
-   puis relâchée : sautes), ciel clair : masque vide ; nuit : masque non vide. Fait à l'assemblage : masque de nuit non
-   vide, remises du changement de météo relevées ; le reste est à faire.
+1. Métriques : tests Node du §3.5. Fait (73 tests des modules du banc, dont 13 ajoutés avec les défauts provoqués).
+2. Dans le moteur : chaque défaut provoqué fait monter sa métrique et pas les autres ; ciel clair : masque vide ; nuit :
+   masque non vide. Fait (04/12/2026) : déterminisme, défauts provoqués, masque et clignotement lointain ci-dessous.
+   Tests Node : 73 tests des modules du banc.
 3. Répétabilité : lot `repetabilite`, 3 passages ; plancher de chaque métrique reporté dans `seuils.mjs`. À faire.
 4. Coût : bruit du rapport de deux mesures de la même copie. À refaire sur une machine calme.
 
@@ -356,6 +422,125 @@ C172, F-15, R44 ; nuit, tempête, éclair, cran de résolution) : tous valables,
 Trouvé par le banc, à instruire (cause 14) : au changement de météo par la fenêtre Météo, le canvas du jeu change de
 largeur le temps d'une image (1280 → 1295 → 1280), d'où deux remises « taille » des deux historiques en plus de la remise
 « carte ».
+
+#### Déterminisme (04/12/2026, `defauts.mjs --determinisme`, RTX, Ultra)
+
+e2e-002 (C172, virage à 30°) et e2e-001 (F-15, montée) joués 3 fois dans la même page, puis dans 3 lancements du
+navigateur. Écart point à point du cadrage `detail` contre le premier passage (niveaux, moyenne sur l'image), première
+image puis dernière image mesurée ; cible : moins de 0,3 niveau.
+
+| Scénario | Avant, même page | Avant, lancements | Après, même page | Après, lancements |
+|---|---|---|---|---|
+| e2e-002 | 1,09 puis 0,30 | 0,20 à 0,26 puis 0,22 à 0,29 | 0,17 puis 0,04 | 0,07 à 0,08 puis 0,02 |
+| e2e-001 | 1,02 à 1,05 puis 0,14 à 0,16 | 0,34 à 0,46 puis 0,05 à 0,08 | 0,27 puis 0,09 | 0,12 à 0,13 puis 0,005 |
+
+Avant : exposition à 0,240 au premier passage d'une page, 0,255 aux suivants. Après : la même à chaque passage
+(0,238450 pour e2e-002, 0,140589 pour e2e-001), même cadrage. Dispersion des métriques (les trois valeurs, étendue
+rapportée à la médiane), métriques d'aujourd'hui refaites sur les relevés gardés des deux séries :
+
+| Métrique | Avant, même page | Avant, lancements | Après, même page | Après, lancements |
+|---|---|---|---|---|
+| e2e-002 `trainees` | 8,12 / 7,76 / 8,52 (9 %) | 8,12 / 6,30 / 9,59 (41 %) | 7,96 / 8,01 / 7,97 (0,6 %) | 7,96 / 8,03 / 8,01 (0,9 %) |
+| e2e-002 `traineesImages` | 10 / 8 / 12 | 10 / 7 / 13 | 10 / 10 / 10 | 10 / 10 / 10 |
+| e2e-002 `monteeIrregularite` | 0,133 / 0,121 / 0,131 (10 %) | 0,133 / 0,183 / 0,122 (45 %) | 0,187 / 0,183 / 0,181 (3 %) | 0,187 / 0,182 / 0,192 (6 %) |
+| e2e-002 `scintillementFixeP99` | 0,288 / 0,273 / 0,275 (6 %) | 0,288 / 0,277 / 0,258 (11 %) | 0,262 / 0,266 / 0,267 (2 %) | 0,262 / 0,262 / 0,267 (2 %) |
+| e2e-002 `lignesH` | 0 / 0 / 0 | 0 / 0 / 0,227 | 0 / 0 / 0 | 0 / 0 / 0 |
+| e2e-002 `pompage` | 0,006 / 0,004 / 0,004 (53 %) | 0,006 / 0,006 / 0,006 (9 %) | 1 % | 4 % |
+| e2e-002 `sautes` | 0,094 / 0,104 / 0,132 (36 %) | 0,094 / 0,113 / 0,112 (17 %) | 0,100 / 0,116 / 0,108 (15 %) | 0,100 / 0,103 / 0,122 (22 %) |
+| e2e-001 `trainees` | 4,18 / 4,92 / 4,88 (15 %) | 4,18 / 4,24 / 4,29 (3 %) | 4,29 / 4,98 / 4,98 (14 %) | 4,294 / 4,297 / 4,296 (0,1 %) |
+| e2e-001 `monteeIrregularite` | 0,181 / 0,175 / 0,168 (7 %) | 0,181 / 0,145 / 0,158 (23 %) | 0,159 / 0,155 / 0,156 (2 %) | 0,159 / 0,164 / 0,160 (3 %) |
+| e2e-001 `sautes` | 0,461 / 0,493 / 0,513 (11 %) | 0,461 / 0,552 / 0,497 (18 %) | 0,568 / 0,558 / 0,560 (2 %) | 0,568 / 0,574 / 0,574 (1 %) |
+| e2e-001 `bandes` | 0,034 / 0,037 / 0,040 (16 %) | 0,034 / 0,033 / 0,039 (17 %) | 0,034 / 0,037 / 0,037 (8 %) | 0,034 / 0,033 / 0,033 (1,5 %) |
+
+Les autres métriques sont à moins de 2,2 % après. Restes : le premier scénario d'une page n'est pas identique aux
+suivants (contour de l'avion et sol, 3 niveaux au plus ; `trainees` d'e2e-001 : 4,29 au premier passage, 4,98 ensuite),
+non corrigé ; `sautes` d'e2e-002 bouge de 0,02 pour une valeur de 0,1 et un seuil de 1. Avec les métriques d'avant ce
+lot, `monteeIrregularite` d'e2e-001 allait de 0,85 à 1,74 d'un passage à l'autre (seuil 0,5) : paires mesurées pendant
+que l'appareil entre dans le nuage (§3.5).
+
+#### Défauts provoqués (04/12/2026, relevés gardés, `refaire-4.log`, `refaire-4b.log`)
+
+Témoin → avec le défaut, sur e2e-002 (C172, virage, nuages de flanc), e2e-005 (C172, palier, coucher), e2e-001 (F-15,
+montée, finit dans le nuage), et sur rtx-063 et rtx-080 (F-15 au-dessus des nuages, nuages au-delà de 8 km). 3 témoins
+par scénario. « Vue » : au moins 3 fois la médiane des témoins et seuil passé.
+
+| Défaut | Métrique attendue | e2e-002 | e2e-005 | e2e-001 | Autres |
+|---|---|---|---|---|---|
+| `sans-historique` | `scintillementFixe` | 0,064 → 1,07 | 0,097 → 1,38 | 0,054 → 0,179 (sous le seuil) | |
+| | `scintillementFixeP99` | 0,266 → 5,07 | 0,605 → 9,19 | 0,078 → 0,337 (sous le seuil) | |
+| | `scintillementMouvement` | 0,183 → 1,20 | 0,114 → 1,31 | 0,332 → 0,759 (× 2,3) | |
+| | `scintillementMouvementP99` | 0,619 → 2,55 | 0,525 → 6,92 | 1,05 → 2,25 (× 2,1) | |
+| `remise` | `remisesInattendues` | 0 → 3 | 0 → 3 | 0 → 3 | |
+| `nuages-absents` (phase fixe) | `sautes`, `sautesNombre` | 0,110 → 31,5 ; 0 → 1 | 0,079 → 49,9 ; 0 → 1 | 0,562 → 35,8 ; 0 → 1 | |
+| `nuages-absents-mouvement` | `sautes`, `sautesNombre` | 0,110 → 28,4 ; 0 → 1 | 0,079 → 58,9 ; 0 → 1 | 0,562 → 36,8 ; 0 → 1 | |
+| `saut-camera` | `monteeIrregularite` | 0,191 → 4,34 | 0,057 → 4,34 | 0,157 → 4,31 | rtx-063 : 0,154 → 5,30 ; rtx-080 : 0,225 → 3,87 |
+| `image-figee` | `monteeIrregularite` | hors portée (0,191 → 0,138) | hors portée (0,057 → 0,058) | non vue (0,157 → 0,154) | rtx-063 : 0,154 → 0,734 ; cabine : sans objet |
+| `historique-lent` | `traineesImages` | 10 → 45 | 9 → 41 | 14 → 30 (× 2,1) | |
+| `historique-lent-sans-boite` | `trainees` | 7,94 → 43,4 | 11,8 → 100 | 4,98 → 15,6 | |
+| | `traineesImages` | 10 → 51 | 9 → 51 | 14 → 27 (× 1,9) | |
+| `lointain-cache` | `clignotementLointain` | sans objet (1,3 cellule) | sans objet (3,5) | sans objet (0,3) | rtx-063 : 0 → 8 327 ; rtx-080 : 0 → 8 174 ; rtx-014 : sans objet avec le défaut |
+| `exposition-dents` | `pompage` | 0,006 → 0,206 | 0,003 → 0,218 | 0,029 → 0,215 | |
+
+Aucune métrique ne bouge sans raison physique écrite (`admises` de `DEFAUTS`, 0 INATTENDU). Ce qui n'est pas vu :
+
+- e2e-001 : 7 attendues sous le critère. Le F-15 entre dans le nuage à la fin du mouvement et s'arrête dedans : image
+  presque unie (grain figé 0,506, le plancher du tramage), rien à faire scintiller ni traîner ; les mêmes défauts sont
+  vus sur e2e-002 et e2e-005. Non vérifié à l'œil.
+- `image-figee` : `monteeIrregularite` ne juge que le déplacement vertical. En virage (e2e-002) et en palier (e2e-005)
+  les nuages ne montent pas à l'écran : hors portée. Sur e2e-001 les blocs sont en désaccord au moment du défaut
+  (appareil dans le nuage) : paires non jugées. Vue sur rtx-063 (0,25 point par image, tenue 3 images : 0,98 au
+  relâchement). En vue cabine le défaut ne fige pas l'image : la caméra tenue dans le monde sort de la cabine (rtx-080 :
+  écart brut de 17 niveaux d'une image à l'autre) ; il n'y est plus joué.
+- `historique-lent` : l'attendue est la durée et non la somme. La boîte du voisinage 3 × 3 borne l'écart de
+  l'historique à l'image courante : la trace dure 4,5 fois plus longtemps mais la somme ne monte que de 2,2 à 3,9 fois
+  (7,94 → 30,6 ; 11,8 → 31,0 ; 4,98 → 11,1). Sans la boîte, la somme monte de 3,1 à 8,5 fois.
+- `lointain-cache` sur rtx-014 (9 cellules lointaines, juste au-dessus de 1 % de l'image) : avec le défaut, 8 cellules
+  au 3e quartile, la métrique repasse sans objet.
+
+Fuites trouvées et corrigées dans `metriques.mjs` (§3.5), chacune avec son test Node rouge sur les métriques d'avant :
+variation lente par tranche de niveaux, masque fixe sur 3 prises sur 4 et prise vide écartée, sautes sorties des
+scintillements, dérive au vent, désaccord des blocs, pompage quand tout est nuage, fenêtre et fin des traînées,
+clignotement lointain dès 1 % de l'image.
+
+Traînées des témoins (7,9 sur e2e-002, 11,8 sur e2e-005, 21 et 28 sur rtx-063 et rtx-080, pour un seuil de 1) :
+regardées sur les images de l'écart à l'image convergée (× 16). Taches cohérentes de 8 points environ, aux mêmes
+endroits que les fantômes de `historique-lent-sans-boite` et à la moitié de leur amplitude ; 59 % de l'énergie à
+l'échelle 9 × 9 contre 30 à 38 % en régime établi ; écart de 0,95 à 0,99 niveau à l'arrêt, revenu au plancher (0,25) en
+16 images, alors que l'écart d'une image à la suivante reste petit. C'est le reste de l'image d'avant l'arrêt (mélange
+de l'historique à 1/10), pas du bruit : la métrique reste telle quelle, aucun seuil n'a changé, et la copie de
+référence dépassera ce seuil. À corriger dans le jeu par le chantier.
+
+#### Masque (04/12/2026, `defauts.mjs --masques`, planches regardées)
+
+| Cas | Attendu | Mesuré | Verdict |
+|---|---|---|---|
+| ciel clair, Ultra | vide | 0,0 % de l'image, opacité max 0 ; 2 métriques mesurées (remises, pompage) | OK |
+| jour 60 %, Ultra | non vide | 42,6 à 49,9 %, opacité max 253 | OK |
+| nuit, météo réelle, Ultra | non vide | 60,1 à 60,5 %, opacité max 254 ; avion écarté | OK |
+| nuit, jour 60 %, Ultra | non vide | 50,6 à 51,7 % | OK |
+| nuageux, sous la nappe, Ultra | non vide | 40,2 à 40,6 % | OK |
+| nuageux, au-dessus de la nappe, Ultra | non vide | 50,3 à 50,4 % | OK |
+| nuageux, Bas | non vide | 32,7 à 33,4 %, bouffées | OK |
+| bouffées, Bas | non vide | 40,4 à 41,3 % | OK |
+| bouffées, Bas, nuit | non vide | 45,1 à 46,1 % | OK |
+| ciel clair, Bas | vide | 0,0 %, opacité max 0 | OK |
+| tempête, sous les nuages, Moyen, cabine du Cessna | non vide, sans pluie | 34,6 à 35,2 % (34,4 à 35,9 % sur 3 lancements) ; traits de pluie et gouttes du pare-brise absents de la planche | OK |
+| tempête, Bas, événement éclair | non vide, éclair mesuré | 10,4 à 10,9 % ; saut de luminance de 119 niveaux à l'image de l'éclair | OK |
+| F-15 en cabine, Ultra | non vide, sans HUD | 17,2 à 28,6 % ; symbologie absente, arceaux de la verrière écartés | OK |
+
+La part du masque de la tempête change d'un lancement à l'autre (34,4 à 35,9 %), et le cadrage du cas de l'éclair
+aussi (31,9 ou 46,2 % de nuage) : la météo Tempête garde un état qui n'est pas imposé (§3.3 ne le prouve que sur
+jour 60 %), à instruire avant de comparer deux séries sur ces scénarios. Première passe : la planche de la tempête montrait encore la pluie une fois `Storm.rainMesh` retiré : c'étaient les
+gouttes du pare-brise de la cabine (§3.7), retirées ensuite.
+
+#### Clignotement lointain (04/12/2026, 12 scénarios du lot rtx, Campagne, Ultra)
+
+Avec un minimum de 20 cellules : 5 mesurés (rtx-027 : 25 cellules, rtx-063 : 55, rtx-080 : 62, rtx-096 : 81,
+rtx-111 : 31), 7 sans objet, dont 5 avec des nuages lointains à l'image (rtx-014 : 9,0 cellules en moyenne ; rtx-043 :
+4,3 ; rtx-052 : 3,0 ; rtx-125 : 5,5 ; rtx-056 : 3,2) et 2 sans aucun (rtx-018, rtx-105). Avec 1 % de l'image
+(8,4 cellules) : 6 mesurés, rtx-014 en plus ; les 4 autres restent sous 1 %. Valeurs de la copie de travail :
+0 sur rtx-027, rtx-063, rtx-080 ; 3,5 sur rtx-096 (1 bascule) ; 36,7 sur rtx-111 (4 bascules), à instruire par le
+chantier.
 
 ## 4. Causes : ordre de correction
 
