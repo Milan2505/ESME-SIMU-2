@@ -13,7 +13,7 @@
 // Profils : ordinateur = Chromium (projet chromium, carte graphique) ; iPhone = réglages d'iPhone 13 à l'horizontale
 // (Device.memoryLimitedPhone vrai) dans Chromium (carte graphique du PC, comme tools/scintillement.mjs --iphone) ET dans
 // WebKit (projet webkit-iphone ; WebGL logiciel sous Windows : voir docs/images-premier-vol.md pour la fidélité).
-// Relevé : test-results/images-vol/<projet>-<profil>-<carte>.json (et joint au rapport). Mesures : docs/images-premier-vol.md.
+// Relevé : mesures/images-vol/<projet>-<profil>-<carte>.json (et joint au rapport). Mesures : docs/images-premier-vol.md.
 // Durées d'image : à mesurer seul sur le poste (npx playwright test tests/e2e/images-vol.spec.js --workers=1) ; en
 // parallèle avec d'autres simulateurs (check:full), la carte graphique et le processeur sont partagés.
 // ESME_IMAGES_CARTES=ville,mer et ESME_IMAGES_AVIONS=f15 : sous-ensemble, pour refaire une mesure ; ESME_IMAGES_CPU=1
@@ -44,9 +44,9 @@ for (const profile of ['ordinateur', 'iphone']) {
                 // (ESME_IMAGES_CPU=1, Chromium : profil du processeur de chaque vol, pour nommer les fonctions des images longues)
                 const cpu = process.env.ESME_IMAGES_CPU === '1' && browserName === 'chromium' ? await context.newCDPSession(page) : null;
                 const results = [];
-                const file = `test-results/images-vol/${testInfo.project.name}-${profile}-${map}.json`;
+                const file = `mesures/images-vol/${testInfo.project.name}-${profile}-${map}.json`;
                 const save = () => {
-                    mkdirSync('test-results/images-vol', { recursive: true });
+                    mkdirSync('mesures/images-vol', { recursive: true });
                     writeFileSync(file, JSON.stringify(results, null, 1));
                 };
                 for (const aircraft of ORDER[map].filter((a) => !only || only.includes(a))) {
@@ -61,7 +61,7 @@ for (const profile of ['ordinateur', 'iphone']) {
                     const label = `${profile} ${map} ${aircraft}`;
                     expect.soft(m.longues.filter((l) => l.ms > LIMIT).map(describeLong), `${label} : images de plus de ${LIMIT} ms dans la première minute de vol`).toEqual([]);
                     expect.soft(m.anomalies.filter((a) => a.type === 'pas-manques').map((a) => JSON.stringify(a.valeurs)), `${label} : diagnostic « pas-manques »`).toEqual([]);
-                    expect.soft(m.anomalies.filter((a) => a.type === 'image-longue' && a.valeurs.ms > LIMIT).map((a) => JSON.stringify(a.valeurs)), `${label} : diagnostic « image-longue » > ${LIMIT} ms`).toEqual([]);
+                    expect.soft(m.anomalies.filter((a) => a.type === 'image-longue' && a.dansLeVol && a.valeurs.ms > LIMIT).map((a) => JSON.stringify(a.valeurs)), `${label} : diagnostic « image-longue » > ${LIMIT} ms`).toEqual([]);
                     expect.soft(m.etatFin.crashed, `${label} : pas d'accident pendant la mesure`).toBe(false);
                 }
                 await testInfo.attach(`images-vol-${profile}-${map}.json`, { body: JSON.stringify(results, null, 1), contentType: 'application/json' });

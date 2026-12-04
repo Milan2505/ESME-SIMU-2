@@ -1,4 +1,4 @@
-// Résumé des relevés de tests/e2e/images-vol.spec.js (test-results/images-vol/*.json) : tableau appareil × carte × profil
+// Résumé des relevés de tests/e2e/images-vol.spec.js (mesures/images-vol/*.json) : tableau appareil × carte × profil
 // (pire image vue par le joueur dans la première minute de vol, nombre au-delà de 50 et de 100 ms, entrée en vol, pire
 // image du choix de la carte au vol), puis chaque image de plus de 50 ms avec sa cause (sorte de travail, appels lents
 // nommés, fonctions du processeur si ESME_IMAGES_CPU=1), anomalies du diagnostic.
@@ -7,7 +7,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const args = process.argv.slice(2);
-const dir = resolve(args.find((a) => !a.startsWith('--')) ?? 'test-results/images-vol');
+const dir = resolve(args.find((a) => !a.startsWith('--')) ?? 'mesures/images-vol');
 const detail = args.includes('--detail');
 const rows = readdirSync(dir).filter((f) => f.endsWith('.json')).flatMap((f) => JSON.parse(readFileSync(resolve(dir, f), 'utf8')));
 const line = (l) => {

@@ -100,7 +100,8 @@ export async function openMap(page, { map, preset, log = () => {} }) {
 // Depuis le hangar : `aircraft` choisi, départ (premier de la liste), `seconds` s de vol en temps réel (moitié en vue
 // extérieure, un quart en cabine, le dernier quart de nouveau dehors), retour au hangar. Rend le relevé brut : images
 // depuis l'arrivée au hangar, repères, appels lents nommés, anomalies du diagnostic et à-coups notés par le jeu pendant
-// le vol, état de fin de vol. since : début du relevé (instant rendu par openMap ; sans : l'arrivée au hangar) ; cpu :
+// le vol (anomalies : notées pendant le vol, ou plus tôt et revenues pendant le vol, comptées dans fois ; dansLeVol :
+// première fois pendant ce vol, ses valeurs sont alors celles de ce vol), état de fin de vol. since : début du relevé (instant rendu par openMap ; sans : l'arrivée au hangar) ; cpu :
 // session CDP de Chromium (context.newCDPSession) : profil du processeur échantillonné toutes les 0,5 ms pendant le
 // relevé (fonctions qui ont rempli chaque image longue, ramasse-miettes compris : cpuByFunction)
 export async function flyFromHangar(page, { aircraft, seconds = 60, since = null, cpu = null, log = () => {} }) {
@@ -142,7 +143,7 @@ export async function flyFromHangar(page, { aircraft, seconds = 60, since = null
         return {
             t0, flightStart, cles, marks: probe.marks.filter((m) => m.t >= t0), frames: probe.frames.filter((f) => f.t >= t0), lents,
             anomalies: window.__sim.anomalies.entries.filter((e) => e.derniere * 1000 >= flightStart)
-                .map(({ type, valeurs, fois, t, derniere }) => ({ type, valeurs, fois, t, derniere })),
+                .map(({ type, valeurs, fois, t, derniere }) => ({ type, valeurs, fois, t, derniere, dansLeVol: t * 1000 >= flightStart })),
             aCoups: window.esmeFreezes().aCoups.filter((a) => a.at * 1000 >= t0 - 1000),
             tachesLongues: window.esmeFreezes().tachesLongues.filter((a) => a.at * 1000 >= t0 - 1000),
             state: { crashed: window.__sim.state.crashed, onGround: window.__sim.state.onGround, altitude: Math.round(window.__sim.state.altitude) },
