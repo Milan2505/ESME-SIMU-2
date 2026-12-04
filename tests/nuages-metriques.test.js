@@ -1,0 +1,533 @@
+// Métriques du banc « nuages zéro défaut » (tools/nuages/metriques.mjs, docs/nuages-zero-defaut.md §3.5). Pour chaque
+// métrique : un cas sain de synthèse (champ de nuages lisse, translaté d'une fraction de point par image, tramé à
+// ± 0,5 niveau par un motif fixe à l'écran comme la passe finale du jeu) qui reste sous son seuil, et un défaut injecté
+// d'amplitude connue qui donne la valeur attendue à 20 % près ET dépasse le seuil. Test croisé : un défaut ne fait
+// dépasser que les seuils de sa métrique, sauf couplage physique dit en commentaire à côté de chaque défaut.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as M from '../tools/nuages/metriques.mjs';
+import { SEUILS, juger } from '../tools/nuages/seuils.mjs';
+
+// --- Relevé de synthèse ----------------------------------------------------------------------------------------------
+
+const L = 256, H = 144, MARGE = 56, E = 2;      // cadrage detail ; toile à 2 points par point d'écran, plus large de 56
+const PL = 320, PH = 180, COLONNES = 40, LIGNES = 22;
+
+function mulberry32(a) {
+    return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+const gauss = (rnd) => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd());
+
+// Toile : opacité (0 à 1) et luminance d'un champ lisse, périodique (un vol rapide ou un roulis n'en sort pas).
+//  - 'nuages' : somme de gaussiennes (bords doux, relief de ± 20 niveaux sur 10 à 30 points), ciel en dégradé lent
+//    (périodique lui aussi) ;
+//  - 'rampe' : un seul nuage qui couvre tout, dégradé oblique de 0,15 niveau par point (une marche tous les 13 points
+//    quand il est arrondi à 2 niveaux) ;
+//  - 'vide' : un fragment de nuage de quelques points dans un ciel clair.
+const toiles = new Map();
+function toile(genre) {
+    if (toiles.has(genre)) return toiles.get(genre);
+    const l = (L + 2 * MARGE) * E, h = (H + 2 * MARGE) * E, op = new Float32Array(l * h), lum = new Float32Array(l * h), rnd = mulberry32(11);
+    const semer = (n, taille, force) => Array.from({ length: n }, () => ({ x: rnd() * l, y: rnd() * h, s: taille() * E, a: force() }));
+    const poser = (champ, bosses) => {
+        for (const b of bosses) {
+            const r = Math.ceil(4 * b.s);
+            for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+                const x = ((Math.round(b.x) + dx) % l + l) % l, y = ((Math.round(b.y) + dy) % h + h) % h;
+                champ[y * l + x] += b.a * Math.exp(-(dx * dx + dy * dy) / (2 * b.s * b.s));
+            }
+        }
+    };
+    if (genre === 'nuages') {
+        const relief = new Float32Array(l * h);
+        poser(op, semer(26, () => 14 + 26 * rnd(), () => 0.6 + 0.7 * rnd()));
+        poser(relief, semer(40, () => 10 + 20 * rnd(), () => (rnd() < 0.5 ? -1 : 1) * (8 + 14 * rnd())));
+        for (let i = 0; i < l * h; i++) {
+            op[i] = Math.min(1, op[i]);
+            lum[i] = (95 - 15 * Math.cos(2 * Math.PI * Math.floor(i / l) / h)) * (1 - op[i]) + op[i] * (175 + relief[i]);
+        }
+    } else if (genre === 'rampe') {
+        for (let i = 0; i < l * h; i++) { op[i] = 1; lum[i] = 120 + 0.15 * ((i % l) * Math.cos(0.7) + Math.floor(i / l) * Math.sin(0.7)) / E; }
+    } else {
+        poser(op, [{ x: (MARGE + 60) * E, y: (MARGE + 50) * E, s: 5 * E, a: 0.9 }]);
+        for (let i = 0; i < l * h; i++) lum[i] = 90 * (1 - op[i]) + 180 * op[i];
+    }
+    const t = { l, h, op, lum };
+    toiles.set(genre, t);
+    return t;
+}
+
+const SCENARIO = { id: 'synthese', appareil: 'c172', manoeuvre: 'montee', position: 'flanc', profil: 'rtx', camera: 'exterieure', evenement: null, remisesAttendues: [] };
+
+// Relevé au format de la sonde (§3.4). Options : cadence (30 : 60 images de mouvement et 45 fixes ; 60 : 120 et 90),
+// vitesse (points par image), roulis (rad par image), zoom (grossissement par image), nuit, derive (points par image
+// en phase fixe), genre, defaut :
+//   bruit { sigma, phase, zone? } bruit blanc par image ; motif { sigma } bruit fixe à l'écran ; palier (niveaux) ;
+//   ligneH / ligneV { rang, niveaux } ; isolee { image, niveaux } sur le nuage ; fantome { niveaux, images } tache
+//   douce fixe à l'écran qui s'éteint après l'arrêt ; acoup { image, points } vertical ; clignote { cellule, periode } ;
+//   pompage (part par seconde, ciel de l'image entière) ; remises ; gpu.
+function releve(o = {}) {
+    const { cadence = 30, vitesse = [0.3, 0.2], roulis = 0, zoom = 0, nuit = false, derive = 0, genre = 'nuages', defaut = {} } = o;
+    const mouvement = 2 * cadence, fixe = 1.5 * cadence, n = mouvement + fixe, t = toile(genre), rnd = mulberry32(o.graine ?? 5);
+    const trame = Float32Array.from({ length: L * H }, () => rnd() - 0.5), trameP = Float32Array.from({ length: PL * PH }, () => rnd() - 0.5);
+    const motif = defaut.motif ? Float32Array.from({ length: L * H }, () => defaut.motif.sigma * gauss(rnd)) : null;
+    const tache = defaut.fantome ? Float32Array.from({ length: L * H }, (_, k) => Math.exp(-(((k % L) - 150) ** 2 + (Math.floor(k / L) - 70) ** 2) / (2 * 14 * 14))) : null;
+    const images = [], masques = [], presence = [];
+    let opaciteFixe = null;
+    for (let i = 0; i < n; i++) {
+        const pas = Math.min(i, mouvement), apres = Math.max(0, i - mouvement), angle = roulis * pas, echelle = 1 / (1 + zoom * pas), c = Math.cos(angle) * echelle, s = Math.sin(angle) * echelle;
+        const px = vitesse[0] * pas + derive * apres, py = vitesse[1] * pas + (defaut.acoup && i >= defaut.acoup.image ? defaut.acoup.points : 0);
+        const phase = i < mouvement ? 'mouvement' : 'fixe', detail = new Uint8Array(L * H), prise = i % 6 === 0 || i === n - 1, opacite = prise ? new Uint8Array(L * H) : null;
+        const bruit = defaut.bruit?.phase === phase ? defaut.bruit : null;
+        const fantome = defaut.fantome ? defaut.fantome.niveaux * (apres ? Math.max(0, 1 - apres / defaut.fantome.images) : Math.min(1, i / (mouvement / 2))) : 0;
+        for (let y = 0; y < H; y++) for (let x = 0; x < L; x++) {
+            const k = y * L + x, u = ((L / 2 + (x - L / 2) * c - (y - H / 2) * s + px + MARGE) * E % t.l + t.l) % t.l, v = ((H / 2 + (x - L / 2) * s + (y - H / 2) * c + py + MARGE) * E % t.h + t.h) % t.h;
+            const iu = Math.floor(u), iv = Math.floor(v), fu = u - iu, fv = v - iv, ju = (iu + 1) % t.l, jv = (iv + 1) % t.h;
+            const lire = (ch) => (ch[iv * t.l + iu] * (1 - fu) + ch[iv * t.l + ju] * fu) * (1 - fv) + (ch[jv * t.l + iu] * (1 - fu) + ch[jv * t.l + ju] * fu) * fv;
+            const op = lire(t.op);
+            let lum = lire(t.lum);
+            if (defaut.palier) lum = defaut.palier * Math.round(lum / defaut.palier);
+            if (bruit && (!bruit.zone || (x >= bruit.zone[0] && x < bruit.zone[2] && y >= bruit.zone[1] && y < bruit.zone[3]))) lum += bruit.sigma * gauss(rnd);
+            if (motif) lum += motif[k];
+            if (defaut.ligneH?.rang === y) lum += defaut.ligneH.niveaux;
+            if (defaut.ligneV?.rang === x) lum += defaut.ligneV.niveaux;
+            if (defaut.isolee?.image === i && op >= 0.2) lum += defaut.isolee.niveaux;
+            if (fantome) lum += fantome * tache[k];
+            if (nuit) lum = 2 + (lum - 80) * 18 / 160;
+            detail[k] = Math.max(0, Math.min(255, Math.round(lum + trame[k])));
+            if (opacite) opacite[k] = Math.round(op * 255);
+        }
+        // Image entière : nuage opaque sur les 128 colonnes de gauche, ciel en dégradé à droite
+        const plein = new Uint8Array(PL * PH), gainCiel = 1 + (defaut.pompage ?? 0) * apres / cadence;
+        for (let k = 0; k < PL * PH; k++) plein[k] = Math.round((k % PL < 128 ? 180 : (100 + 20 * Math.floor(k / PL) / PH) * gainCiel) * (nuit ? 0.08 : 1) + trameP[k]);
+        images.push({ phase, t: i / cadence, plein, detail, camera: { position: [0, 0, 0], quaternion: [0, 0, 0, 1], fov: 60, aspect: 16 / 9 }, exposition: null });
+        if (prise) masques.push({ image: i, plein: Uint8Array.from({ length: PL * PH }, (_, k) => (k % PL < 128 ? 255 : 0)), detail: opacite });
+        if (phase === 'fixe' && opacite) opaciteFixe = opacite;
+        // Présence lointaine : une cellule sur 4 porte un nuage ; la cellule du défaut disparaît une image par période
+        presence.push(Uint8Array.from({ length: COLONNES * LIGNES }, (_, k) => (k % 4 === 0 && !(defaut.clignote?.cellule === k && i % defaut.clignote.periode === 7) ? 1 : 0)));
+    }
+    const r = {
+        version: 1, scenario: SCENARIO.id, cadence, plein: { largeur: PL, hauteur: PH }, detail: { largeur: L, hauteur: H, x: 0, y: 0 }, images, masques,
+        lointain: { colonnes: COLONNES, lignes: LIGNES, presence }, remises: defaut.remises ?? [], anomalies: [], etat: { phaseJeu: 'vol' }, gpu: defaut.gpu ?? null,
+    };
+    // Part moyenne de la tache du fantôme sur le masque fixe : sert à la valeur attendue des traînées
+    let somme = 0, points = 0;
+    if (tache) for (let k = 0; k < L * H; k++) if (opaciteFixe[k] >= 51) { somme += tache[k]; points++; }
+    return { releve: r, scenario: { ...SCENARIO, cadence }, mouvement, fixe, partTache: points ? somme / points : 0 };
+}
+
+const proche = (valeur, attendue, nom) => assert.ok(valeur !== null && Math.abs(valeur - attendue) <= 0.2 * attendue, `${nom} : ${valeur}, attendu ${attendue} à 20 % près`);
+const depasse = (valeurs, nom) => assert.ok(SEUILS[nom].max !== undefined && valeurs[nom] > SEUILS[nom].max, `${nom} = ${valeurs[nom]} devrait dépasser ${SEUILS[nom].max}`);
+// Test croisé : les seuils dépassés sont exactement ceux de `noms`
+const seuls = (valeurs, scenario, noms) => assert.deepEqual(juger(valeurs, scenario).depassements.map((d) => d.nom).sort(), [...noms].sort());
+const resume = (valeurs) => Object.entries(valeurs).map(([k, v]) => `${k} ${v === null ? '-' : Math.round(v * 1000) / 1000}`).join(', ');
+
+// Un relevé de défaut se construit et se mesure une fois, puis sert au test de la valeur et au test croisé
+function mesurerDefaut(options) {
+    const r = releve(options), m = M.mesurer(r.releve, r.scenario);
+    return { ...r, ...m };
+}
+
+// --- Liste et cas sains ----------------------------------------------------------------------------------------------
+
+test('la liste des métriques est fermée : 20 noms, chacun avec unité, sens et description', () => {
+    const noms = Object.keys(M.METRIQUES);
+    assert.equal(noms.length, 20);
+    for (const nom of noms) {
+        const m = M.METRIQUES[nom];
+        assert.ok(m.unite && m.description.length > 20 && ['bas', 'haut'].includes(m.sens), nom);
+    }
+    assert.ok(Object.isFrozen(M.METRIQUES));
+});
+
+test('cas sain à 60 i/s (210 images de 256 × 144 et 320 × 180) : mesuré en moins de 5 s, tout sous les seuils', (t) => {
+    const r = releve({ cadence: 60 });
+    assert.equal(r.releve.images.length, 210);
+    const debut = performance.now(), m = M.mesurer(r.releve, r.scenario), duree = performance.now() - debut;
+    t.diagnostic(`${Math.round(duree)} ms ; ${resume(m.valeurs)}`);
+    assert.ok(duree < 5000, `mesure en ${Math.round(duree)} ms`);
+    assert.deepEqual(Object.keys(m.valeurs).sort(), Object.keys(M.METRIQUES).sort());
+    // Tout est mesuré, sauf le coût (pas de segment de coût dans ce relevé)
+    assert.deepEqual(Object.keys(m.sansObjet).sort(), ['gpuImage', 'gpuNuages', 'ips']);
+    seuls(m.valeurs, r.scenario, []);
+    // Marge : le cas sain est loin des seuils, pas au bord
+    for (const nom of ['scintillementFixe', 'scintillementMouvement', 'bandes', 'lignesH', 'lignesV', 'sautes', 'trainees', 'monteeIrregularite', 'pompage']) {
+        assert.ok(m.valeurs[nom] <= SEUILS[nom].max / 3, `${nom} = ${m.valeurs[nom]} : le cas sain devrait rester sous le tiers du seuil (${SEUILS[nom].max})`);
+    }
+    // Le tramage seul : plancher du grain, vers 0,4 à 0,5 niveau
+    assert.ok(m.valeurs.grain > 0.3 && m.valeurs.grain < 0.75, `grain du tramage seul : ${m.valeurs.grain}`);
+});
+
+test('cas sains difficiles : nuit (luminances de 2 à 20), F-15 (9 et 27 points par image), virage (roulis), approche, dérive au vent', (t) => {
+    const cas = {
+        nuit: { nuit: true },
+        rapide: { vitesse: [9.3, 2.6] },
+        tresRapide: { vitesse: [27.5, 6.1] },
+        // 0,3° de roulis par image (18° par seconde à 60 i/s) et 3 points par image : le champ par blocs suit la rotation
+        virage: { vitesse: [3.2, 1.1], roulis: 0.3 * Math.PI / 180 },
+        // montée vers une couche : les nuages grossissent de 0,4 % par image, le haut et le bas du cadrage ne défilent
+        // pas à la même vitesse ; la montée reste régulière
+        approche: { vitesse: [0.4, 1.7], zoom: 0.004 },
+        // nuages portés par le vent caméra fixe : la phase fixe se recale, ce n'est ni du scintillement ni une traînée
+        derive: { derive: 0.15 },
+    };
+    for (const [nom, options] of Object.entries(cas)) {
+        const r = releve(options), m = M.mesurer(r.releve, r.scenario);
+        t.diagnostic(`${nom} : ${resume(m.valeurs)}`);
+        seuls(m.valeurs, r.scenario, []);
+        assert.ok(m.valeurs.scintillementMouvement !== null && m.valeurs.scintillementFixe !== null, nom);
+        assert.ok(m.valeurs.scintillementMouvement < SEUILS.scintillementMouvement.max / 3, `${nom} : scintillementMouvement ${m.valeurs.scintillementMouvement}`);
+        assert.ok(m.valeurs.monteeIrregularite < SEUILS.monteeIrregularite.max / 3, `${nom} : monteeIrregularite ${m.valeurs.monteeIrregularite}`);
+        if (nom === 'derive') assert.equal(m.details.fixe.derive, true);
+        else assert.equal(m.details.fixe.derive, false);
+    }
+});
+
+test('image presque sans nuage : null et sa raison, pas un chiffre sur quelques points', () => {
+    const r = releve({ genre: 'vide' }), m = M.mesurer(r.releve, r.scenario);
+    for (const nom of ['scintillementFixe', 'scintillementFixeP99', 'scintillementMouvement', 'scintillementMouvementP99', 'grain', 'grainFige', 'bandes', 'lignesH', 'lignesV', 'sautes', 'sautesNombre', 'trainees', 'traineesImages', 'monteeIrregularite']) {
+        assert.equal(m.valeurs[nom], null, nom);
+        assert.match(m.sansObjet[nom], /points|paires|nuages/, nom);
+    }
+    // Ce qui ne dépend pas du cadrage reste mesuré
+    assert.equal(m.valeurs.remisesInattendues, 0);
+    assert.ok(m.valeurs.pompage !== null && m.valeurs.clignotementLointain === 0);
+    assert.equal(juger(m.valeurs, r.scenario).ok, true);
+});
+
+test('relevé incomplet : pas de phase fixe, pas d\'image, pas de présence lointaine', () => {
+    const r = releve();
+    const court = { ...r.releve, images: r.releve.images.slice(0, r.mouvement), masques: r.releve.masques.filter((m) => m.image < r.mouvement), lointain: null };
+    const m = M.mesurer(court, r.scenario);
+    assert.equal(m.valeurs.scintillementFixe, null);
+    assert.match(m.sansObjet.scintillementFixe, /phase fixe trop courte/);
+    assert.match(m.sansObjet.clignotementLointain, /non relevée/);
+    assert.ok(m.valeurs.scintillementMouvement !== null);
+    const vide = M.mesurer({ images: [], masques: [], remises: [] }, r.scenario);
+    assert.equal(Object.keys(vide.valeurs).length, 20);
+    assert.equal(vide.valeurs.grain, null);
+    assert.equal(vide.valeurs.remisesInattendues, 0);
+});
+
+// --- Défauts injectés : valeur attendue à 20 % près, seuil dépassé, et seulement le sien ---------------------------------
+
+test('bruit par image caméra fixe (écart type 3) : scintillementFixe, son 99e centile et le grain', () => {
+    const d = mesurerDefaut({ defaut: { bruit: { sigma: 3, phase: 'fixe' } } });
+    // Bruit blanc σ lissé 3 × 3 : σ / 3 ; écart absolu moyen de deux tirages indépendants : 2 / √π fois cela
+    proche(d.valeurs.scintillementFixe, 3 / 3 * 2 / Math.sqrt(Math.PI), 'scintillementFixe');
+    // Grain de chaque image : bruit, tramage et arrondi (1/12 + 1/12), moins ce que retire le lissage 5 × 5 (× 0,98)
+    proche(d.valeurs.grain, 0.98 * Math.sqrt(9 + 1 / 6), 'grain');
+    for (const nom of ['scintillementFixe', 'scintillementFixeP99', 'grain']) depasse(d.valeurs, nom);
+    // Couplage physique : un bruit qui change à chaque image est à la fois du scintillement et le grain de chaque image ;
+    // partout dans le nuage, il porte aussi le 99e centile des points au-dessus du sien. Il se moyenne dans le temps :
+    // ni grain figé, ni bandes, ni lignes, ni sautes, ni traînées.
+    seuls(d.valeurs, d.scenario, ['scintillementFixe', 'scintillementFixeP99', 'grain']);
+});
+
+test('zone qui scintille dans un nuage calme (4 % des points, écart type 6) : scintillementFixeP99 seul', () => {
+    const d = mesurerDefaut({ defaut: { bruit: { sigma: 6, phase: 'fixe', zone: [100, 40, 140, 76] } } });
+    // Dans la zone, écart moyen 6 / 3 × 2 / √π = 2,26 ; le 99e centile de tous les points tombe dans le haut de la zone
+    // (points dont la moyenne sur 29 paires est au-dessus de la moyenne de la zone : + 10 % environ)
+    proche(d.valeurs.scintillementFixeP99, 1.1 * 6 / 3 * 2 / Math.sqrt(Math.PI), 'scintillementFixeP99');
+    depasse(d.valeurs, 'scintillementFixeP99');
+    seuls(d.valeurs, d.scenario, ['scintillementFixeP99']);
+});
+
+test('bruit par image en mouvement (écart type 2,7) : scintillementMouvement seul', () => {
+    const d = mesurerDefaut({ defaut: { bruit: { sigma: 2.7, phase: 'mouvement' } } });
+    // L'image d'avant est rééchantillonnée à (0,3 ; 0,2) point : le bruit lissé (corrélation 2/3 à un point) y perd un
+    // peu de variance, 1 - (2/3) f (1 - f) par axe ; écart type de la différence : σ / 3 × √(1 + gain)
+    const gainAxe = (f) => 1 - 2 / 3 * f * (1 - f), attendu = Math.sqrt(2 / Math.PI) * 2.7 / 3 * Math.sqrt(1 + gainAxe(0.3) * gainAxe(0.2));
+    proche(d.valeurs.scintillementMouvement, attendu, 'scintillementMouvement');
+    depasse(d.valeurs, 'scintillementMouvement');
+    // Bruit égal partout : le 99e centile des points (seuil double) n'est pas dépassé. La phase fixe est intacte.
+    seuls(d.valeurs, d.scenario, ['scintillementMouvement']);
+});
+
+test('zone qui scintille en mouvement (écart type 6, fixe à l\'écran) : scintillementMouvementP99 seul', () => {
+    const d = mesurerDefaut({ defaut: { bruit: { sigma: 6, phase: 'mouvement', zone: [100, 40, 140, 76] } } });
+    const gainAxe = (f) => 1 - 2 / 3 * f * (1 - f), zone = Math.sqrt(2 / Math.PI) * 6 / 3 * Math.sqrt(1 + gainAxe(0.3) * gainAxe(0.2));
+    proche(d.valeurs.scintillementMouvementP99, 1.1 * zone, 'scintillementMouvementP99');
+    depasse(d.valeurs, 'scintillementMouvementP99');
+    seuls(d.valeurs, d.scenario, ['scintillementMouvementP99']);
+});
+
+test('motif figé à l\'écran (écart type 2,5) : grainFige et grain', () => {
+    const d = mesurerDefaut({ defaut: { motif: { sigma: 2.5 } } });
+    proche(d.valeurs.grainFige, 0.98 * Math.sqrt(2.5 * 2.5 + 1 / 6), 'grainFige');
+    proche(d.valeurs.grain, 0.98 * Math.sqrt(2.5 * 2.5 + 1 / 6), 'grain');
+    depasse(d.valeurs, 'grainFige');
+    // Couplage physique : un motif qui ne bouge pas est dans chaque image (grain) comme dans leur moyenne (grain figé).
+    // Fixe à l'écran, il ne scintille pas caméra fixe ; un bruit sans structure n'est pas une ligne.
+    seuls(d.valeurs, d.scenario, ['grain', 'grainFige']);
+});
+
+test('paliers de 2 niveaux dans un dégradé lent : bandes seules', () => {
+    const sain = mesurerDefaut({ genre: 'rampe' });
+    assert.ok(sain.valeurs.bandes < SEUILS.bandes.max / 3, `dégradé lisse tramé : bandes ${sain.valeurs.bandes}`);
+    seuls(sain.valeurs, sain.scenario, []);
+    const d = mesurerDefaut({ genre: 'rampe', defaut: { palier: 2 } });
+    // Une marche tous les 13 points : tout point intérieur est à 8 points au plus d'une marche
+    proche(d.valeurs.bandes, 1, 'bandes');
+    depasse(d.valeurs, 'bandes');
+    // Marches obliques : ce ne sont ni des lignes ni des colonnes
+    seuls(d.valeurs, d.scenario, ['bandes']);
+});
+
+test('ligne horizontale puis verticale d\'un niveau : lignesH, lignesV, chacune seule', () => {
+    const h = mesurerDefaut({ genre: 'rampe', defaut: { ligneH: { rang: 70, niveaux: 1 } } });
+    proche(h.valeurs.lignesH, 1, 'lignesH');
+    depasse(h.valeurs, 'lignesH');
+    seuls(h.valeurs, h.scenario, ['lignesH']);
+    const v = mesurerDefaut({ genre: 'rampe', defaut: { ligneV: { rang: 131, niveaux: 1 } } });
+    proche(v.valeurs.lignesV, 1, 'lignesV');
+    depasse(v.valeurs, 'lignesV');
+    seuls(v.valeurs, v.scenario, ['lignesV']);
+});
+
+test('ligne d\'un niveau dans un vrai champ de nuages (masque partiel) : toujours vue, à sa part de la largeur', () => {
+    const d = mesurerDefaut({ defaut: { ligneH: { rang: 70, niveaux: 1.5 } } });
+    assert.ok(d.valeurs.lignesH > SEUILS.lignesH.max && d.valeurs.lignesH <= 1.5 * 1.2, `lignesH ${d.valeurs.lignesH}`);
+    seuls(d.valeurs, d.scenario, ['lignesH']);
+});
+
+test('image isolée caméra fixe (nuage plus clair de 6 niveaux pendant une image) : sautes, une saute comptée', () => {
+    const d = mesurerDefaut({ defaut: { isolee: { image: 60 + 30, niveaux: 6 } } });
+    proche(d.valeurs.sautes, 6, 'sautes');
+    assert.equal(d.valeurs.sautesNombre, 1);
+    assert.deepEqual(d.details.sautes, [90]);
+    depasse(d.valeurs, 'sautes');
+    // Une image sur 30 : le scintillement moyen ne bouge presque pas (2 écarts de 6 sur 29 paires : + 0,4 sous son seuil)
+    seuls(d.valeurs, d.scenario, ['sautes', 'sautesNombre']);
+});
+
+test('image isolée en mouvement : la saute est vue (la compensation peut en absorber une part sur un dégradé)', () => {
+    const d = mesurerDefaut({ defaut: { isolee: { image: 30, niveaux: 6 } } });
+    assert.ok(d.valeurs.sautes > 3 && d.valeurs.sautes < 7.2, `sautes ${d.valeurs.sautes}`);
+    assert.equal(d.valeurs.sautesNombre, 1);
+    seuls(d.valeurs, d.scenario, ['sautes', 'sautesNombre']);
+});
+
+test('fantôme qui s\'éteint en 12 images après l\'arrêt : trainees et traineesImages', () => {
+    const d = mesurerDefaut({ defaut: { fantome: { niveaux: 20, images: 12 } } });
+    // Image fixe k (comptée de 1) : amplitude 20 × (1 - (k - 1) / 12) × part de la tache sur le masque ; somme de la 2e
+    // à la 30e : 20 × part × (11 + 10 + … + 1) / 12
+    proche(d.valeurs.trainees, 20 * d.partTache * 66 / 12, 'trainees');
+    // Sous 2 × 0,1 niveau quand 20 × part × (1 - (k - 1) / 12) < 0,2
+    const fin = Math.ceil(1 + 12 * (1 - 0.2 / (20 * d.partTache))) - 2;
+    assert.ok(Math.abs(d.valeurs.traineesImages - fin) <= 2, `traineesImages ${d.valeurs.traineesImages}, attendu ${fin}`);
+    depasse(d.valeurs, 'trainees');
+    depasse(d.valeurs, 'traineesImages');
+    // La tache est là pendant le mouvement et s'éteint sans à-coup : ni saute, ni scintillement (mesuré plus tard)
+    seuls(d.valeurs, d.scenario, ['trainees', 'traineesImages']);
+});
+
+test('cellule lointaine qui clignote : clignotementLointain seul', () => {
+    const d = mesurerDefaut({ defaut: { clignote: { cellule: 8, periode: 15 } } });
+    // Images 7, 22, …, 97 sur 105 : 7 bascules ; 220 cellules lointaines ; 3,5 s
+    proche(d.valeurs.clignotementLointain, 7 / 0.22 / 3.5, 'clignotementLointain');
+    assert.equal(d.details.lointain.bascules, 7);
+    depasse(d.valeurs, 'clignotementLointain');
+    seuls(d.valeurs, d.scenario, ['clignotementLointain']);
+});
+
+test('à-coup vertical d\'un point pendant la montée : monteeIrregularite seule', () => {
+    const d = mesurerDefaut({ defaut: { acoup: { image: 31, points: 1 } } });
+    proche(d.valeurs.monteeIrregularite, 1, 'monteeIrregularite');
+    depasse(d.valeurs, 'monteeIrregularite');
+    // Un déplacement, même brusque, est compensé : ni scintillement ni saute
+    seuls(d.valeurs, d.scenario, ['monteeIrregularite']);
+    // Hors montée ou descente, la même valeur n'est pas jugée
+    assert.equal(juger(d.valeurs, { ...d.scenario, manoeuvre: 'palier' }).ok, true);
+});
+
+test('pompage de 10 % par seconde du ciel, caméra fixe : pompage seul', () => {
+    const d = mesurerDefaut({ defaut: { pompage: 0.1 } });
+    proche(d.valeurs.pompage, 0.1, 'pompage');
+    depasse(d.valeurs, 'pompage');
+    seuls(d.valeurs, d.scenario, ['pompage']);
+});
+
+test('remise à zéro non attendue : comptée ; attendue pour la même cible : admise, et la coupure n\'est pas une saute', () => {
+    const remises = [{ image: 40, cible: 'nuages', raison: 'carte' }];
+    const d = mesurerDefaut({ defaut: { remises } });
+    assert.equal(d.valeurs.remisesInattendues, 1);
+    seuls(d.valeurs, d.scenario, ['remisesInattendues']);
+    // Changement de vue : l'image change d'un coup à l'image 40, les deux historiques repartent
+    const coupure = releve({ defaut: { isolee: { image: 40, niveaux: 25 }, remises: [...remises, { image: 40, cible: 'taa', raison: 'reset' }] } });
+    const attendu = { ...coupure.scenario, remisesAttendues: [{ cible: 'nuages', raison: 'changement de vue' }, { cible: 'taa', raison: 'changement de vue' }] };
+    const m = M.mesurer(coupure.releve, attendu);
+    assert.equal(m.valeurs.remisesInattendues, 0);
+    seuls(m.valeurs, attendu, []);
+    // La même coupure sans remise attendue : deux remises de trop et une saute
+    const sans = M.mesurer(coupure.releve, coupure.scenario);
+    assert.equal(sans.valeurs.remisesInattendues, 2);
+    assert.ok(sans.valeurs.sautes > SEUILS.sautes.max);
+    // Éclair : les sautes ne se jugent pas
+    const eclair = M.mesurer(coupure.releve, { ...attendu, evenement: 'eclair' });
+    assert.equal(eclair.valeurs.sautes, null);
+    assert.match(eclair.sansObjet.sautes, /éclair/);
+});
+
+test('coût : médianes du segment, i/s ; passe des nuages absente : null avec sa raison', () => {
+    const gpu = { passes: { nuages: [1.2, 1.0, 1.1, 9, 1.05], taa: [0.3, 0.31, 0.29] }, image: [2.4, 2.5, 2.3, 2.45], ips: 58.2 };
+    const d = mesurerDefaut({ defaut: { gpu } });
+    assert.equal(d.valeurs.gpuNuages, 1.1);
+    assert.ok(Math.abs(d.valeurs.gpuImage - 2.425) < 1e-9);
+    assert.equal(d.valeurs.ips, 58.2);
+    assert.deepEqual(d.details.passes, { nuages: 1.1, taa: 0.3 });
+    const c = M.resumeCout({ passes: { taa: [0.3] }, image: [2], ips: 60 });
+    assert.equal(c.gpuNuages, null);
+    assert.equal(M.resumeCout(null), null);
+});
+
+// --- Fonctions unitaires -----------------------------------------------------------------------------------------------
+
+test('compensation : translation de plusieurs points, sous le point, et rotation lente suivies par le champ', () => {
+    const t = toile('nuages');
+    const image = (px, py, angle) => {
+        const im = new Float32Array(L * H), c = Math.cos(angle), s = Math.sin(angle);
+        for (let y = 0; y < H; y++) for (let x = 0; x < L; x++) {
+            const u = ((L / 2 + (x - L / 2) * c - (y - H / 2) * s + px + MARGE) * E % t.l + t.l) % t.l, v = ((H / 2 + (x - L / 2) * s + (y - H / 2) * c + py + MARGE) * E % t.h + t.h) % t.h;
+            const iu = Math.floor(u), iv = Math.floor(v), fu = u - iu, fv = v - iv, ju = (iu + 1) % t.l, jv = (iv + 1) % t.h;
+            im[y * L + x] = (t.lum[iv * t.l + iu] * (1 - fu) + t.lum[iv * t.l + ju] * fu) * (1 - fv) + (t.lum[jv * t.l + iu] * (1 - fu) + t.lum[jv * t.l + ju] * fu) * fv;
+        }
+        return im;
+    };
+    const a = M.preparer(image(0, 0, 0), L, H);
+    // cour(x) = toile(x + 13,4 ; y - 6,7) et prec(x) = toile(x ; y) : la source de cour dans prec est à (+ 13,4 ; - 6,7)
+    const champ = M.champMouvement(a, M.preparer(image(13.4, -6.7, 0), L, H));
+    assert.ok(Math.abs(champ.ensemble[0] - 13.4) < 0.1 && Math.abs(champ.ensemble[1] + 6.7) < 0.1, `mouvement d'ensemble ${champ.ensemble}`);
+    assert.equal(champ.colonnes * champ.lignes, 16 * 9);
+    // Reste après compensation : presque rien, hors des points dont la source est sortie de l'image
+    const reste = (prec, cour, ch) => {
+        const r = M.compenser(prec.f0, ch);
+        let s = 0, n = 0;
+        for (let i = 0; i < r.length; i++) if (!Number.isNaN(r[i])) { s += Math.abs(cour.f0[i] - r[i]); n++; }
+        return { moyenne: s / n, part: n / r.length };
+    };
+    const b = M.preparer(image(13.4, -6.7, 0), L, H), e = reste(a, b, champ);
+    assert.ok(e.moyenne < 0.15 && e.part > 0.85, `translation : reste ${e.moyenne} sur ${e.part}`);
+    // Roulis de 1° et 2 points : chaque bloc a son déplacement, le reste est celui d'une translation
+    const c = M.preparer(image(2.3, 0.6, Math.PI / 180), L, H), tourne = M.champMouvement(a, c), f = reste(a, c, tourne);
+    assert.ok(f.moyenne < 0.15, `rotation : reste ${f.moyenne}`);
+    const gauche = tourne.dy[4 * 16], droite = tourne.dy[4 * 16 + 15];
+    assert.ok(Math.abs((droite - gauche) - 240 * Math.sin(Math.PI / 180)) < 0.6, `rotation vue dans le champ : ${gauche} à gauche, ${droite} à droite`);
+});
+
+test('outils : lissage, érosion, médiane glissante, centile', () => {
+    const plat = M.lisser(new Float32Array(12 * 9).fill(7), 12, 9, 2);
+    assert.ok(plat.every((v) => Math.abs(v - 7) < 1e-6));
+    const point = new Float32Array(9 * 9);
+    point[4 * 9 + 4] = 25;
+    assert.ok(Math.abs(M.lisser(point, 9, 9, 2)[4 * 9 + 4] - 1) < 1e-6);
+    const carre = new Uint8Array(20 * 20);
+    for (let y = 2; y < 18; y++) for (let x = 2; x < 18; x++) carre[y * 20 + x] = 1;
+    const dedans = M.eroder(carre, 20, 20, 3);
+    assert.equal(M.compter(dedans), 10 * 10);
+    assert.equal(dedans[5 * 20 + 5], 1);
+    assert.equal(dedans[4 * 20 + 5], 0);
+    assert.deepEqual(Array.from(M.medianeGlissante([1, 1, 9, 1, 1, NaN, 1], 1)), [1, 1, 1, 1, 1, 1, 1]);
+    assert.equal(M.centile(Float32Array.from({ length: 100 }, (_, i) => i), 0.99), 99);
+    assert.equal(M.mediane([3, 1, 2]), 2);
+});
+
+test('sautes : retour A-B-A compté une fois, saut simple, série calme, paires non mesurées', () => {
+    const calme = Array.from({ length: 40 }, (_, k) => 0.3 + 0.02 * Math.sin(k));
+    assert.ok(M.sautes(calme).pire < 0.05);
+    assert.equal(M.sautes(calme).nombre, 0);
+    const aba = [...calme];
+    aba[20] += 4; aba[21] += 4;
+    const s = M.sautes(aba);
+    assert.ok(Math.abs(s.pire - 4) < 0.1);
+    assert.deepEqual(s.images, [20]);
+    const deux = [...calme];
+    deux[10] += 2; deux[30] += 3;
+    assert.deepEqual(M.sautes(deux).images, [10, 30]);
+    // Un mouvement qui s'accélère (écarts qui montent régulièrement) n'est pas une saute
+    assert.ok(M.sautes(Array.from({ length: 40 }, (_, k) => 0.2 + 0.005 * k)).pire < 0.02);
+    // L'arrêt du mouvement (écarts qui tombent d'un coup et le restent) non plus
+    assert.ok(M.sautes(Array.from({ length: 40 }, (_, k) => (k < 20 ? 0.9 : 0.05))).pire < 0.01);
+    assert.equal(M.sautes([NaN, NaN]).pire, null);
+});
+
+test('clignotement lointain : apparition durable et mouvement rapide de la caméra ne comptent pas', () => {
+    const cellules = 100, images = 60;
+    const base = () => Array.from({ length: images }, () => new Uint8Array(cellules).fill(1));
+    assert.equal(M.clignotementLointain(base(), 60).taux, 0);
+    // Un nuage qui sort du champ (présent puis absent pour de bon) : pas une bascule
+    const sortie = base();
+    for (let t = 20; t < images; t++) sortie[t][5] = 0;
+    assert.equal(M.clignotementLointain(sortie, 60).bascules, 0);
+    // Absent 2 images puis de retour : une bascule ; absent 3 images : non (plus de 4 images en tout)
+    const deux = base(), trois = base();
+    deux[30][7] = deux[31][7] = 0;
+    trois[30][7] = trois[31][7] = trois[32][7] = 0;
+    assert.equal(M.clignotementLointain(deux, 60).bascules, 1);
+    assert.equal(M.clignotementLointain(trois, 60).bascules, 0);
+    // La même bascule pendant que la caméra tourne vite : écartée
+    const rapides = Array.from({ length: images }, (_, t) => t >= 28 && t <= 34);
+    assert.equal(M.clignotementLointain(deux, 60, rapides).bascules, 0);
+    // Trop peu de cellules lointaines : sans objet
+    const peu = Array.from({ length: images }, () => { const p = new Uint8Array(cellules); p[1] = p[2] = 1; return p; });
+    assert.equal(M.clignotementLointain(peu, 60).taux, null);
+    assert.match(M.clignotementLointain(peu, 60).raison, /cellules/);
+    // Vitesse du décor lointain : 0,5° de lacet par image sur une image de 320 × 180 à 60° de champ
+    const q = (deg) => [0, Math.sin(deg * Math.PI / 360), 0, Math.cos(deg * Math.PI / 360)];
+    const v = M.vitesseLointaine({ quaternion: q(0), fov: 60 }, { quaternion: q(0.5), fov: 60 }, 320, 180);
+    assert.ok(v > 1.36 && v < 3.3, `vitesse lointaine ${v}`);   // 1,36 point au centre de l'image, plus au bord
+    assert.equal(M.vitesseLointaine(null, null, 320, 180), null);
+});
+
+test('présence lointaine : le bruit de distance de la marche ne fait pas clignoter, un nuage qui disparaît à l\'écran si', () => {
+    // 4 cellules, 60 images. opacite : opacité vue au-delà de 8 km par la marche de l'image (bruitée) ; totale : affichée
+    const images = 60, rnd = (() => { let x = 7; return () => (x = (x * 16807) % 2147483647) / 2147483647; })();
+    const opacite = [], totale = [];
+    for (let t = 0; t < images; t++) {
+        const o = new Uint8Array(4), a = new Uint8Array(4);
+        // 0 : nuage lointain stable, distance lue 4 fois sur 5 seulement par la marche (relevé réel : 0 à 25 pour 80)
+        a[0] = 80; o[0] = rnd() < 0.8 ? 80 : 0;
+        // 1 : nuage proche (5 % de son opacité vue au loin, par à-coups) : jamais lointain
+        a[1] = 160; o[1] = rnd() < 0.5 ? 20 : 0;
+        // 2 : nuage lointain mince qui s'éteint 2 images à l'écran (opacité affichée 30 -> 2 -> 30)
+        a[2] = t === 30 || t === 31 ? 2 : 30; o[2] = a[2];
+        // 3 : nuage lointain dont l'opacité affichée frôle le seuil de 5 % (12 à 14 sur 255) : pas de va-et-vient
+        a[3] = 12 + (t % 3); o[3] = a[3];
+        opacite.push(o); totale.push(a);
+    }
+    const p = M.presenceLointaine({ opacite, totale });
+    const changements = (c) => p.reduce((n, image, t) => n + (t && image[c] !== p[t - 1][c] ? 1 : 0), 0);
+    assert.equal(changements(0), 0, 'distance bruitée : cellule lointaine stable');
+    assert.ok(p.every((image) => image[0] === 1));
+    assert.ok(p.every((image) => image[1] === 0), 'nuage proche : jamais lointain');
+    assert.equal(changements(2), 2, 'extinction de 2 images à l\'écran : absente puis de retour');
+    assert.deepEqual([p[29][2], p[30][2], p[31][2], p[32][2]], [1, 0, 0, 1]);
+    assert.ok(changements(3) <= 1, 'opacité au seuil : hystérésis');
+    // mesurer s'en sert quand la sonde donne opacite et totale (40 cellules lointaines stables, une qui s'éteint 2 images)
+    const large = (source) => source.map((a) => { const b = new Uint8Array(41).fill(a[0]); b[40] = a[2]; return b; });
+    const stable = totale.map((a) => new Uint8Array(41).fill(a[0])), clignote = large(totale);
+    const c = M.clignotementLointain(M.presenceLointaine({ opacite: clignote, totale: clignote }), 60);
+    assert.equal(c.bascules, 1);
+    assert.equal(M.clignotementLointain(M.presenceLointaine({ opacite: large(opacite), totale: stable }), 60).bascules, 0);
+});
+
+test('irrégularité de la montée, pompage, remises : cas limites', () => {
+    assert.equal(M.irregulariteMontee(new Float64Array(10).fill(1)), null);
+    const reguliere = Float64Array.from({ length: 60 }, (_, k) => 1.5 + 0.004 * k);
+    assert.ok(M.irregulariteMontee(reguliere) < 0.02);
+    // Montée en escalier : 0, 0, 0, 2 points… (0,5 point par image en moyenne)
+    assert.ok(M.irregulariteMontee(Float64Array.from({ length: 60 }, (_, k) => (k % 4 === 3 ? 2 : 0))) >= 1.5);
+    // Pompage : une image isolée n'en est pas ; une luminance trop sombre est sans objet
+    const stable = Array.from({ length: 45 }, () => 100);
+    assert.equal(M.pompage(stable, 30), 0);
+    const eclat = [...stable];
+    eclat[20] = 130;
+    assert.equal(M.pompage(eclat, 30), 0);
+    assert.equal(M.pompage(Array.from({ length: 45 }, () => 1.2), 30), null);
+    assert.equal(M.pompage([100, 101], 30), null);
+    // Remises : appariées par cible, une attendue en couvre une
+    const r = M.remisesInattendues([{ image: 3, cible: 'taa', raison: 'reset' }, { image: 9, cible: 'taa', raison: 'taille' }, { image: 9, cible: 'nuages', raison: 'carte' }], [{ cible: 'taa', raison: 'changement de vue' }]);
+    assert.equal(r.nombre, 2);
+    assert.deepEqual(r.attendues.map((x) => x.image), [3]);
+    assert.equal(M.remisesInattendues(undefined, undefined).nombre, 0);
+});

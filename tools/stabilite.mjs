@@ -11,6 +11,8 @@ import { installStabilityProbe, startProbe, stopProbe, analyse } from '../tests/
 
 const args = process.argv.slice(2);
 const option = (name) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
+// --matrice=<lot> : scénarios du chantier « nuages zéro défaut » joués par le banc (tools/nuages/banc.mjs, mêmes options)
+if (option('matrice') !== undefined) process.exit(await (await import('./nuages/banc.mjs')).principal(args));
 const preset = option('preset') ?? 'ultra', map = option('carte') ?? 'campagne';
 if (option('gpu') === 'intel') LAUNCH.args.push('--force_low_power_gpu');
 Object.assign(CONTEXT, { viewport: { width: 1280, height: 720 }, deviceScaleFactor: Number(option('dpr') ?? 1.5) });   // (écran de portable : la résolution automatique a de la marge)

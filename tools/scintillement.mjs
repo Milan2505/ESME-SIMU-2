@@ -17,6 +17,8 @@ import { startFlight, shoot, VIEWS } from './captures.mjs';
 
 const args = process.argv.slice(2);
 const option = (name) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
+// --matrice=<lot> : scénarios du chantier « nuages zéro défaut » joués par le banc (tools/nuages/banc.mjs, mêmes options)
+if (option('matrice') !== undefined) process.exit(await (await import('./nuages/banc.mjs')).principal(args));
 const preset = option('preset') ?? 'ultra', viewName = option('vue') ?? 'nuages-sous';
 // (vues propres à ce diagnostic : Provence au-dessus des nuages, cas signalé le 02/12/2026)
 VIEWS['provence-dessus'] ??= { map: 'provence', cabin: false, place: { cloud: 'dessus' }, cover: 60 };
