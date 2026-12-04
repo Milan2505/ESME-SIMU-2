@@ -28,6 +28,8 @@
 // Ce qui est composé (compose: true : un joueur ne peut pas l'obtenir par les menus) : toute heure autre que « midi » (le
 // jeu n'a pas de réglage de l'heure), donc soir, coucher, aube et nuit. « midi » est la météo telle que le menu la donne.
 
+import { DATE_MESURE } from './sonde.mjs';
+
 export const VERSION = 1;
 export const G = 9.80665;
 const KT = 0.514444, FT_MIN = 0.3048 / 60, DEG = Math.PI / 180;
@@ -142,12 +144,15 @@ async function installer(page) {
 }
 
 // Met la page (déjà en vol) dans l'état du scénario. options : { tenue: 'vitesse' | 'nulle' (avion tenu avec la vitesse
-// de sa trajectoire, ou presque nulle), attente (ms laissées au décor du lieu, 2 500), graineEvenement }
+// de sa trajectoire, ou presque nulle), attente (ms laissées au décor du lieu, 2 500), graineEvenement, date (ms : date
+// du début de la stabilisation, DATE_MESURE de la sonde par défaut) }
 // tournants : true laisse l'hélice et les rotors dans la scène (retirés par défaut : ils balaient les nuages)
 // -> { description, compose, repere } ; repere : nuage de référence, points de la trajectoire, distance à l'origine,
 // garde au sol, densité du jeu au début / milieu / fin, soleil, avions distants, ajustements
 export async function preparer(page, scenario, options = {}) {
     await installer(page);
+    // (date : celle que la sonde impose à la première image de la stabilisation ; la nappe est placée d'après elle)
+    options = { date: DATE_MESURE, ...options };
     const resultat = await page.evaluate(({ scenario, options }) => window.__nzd.pilote.preparer(scenario, options), { scenario, options });
     // (hélice, rotors : retirés de la scène une fois par page ; options.tournants = true les laisse)
     if (!options.tournants) resultat.repere.piecesRetirees = await page.evaluate(() => window.__nzd.pilote.retirerTournants());
@@ -155,6 +160,12 @@ export async function preparer(page, scenario, options = {}) {
     await page.waitForTimeout(options.attente ?? 2500);
     await page.waitForFunction(() => window.__nzd.pilote.charge(), null, { timeout: 120_000, polling: 200 });
     await page.waitForTimeout(500);
+    // Avions distants : choix refait avec la vue réelle, la caméra maintenant installée derrière l'appareil tenu au départ
+    if (scenario.joueurs) {
+        const r = await page.evaluate(() => window.__nzd.pilote.replacerDistants?.() ?? null);
+        if (r) Object.assign(resultat.repere, r);
+        await page.waitForTimeout(500);
+    }
     return resultat;
 }
 
@@ -180,6 +191,7 @@ async function dansLaPage({ version, G, sources, METEOS, HEURES, MANOEUVRES, GRA
     const chargement = await import('/js/Loading.js');
     const { Storm } = await import('/js/Storm.js');
     const reglagesJeu = await import('/js/Settings.js');
+    const THREE = await import('three');   // (le three.js du jeu, par son import map : rayon de visée des avions distants)
     const g = d.graphics, controls = d.controls, DEG = Math.PI / 180;
     const arrondi = (v, n = 1) => Math.round(v * 10 ** n) / 10 ** n;
     const alea = (graine) => {
@@ -312,6 +324,40 @@ async function dansLaPage({ version, G, sources, METEOS, HEURES, MANOEUVRES, GRA
             }
         }
         return rendu.apply(this, a);
+    };
+
+    // Pièce opaque de l'appareil piloté (ou de sa cabine) entre la caméra et un point : son nom, null si la vue est libre.
+    // Un avion distant « dans l'image » mais derrière le fuselage ou la planche de bord ne se voit pas (mj-001 : les
+    // trois avions exactement derrière le Cessna en vue extérieure). Tout objet affiché à moins de 80 m de la caméra
+    // sur la ligne de visée ; vitres, verrières et calques (transparents ou sans écriture de profondeur) laissés.
+    const rayon = new THREE.Raycaster();
+    rayon.layers.enableAll();
+    const affiche = (o) => { for (let n = o; n; n = n.parent) if (!n.visible) return false; return true; };
+    const masquePar = (point) => {
+        // (position de la caméra dans le monde : en cabine elle peut être portée par l'appareil)
+        const c = d.camera, oeil = c.getWorldPosition(new THREE.Vector3()), dir = point.clone().sub(oeil), loin = dir.length();
+        rayon.camera = c;   // (les étiquettes sont des Sprite : leur test de visée lit la caméra)
+        rayon.set(oeil, dir.normalize());
+        rayon.near = 0.05; rayon.far = Math.min(loin, 80);
+        for (const h of rayon.intersectObjects(d.scene.children, true)) {
+            const o = h.object, m = Array.isArray(o.material) ? o.material[h.face?.materialIndex ?? 0] : o.material;
+            if (!o.isMesh || !m || m.transparent || m.depthWrite === false || m.visible === false || m.colorWrite === false || !affiche(o)) continue;
+            return o.name || o.parent?.name || o.type;
+        }
+        return null;
+    };
+
+    // Vue libre autour d'un point : le point et quatre voisins à `marge` mètres (haut, bas, gauche, droite). Les avions
+    // distants traversent la ligne de visée (± 45 m) pendant que l'appareil avance : un montant de verrière ou une aile
+    // qui frôle le point au départ les cache à l'arrivée (mj-003 : libres au départ, derrière un montant à la fin)
+    const masqueAutour = (point, marge) => {
+        const oeil = d.camera.getWorldPosition(new THREE.Vector3()), vers = point.clone().sub(oeil).normalize();
+        const cote = new THREE.Vector3(-vers.z, 0, vers.x).normalize(), haut = new THREE.Vector3().crossVectors(cote, vers).normalize();
+        for (const [a, b] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const m = masquePar(point.clone().addScaledVector(cote, a * marge).addScaledVector(haut, b * marge));
+            if (m) return m;
+        }
+        return null;
     };
 
     // --- Avions distants (comme tools/mesure-vol.mjs --distants) : devant, dans et derrière le nuage de référence ---
@@ -584,7 +630,22 @@ async function dansLaPage({ version, G, sources, METEOS, HEURES, MANOEUVRES, GRA
 
         // 4. Nuage de référence, trajectoire (astre 30° à gauche du nez au milieu du mouvement), appareil posé
         const T = (scenario.images?.mouvement ?? 120) / (scenario.cadence ?? 60);
+        // Nappe mise où elle sera au milieu du mouvement mesuré. Elle dérive avec le vent sur Date.now (CloudLayer.update)
+        // et la sonde n'impose la date qu'à la première image de la stabilisation : sans cela le calage « sous » /
+        // « dessus » lisait la nappe à l'heure réelle du lancement, et l'appareil n'était pas à la même hauteur d'un
+        // lancement à l'autre (rep-004, R44 sous la nappe : caméra à 270,2 / 268,2 / 268,9 m, lignesH 3,25 / 3,98 / 3,16).
+        // Par la formule du jeu (son update, horloge remplacée le temps de l'appel) ; le jeu la remet à l'heure à l'image
+        // suivante, puis la sonde impose la date
+        const couche = d.cloudLayer, vent = P.meteos[P.meteoNom]?.wind;
+        let nappeCalee = null;
+        if (couche?.config && Number.isFinite(options.date) && Number.isFinite(vent)) {
+            const horloge = couche.clock, stabilisation = (scenario.images?.stabilisation ?? 120) / (scenario.cadence ?? 60);
+            nappeCalee = options.date / 1000 + stabilisation + T / 2;
+            couche.clock = () => nappeCalee;
+            try { couche.update(0, d.camera, vent); } finally { couche.clock = horloge; }
+        }
         const { plan, repere, defauts } = choisir(scenario, m, astre.cap + 30 * DEG, T);
+        repere.nappeCalee = nappeCalee !== null;
         if (repere.garde < 20) throw new Error(`pilote : trajectoire à ${repere.garde} m du sol (${scenario.id ?? ''})`);
         const debut = etatTrajectoire(plan, 0);
         st.plan = plan;
@@ -595,12 +656,27 @@ async function dansLaPage({ version, G, sources, METEOS, HEURES, MANOEUVRES, GRA
         if (controls.isCrashed()) throw new Error('pilote : appareil accidenté, page à recharger');
 
         // 5. Avions distants : devant, dans et derrière un nuage qui est DANS LE CADRE (le nuage de référence est souvent
-        // hors champ : sous l'appareil, au-dessus, ou par le travers) : le nuage présent le plus près de l'axe du nez, à
-        // 400 à 3 000 m, à moins de 20° du cap et de 18° de l'horizontale ; à défaut, le nuage de référence. Ils volent à
-        // 45 m/s en travers de la ligne de visée, 60 m au moins à côté d'elle
+        // hors champ : sous l'appareil, au-dessus, ou par le travers) : un nuage présent à 400 à 3 000 m, à moins de 32° du
+        // cap et de 18° de l'horizontale, le plus près de l'axe du nez SANS être derrière l'appareil lui-même : en vue
+        // extérieure la caméra est derrière et au-dessus, l'appareil couvre le bas du centre de l'image (ce qui est sous
+        // son horizon, à moins de ~22° du cap) ; en cabine la planche de bord couvre ce qui est sous l'horizon. Un nuage
+        // dans cette zone n'est pris qu'à défaut (pénalité, plus forte que celle d'un nuage caché par un autre nuage : un
+        // avion derrière le fuselage ne se voit jamais, un avion derrière un nuage se devine), puis le nuage de référence. Ils volent à 45 m/s en travers de
+        // la ligne de visée, 60 m au moins à côté d'elle. Contrôle après la mesure : pilote.etat (distants : cadre, masque).
+        // Deux temps : ici d'après cette règle d'angles (les avions existent pendant l'attente du décor : modèles chargés
+        // et compilés) ; puis, caméra installée derrière l'appareil tenu au départ, P.replacerDistants refait le choix
+        // avec la vue réelle : rayons de la caméra vers l'avion « devant » et l'avion « dans », l'appareil supposé au
+        // début, au milieu et à la fin de sa trajectoire
         const n = scenario.joueurs ?? 0;
+        P.replacerDistants = null;
         if (n) {
             const M = repere.milieu, cap = astre.cap + 30 * DEG, f = lireChamp(), portee = 2 * f.rayon;
+            // Point vu de l'appareil à l'instant s de sa trajectoire, ramené à sa pose de départ (où la caméra est
+            // installée) : même écart, tourné du changement de cap. Jugé au début, au milieu et à la fin : en virage le
+            // point balaie l'image (mj-002 : 14° en 2 s, libre au milieu, derrière un montant à la fin)
+            const instants = [0, T / 2, T].map((s) => { const e = etatTrajectoire(plan, s), a = debut.cap - e.cap; return { e, cos: Math.cos(a), sin: Math.sin(a) }; });
+            const vuDuDepart = (p, { e, cos, sin }) => { const x = p.x - e.x, z = p.z - e.z; return new THREE.Vector3(debut.x + x * cos - z * sin, debut.y + p.y - e.y, debut.z + z * cos + x * sin); };
+            const cacheEnRoute = (p, marge) => instants.some((i) => masqueAutour(vuDuDepart(p, i), marge));
             // Ligne de visée : du milieu de la trajectoire au cœur du nuage c, en trois dimensions ; appareil dans le cœur : son cap
             const viser = (c) => {
                 let wx = c.x - M.x, wy = c.coeur - M.y, wz = c.z - M.z;
@@ -617,7 +693,8 @@ async function dansLaPage({ version, G, sources, METEOS, HEURES, MANOEUVRES, GRA
                 };
                 return { c, loin, marge, rx, rz, point };
             };
-            let cible = null, note = Infinity;
+            const placer = (reel) => {
+            let cible = null, note = Infinity, candidats = 0, libres = 0;
             f.nuages.forEach((k, index) => {
                 if (k.rank > f.couverture) return;
                 const x = k.x + Math.round((M.x - k.x) / portee) * portee, z = k.z + Math.round((M.z - k.z) / portee) * portee;
@@ -625,12 +702,17 @@ async function dansLaPage({ version, G, sources, METEOS, HEURES, MANOEUVRES, GRA
                 const c = { index, x, z, base, sommet: base + epaisseur, coeur: base + epaisseur / 2, demiAxes: [k.rx, k.rz] };
                 const h = Math.hypot(x - M.x, z - M.z), site = Math.atan2(c.coeur - M.y, h);
                 const gisement = Math.atan2(Math.sin(Math.atan2(x - M.x, -(z - M.z)) - cap), Math.cos(Math.atan2(x - M.x, -(z - M.z)) - cap));
-                if (h < 400 || h > 3000 || Math.abs(gisement) > 20 * DEG || Math.abs(site) > 18 * DEG) return;
+                // (vue vérifiée : fenêtre élargie, le rayon dit ce qui se voit ; règle d'angles : fenêtre prudente)
+                if (h < 400 || h > (reel ? 3500 : 3000) || Math.abs(gisement) > (reel ? 40 : 32) * DEG || site > 18 * DEG || site < -(reel ? 25 : 18) * DEG) return;
                 const v = viser(c);
                 if (v.marge < 200) return;
+                const derriereAppareil = reel ? cacheEnRoute(v.point('devant', 0), 0.05 * h) || cacheEnRoute(v.point('dans', 0), 0.05 * h)
+                    : site < 1 * DEG && (scenario.camera === 'cabine' || Math.abs(gisement) < 22 * DEG);
                 // (un nuage dont le devant est lui-même caché par un autre ne vaut rien : l'avion « devant » doit se voir)
-                const s = Math.abs(gisement) / (20 * DEG) + Math.abs(site) / (18 * DEG) + Math.abs(h - 1200) / 1500 + (sim.visibility(M, v.point('devant', 0)) < 0.5 ? 3 : 0);
-                if (s < note) { note = s; cible = { ...v, distance: h, gisement, site }; }
+                const s = Math.abs(gisement) / (32 * DEG) + Math.abs(site) / (18 * DEG) + Math.abs(h - 1200) / 1500 + (sim.visibility(M, v.point('devant', 0)) < 0.5 ? 3 : 0) + (derriereAppareil ? 6 : 0);
+                candidats++;
+                if (!derriereAppareil) libres++;
+                if (s < note) { note = s; cible = { ...v, distance: h, gisement, site, derriereAppareil }; }
             });
             const dansLeCadre = Boolean(cible);
             cible ??= viser(repere.nuage);
@@ -642,9 +724,14 @@ async function dansLaPage({ version, G, sources, METEOS, HEURES, MANOEUVRES, GRA
             rafraichirDistants();
             repere.nuageDistants = { index: cible.c.index, x: arrondi(cible.c.x), z: arrondi(cible.c.z), base: arrondi(cible.c.base), sommet: arrondi(cible.c.sommet),
                 dansLeCadre, distance: dansLeCadre ? arrondi(cible.distance) : null, gisement: dansLeCadre ? arrondi(cible.gisement / DEG) : null,
-                site: dansLeCadre ? arrondi(cible.site / DEG) : null };
+                site: dansLeCadre ? arrondi(cible.site / DEG) : null,
+                choix: reel ? 'vue vérifiée depuis la caméra' : 'règle d’angles', derriereAppareil: dansLeCadre ? cible.derriereAppareil : null,
+                candidats, libres };
             repere.distants = st.distants.map((r) => ({ id: r.id, place: r.place, x: arrondi(r.x), y: arrondi(r.y), z: arrondi(r.z),
                 transmittance: arrondi(sim.visibility(M, r), 3) }));
+            };
+            placer(false);
+            P.replacerDistants = () => { placer(true); return { nuageDistants: repere.nuageDistants, distants: repere.distants }; };
         }
 
         const f = lireChamp(), nappe = d.cloudLayer.config;
@@ -766,7 +853,23 @@ async function dansLaPage({ version, G, sources, METEOS, HEURES, MANOEUVRES, GRA
             modele: { decroche: Boolean(controls.model.stalled), alarme: Boolean(controls.model.stallWarning), buffet: controls.model.buffet ?? 0,
                 accidente: controls.isCrashed(), facteurDeCharge: arrondi(controls.model.loadFactor ?? 1, 2) },
             eclair: P.orage ? { actif: Boolean(P.orage.lightning), eclat: P.orage.flash } : null,
-            distants: st.distants.map((r) => ({ id: r.id, place: r.place, present: d.multiplayer.players.has(r.id) })),
+            // (present : connu du réseau ; modele : son avion est dans la scène et affiché ; ecran : où il tombe dans l'image
+            // à cet instant, de 0 à 1 depuis le coin haut gauche ; cadre : devant la caméra et dans l'image ; masque : pièce
+            // de l'appareil piloté qui le cache. Sans cela, un
+            // scénario « multijoueur » dont les avions sont hors champ mesurerait la même chose qu'un scénario seul)
+            distants: st.distants.map((r) => {
+                const avion = d.remotePlayers?.planes?.get(r.id), groupe = avion?.group;
+                const fiche = { id: r.id, place: r.place, present: d.multiplayer.players.has(r.id), modele: Boolean(groupe?.parent && groupe.visible), ecran: null, distance: null, cadre: false, masque: null };
+                if (groupe) {
+                    const p = groupe.getWorldPosition(groupe.position.clone());
+                    fiche.distance = arrondi(p.distanceTo(d.camera.getWorldPosition(new THREE.Vector3())));
+                    fiche.masque = masquePar(p);   // (pièce de l'appareil piloté devant lui, null : vue libre)
+                    const n = p.project(d.camera);
+                    fiche.ecran = [arrondi((n.x + 1) / 2, 3), arrondi((1 - n.y) / 2, 3)];
+                    fiche.cadre = n.z > -1 && n.z < 1 && Math.abs(n.x) < 1 && Math.abs(n.y) < 1;
+                }
+                return fiche;
+            }),
             anomalies: (sim.anomalies?.entries ?? []).map((e) => ({ type: e.type, famille: e.famille, gravite: e.gravite, fois: e.fois, t: e.t, valeurs: e.valeurs })),
         };
     };

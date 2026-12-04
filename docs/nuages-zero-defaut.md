@@ -158,6 +158,11 @@ Remises permises : changement de vue : `nuages` et `taa` (profil iphone : `nuage
   morte (pas de 1,4 % par image arrondi à zéro en demi-flottant sous ± 3,5 % d'écart) la laissait à 0,240 ou 0,255
   pour la même image selon ce que la page avait montré avant. Chaque calage est noté dans `etat.notes`. Les nuages
   volumiques n'ont pas d'horloge propre. Preuve et chiffres : §3.9.
+- Placement (04/12/2026, lot `repetabilite`) : le pilote place l'appareil AVANT que la sonde impose la date. La nappe
+  dérive sur `Date.now` et le calage « sous » / « dessus » lit ses surfaces (`CloudLayer.surfacesAt`) : l'appareil
+  n'était pas à la même hauteur d'un lancement à l'autre (R44 sous la nappe : caméra à 270,2 / 268,2 / 268,9 m). Le
+  pilote met donc la nappe où elle sera au milieu du mouvement mesuré (`options.date` = `DATE_MESURE`, par l'`update`
+  du jeu, horloge remplacée le temps de l'appel) avant de choisir la trajectoire ; `repere.nappeCalee`.
 - Mode joueur (pas de `?test=1`), réseau coupé, diagnostic continu actif mais interface neutralisée
   (`localStorage['esme-rapports-propose'] = 'non'`).
 
@@ -204,8 +209,13 @@ après le rendu de la boucle ; la sonde défait alors le premier relevé de l'im
 Le relevé d'un scénario n'est valable (`banc.valable`) que si : `phaseJeu === 'vol'` pendant toute la mesure ; aucune
 erreur de page ; le nombre d'images demandé ; cadence tenue (aucune image sautée, temps simulé = images / cadence à
 10⁻⁶ s près) ; pilote parti à l'appel de `depart()` à moins de 0,2 m de son point de départ et figé à la fin du
-mouvement ; caméra immobile pendant la phase fixe (1 mm, 0,001°). Ces contrôles sont gardés dans `metriques.json`
-(`etat.controles`, calculés par `banc.controles`).
+mouvement ; caméra immobile pendant la phase fixe (1 mm, 0,001°) ; état du pilote lisible après la mesure (sinon ces
+contrôles ne se feraient pas) ; scénario à avions distants : tous connus du réseau, leur modèle affiché, et deux au
+moins dans l'image sans être cachés par l'appareil piloté (`etat.distants` : `ecran`, `cadre`, `masque`, relus par un
+rayon de la caméra vers chaque avion) ; scénario à événement : l'événement fait par le pilote (`controles.evenement`,
+avec son effet). Ces contrôles sont gardés dans `metriques.json` (`etat.controles`, calculés par `banc.controles`) ;
+l'état du jeu à la fin de la mesure (couverture, graine, préréglage, résolution, vue) dans `etat.finPilote`. Un scénario
+en échec garde l'état de son dernier relevé refusé (`etat`).
 
 Le cadrage `detail` est choisi par une règle déterministe (`choisirCadre`) sur le masque de la première image
 mesurée : fenêtres essayées de 8 en 8 points de l'image réduite, notées par classes de 0,05 (moitié nuage, moitié
@@ -311,7 +321,12 @@ moins de 3 fois leur plancher). Règles :
   sont pas réglés pour faire passer un résultat.
 
 État au 04/12/2026 : aucun chiffre de perception n'a été relu dans une source (tous marqués « non relu » dans le
-fichier) ; `plancher` vaut `null` partout, à remplir par le lot `repetabilite` (§3.9 point 3).
+fichier). Planchers mesurés par le lot `repetabilite` (§3.9, « Répétabilité et planchers ») et écrits dans le champ
+`plancher`, arrondis au-dessus à 2 chiffres : le plus grand écart d'un passage à la médiane de son scénario, 6 scénarios,
+6 passages par scénario, un lancement du navigateur par passage. Coût (`gpuNuages`, `gpuImage`, `ips`) : `null`, à
+mesurer par le lot `cout`. `verifierPlanchers()` rend deux métriques à revoir, `lignesH` (0,7 contre 0,31) et `trainees`
+(1 contre 0,36) : leur bruit n'a pas été résorbé, les seuils n'ont pas bougé (aucun seuil modifié, rien au §5) ; le test
+`tests/nuages-seuils.test.js` écrit cette liste, une troisième métrique bruyante ou un seuil déplacé le fait échouer.
 
 ### 3.7 Pilote (`pilote.mjs`)
 
@@ -353,8 +368,15 @@ du jeu (bouton de la fenêtre météo, curseur de couverture, liste des prérég
   (`bolt`, éclat du ciel) restent : l'événement `eclair` se mesure toujours (saut de luminance de 119 niveaux relevé).
 - Éclairs naturels retenus dès le premier `preparer` : un éclair tiré au hasard fausserait sautes et pompage. Seul
   l'événement `eclair` en tire un.
-- Avions distants placés autour du nuage présent le plus près de l'axe du nez, et non du nuage de référence (souvent
-  hors du cadre).
+- Avions distants placés autour d'un nuage présent dans le cadre, et non du nuage de référence (souvent hors du
+  cadre) : devant, dans et derrière lui, sur la ligne de visée. Choix en deux temps (04/12/2026). D'abord une règle
+  d'angles, pour que les avions existent pendant l'attente du décor. Puis, caméra installée derrière l'appareil tenu au
+  départ, `P.replacerDistants` refait le choix avec la vue réelle : des rayons de la caméra vers l'avion « devant » et
+  l'avion « dans » (le point et quatre voisins à 5 % de la distance), l'appareil supposé au début, au milieu et à la fin
+  de sa trajectoire ; un nuage dont la visée passe par le fuselage, une aile, la planche de bord ou un montant de
+  verrière n'est pris qu'à défaut. Avant cela, le nuage « le plus près de l'axe du nez » mettait les trois avions
+  exactement derrière le Cessna piloté en vue extérieure (mj-001, mj-005) et sous la planche de bord en cabine (mj-002,
+  mj-003) : « dans l'image », jamais visibles. `repere.nuageDistants` : `choix`, `candidats`, `libres`.
 - Nuit : la météo du scénario reçoit l'éclairage de la météo « nuit » et garde sa couverture, sa nappe et sa pluie.
 
 ### 3.8 Banc (`banc.mjs`) et comparaison (`rapport.mjs`)
@@ -362,6 +384,9 @@ du jeu (bouton de la fenêtre météo, curseur de couverture, liste des prérég
 ```
 node tools/nuages/banc.mjs --lot=<nom> --serie=<avant|apres|nom> [--copie=<dossier>] [--scenario=<id>[,<id>…]] [--reprise]
                            [--repetitions=N] [--sans-captures] [--sortie=<dossier>] [--profil=rtx|intel|iphone] [--masques]
+                           [--garder] [--releves=<dossier>]
+node tools/nuages/banc.mjs --remesurer --lot=<nom> --serie=<nom> [--sortie=<dossier>] [--releves=<dossier>]
+node tools/nuages/banc.mjs --planchers --lot=repetabilite --serie=<nom> [--sortie=<dossier>]
 node tools/nuages/banc.mjs --cout --copies=<A>,<B> [--tours=3] [--lot=cout] [--sortie=<dossier>] [--calme-max=s]
 node tools/nuages/banc.mjs --simulation --lot=<nom> --serie=<nom>      (relevés de synthèse, aucun navigateur)
 node tools/nuages/rapport.mjs [--avant=<dossier>] [--apres=<dossier>] [--sortie=<dossier>] [--verifier]
@@ -374,6 +399,22 @@ node tools/nuages/rapport.mjs [--avant=<dossier>] [--apres=<dossier>] [--sortie=
   chaque scénario : `--reprise` saute ce qui est fait. Budget : 45 Mo par série (mesuré : 170 à 210 Ko par scénario,
   soit 25 à 31 Mo pour 150). Les séries des lots `cause-N` vont dans
   `docs/captures/nuages-zero-defaut/causes/cause-NN/<avant|apres>/`.
+- `--garder` : le relevé brut de chaque scénario valable est écrit dans `test-results/nzd/releves/<série>/` (lots
+  `cause-N` : sous-dossier `cause-NN` ; `--releves` : autre dossier) : `<id>.releve.gz`, passages suivants
+  `<id>.passage-N.releve.gz` (`v8.serialize` puis gzip, comme `defauts.mjs --garder` ; 4 à 12 Mo chacun, hors dépôt). Le
+  dossier est noté dans `metriques.json` (`releves`). `--remesurer` refait valeurs, passages, dispersion et verdicts d'une
+  série sur ses relevés gardés, sans navigateur, avec les métriques et les seuils du moment (`remesure` : date, commit du
+  banc, scénarios changés) ; l'état relevé et les images ne bougent pas ; un scénario sans relevé garde ses valeurs, il
+  est nommé et le code de sortie vaut 1. But : une métrique corrigée après la série « avant » s'y réapplique sans la
+  rejouer. La série « avant » se joue donc avec `--garder`.
+- `--repetitions=N` : la liste entière est jouée N fois, chaque passage dans son propre lancement du navigateur (deux
+  séries à comparer sont deux lancements : c'est ce bruit-là qu'il faut connaître, pas celui de deux mesures à la suite
+  dans la même page). Valeurs = médiane des passages ; `essais` (valeurs de chaque passage), `dispersion` (étendue),
+  `passages`. `metriques.json` est écrit après chaque passage ; `--reprise` rejoue un scénario dont il manque un passage.
+- `--planchers` : plancher de bruit de chaque métrique d'une série à plusieurs passages (`banc.planchers` : le plus
+  grand écart d'un passage à la médiane de son scénario, tous scénarios confondus ; une métrique à portée n'est jugée
+  que sur les scénarios où elle se juge), tableau contre les seuils et `<série>/planchers.json`. Les valeurs se
+  reportent à la main dans `seuils.mjs`.
 - `--masques` (pour regarder, hors budget et hors rapport) : `<id>.masque.png`, `<id>.masque-detail.png`,
   `<id>.detail.png` et `<id>.ecart-fixe.png` (écart moyen d'une image fixe à la suivante, × 16 : où ça scintille).
 - Une page par (profil, carte, préréglage, appareil, mode de résolution) ; les scénarios d'une même page s'enchaînent
@@ -407,12 +448,15 @@ partait en F-15 (« appareil f15 en vol, c172 demandé »).
 
 ### 3.9 Validation du banc avant la référence
 
-1. Métriques : tests Node du §3.5. Fait (73 tests des modules du banc, dont 13 ajoutés avec les défauts provoqués).
+1. Métriques : tests Node du §3.5. Fait (76 tests des modules du banc au 04/12/2026).
 2. Dans le moteur : chaque défaut provoqué fait monter sa métrique et pas les autres ; ciel clair : masque vide ; nuit :
    masque non vide. Fait (04/12/2026) : déterminisme, défauts provoqués, masque et clignotement lointain ci-dessous.
    Tests Node : 73 tests des modules du banc.
-3. Répétabilité : lot `repetabilite`, 3 passages ; plancher de chaque métrique reporté dans `seuils.mjs`. À faire.
+3. Répétabilité : lot `repetabilite`, 3 passages par jet, un lancement du navigateur par passage ; plancher de chaque
+   métrique reporté dans `seuils.mjs`. Fait (04/12/2026, « Répétabilité et planchers » ci-dessous) : 11 métriques à
+   7 fois ou plus sous leur seuil, 4 identiques à tous les passages, 2 à revoir (`lignesH`, `trainees`).
 4. Coût : bruit du rapport de deux mesures de la même copie. À refaire sur une machine calme.
+5. Un scénario de chaque lot joué en entier, relevé gardé. Fait (04/12/2026, « Un scénario de chaque lot » ci-dessous).
 
 Essai de fumée de l'assemblage (04/12/2026) : lot `e2e` sur la copie de travail (5 scénarios valables), deux scénarios
 sur la copie de référence, dix scénarios du lot `rtx` sur quatre pages (Bas, Moyen, Haut, Ultra ; Campagne et Provence ;
@@ -530,7 +574,9 @@ référence dépassera ce seuil. À corriger dans le jeu par le chantier.
 
 La part du masque de la tempête change d'un lancement à l'autre (34,4 à 35,9 %), et le cadrage du cas de l'éclair
 aussi (31,9 ou 46,2 % de nuage) : la météo Tempête garde un état qui n'est pas imposé (§3.3 ne le prouve que sur
-jour 60 %), à instruire avant de comparer deux séries sur ces scénarios. Première passe : la planche de la tempête montrait encore la pluie une fois `Storm.rainMesh` retiré : c'étaient les
+jour 60 %). Instruit le 04/12/2026 : c'était la nappe (`CloudLayer`), qui dérive sur l'heure réelle pendant le
+placement ; nappe calée par le pilote (§3.3), cause11-004 (tempête, éclair) rejoué dans 3 lancements : masque 36,79 %
+aux trois, cadrage identique (écart ≤ 0,009 niveau). Première passe : la planche de la tempête montrait encore la pluie une fois `Storm.rainMesh` retiré : c'étaient les
 gouttes du pare-brise de la cabine (§3.7), retirées ensuite.
 
 #### Clignotement lointain (04/12/2026, 12 scénarios du lot rtx, Campagne, Ultra)
@@ -541,6 +587,98 @@ rtx-111 : 31), 7 sans objet, dont 5 avec des nuages lointains à l'image (rtx-01
 (8,4 cellules) : 6 mesurés, rtx-014 en plus ; les 4 autres restent sous 1 %. Valeurs de la copie de travail :
 0 sur rtx-027, rtx-063, rtx-080 ; 3,5 sur rtx-096 (1 bascule) ; 36,7 sur rtx-111 (4 bascules), à instruire par le
 chantier.
+
+#### Un scénario de chaque lot (04/12/2026, relevés gardés, `--garder`)
+
+20 scénarios joués en entier, tous valables une fois le pilote corrigé ; l'événement se lit dans le relevé, les avions
+distants sont dans l'image et non cachés.
+
+| Lot | Scénarios | Relevé |
+|---|---|---|
+| intel | intel-014, intel-020, intel-026 | carte « Intel(R) Graphics (0x7D67) » ; intel-026 : cran de résolution 1,3 → 1,2 à l'image 29, 2 remises attendues |
+| iphone | iphone-010, iphone-015 | iphone-015 (F-15 à 6 km, nuit, cabine) : 4,9 % de nuage dans le cadrage, 9 métriques sans objet |
+| multijoueur | mj-001 à mj-005 | 3 avions demandés, 3 présents, 3 affichés, 3 non cachés ; mj-002 (jour 100 %) : les trois derrière des nuages (transmittance de jeu 0) |
+| cout | cout-001, cout-005 | série normale (le coût GPU ne se mesure pas ici) |
+| cause-7 | cause07-001 (météo), cause07-002 (couverture 1,44 → 2,56), cause07-003 (graine) | remise « carte » à l'image de l'événement (météo : plus deux remises « taille », cause 14 du §3.9) ; saute 64, 33, 22,9 |
+| cause-10 | cause10-001 (préréglage Haut → Bas) | image 59 : volumiques et TAA coupés, bouffées ; saute 28 ; aucune remise relevée pour 2 attendues |
+| cause-2 | cause02-005 (réglage) | remises « reset » et « taille » à l'image 59 ; saute 2,1 |
+| cause-11 | cause11-004 (éclair) | luminance moyenne du cadrage 62,5 → 144 à l'image 59 |
+| cause-12 | cause12-005 (résolution, iPhone) | cran 1,5 → 1,4 à l'image 29 ; saute 22 ; aucune remise relevée |
+| cause-13 | cause13-001 | Provence, à 30 025 m de l'origine : scintillement fixe 1,11, 21 sautes |
+
+Corrigé à cette occasion (banc et pilote, pas le jeu) :
+
+- avions distants « dans l'image » mais derrière l'appareil piloté (mj-001, mj-005) ou sous la planche de bord (mj-002,
+  mj-003) : placement en deux temps avec des rayons réels (§3.7), scénario non valable sous 2 avions non cachés ;
+- état du pilote illisible (`P.etat` plantait sur une étiquette, erreur avalée) : les contrôles étaient sautés en
+  silence ; le scénario est maintenant non valable, avec la raison ;
+- événement : un scénario à événement sans fiche de l'événement dans le relevé est non valable (§3.4).
+
+Images regardées : intel-020 (nuit, F-15, nuages nets), mj-001 (étiquette « Distant 1 » devant un nuage, au-dessus de
+l'aile), cause10-001 (bouffées après le passage en Bas), cause13-001 (Provence).
+
+#### Répétabilité et planchers (04/12/2026, lot `repetabilite`, un lancement du navigateur par passage)
+
+```
+node tools/nuages/banc.mjs --lot=repetabilite --serie=repetabilite --repetitions=3 --garder --sortie=test-results/nzd/repetabilite
+node tools/nuages/banc.mjs --planchers --lot=repetabilite --serie=repetabilite --sortie=test-results/nzd/repetabilite
+```
+
+Trois jets :
+
+1. Premier jet (6 scénarios × 3 lancements) : `lignesH` 0,73 et `trainees` 0,713, les deux sur rep-004 (R44 en
+   stationnaire sous la nappe). Cause : l'appareil était placé à une autre hauteur à chaque lancement (caméra à
+   270,170 / 268,214 / 268,906 m), parce que le calage « sous » lit la nappe, qui dérive sur l'heure réelle tant que la
+   sonde n'a pas imposé la date. Corrigé dans le pilote (§3.3 : nappe calée avant le placement). Les 5 autres
+   scénarios : caméra identique au millimètre, images à 0,0 – 0,2 niveau près.
+2. rep-004 rejoué (3 lancements) : caméra à 267,862 m aux trois, `trainees` 0,050 ; `lignesH` encore 0,298
+   (1,82 / 2,12 / 1,80).
+3. Lot entier rejoué avec le code final (3 lancements) : toutes les métriques à 7 fois ou plus sous leur seuil
+   (`lignesH` 0,017, `trainees` 0,135). Mais rep-001 (F-15, montée à travers) y rend 4,998 aux trois lancements contre
+   4,297 aux trois du premier jet, à placement identique.
+
+Plancher retenu : le cumul des jets joués avec le même placement, 6 passages par scénario (jets 1 et 3 ; rep-004 :
+jets 2 et 3), soit le plus grand écart vu. Écrit dans `seuils.mjs` arrondi au-dessus.
+
+| Métrique | Plancher mesuré | Seuil | Seuil / plancher | Scénario du plus grand écart | Verdict |
+|---|---|---|---|---|---|
+| `scintillementFixe` | 0,00052 | 0,5 | 967 | rep-005 | bon |
+| `scintillementFixeP99` | 0,0096 | 1 | 104 | rep-005 | bon |
+| `scintillementMouvement` | 0,0058 | 0,75 | 128 | rep-003 | bon |
+| `scintillementMouvementP99` | 0,019 | 1,5 | 80 | rep-005 | bon |
+| `grain` | 0,0057 | 1,5 | 265 | rep-004 | bon |
+| `grainFige` | 0,0061 | 1,5 | 245 | rep-004 | bon |
+| `bandes` | 0,0043 | 0,05 | 11,5 | rep-001 | bon |
+| `lignesH` | 0,304 | 0,7 | 2,3 | rep-004 | à revoir |
+| `lignesV` | 0 | 0,7 | – | rep-001 et rep-002 (seuls scénarios où elle se mesure, 0 partout) | bon, sur une valeur nulle |
+| `sautes` | 0,141 | 1 | 7,1 | rep-003 | bon |
+| `sautesNombre` | 0 | 0 | – | – | bon |
+| `trainees` | 0,351 | 1 | 2,85 | rep-001 | à revoir |
+| `traineesImages` | 0,5 | 6 | 12 | rep-001 | bon |
+| `clignotementLointain` | 0 | 1 | – | rep-003, rep-004, rep-005 (0 partout) | bon, sur une valeur nulle |
+| `monteeIrregularite` | 0,0046 | 0,5 | 108 | rep-001 (hors portée, rep-003 : 0,022) | bon |
+| `pompage` | 0,00064 | 0,05 | 79 | rep-001 | bon |
+| `remisesInattendues` | 0 | 0 | – | – | bon |
+| `gpuNuages`, `gpuImage`, `ips` | non mesuré | – | – | lot `cout` | à faire |
+
+Les deux métriques à revoir (seuils intacts) :
+
+- `lignesH`, rep-004 : 2,10 / 2,10 / 2,12 / 1,82 / 2,12 / 1,80. La valeur vient d'une seule ligne du cadrage (y = 40,
+  107 à 109 points), au bas de la nappe vue de dessous en rasant : stries horizontales et bord déchiqueté du masque.
+  Deux points de plus ou de moins à −17 niveaux déplacent la moyenne de la ligne de 0,3. Le masque diffère de 5 points
+  d'un lancement à l'autre et l'image d'un niveau sur 2 à 4 % des points (horizon, sol) : reste de non-déterminisme du
+  décor sur cette page (Moyen, R44, nuageux, soir), non trouvé. Sur les scénarios sous le seuil, le bruit est de 0,013
+  (rep-005) et 0,00014 (rep-003) : le plancher absolu est mesuré sur une valeur trois fois au-dessus du seuil. À
+  reprendre : exiger plus de points par ligne au bord du masque, ou trouver l'état non imposé.
+- `trainees`, rep-001 : deux états stables, 4,297 (aussi `bandes` 0,0328, `grain` 0,5711, `pompage` 0,0276, 13 images)
+  et 4,998 (0,0406, 0,5800, 0,0289, 14 images), identiques aux trois lancements d'un jet, différents d'un jet à l'autre ;
+  rep-001 seul dans son navigateur, 3 lancements : 4,297. Placement identique ; entre les deux états : un niveau sur
+  15 % de l'image à la fin, l'exposition différente à une image, `tempsSimule` différent au dernier bit. Le lot
+  « défauts » avait vu les mêmes deux valeurs sur e2e-001 (4,29 au premier passage d'une page, 4,98 aux suivants).
+  Cause non trouvée. Dans un même jet : 0,135 au plus. À reprendre avant de juger une traînée à moins de 0,7 près.
+
+Tant que ces deux points sont ouverts, un écart de `lignesH` ou de `trainees` entre deux séries ne se lit qu'au-delà
+de leur plancher, et une comparaison se fait dans le même jet.
 
 ## 4. Causes : ordre de correction
 

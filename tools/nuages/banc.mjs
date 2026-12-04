@@ -6,6 +6,11 @@
 //
 //   node tools/nuages/banc.mjs --lot=<nom> --serie=<avant|apres|nom> [--copie=<dossier>] [--scenario=<id>[,<id>…]]
 //        [--reprise] [--repetitions=N] [--sans-captures] [--sortie=<dossier>] [--profil=rtx|intel|iphone] [--masques]
+//        [--garder] [--releves=<dossier>]
+//   node tools/nuages/banc.mjs --remesurer --lot=<nom> --serie=<nom> [--sortie=<dossier>] [--releves=<dossier>]
+//        (métriques et verdicts de metriques.json refaits sur les relevés gardés, sans navigateur)
+//   node tools/nuages/banc.mjs --planchers --lot=repetabilite --serie=<nom> [--sortie=<dossier>]
+//        (plancher de bruit de chaque métrique d'une série à plusieurs passages, contre son seuil ; planchers.json)
 //   node tools/nuages/banc.mjs --cout --copies=<A>,<B> [--tours=3] [--lot=cout] [--sortie=<dossier>]
 //   node tools/nuages/banc.mjs --simulation --lot=<nom> --serie=<nom> …   (relevés de synthèse, aucun navigateur : exerce
 //        sorties, reprise et rapport ; --simulation-echec : un scénario toujours non valable ; --arret-apres=N : arrêt
@@ -15,8 +20,15 @@
 // Sorties d'une série : docs/captures/nuages-zero-defaut/<série>/ (lots cause-N : causes/cause-NN/<série>/) : par scénario
 // <id>.jpg (960 × 540) et <id>.webm (cadrage detail de la sonde, VP9 ; repli <id>.gif sans perte), metriques.json écrit
 // après chaque scénario (--reprise saute ce qui est fait). Budget : 45 Mo par série, annoncé en fin de série.
+// --garder : relevé brut de chaque scénario valable dans test-results/nzd/releves/<série>/ (lots cause-N : sous-dossier
+// cause-NN) : <id>.releve.gz, passages suivants <id>.passage-N.releve.gz (v8.serialize puis gzip, ~12 Mo, hors dépôt). Une
+// métrique corrigée plus tard se réapplique par --remesurer à une série déjà jouée (la série « avant » ne se rejoue pas).
+// --repetitions=N : N passages de la liste, chacun dans son propre lancement du navigateur (le bruit d'un lancement à
+// l'autre est celui qui sépare deux séries) ; valeurs = médiane, `essais` et `dispersion` gardés.
 // Code de sortie : 0 tout valable, 1 un scénario au moins en échec (non valable deux fois, ou page bloquée), 2 usage.
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { deserialize, serialize } from 'node:v8';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { cpus } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { dirname, relative, resolve } from 'node:path';
@@ -27,6 +39,7 @@ import { png, gifGris, encoderSequence, versJpeg } from './media.mjs';
 
 export const CAPTURES = resolve(ROOT, 'docs/captures/nuages-zero-defaut');
 export const BUDGET_SERIE = 45e6;              // octets par série (consigne)
+export const RELEVES = resolve(ROOT, 'test-results/nzd/releves');   // relevés bruts gardés (--garder), hors dépôt
 // Séquence visée : 45 Mo pour 150 scénarios font 300 Ko chacun ; l'image JPEG en prend 60 à 110 Ko, la séquence le reste
 // avec une marge (le débit constant de VP9 déborde sur une séquence de 3,5 s)
 export const OCTETS_SEQUENCE = 170_000;
@@ -151,6 +164,31 @@ export function dossierSerie(lot, serie) {
     return m ? resolve(CAPTURES, 'causes', `cause-${m[1].padStart(2, '0')}`, serie) : resolve(CAPTURES, serie);
 }
 
+// --- Relevés gardés (--garder, --remesurer ; §3.8) ----------------------------------------------------------------------
+
+// Dossier des relevés bruts d'une série : lots cause-N à part, comme les captures (un scénario commun à deux lots a un
+// relevé par lot : chaque metriques.json se refait sur ce qu'il a lui-même mesuré)
+export function dossierReleves(lot, serie) {
+    const m = /^cause-(\d+)$/.exec(lot ?? '');
+    return m ? resolve(RELEVES, serie, `cause-${m[1].padStart(2, '0')}`) : resolve(RELEVES, serie);
+}
+// Nom du relevé d'un passage (compté de 1) : le premier sans suffixe
+export const fichierReleve = (id, passage = 1) => (passage > 1 ? `${id}.passage-${passage}.releve.gz` : `${id}.releve.gz`);
+
+// Même format que defauts.mjs --garder : v8.serialize (tableaux typés gardés tels quels) puis gzip rapide. Écrit à côté
+// puis renommé : un arrêt brutal ne laisse pas un relevé tronqué qui passerait pour bon
+export function ecrireReleve(dossier, id, releve, passage = 1) {
+    mkdirSync(dossier, { recursive: true });
+    const fichier = resolve(dossier, fichierReleve(id, passage));
+    writeFileSync(`${fichier}.tmp`, gzipSync(serialize(releve), { level: 1 }));
+    renameSync(`${fichier}.tmp`, fichier);
+    return fichier;
+}
+export function lireReleve(dossier, id, passage = 1) {
+    const fichier = resolve(dossier, fichierReleve(id, passage));
+    return existsSync(fichier) ? deserialize(gunzipSync(readFileSync(fichier))) : null;
+}
+
 // --- Validité (§3.4) ---------------------------------------------------------------------------------------------------
 
 // Contrôles du banc sur un relevé (§3.3, §3.7), gardés dans metriques.json (etat.controles) :
@@ -180,6 +218,15 @@ export function controles(releve, scenario, pilote = null, repere = null) {
         c.pilote = { parti: pilote.parti, fige: pilote.fige, t: pilote.t, duree: T,
             // (écart exact relevé par le pilote à l'appel de depart() ; à défaut celui des positions arrondies du compte rendu)
             ecartDepart: Number.isFinite(pilote.ecartDepart) ? pilote.ecartDepart : r0 && d ? Math.hypot(r0.x - d.x, r0.y - d.y, r0.z - d.z) : null };
+        // (avions distants, relus à la fin de la mesure : connus du réseau, modèle affiché, dans l'image, non cachés par
+        // l'appareil piloté)
+        if (scenario.joueurs) {
+            const l = pilote.distants ?? [];
+            c.distants = { demandes: scenario.joueurs, presents: l.filter((x) => x.present).length, affiches: l.filter((x) => x.modele).length, dansLeCadre: l.filter((x) => x.modele && x.cadre).length,
+                visibles: l.filter((x) => x.modele && x.cadre && !x.masque).length };
+        }
+        // (événement du scénario : fait par le pilote à mi-mouvement, avec son effet)
+        if (scenario.evenement) c.evenement = (pilote.evenements ?? []).find((x) => x.nom === scenario.evenement) ?? null;
     }
     return c;
 }
@@ -206,6 +253,11 @@ export function valable(releve, scenario, erreursPage = [], pilote = null, reper
         if (!c.pilote.parti || !c.pilote.fige || Math.abs(c.pilote.t - c.pilote.duree) > TOLERANCES.temps) return { ok: false, raison: `pilote non synchronisé : parti ${c.pilote.parti}, figé ${c.pilote.fige}, t = ${c.pilote.t} s pour un mouvement de ${c.pilote.duree} s` };
         if (c.pilote.ecartDepart !== null && c.pilote.ecartDepart > TOLERANCES.depart) return { ok: false, raison: `appareil à ${c.pilote.ecartDepart.toFixed(2)} m de son point de départ à l'appel de depart()` };
     }
+    // Un scénario à avions distants sans avion distant à l'image, ou à événement sans événement, mesure autre chose que ce
+    // qu'il annonce : non valable (tous connus du réseau et affichés, deux au moins dans l'image sans être cachés par
+    // l'appareil piloté : le troisième est derrière le nuage par construction ; événement fait)
+    if (c.distants && (c.distants.presents < c.distants.demandes || c.distants.affiches < c.distants.demandes || c.distants.visibles < Math.min(2, c.distants.demandes))) return { ok: false, raison: `avions distants : ${c.distants.presents} connus, ${c.distants.affiches} affichés, ${c.distants.dansLeCadre} dans l'image, ${c.distants.visibles} non cachés par l'appareil sur ${c.distants.demandes}` };
+    if (c.pilote && scenario.evenement && !c.evenement) return { ok: false, raison: `événement ${scenario.evenement} non déclenché par le pilote` };
     if (c.cameraFixe && (c.cameraFixe.position > TOLERANCES.position || c.cameraFixe.rotation > TOLERANCES.rotation)) return { ok: false, raison: `phase fixe pas fixe : caméra déplacée de ${c.cameraFixe.position.toFixed(4)} m, tournée de ${c.cameraFixe.rotation.toFixed(4)}°` };
     return { ok: true };
 }
@@ -293,7 +345,8 @@ const optionsSonde = (s, cout) => ({ stabilisation: s.images.stabilisation, mouv
 // Joue un scénario dans une page déjà en vol (profil, carte, préréglage, appareil du scénario) :
 // preparer, stabilisation, demarrer / attente / arreter, mesurer, juger, image et séquence.
 // options : { api (modules()), dossier (sortie ; aucun fichier sans), captures (true), atelier (page ou null),
-//             reference (entrée « avant » du scénario), octetsSequence, erreurs (tableau des erreurs de la page) }
+//             reference (entrée « avant » du scénario), octetsSequence, erreurs (tableau des erreurs de la page),
+//             garder ({ dossier, passage } : relevé brut écrit s'il est valable) }
 // -> { valable, raison?, valeurs, sansObjet, verdict, etat, fichiers, duree }
 export async function jouer(page, scenario, options = {}) {
     const { api, dossier = null, captures = true, atelier = null, reference = null, octetsSequence = OCTETS_SEQUENCE, erreurs = [] } = options;
@@ -305,11 +358,19 @@ export async function jouer(page, scenario, options = {}) {
     await api.sonde.demarrer(page, optionsSonde(scenario, false));
     const releve = await api.sonde.arreter(page, { delai: DELAI_SCENARIO - 15_000 });
     // (événements faits par le pilote pendant la mesure : vue, météo, résolution…)
-    const pil = await api.pilote.etat?.(page).catch(() => null);
-    if (pil) Object.assign(extra, { evenementsPilote: pil.evenements, meteoPilote: pil.meteo });
+    // (état du pilote illisible : les contrôles du départ, des avions distants et de l'événement ne se feraient pas, et
+    // le scénario passerait pour valable sans eux)
+    let pilErreur = null;
+    const pil = await api.pilote.etat?.(page).catch((e) => { pilErreur = e.message.split('\n')[0]; return null; });
+    if (pilErreur) return { valable: false, raison: `état du pilote illisible : ${pilErreur}`, etat: releve ? resumeEtat(releve, extra) : null, duree: (Date.now() - t0) / 1000 };
+    // (état du jeu après la mesure : l'effet d'un événement s'y relit, et où sont les avions distants dans l'image)
+    if (pil) Object.assign(extra, { evenementsPilote: pil.evenements, meteoPilote: pil.meteo,
+        finPilote: { couverture: pil.couverture, graine: pil.graine, prereglage: pil.prereglage, rapport: pil.rapport, vue: pil.vue }, distants: pil.distants?.length ? pil.distants : undefined });
     if (releve) extra.controles = controles(releve, scenario, pil, prepare?.repere);
     const v = valable(releve, scenario, erreurs.slice(dejaVues), pil, prepare?.repere);
     if (!v.ok) return { valable: false, raison: v.raison, etat: releve ? resumeEtat(releve, extra) : null, duree: (Date.now() - t0) / 1000 };
+    // (gardé avant la mesure : une métrique qui échoue ne fait pas perdre le relevé)
+    if (options.garder) ecrireReleve(options.garder.dossier, scenario.id, releve, options.garder.passage ?? 1);
     const { valeurs, sansObjet, verdict, details } = await exploiter(releve, scenario, { api, reference });
     const fichiers = {};
     if (captures && dossier) {
@@ -470,14 +531,15 @@ function options(argv) {
         arretApres: o('arret-apres') === undefined ? null : Number(o('arret-apres')),
         octetsSequence: Number(o('octets-sequence') ?? OCTETS_SEQUENCE),
         cout: a('cout'), copies: o('copies')?.split(',').map((c) => resolve(c)) ?? null, tours: Number(o('tours') ?? 3),
-        masques: a('masques'),
+        masques: a('masques'), garder: a('garder'), remesurer: a('remesurer'), planchers: a('planchers'), releves: o('releves') ? resolve(o('releves')) : null,
         calmeMax: Number(o('calme-max') ?? 600),   // s : attente d'une machine calme avant un passage de coût, puis « perturbe »
     };
 }
 
 function resumeScenario(s) {
-    const { id, lots, appareil, manoeuvre, position, meteo, heure, carte, prereglage, profil, camera, joueurs, evenement, cadence, graine } = s;
-    return { id, lots, appareil, manoeuvre, position, meteo, heure, carte, prereglage, profil, camera, joueurs, evenement, cadence, graine };
+    // (images et remisesAttendues : ce qu'il faut à metriques.mesurer pour remesurer un scénario sorti de la matrice)
+    const { id, lots, appareil, manoeuvre, position, meteo, heure, carte, prereglage, profil, camera, joueurs, evenement, cadence, graine, images, remisesAttendues } = s;
+    return { id, lots, appareil, manoeuvre, position, meteo, heure, carte, prereglage, profil, camera, joueurs, evenement, cadence, graine, images, remisesAttendues };
 }
 
 // Valeurs de plusieurs passages : médiane par métrique, et écart entre le plus haut et le plus bas
@@ -489,6 +551,115 @@ function combiner(essais) {
         dispersion[n] = v.length > 1 ? Math.max(...v) - Math.min(...v) : null;
     }
     return { valeurs, dispersion };
+}
+
+// Résultat d'un scénario d'après ses passages valables : un passage, ses valeurs ; plusieurs, la médiane jugée, les
+// valeurs de chaque passage (`essais`) et leur étendue (`dispersion`). `passages` : nombre de passages faits.
+function resultat(essais, premier, s, ref, api, repetitions) {
+    const plusieurs = repetitions > 1;
+    const { valeurs, dispersion } = plusieurs ? combiner(essais) : { valeurs: essais[0], dispersion: undefined };
+    const verdict = plusieurs ? api.seuils.juger(valeurs, s, ref) : premier.verdict;
+    return { valeurs, sansObjet: premier.sansObjet, details: premier.details, verdict, etat: premier.etat, fichiers: premier.fichiers,
+        essais: plusieurs ? essais : undefined, dispersion, passages: essais.length };
+}
+
+// --remesurer : métriques et verdicts d'une série refaits sur ses relevés gardés (--garder), sans navigateur, avec les
+// métriques et les seuils du moment. Ne touche ni aux images ni à l'état relevé ; un scénario sans relevé garde ses
+// valeurs et est signalé. Code de sortie : 0 tout refait, 1 un relevé au moins manquait.
+export async function remesurer(opt, api = null) {
+    if (!opt.lot) throw Object.assign(new Error('--lot=<nom> manquant'), { usage: true });
+    const serieNom = opt.serie ?? 'essai';
+    api ??= await modules({ simulation: true });
+    const dossier = opt.sortie ?? dossierSerie(opt.lot, serieNom), fichierJson = resolve(dossier, 'metriques.json');
+    if (!existsSync(fichierJson)) throw Object.assign(new Error(`pas de série à remesurer : ${relative(ROOT, fichierJson)} absent`), { usage: true });
+    const doc = JSON.parse(readFileSync(fichierJson, 'utf8'));
+    const releves = opt.releves ?? (doc.releves ? resolve(ROOT, doc.releves) : dossierReleves(opt.lot, serieNom));
+    if (!existsSync(releves)) throw Object.assign(new Error(`relevés gardés introuvables : ${releves} (série jouée sans --garder ?)`), { usage: true });
+    let reference = null;
+    if (serieNom !== 'avant') {
+        const ref = resolve(opt.sortie ? dirname(dossier) : dirname(dossierSerie(opt.lot, 'avant')), 'avant', 'metriques.json');
+        if (existsSync(ref)) reference = JSON.parse(readFileSync(ref, 'utf8'));
+    }
+    const refaits = [], manquants = [], changes = [];
+    for (const [id, entree] of Object.entries(doc.scenarios ?? {})) {
+        if (entree.echec) continue;
+        // (scénario de la matrice du moment ; sorti de la matrice depuis : son résumé gardé dans la série)
+        let s; try { s = api.matrice.scenario?.(id) ?? api.matrice.lot(opt.lot).find((x) => x.id === id); } catch { s = null; }
+        s ??= entree.scenario;
+        const ref = reference?.scenarios?.[id] ?? null, n = entree.passages ?? entree.essais?.length ?? 1, mesures = [];
+        for (let p = 1; p <= n; p++) {
+            const releve = lireReleve(releves, id, p);
+            if (!releve) break;
+            mesures.push(await exploiter(releve, s, { api, reference: ref }));
+        }
+        if (mesures.length < n) { manquants.push(id); console.log(`   ${id} : relevé gardé absent (passage ${mesures.length + 1} sur ${n}), valeurs laissées`); continue; }
+        const avant = entree.valeurs ?? {};
+        const r = resultat(mesures.map((x) => x.valeurs), { ...mesures[0], etat: entree.etat, fichiers: entree.fichiers }, s, ref, api, n);
+        Object.assign(entree, r);
+        const diff = Object.keys(r.valeurs).filter((k) => r.valeurs[k] !== avant[k] && !(r.valeurs[k] === null && avant[k] === undefined));
+        if (diff.length) changes.push({ id, metriques: diff });
+        refaits.push(id);
+        console.log(`   ${id} : ${entree.verdict?.ok ? 'sous les seuils' : `${entree.verdict?.depassements?.length} dépassement(s)`}${diff.length ? ` ; changé : ${diff.join(', ')}` : ' ; inchangé'}`);
+    }
+    doc.remesure = { date: new Date().toISOString(), commit: commitDe(ROOT), refaits: refaits.length, manquants, changes };
+    ecrireJson(fichierJson, doc);
+    console.log(`[banc] ${refaits.length} scénario(s) remesuré(s) sur relevés gardés, ${changes.length} changé(s), ${manquants.length} sans relevé ; ${relative(ROOT, fichierJson)}`);
+    return manquants.length ? 1 : 0;
+}
+
+// --- Planchers de bruit (§3.6, §3.9) -----------------------------------------------------------------------------------
+
+// Plancher d'une métrique d'après une série à plusieurs passages (lot repetabilite) : le plus grand écart d'un passage à
+// la médiane de son scénario, tous scénarios et passages confondus. `seuils` (SEUILS) : une métrique à portée (irrégularité
+// de la montée) n'a son plancher que sur les scénarios où elle se juge ; le pire écart ailleurs est gardé à part
+// (horsPortee). `instables` : métrique mesurée à un passage et sans objet à un autre (le scénario est au bord de son objet).
+// -> { planchers: { nom: { plancher, scenario, mediane, valeurs, scenarios, passages, horsPortee } }, instables }
+export function planchers(doc, seuils = null) {
+    const res = {}, instables = [];
+    for (const [id, e] of Object.entries(doc?.scenarios ?? {})) {
+        if (e.echec || !(e.essais?.length > 1)) continue;
+        for (const nom of new Set(e.essais.flatMap((x) => Object.keys(x)))) {
+            const v = e.essais.map((x) => x[nom]).filter(Number.isFinite);
+            if (v.length && v.length < e.essais.length) instables.push({ scenario: id, nom, mesures: v.length, passages: e.essais.length });
+            if (v.length < 2) continue;
+            const med = mediane(v), ecart = Math.max(...v.map((x) => Math.abs(x - med)));
+            const r = res[nom] ??= { plancher: null, scenario: null, mediane: null, valeurs: null, scenarios: 0, passages: 0, horsPortee: null };
+            if (seuils?.[nom]?.portee && !seuils[nom].portee(e.scenario)) {
+                if (!r.horsPortee || ecart > r.horsPortee.ecart) r.horsPortee = { ecart, scenario: id, mediane: med };
+                continue;
+            }
+            r.scenarios++;
+            r.passages = Math.max(r.passages, v.length);
+            if (r.plancher === null || ecart > r.plancher) Object.assign(r, { plancher: ecart, scenario: id, mediane: med, valeurs: v });
+        }
+    }
+    return { planchers: res, instables };
+}
+
+// --planchers : tableau des planchers d'une série à plusieurs passages contre les seuils (rapport seuil / plancher : 3 au
+// moins, §3.6), écrit aussi dans <série>/planchers.json. Code de sortie 0 : les valeurs se reportent à la main dans
+// seuils.mjs (champ plancher), verifierPlanchers() dit ensuite ce qui est à revoir.
+export async function tableauPlanchers(opt, api = null) {
+    if (!opt.lot) throw Object.assign(new Error('--lot=<nom> manquant'), { usage: true });
+    api ??= await modules({ simulation: true });
+    const dossier = opt.sortie ?? dossierSerie(opt.lot, opt.serie ?? 'repetabilite'), fichierJson = resolve(dossier, 'metriques.json');
+    if (!existsSync(fichierJson)) throw Object.assign(new Error(`pas de série : ${relative(ROOT, fichierJson)} absent`), { usage: true });
+    const doc = JSON.parse(readFileSync(fichierJson, 'utf8')), S = api.seuils.SEUILS ?? {}, { planchers: p, instables } = planchers(doc, S);
+    const nb = (v) => (v === null || v === undefined ? '-' : Math.abs(v) >= 100 ? v.toFixed(0) : Number(v.toPrecision(3)).toString());
+    console.log(`[banc] planchers de la série ${doc.serie} (lot ${doc.lot}, ${doc.repetitions} passages, commit ${doc.commit?.id?.slice(0, 7) ?? '?'})`);
+    console.log(`   ${'métrique'.padEnd(26)} ${'plancher'.padStart(9)} ${'seuil'.padStart(7)} ${'rapport'.padStart(8)}  pire scénario (médiane ; passages)`);
+    const lignes = [];
+    for (const nom of Object.keys(S)) {
+        const r = p[nom], max = S[nom].max;
+        const rapport = r && max !== undefined && r.plancher > 0 ? max / r.plancher : null;
+        const verdict = !r ? 'non mesuré' : max === undefined ? 'seuil relatif ou minimal' : r.plancher === 0 ? 'ok (aucun écart)' : rapport >= 3 ? 'ok' : 'À REVOIR (moins de 3 fois)';
+        lignes.push({ nom, plancher: r?.plancher ?? null, seuil: max ?? null, rapport, verdict, scenario: r?.scenario ?? null, mediane: r?.mediane ?? null, valeurs: r?.valeurs ?? null, scenarios: r?.scenarios ?? 0, horsPortee: r?.horsPortee ?? null });
+        console.log(`   ${nom.padEnd(26)} ${nb(r?.plancher).padStart(9)} ${nb(max).padStart(7)} ${(rapport === null ? '-' : rapport >= 1000 ? '> 1000' : nb(rapport)).padStart(8)}  ${verdict}${r?.scenario ? ` ; ${r.scenario.slice(0, 7)} (${nb(r.mediane)} ; ${r.valeurs.map(nb).join(' / ')})` : ''}${r?.horsPortee ? ` ; hors portée : ${nb(r.horsPortee.ecart)} sur ${r.horsPortee.scenario.slice(0, 7)}` : ''}`);
+    }
+    for (const i of instables) console.log(`   instable : ${i.nom} mesurée à ${i.mesures} passage(s) sur ${i.passages} (${i.scenario})`);
+    ecrireJson(resolve(dossier, 'planchers.json'), { date: new Date().toISOString(), serie: doc.serie, lot: doc.lot, repetitions: doc.repetitions, commit: doc.commit, lignes, instables });
+    console.log(`[banc] ${relative(ROOT, resolve(dossier, 'planchers.json'))}`);
+    return 0;
 }
 
 // api : modules des autres lots (modules() par défaut ; un essai peut en donner d'autres)
@@ -523,28 +694,42 @@ export async function serie(opt, api = null) {
     });
     doc.carteGraphique ??= null;
     const sauver = () => ecrireJson(fichierJson, doc);
-    const fait = (id) => doc.scenarios[id] && !doc.scenarios[id].echec;
+    // (fait : sans échec, et tous ses passages joués)
+    const fait = (id) => doc.scenarios[id] && !doc.scenarios[id].echec && (doc.scenarios[id].passages ?? 1) >= repetitions;
     const aJouer = liste.filter((s) => !(opt.reprise && fait(s.id)));
     console.log(`[banc] lot ${opt.lot}, série ${serieNom} : ${liste.length} scénarios, ${liste.length - aJouer.length} déjà faits, ${repetitions} passage(s) ; sortie ${relative(ROOT, dossier) || '.'}`);
     if (!opt.simulation) console.log(`[banc] copie mesurée ${opt.copie} (commit ${doc.commit.id?.slice(0, 7) ?? '?'}${doc.commit.modifie ? ', modifiée' : ''})`);
 
     let banc = null, courante = null, joues = 0;
     const t0 = Date.now();
+    // Passages : la liste entière est jouée `repetitions` fois, chaque passage dans son propre lancement du navigateur
+    // (deux séries à comparer sont deux lancements : c'est ce bruit-là que mesure le lot repetabilite, pas celui de deux
+    // mesures à la suite dans la même page). État de chaque scénario gardé d'un passage à l'autre.
+    const suivi = new Map(aJouer.map((s) => [s.id, { essais: [], premier: null, raison: null, tentatives: 0, duree: 0 }]));
+    const releves = opt.garder ? opt.releves ?? dossierReleves(opt.lot, serieNom) : null;
+    if (releves) { doc.releves = relative(ROOT, releves).replaceAll('\\', '/'); console.log(`[banc] relevés bruts gardés dans ${doc.releves}`); }
     try {
-        for (const s of aJouer) {
-            const ref = reference?.scenarios?.[s.id] ?? null;
-            const debut = Date.now(), essais = [];
-            let premier = null, raison = null, tentatives = 0;
-            for (let rep = 0; rep < repetitions && !raison; rep++) {
+        for (let rep = 0; rep < repetitions; rep++) {
+            if (rep > 0 && !opt.simulation) {
+                await fermerPage(courante); courante = null;
+                await banc?.fermer(); banc = null;
+                console.log(`[banc] passage ${rep + 1} sur ${repetitions} : nouveau lancement du navigateur`);
+            }
+            for (const s of aJouer) {
+                const e = suivi.get(s.id);
+                if (e.raison) continue;
+                const ref = reference?.scenarios?.[s.id] ?? null;
+                const debut = Date.now();
                 let res = null;
                 // (non valable : rejoué une fois, puis noté en échec avec sa raison, §3.4)
                 for (let k = 0; k < 2 && !res?.valable; k++) {
-                    tentatives++;
+                    e.tentatives++;
                     try {
                         if (opt.simulation) {
                             const releve = releveSynthese(s, serieNom, rep);
                             if ((opt.simulationEchec && s === aJouer[aJouer.length - 1]) || (k === 0 && rep === 0 && s === aJouer[1])) releve.etat.phaseJeu = 'crash';
                             const v = valable(releve, s);
+                            if (v.ok && releves) ecrireReleve(releves, s.id, releve, rep + 1);
                             const m = v.ok ? await exploiter(releve, s, { api, reference: ref }) : null;
                             const fichiers = {};
                             if (!v.ok) res = { valable: false, raison: v.raison };
@@ -569,36 +754,37 @@ export async function serie(opt, api = null) {
                                 if (carte) { doc.cartesGraphiques[s.profil] = carte; doc.carteGraphique ??= carte; }
                             }
                             const atelier = opt.captures && rep === 0 ? await banc.atelier() : null;
-                            res = await avecDelai(jouer(courante.page, s, { api, dossier, captures: opt.captures && rep === 0, atelier, reference: ref, octetsSequence: opt.octetsSequence, erreurs: courante.erreurs, masques: opt.masques }), DELAI_SCENARIO, `scénario ${s.id}`);
+                            res = await avecDelai(jouer(courante.page, s, { api, dossier, captures: opt.captures && rep === 0, atelier, reference: ref, octetsSequence: opt.octetsSequence, erreurs: courante.erreurs, masques: opt.masques,
+                                garder: releves ? { dossier: releves, passage: rep + 1 } : null }), DELAI_SCENARIO, `scénario ${s.id}`);
                         }
-                    } catch (e) {
-                        res = { valable: false, raison: e.delai ? e.message : `erreur : ${e.message.split('\n')[0]}` };
+                    } catch (err) {
+                        res = { valable: false, raison: err.delai ? err.message : `erreur : ${err.message.split('\n')[0]}` };
                         // (page dans un état inconnu : la suivante repart d'une page neuve ; navigateur refait s'il est perdu)
                         await fermerPage(courante); courante = null;
                         if (banc && !banc.navigateur.isConnected()) { await banc.fermer(); banc = null; }
                     }
                     if (!res.valable) console.log(`   ${s.id} : non valable (${res.raison})${k === 0 ? ', rejoué' : ''}`);
                 }
-                if (!res.valable) { raison = res.raison; break; }
-                essais.push(res.valeurs);
-                premier ??= res;
-            }
-            const entree = { scenario: resumeScenario(s), tentatives, duree: (Date.now() - debut) / 1000 };
-            if (raison) Object.assign(entree, { echec: true, raison, fichiers: premier?.fichiers ?? {} });
-            else {
-                const { valeurs, dispersion } = repetitions > 1 ? combiner(essais) : { valeurs: essais[0], dispersion: undefined };
-                const verdict = repetitions > 1 ? api.seuils.juger(valeurs, s, ref) : premier.verdict;
-                Object.assign(entree, { valeurs, sansObjet: premier.sansObjet, details: premier.details, verdict, etat: premier.etat, fichiers: premier.fichiers, essais: repetitions > 1 ? essais : undefined, dispersion });
-            }
-            entree.octets = Object.values(entree.fichiers ?? {}).reduce((t, f) => t + taille(resolve(dossier, f)), 0);
-            doc.scenarios[s.id] = entree;
-            sauver();
-            joues++;
-            const etat = raison ? `ÉCHEC (${raison})` : entree.verdict?.ok ? 'sous les seuils' : `${entree.verdict?.depassements?.length ?? '?'} dépassement(s)`;
-            console.log(`[${joues}/${aJouer.length}] ${s.id} : ${etat}, ${entree.duree.toFixed(1)} s, ${Math.round(entree.octets / 1000)} Ko`);
-            if (opt.arretApres !== null && joues >= opt.arretApres) {
-                console.log(`[banc] arrêt brutal demandé après ${joues} scénarios (--arret-apres)`);
-                process.exit(130);
+                e.duree += (Date.now() - debut) / 1000;
+                if (!res.valable) e.raison = res.raison;
+                else { e.essais.push(res.valeurs); e.premier ??= res; }
+                // (écrit après chaque passage : un arrêt brutal garde les passages faits ; --reprise rejoue les scénarios
+                // dont il manque un passage)
+                const entree = { scenario: resumeScenario(s), tentatives: e.tentatives, duree: e.duree };
+                // (état du relevé refusé gardé : on y lit pourquoi, contrôles et avions distants compris)
+                if (e.raison) Object.assign(entree, { echec: true, raison: e.raison, fichiers: e.premier?.fichiers ?? {}, etat: res.etat ?? undefined });
+                else Object.assign(entree, resultat(e.essais, e.premier, s, ref, api, repetitions));
+                entree.octets = Object.values(entree.fichiers ?? {}).reduce((somme, nom) => somme + taille(resolve(dossier, nom)), 0);
+                doc.scenarios[s.id] = entree;
+                sauver();
+                if (!e.raison && rep < repetitions - 1) { console.log(`   passage ${rep + 1} : ${s.id}, ${((Date.now() - debut) / 1000).toFixed(1)} s`); continue; }
+                joues++;
+                const etat = e.raison ? `ÉCHEC (${e.raison})` : entree.verdict?.ok ? 'sous les seuils' : `${entree.verdict?.depassements?.length ?? '?'} dépassement(s)`;
+                console.log(`[${joues}/${aJouer.length}] ${s.id} : ${etat}, ${entree.duree.toFixed(1)} s, ${Math.round(entree.octets / 1000)} Ko`);
+                if (opt.arretApres !== null && joues >= opt.arretApres) {
+                    console.log(`[banc] arrêt brutal demandé après ${joues} scénarios (--arret-apres)`);
+                    process.exit(130);
+                }
             }
         }
     } finally {
@@ -762,11 +948,14 @@ export function resumeCout(doc, liste) {
 export async function principal(argv = process.argv.slice(2)) {
     const opt = options(argv);
     try {
-        return opt.cout ? await cout(opt) : await serie(opt);
+        return opt.cout ? await cout(opt) : opt.remesurer ? await remesurer(opt) : opt.planchers ? await tableauPlanchers(opt) : await serie(opt);
     } catch (e) {
         if (e.usage) {
             console.error(`banc : ${e.message}`);
             console.error('  node tools/nuages/banc.mjs --lot=<nom> --serie=<nom> [--copie=] [--scenario=] [--reprise] [--repetitions=] [--sans-captures] [--sortie=] [--simulation]');
+            console.error('     [--garder] [--releves=<dossier>]');
+            console.error('  node tools/nuages/banc.mjs --remesurer --lot=<nom> --serie=<nom> [--sortie=] [--releves=]');
+            console.error('  node tools/nuages/banc.mjs --planchers --lot=repetabilite --serie=<nom> [--sortie=]');
             console.error('  node tools/nuages/banc.mjs --cout --copies=<A>,<B> [--tours=3]');
             return 2;
         }
