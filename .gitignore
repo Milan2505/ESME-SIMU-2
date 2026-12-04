@@ -3,6 +3,8 @@ node_modules/
 test-results/
 playwright-report/
 .playwright/
+# Relevés des mesures (hors de test-results : Playwright le vide à chaque lancement)
+mesures/
 # Essais et sondes temporaires (tests/_tmp*, tests/e2e/_tmp*) : jamais suivis, jamais commités
 tests/_tmp*
 tests/e2e/_tmp*
