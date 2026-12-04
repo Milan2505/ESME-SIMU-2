@@ -340,7 +340,7 @@ export async function jouer(page, scenario, options = {}) {
 
 const cleDePage = (s) => [s.profil, s.carte, s.prereglage, s.appareil, s.evenement === 'resolution' ? 'auto' : 1].join('|');
 
-async function ouvrirPage(banc, scenario, api) {
+export async function ouvrirPage(banc, scenario, api) {
     const page = await gamePage(banc.contexte);
     const erreurs = [];
     page.on('pageerror', (e) => erreurs.push(e.message));
@@ -356,7 +356,7 @@ async function ouvrirPage(banc, scenario, api) {
     return { page, erreurs, cle: cleDePage(scenario) };
 }
 
-async function fermerPage(p) {
+export async function fermerPage(p) {
     if (!p) return;
     await avecDelai(p.page.close({ runBeforeUnload: false }), 10_000, 'fermeture de la page').catch(() => {});
 }
