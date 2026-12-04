@@ -1,0 +1,199 @@
+# Images longues de la première minute de vol (mesure du 04/12/2026)
+
+Critère (`tests/e2e/images-vol.spec.js`) : aucune image vue par le joueur de plus de 100 ms dans la première minute de
+vol, pour le C172, le F-15 et le R44, sur les cartes Campagne, Ville, Mer et Provence, profils ordinateur et iPhone ; ni
+« pas-manques » ni « image-longue » de plus de 100 ms au diagnostic continu pendant cette minute. Les trois appareils
+sont permis sur les quatre cartes : aucune combinaison impossible dans le jeu (sur Mer, le C172 vole toujours sur le modèle
+simplifié, sans effet ici).
+
+Rapport d'origine : iPhone, v587, F-15 sur la Ville en vue extérieure, 4 images figées de 0,4 à 1,6 s (étape « rendu »)
+dans les 30 premières secondes, et un trou de 11,5 s sans image vers le hangar.
+
+Ce document mesure et attribue ; **rien n'est corrigé dans le jeu**. Branche `chantier/net-prechauffage`.
+
+## Banc
+
+- Partie par les vrais boutons (carte, aérodrome, hangar, appareil, départ), une page par carte, les trois appareils se
+  suivent par le hangar (ordre changé d'une carte à l'autre : chaque appareil est au moins une fois le premier vol de la
+  page). Vol en temps réel, pilote de test au pas de la physique ; 30 s en vue extérieure, 15 s en cabine (à +30 s),
+  15 s dehors.
+- Sonde `tests/e2e/sonde-images.js` : chaque image (intervalle entre deux images dessinées), travail WebGL par sorte
+  d'appel, appels lents nommés (objet, géométrie, matière), clé de cache three.js des programmes compilés au premier
+  usage et ce qui la distingue du programme de même nom le plus proche, taille de l'image rendue ; profil du processeur
+  par CDP (`ESME_IMAGES_CPU=1`, Chromium).
+- Poste : Core Ultra 7 270HX + RTX 5070 Ti (Direct3D 11 par ANGLE), mesure seule sur le poste (`--workers=1`).
+- Profils : ordinateur = Chromium, préréglage que le jeu choisit (Ultra) ; iPhone = réglages d'iPhone 13 à l'horizontale
+  (user agent iOS, tactile, 844 × 390 en densité 3 : `memoryLimited`, `memoryLimitedPhone`, préréglage Bas, 30 i/s)
+  dans Chromium (carte graphique du PC) et dans WebKit (projet `webkit-iphone`).
+- Relevés bruts : `mesures/images-vol/*.json` (non versionnés) ; tableau : `node tools/images-vol-resume.mjs [--detail]`.
+
+### Quel profil iPhone est fidèle
+
+- **WebKit de Playwright sous Windows : pas fidèle pour les durées.** Carte annoncée « Apple GPU » (masquée), rendu à
+  ~10-11 i/s sur toutes les cartes et tous les appareils : chaque image dure plus de 50 ms (620 à 726 images en 60 s),
+  et « pas-manques » sort presque partout pour cette seule raison (1 s perdue en 60 s est atteinte avec des images de
+  ~110 ms). Il expose `KHR_parallel_shader_compile`. Utile seulement pour vérifier que les mêmes programmes sont compilés
+  au premier usage (c'est le cas : `petalesL`, `fusion (2)`, verres du F-15) et pour la mémoire.
+- **Chromium aux réglages d'iPhone : fidèle pour savoir quelles images sont longues et pourquoi** (mêmes branches du code
+  que sur iPhone : préréglage Bas, 30 i/s, textures et OBJ sur le fil principal, résolution automatique), pas pour leur
+  durée sur un A15 : la compilation d'un programme y est plusieurs fois plus lente que sur la RTX (rapport non mesuré, pas
+  d'iPhone au banc). Les images de 0,4 à 1,6 s du rapport sont compatibles avec les causes A et C ci-dessous multipliées
+  par ce rapport. Prise en charge de `KHR_parallel_shader_compile` par Safari iOS : non relu.
+
+## Résultats
+
+Pire image de la première minute de vol (ms), nombre d'images de plus de 50 et de 100 ms ; « carte -> vol » : pire image
+du choix de la carte (ou de l'arrivée au hangar) au premier instant du vol, hors critère. Dernière mesure de chaque
+combinaison ; entre parenthèses, la mesure précédente quand elle diffère (voir « Reproductibilité »).
+
+| Profil | Carte | Appareil | 1er vol | Pire | > 50 | > 100 | Carte -> vol (ms, étape) |
+|---|---|---|---|---|---|---|---|
+| ordinateur (Chromium, Ultra) | Campagne | C172 | oui | 100 (83) | 5 | 0 | 183 hangar |
+| ordinateur | Campagne | F-15 | | 200 (317) | 5 (11) | 2 (9) | 483 départ |
+| ordinateur | Campagne | R44 | | 300 (117) | 10 (6) | 4 (1) | 117 |
+| ordinateur | Ville | F-15 | oui | 217 | 6 | 4 | 300 hangar |
+| ordinateur | Ville | R44 | | 100 | 2 | 0 | 117 |
+| ordinateur | Ville | C172 | | 83 | 1 | 0 | 217 |
+| ordinateur | Mer | F-15 | oui | 217 | 2 | 1 | 433 départ |
+| ordinateur | Mer | C172 | | 150 | 2 | 2 | 83 |
+| ordinateur | Mer | R44 | | 100 | 1 | 0 | 83 |
+| ordinateur | Provence | R44 | oui | 100 | 2 | 0 | 233 départ |
+| ordinateur | Provence | C172 | | 67 | 1 | 0 | 150 |
+| ordinateur | Provence | F-15 | | 117 | 3 | 1 | 400 départ |
+| iPhone (Chromium, Bas) | Campagne | C172 | oui | 50 | 1 | 0 | 150 |
+| iPhone (Chromium) | Campagne | F-15 | | 200 | 4 | 3 | 283 départ |
+| iPhone (Chromium) | Campagne | R44 | | 183 | 9 | 4 | 100 |
+| iPhone (Chromium) | Ville | F-15 | oui | 200 (233) | 2 (14) | 1 (7) | 200 départ |
+| iPhone (Chromium) | Ville | R44 | | 67 (417) | 1 (8) | 0 (2) | 83 |
+| iPhone (Chromium) | Ville | C172 | | 50 (267) | 1 (11) | 0 (4) | 100 |
+| iPhone (Chromium) | Mer | F-15 | oui | 233 | 13 | 4 | 333 départ |
+| iPhone (Chromium) | Mer | C172 | | 200 | 12 | 5 | 67 |
+| iPhone (Chromium) | Mer | R44 | | 50 | 2 | 0 | 33 |
+| iPhone (Chromium) | Provence | R44 | oui | 133 | 6 | 2 | 167 |
+| iPhone (Chromium) | Provence | C172 | | 50 | 3 | 0 | 33 |
+| iPhone (Chromium) | Provence | F-15 | | 367 | 5 | 4 | 317 départ |
+| iPhone (WebKit Windows, Bas) | toutes | tous | | 130 à 681 | 618 à 726 (toutes) | 17 à 458 | 111 à 3 702 (carte) |
+
+Diagnostic continu : « pas-manques » n'est sorti que sous WebKit (toutes les cartes, ~10 i/s), jamais dans Chromium ;
+« image-longue » > 100 ms sort pour les images longues ci-dessous ; « tache-longue » 254 à 307 ms isolées. Il n'y a
+pas d'autre source de « pas-manques » que les images longues : `js/sim/Diagnostic.js` ajoute (durée − 0,1 s) de chaque image de
+plus de 0,1 s en phase vol, et l'anomalie sort au-delà de 1 s en 60 s (`AnomalyThresholds.js`, `physics.missed`). Supprimer
+les images de plus de 100 ms supprime donc aussi « pas-manques » ; sur iPhone, les 4 images de 0,4 à 1,6 s du rapport
+suffisent à la déclencher.
+
+## Causes, par ordre d'effet
+
+### A. Précompilation des feux de nuit : programmes « de nuit » utilisés de jour (+3,5 à +4,5 s, tous appareils, toutes cartes)
+
+Reproduit à chaque mesure ordinateur, chaque appareil, chaque carte : 1 à 4 images de 50 à 183 ms entre +3,5 et
++4,5 s de vol, toutes « etat-programmes » (`getProgramInfoLog` dans le profil : attente de la fin de compilation).
+
+- Déclencheur : `precompileNightLights` (`js/sim/WorldLoading.js`, appelé par `drawFrame`, `simulator.js` ~ligne 3985)
+  attend 3 s après le début du vol, rend visibles les feux de nuit de l'appareil (phares d'atterrissage et de roulage,
+  feux de bout d'aile, anticollision, plafonnier de la cabine du C172), appelle `renderer.compile` sur un maillage par
+  matière (2 programmes neufs par image), puis recache les feux.
+- Mécanisme (three.js 0.174, `lib/three@0.174.0/build/three.module.js`) : `compile` -> `prepareMaterial` -> `getProgram`
+  (~ligne 16000-16105) écrit `materialProperties.currentProgram = program` (le programme de nuit) et
+  `uniformsList = null`. Pour une matière éclairée, l'image suivante voit `lightsStateVersion` changer et reprend le
+  programme du jour. Pour une matière **sans lumières** (`MeshBasicMaterial`, `PointsMaterial`, `ShaderMaterial` sans
+  `lights`), `needsLights` est faux : rien ne fait changer de programme, l'image suivante dessine avec le programme de
+  nuit tout juste lancé ; son premier usage (`getUniforms` -> `onFirstUse`, ~ligne 6470) lit `getProgramInfoLog`, qui
+  attend la fin de la compilation : image figée, malgré `KHR_parallel_shader_compile`.
+- Preuve par les clés (nombre de projecteurs `numSpotLights`, de lumières ponctuelles `numPointLights`) : programmes en
+  cause avec 4 projecteurs (F-15 : 2 bouts d'aile + 2 phares), 5 projecteurs et 3 ponctuelles (C172 : + plafonnier,
+  + anticollision), 2 projecteurs (R44 : 2 phares) ; le vol de jour en a 0. Objets en cause : dôme du ciel
+  (`? / Mesh SphereGeometry / ShaderMaterial`, présent dans presque tous les vols), disque du soleil ou de la lune
+  (`? / Mesh CircleGeometry / ShaderMaterial`, 148 ms sur Mer C172), balises des aérodromes
+  (`aerodromes / Mesh SphereGeometry / MeshBasicMaterial` jusqu'à 183 ms, `aerodromes / Points / PointsMaterial`),
+  `ville / Mesh CylinderGeometry / MeshBasicMaterial` (109 ms), `? / Mesh PlaneGeometry / MeshBasicMaterial`,
+  `? / Mesh InstancedBufferGeometry / ShaderMaterial`.
+- Effet secondaire probable : les ~70 programmes de nuit traduits par le processus graphique de Chromium (ANGLE) juste
+  après ; image de 200 ms sans travail du fil principal à +5 s (Campagne F-15, première mesure) et relecture bloquée de
+  206 ms à +3,6 s (iPhone Chromium, Ville C172, première mesure). Non reproduit à la mesure suivante.
+- Piste de correction (pour l'agent qui corrigera) : autour de `renderer.compile`, garder et remettre
+  `renderer.properties.get(material).currentProgram` (et `uniformsList`, `lightsStateVersion`) de chaque matière ; ou
+  ne pas toucher aux matières sans lumières (leur clé dépend pourtant du nombre de lumières : la variante de nuit sera
+  aussi nécessaire la nuit). Même piège possible partout où l'on compile avec d'autres lumières que celles du dessin
+  (`compileScene`, `prepareForDisplay`, `compileWithHiddenParts`).
+- En profil iPhone (Bas), pas d'image longue à +3,5 s à la dernière mesure : moins d'objets en cause au préréglage Bas,
+  compilation rapide sur la RTX ; sur un vrai iPhone, ces programmes sont compilés bien plus lentement (voir fidélité).
+
+### B. Vue cabine : verres des instruments recompilés sans lumières (+30 s, F-15 partout, R44)
+
+Reproduit à chaque mesure, chaque carte, chaque profil, au premier passage en cabine (+30,2 à +31,1 s) : F-15 200 à
+250 ms (deux programmes de ~100 ms : `knob-freq-volume / ac3dmat1_all-interior-0.jpg.003` (matière
+`white.001_all-interior-0.jpg`) et `StandbyCompassFrameMount / white_f-15-standby-compass.rgb`) ; R44 100 ms
+(`m0__vitreAD / transparent_texture.png`, Provence) ; C172 : `glas / glass-exterior.002` et
+`? / Mesh PlaneGeometry / MeshStandardMaterial` aussi recompilés, sous 50 ms.
+
+- Mécanisme : en vue cabine, `updateCabinOverlay` (`simulator.js` ~ligne 1695) marque les transparents de la cabine
+  (`markOverlay`, `js/Overlay.js`) ; `OverlayPass` (`js/Graphics.js` ligne 47-82) les dessine dans sa propre `Scene`
+  (`_root`), caméra sur `OVERLAY_LAYER` : aucune lumière n'y est collectée, les clés de ces programmes ont toutes les
+  lumières à 0 (`…,0,0,0,0,0,0,0,0,0,0,0,2,…`) : nouvelle variante pour chaque matière, compilée au premier dessin.
+  Le préchauffage de la vue « cabine » (`warmUpWorld`, `compileScene`) compile ces matières avec les lumières de la
+  scène, pas la variante de la passe.
+- Remarque : ces matières éclairées (`MeshStandardMaterial`) sont donc dessinées sans soleil en cabine (environnement
+  seulement) ; voulu ou non, à vérifier par l'agent qui corrigera.
+
+### C. F-15 et R44 : pièces compilées au premier dessin du départ (−0,2 à +0,3 s)
+
+F-15 : 200 à 483 ms au départ (hangar -> vol, toutes cartes, tous profils) ; quand l'image tombe juste après le début du
+vol, elle entre dans le critère (Campagne et Ville, première mesure : 200 et 150 ms à +0,2-0,3 s). Programmes :
+`fusion (2) / ac3dmat1_all-interior-0.jpg.009` (cockpit, 77 à 112 ms), `master-caution-button-on /
+ac3dmat13_all-interior-0.jpg` (143 ms, Mer), `petalesL / SkinnedMesh / Common_common.png.001` (pétales de la tuyère, 24 à
+125 ms ; aucun programme de ce nom avant), variante d'ombre (`MeshDepthMaterial` avec `map` et `alphaTest`, « hors
+scène (…alphaMap,alphaTest) », 19 à 34 ms), `knob-freq-volume` (7 à 9 ms). WebKit : mêmes programmes (282 ms au départ,
+Ville). R44 : `m2__interieur / DefaultWhite_interior.png` 197 ms au départ (Provence, ordinateur).
+
+- Les programmes existent déjà, mais pour un autre nombre de projecteurs : clé `fusion (2)` « #37 4 -> 0 » (4 projecteurs
+  au moment de la compilation, 0 en vol). `prepareForDisplay(jetFrame)` et `prepareForDisplay(jetCockpit.group)`
+  (`setupJet`, `simulator.js` ~ligne 1352) compilent dès le chargement du F-15 au hangar, avec les lumières visibles à cet
+  instant. Or les `SpotLight` des phares (`cessnaLandingLight`, `jetLandingLight`, `heliLandingLight` et les phares de
+  roulage, `simulator.js` ~ligne 1181-1217) sont visibles par défaut (three.js), et `applyLights` ne règle que la paire de
+  l'appareil en cours ; en outre `renderer.compile(objet, caméra, scène)` compte deux fois les lumières d'un objet déjà
+  dans la scène (three.js ~ligne 15302-15345 : lumières de la scène, puis de l'objet). Origine exacte des 4 projecteurs à
+  confirmer par l'agent qui corrigera (relever `renderer.info.programs` juste après `prepareForDisplay`).
+- `petalesL` (maillage à os) et `m2__interieur` : « aucun programme de même nom » : jamais compilés avant le départ (à
+  vérifier : matière remplacée après `prepareForDisplay`, ou maillage absent de l'arbre à ce moment).
+
+### D. Lissage temporel compilé au choix de la carte (hors critère)
+
+`hors scène (tCurrent,tHit,tHistory,uInverseViewProjection,uPreviousViewProjection)` : programme de la passe TAA
+(`js/TemporalAA.js`), 135 à 174 ms au choix de la carte ou de l'aérodrome, ordinateur (Ultra). Non couvert par
+`Graphics.precompilePasses` au menu (TAA peut-être pas encore actif). Hors première minute de vol.
+
+### E. Images sans travail du fil principal (« hors image », relectures) : non reproduites
+
+Images de 100 à 417 ms où le fil principal attend : profil « (idle) », `drawElements` bloqué 229 ms, ou
+`getBufferSubData` de 60 à 256 ms. `getBufferSubData` vient de la sonde de l'image du diagnostic
+(`js/OutputProbe.js`, `readRenderTargetPixelsAsync` de three.js : barrière, puis relecture) ; dans Chromium, la relecture
+est un aller-retour synchrone avec le processus graphique : elle attend tout ce qu'il a en file (traduction de
+programmes, envois de textures). Cas : Campagne F-15 ordinateur +14,1 à +14,7 s (150 + 317 + 233 ms, première mesure),
+iPhone Chromium Ville et Mer (première mesure : 7 à 12 images de 100 à 417 ms à +2 à +58 s). Refaites aussitôt seules,
+ces mesures n'en montrent plus aucune (Ville iPhone : 1 image > 100 ms au lieu de 13 ; Campagne F-15 : rien à +14 s) :
+charge du poste ou du processus graphique pendant la première mesure. Taille de l'image rendue relevée à chaque image
+(`taille`) : constante pendant tout le vol (1280 × 680 ordinateur, 1266 × 585 iPhone), la résolution automatique n'est pas
+en cause. À surveiller : la relecture d'`OutputProbe` transforme une file chargée du processus graphique en image figée.
+
+### F. Images isolées du fil principal, non reproduites
+
+R44 Campagne ordinateur (seconde mesure) : 300 ms à +47,5 s (« javascript », tâche longue de 307 ms ; profil : tri des
+objets de three.js 61 ms, le reste non échantillonné), 183 ms à +37,5 s (cabine), 67 ms à +34,7 s (`projectObject`).
+Non vues à la première mesure ni sur les autres cartes ; ramasse-miettes absent du profil. Cause non établie.
+
+## Trou de 11,5 s vers le hangar (iPhone, v587)
+
+Non reproduit sur le poste. Pires images du choix de la carte au vol : Chromium 483 ms (F-15, départ : cause C) ;
+WebKit 3,7 s au choix de la carte (Campagne, premier vol de la page : minuterie `continueMapChoice` de
+`js/sim/MainMenu.js` ligne 225 202 ms, variantes sans lumières de `glass-exterior.002` 120 ms et
+`? / PlaneGeometry / MeshStandardMaterial` 118 ms, texture `glass-alpha.png` 67 ms ; le reste : rendu logiciel). Pistes
+sur un vrai iPhone, non mesurées : au choix du F-15 au hangar, `setupJet` charge ~11 Mo (modèle et cockpit), décode les
+textures sur le fil principal (pas d'ImageBitmap sur iPhone / iPad), les réduit (`capTextureSize`), puis
+`prepareForDisplay` envoie toutes les textures (`initTexture`, synchrone) et compile tous les programmes du F-15 et de
+son cockpit (synchrone si Safari n'a pas `KHR_parallel_shader_compile`). Mesure à faire sur un iPhone (relevé F9,
+`js/Diagnostic.js`) avant toute correction.
+
+## Reproductibilité
+
+Chaque combinaison a été mesurée une fois, Campagne ordinateur et Ville iPhone deux fois. Causes A, B et C : à chaque
+mesure, mêmes programmes, mêmes instants (±0,5 s). Causes E et F : présentes à une mesure seulement.
