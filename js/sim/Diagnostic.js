@@ -25,8 +25,13 @@ export function installDiagnostic(S) {
     let anomalyMemoryAt = 0, anomalyRejected = 0, anomalyRatesAt = 0, anomalyWebglAt = 0, anomalyPreset = S.settings.preset;
     let anomalyIndicatorCount = -1;
     const anomalyGpu = S.gpuName || '?';
-    // (relais du multijoueur ; mode test : aucun, sauf le relais local ?relais=)
-    const reportSender = new ReportSender({ brokers: S.multiplayer.offline ? [] : S.multiplayer.brokers, version: VERSION });
+    // (relais du multijoueur ; mode test : aucun, sauf le relais local ?relais=). Navigateur piloté hors du mode test
+    // (bancs de tools/ : mesure-commun.mjs coupe tout le réseau sauf le serveur local, mais pas les WebSocket des relais) :
+    // aucun envoi. Les rapports v587 et v589 « cdn-indisponible » des voix (« Failed to fetch » à 1,5 s, 04/12/2026)
+    // venaient de ces bancs : identifiants de session tirés du Math.random à graine de gamePage, Chromium 159.0.8154.6 de
+    // Playwright ; aucun joueur n'était touché
+    const automated = Boolean(globalThis.navigator?.webdriver) && !S.TEST_MODE;
+    const reportSender = new ReportSender({ brokers: S.multiplayer.offline || automated ? [] : S.multiplayer.brokers, version: VERSION });
 
     // Contexte d'une anomalie : technique seulement (ni pseudo ni partie)
     function anomalyContext() {
@@ -168,7 +173,7 @@ export function installDiagnostic(S) {
     // Avions distants : saccades
     S.remotePlayers.onStep = (id, step, speed, dt) => S.anomalies.remoteStep(id, step, speed, dt);
     // CDN injoignable (arbres, voix)
-    addEventListener('esme-cdn-echec', ({ detail }) => S.anomalies.cdn(detail.service, detail.detail));
+    addEventListener('esme-cdn-echec', ({ detail }) => S.anomalies.cdn(detail.service, detail.detail, detail.gravite));
     // Erreurs WebGL de three.js (programme qui ne compile pas, état invalide) : console.error. (Pas console.warn : three.js y
     // écrit le journal de compilation d'un programme réussi, avertissements du compilateur de Direct3D compris)
     {

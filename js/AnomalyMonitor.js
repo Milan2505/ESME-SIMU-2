@@ -272,9 +272,12 @@ class AnomalyMonitor {
         }
     }
 
-    // Service d'un CDN (arbres, voix) injoignable
-    cdn(name, detail = '') {
-        this.report('cdn-indisponible', { service: name, detail: String(detail).slice(0, 120) }, `cdn-${name}`);
+    // Service d'un CDN (arbres, voix) injoignable ; gravity : gravité décidée par le service (voix : 'info' quand le réseau
+    // est seul en cause et que la voix de l'ordinateur prend le relais, voir RadioVoices.voiceFailureGravity), sinon
+    // celle de KINDS
+    cdn(name, detail = '', gravity = null) {
+        this.report('cdn-indisponible', { service: name, detail: String(detail).slice(0, 120) }, `cdn-${name}`,
+            gravity === 'info' || gravity === 'alerte' || gravity === 'grave' ? gravity : null);
     }
 
     // --- Multijoueur -------------------------------------------------------------------------------------------------
@@ -335,9 +338,10 @@ class AnomalyMonitor {
 
 // Service d'un CDN injoignable (arbres : Scenery.js ; voix : RadioVoices.js), signalé à simulator.js par un événement de
 // la page (sans dépendance de ces modules au diagnostic ; sans navigateur, rien)
-function signalCdnFailure(service, detail = '') {
+// gravite : facultative (voir AnomalyMonitor.cdn)
+function signalCdnFailure(service, detail = '', gravite = null) {
     if (typeof globalThis.dispatchEvent !== 'function' || typeof CustomEvent !== 'function') return;
-    globalThis.dispatchEvent(new CustomEvent('esme-cdn-echec', { detail: { service, detail: String(detail?.message ?? detail).slice(0, 160) } }));
+    globalThis.dispatchEvent(new CustomEvent('esme-cdn-echec', { detail: { service, detail: String(detail?.message ?? detail).slice(0, 160), gravite } }));
 }
 
 export { AnomalyMonitor, signalCdnFailure };

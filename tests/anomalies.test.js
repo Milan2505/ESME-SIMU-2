@@ -173,6 +173,14 @@ test('chargement : fichier en échec, lent, essais en rafale, CDN', () => {
     assert.deepEqual(types(), ['fichier-echec', 'fichier-echec', 'fichier-lent', 'essais-rafale', 'cdn-indisponible']);
 });
 
+test('CDN : gravité donnée par le service (voix : repli qui marche, « info »), sinon celle de KINDS', () => {
+    const { m } = monitor();
+    m.cdn('arbres', 'Failed to fetch');
+    m.cdn('voix', 'Failed to fetch', 'info');
+    m.cdn('voix', 'Failed to fetch', 'info');   // (même service : compté dans fois, pas une seconde anomalie)
+    assert.deepEqual(m.entries.map((e) => [e.valeurs.service, e.gravite, e.fois]), [['arbres', 'alerte', 1], ['voix', 'info', 2]]);
+});
+
 test('multijoueur : messages refusés, saccades d\'un avion distant, débit anormal', () => {
     const { m, clock, types } = monitor();
     m.rejected(5);
