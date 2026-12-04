@@ -28,6 +28,30 @@ export function installWorldLoading(S) {
     // navigateur, qui les traduit avant de dessiner l'image suivante). Une fois par appareil (autre nombre de lumières) et par
     // visite. (Objet passé à renderer.compile : seulement ses traverse / traverseVisible, ceux d'un maillage à la fois ; les
     // lumières viennent de la scène, three.js 0.174 : WebGLRenderer.compile)
+    // Compilation d'une variante qui ne sert pas tout de suite (feux de nuit) sans changer le programme de dessin des
+    // matières : three.js 0.174 (WebGLRenderer.getProgram) fait de tout programme compilé le programme courant de la
+    // matière. Une matière éclairée reprend le sien à l'image suivante (nombre de lumières changé), pas une matière sans
+    // lumières (MeshBasicMaterial, PointsMaterial, ShaderMaterial sans lights : needsLights faux), dont la clé compte
+    // pourtant les lumières : l'image suivante dessinait le dôme du ciel, le soleil, les balises... avec le programme de
+    // nuit tout juste lancé, et son premier usage attendait la fin de sa compilation (images de 50 à 183 ms à +3,5 s de
+    // vol, toutes cartes, tous appareils : docs/images-premier-vol.md, cause A). Ici, l'état de dessin de chaque matière
+    // est remis comme avant ; seul le programme neuf reste rangé dans ses variantes (programs), prêt pour la nuit
+    function keepCurrentPrograms(materials, compile) {
+        const saved = materials.filter(Boolean).map((material) => {
+            const properties = S.renderer.properties.get(material);
+            return [properties, { ...properties }];
+        });
+        try {
+            return compile();
+        } finally {
+            for (const [properties, before] of saved) {
+                const programs = properties.programs;
+                for (const key of Object.keys(properties)) if (!(key in before)) delete properties[key];
+                Object.assign(properties, before);
+                if (programs) properties.programs = programs;   // (variantes gardées, programme de nuit compris)
+            }
+        }
+    }
     const nightLightsCompiled = new Set();
     let nightLightsDue = 0, nightQueue = null;
     const NIGHT_PROGRAMS_PER_FRAME = 2;
@@ -65,7 +89,10 @@ export function installWorldLoading(S) {
         try {
             while (nightQueue.length && S.renderer.info.programs.length - programs < NIGHT_PROGRAMS_PER_FRAME && performance.now() - start < 4) {
                 const object = nightQueue.pop();
-                if (object.parent) S.renderer.compile({ traverse: (visit) => visit(object), traverseVisible: () => {} }, S.camera, S.scene);
+                if (object.parent) {
+                    keepCurrentPrograms([object.material].flat(),
+                        () => S.renderer.compile({ traverse: (visit) => visit(object), traverseVisible: () => {} }, S.camera, S.scene));
+                }
             }
         } catch (error) {
             console.error('Précompilation de nuit :', error);
