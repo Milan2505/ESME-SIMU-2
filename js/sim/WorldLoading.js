@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { task, LoadingScreen } from '../Loading.js';
 import { frameBudget } from '../FrameBudget.js';
+import { memoryLimited } from '../Device.js';
 
 export function installWorldLoading(S) {
     const loadingScreen = new LoadingScreen(document.getElementById('chargement'));
@@ -265,7 +266,16 @@ export function installWorldLoading(S) {
     // ombre d'une de ses pièces dessinée pour la première fois à +9,7 s de vol, F-15 sur la Ville)
     const hiddenByDistance = () => [...S.detailedObjects, ...(S.airport.list ?? []).map((field) => field.group).filter(Boolean)];
     let warmTarget = null;
-    function drawOnce(roots, { hidden = false, extra = [] } = {}) {
+    // Combinaison qui donne un programme et une disposition des sommets (et une matière de profondeur pour l'ombre)
+    function drawKey(object) {
+        const geometry = object.geometry;
+        const attributes = Object.entries(geometry.attributes ?? {}).map(([name, a]) =>
+            `${name}:${a.itemSize}${a.normalized ? 'n' : ''}${a.array?.constructor?.name ?? ''}${a.isInstancedBufferAttribute ? 'i' : ''}`).sort().join(',');
+        const morph = Object.keys(geometry.morphAttributes ?? {}).join(',');
+        const materials = [object.material].flat().map((material) => material?.uuid).join(',');
+        return `${object.type}|${materials}|${attributes}|${geometry.index ? 'i' : ''}|${morph}|${object.castShadow ? 'o' : ''}${object.receiveShadow ? 'r' : ''}`;
+    }
+    function drawOnce(roots, { hidden = false, extra = [], sampled = memoryLimited() && !hidden } = {}) {
         const source = S.graphics.composer.renderTarget1;
         if (!warmTarget || warmTarget.samples !== source.samples || warmTarget.texture.type !== source.texture.type
             || warmTarget.texture.colorSpace !== source.texture.colorSpace) {
@@ -299,19 +309,36 @@ export function installWorldLoading(S) {
         // (lots de particules vides, fumées et feux : Billboards.js, cachés tant qu'ils n'ont rien à dessiner ; une
         // particule le temps du rendu, de taille et d'opacité nulles)
         const emptied = [];
-        for (const root of roots) {
-            root.traverse((object) => {
-                if (object.isLight) return;
-                const empty = object.geometry?.isInstancedBufferGeometry && object.geometry.instanceCount === 0
-                    && Object.values(object.geometry.attributes).every((a) => !a.isInstancedBufferAttribute || a.count > 0);
-                if (empty) {
-                    emptied.push(object.geometry);
-                    object.geometry.instanceCount = 1;
-                }
-                mark(object, hidden || empty);
-            });
+        const markDrawn = (object) => {
+            const empty = object.geometry?.isInstancedBufferGeometry && object.geometry.instanceCount === 0
+                && Object.values(object.geometry.attributes).every((a) => !a.isInstancedBufferAttribute || a.count > 0);
+            if (empty) {
+                emptied.push(object.geometry);
+                object.geometry.instanceCount = 1;
+            }
+            mark(object, hidden || empty);
+        };
+        if (sampled) {
+            // iPhone et iPad (memoryLimited) : un seul objet dessiné par combinaison (sorte d'objet, matières, disposition
+            // des sommets, ombre), parmi ceux que le rendu montrerait (décor caché à distance montré d'abord) : mêmes
+            // programmes dessinés une fois, sans envoyer d'avance à la carte graphique la géométrie de tout le décor, champ
+            // de la caméra et zone des ombres compris (carte Provence : 71 -> 243 Mo de géométrie dès le chargement, budget
+            // iPhone dépassé au départ du F-15, tests/e2e/iphone.spec.js)
+            for (const object of extra) mark(object, true);
+            const seen = new Set();
+            for (const root of roots) {
+                root.traverseVisible((object) => {
+                    if (object.isLight || !object.geometry || !object.material) return;
+                    const key = drawKey(object);
+                    if (seen.has(key)) return;
+                    seen.add(key);
+                    markDrawn(object);
+                });
+            }
+        } else {
+            for (const root of roots) root.traverse((object) => { if (!object.isLight) markDrawn(object); });
+            for (const object of extra) mark(object, true);
         }
-        for (const object of extra) mark(object, true);
         S.scene.traverseVisible((object) => { if (object.isLight && object.layers.test(camera.layers)) mark(object, false); });
         const mask = camera.layers.mask, previous = S.renderer.getRenderTarget();
         try {
