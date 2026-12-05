@@ -208,3 +208,110 @@ test('voix réalistes choisies de nouveau par le joueur : un seul nouvel essai, 
         assert.equal(world.signals.length, 1);
     } finally { world.restore(); }
 });
+
+// --- Relecture du 05/12/2026 (chantier voix-cdn) ---------------------------------------------------------------------
+// Fil de calcul factice où chaque réponse attend son tour (answer) : l'ordre des réponses est choisi par le test
+function scriptedWorld() {
+    const world = fakeWorld();
+    world.held = [];
+    world.terminated = 0;
+    globalThis.Worker = class {
+        constructor() { world.workers++; world.worker = this; }
+        postMessage(message) {
+            world.posted.push(message);
+            if (message.type !== 'cancel') world.held.push({ message, worker: this });
+        }
+        terminate() { world.terminated++; this.dead = true; }
+    };
+    // Répond à la première demande en attente qui correspond (type, modèle)
+    world.answer = (type, model, data) => {
+        const at = world.held.findIndex(({ message, worker }) => !worker.dead && message.type === type && (!model || message.model === model));
+        assert.ok(at >= 0, `aucune demande ${type} ${model ?? ''} en attente (${world.held.map(({ message }) => `${message.type} ${message.model}`).join(", ")})`);
+        const [{ message, worker }] = world.held.splice(at, 1);
+        if (!worker.dead) worker.onmessage?.({ data: { id: message.id, ...data } });
+    };
+    return world;
+}
+
+test('abandon pendant le calcul d\'un premier message : ce message n\'est pas dit par la voix réaliste (le rôle ne change pas de voix)', async () => {
+    // Préparation : le pilote (Tom) est prêt, le Sol (UPMC) se télécharge ; le premier appel du pilote se calcule. Le
+    // téléchargement du Sol échoue avant la fin du calcul : abandon (aucune voix réaliste n'a encore parlé). Avant la
+    // correction, l'appel en cours sortait quand même avec la voix réaliste, et tous les suivants avec celle de
+    // l'ordinateur : le pilote changeait de voix
+    const world = scriptedWorld();
+    try {
+        const voices = new RadioVoices();
+        voices.mode = 'neural';
+        const played = [];
+        voices._play = async (data, role) => { played.push(role); };
+        voices.preload();
+        await tick();
+        world.answer('load', 'fr_FR-tom-medium', { type: 'loaded' });
+        for (let i = 0; i < 3; i++) await tick();
+        const first = voices.prepare('ESME Sol, F-HESM, bonjour', 'pilot');
+        await tick();
+        world.answer('load', 'fr_FR-upmc-medium', offline);
+        for (let i = 0; i < 3; i++) await tick();
+        assert.equal(voices.status.state, 'error');
+        // (fil de calcul libéré à l'abandon : sa réponse ne vient jamais ; sinon elle arrive maintenant)
+        if (world.held.some(({ message, worker }) => !worker.dead && message.type === 'synth')) world.answer('synth', null, { type: 'audio', samples: new Float32Array(4), sampleRate: 22050 });
+        await (await first).play();
+        await (await voices.prepare('ESME Sol, F-HESM, prêt à rouler', 'pilot')).play();
+        assert.deepEqual(played, [], 'aucune voix réaliste après l\'abandon');
+        assert.deepEqual(world.spoken, ['ESME Sol, F-HESM, bonjour', 'ESME Sol, F-HESM, prêt à rouler']);
+        assert.equal(world.errors.length, 0, world.errors.join('\n'));
+        assert.equal(world.signals.length, 1);
+    } finally { world.restore(); }
+});
+
+test('abandon : fil de calcul libéré (modèles déjà préparés rendus), pas recréé, aucune erreur console', async () => {
+    const world = scriptedWorld();
+    try {
+        const voices = new RadioVoices();
+        voices.mode = 'neural';
+        voices.preload();
+        await tick();
+        world.answer('load', 'fr_FR-tom-medium', { type: 'loaded' });
+        for (let i = 0; i < 3; i++) await tick();
+        assert.ok(voices.loadedBytes() > 0);
+        world.answer('load', 'fr_FR-upmc-medium', offline);
+        for (let i = 0; i < 3; i++) await tick();
+        assert.equal(voices.status.state, 'error');
+        assert.equal(world.terminated, 1, 'fil de calcul (et ses ~400 Mo par modèle) libéré');
+        assert.equal(voices.loadedBytes(), 0);
+        await (await voices.prepare('Bonjour', 'pilot')).play();
+        await voices.speakInstructor('Tirez doucement');
+        assert.equal(await voices.synthesize('Bingo'), null);
+        for (let i = 0; i < 20; i++) await tick();
+        assert.equal(world.workers, 1, 'pas de nouveau fil de calcul');
+        assert.equal(world.errors.length, 0, world.errors.join('\n'));
+        assert.equal(world.signals.length, 1);
+    } finally { world.restore(); }
+});
+
+test('voix de l\'ordinateur choisie en cours de partie : fil de calcul libéré ; voix réalistes rechoisies : préparées de nouveau, sans anomalie', async () => {
+    const world = scriptedWorld();
+    try {
+        const voices = new RadioVoices();
+        voices.mode = 'neural';
+        voices.preload();
+        await tick();
+        world.answer('load', 'fr_FR-tom-medium', { type: 'loaded' });
+        for (let i = 0; i < 3; i++) await tick();
+        voices.setMode('system');
+        for (let i = 0; i < 3; i++) await tick();
+        assert.equal(world.terminated, 1);
+        assert.equal(voices.loadedBytes(), 0);
+        assert.equal(world.signals.length, 0, 'pas une panne');
+        assert.equal(world.errors.length + world.warnings.length, 0, [...world.errors, ...world.warnings].join('\n'));
+        voices.setMode('neural');
+        await tick();
+        assert.equal(world.workers, 2);
+        for (const model of ['fr_FR-tom-medium', 'fr_FR-upmc-medium', 'fr_FR-siwis-medium']) {
+            world.answer('load', model, { type: 'loaded' });
+            for (let i = 0; i < 3; i++) await tick();
+        }
+        assert.equal(voices.status.state, 'ready');
+        assert.equal(world.signals.length, 0);
+    } finally { world.restore(); }
+});

@@ -127,6 +127,9 @@ class RadioVoices extends EventTarget {
     setMode(mode) {
         const before = this.mode;
         this.mode = mode === 'system' || mode === 'silent' ? mode : 'neural';
+        // Voix réalistes quittées : fil de calcul libéré (chaque modèle préparé y garde ~400 Mo) ; rechoisies, les modèles
+        // sont relus depuis le cache du navigateur
+        if (this.mode !== 'neural' && before === 'neural') this._release();
         // Voix réalistes choisies de nouveau par le joueur après un abandon : nouvel essai (seul retour prévu en cours de
         // session : c'est lui qui change de voix)
         if (this.mode === 'neural' && before !== 'neural' && this.status.state === 'error') {
@@ -223,6 +226,18 @@ class RadioVoices extends EventTarget {
             audios.forEach((a) => a.catch(() => {}));
             try {
                 await audios[0];
+            } catch (error) {
+                if (remote) {
+                    console.warn('Voix réaliste : message d\'un autre joueur perdu', error);
+                    return { play: () => wait(300), cancel: () => {} };
+                }
+                this._failed(error);
+                if (this.status.state !== 'error') return { play: () => wait(300), cancel: () => {} };   // message perdu, voix inchangée
+            }
+            // (voix réalistes abandonnées pendant le calcul de ce message, avant qu'aucune n'ait parlé : il passe par la
+            // voix de l'ordinateur comme tous les suivants ; avant le 05/12/2026, il sortait encore avec la voix réaliste
+            // et le rôle changeait de voix au message suivant)
+            if (this.status.state !== 'error') {
                 let cancelled = false;
                 return {
                     play: async () => {
@@ -242,13 +257,6 @@ class RadioVoices extends EventTarget {
                         this._stopRole(role);
                     },
                 };
-            } catch (error) {
-                if (remote) {
-                    console.warn('Voix réaliste : message d\'un autre joueur perdu', error);
-                    return { play: () => wait(300), cancel: () => {} };
-                }
-                this._failed(error);
-                if (this.status.state !== 'error') return { play: () => wait(300), cancel: () => {} };   // message perdu, voix inchangée
             }
         }
         return { play: () => this._speakSystem(spoken, role === 'otherPilot' ? 'pilot' : role, language), cancel: () => window.speechSynthesis?.cancel() };
@@ -286,7 +294,8 @@ class RadioVoices extends EventTarget {
             try {
                 return await this._synthesize(cast, text, ids, priority);
             } catch (error) {
-                if (attempt >= 2 || /annulé/.test(error.message)) throw error;
+                // (pas de nouvel essai d'un calcul annulé, ni après l'abandon : il recréerait le fil de calcul libéré)
+                if (attempt >= 2 || /annulé/.test(error.message) || error.kind === 'abandon' || this.status.state === 'error') throw error;
                 await wait(300);
             }
         }
@@ -343,10 +352,11 @@ class RadioVoices extends EventTarget {
     // Fil de calcul des voix (créé à la première demande)
     _worker() {
         if (!this._voiceWorker) {
-            this._voiceWorker = new Worker(new URL('./VoiceWorker.js', import.meta.url), { type: 'module' });
+            const worker = this._voiceWorker = new Worker(new URL('./VoiceWorker.js', import.meta.url), { type: 'module' });
             this._requests = new Map();
-            this._nextId = 1;
+            this._nextId ??= 1;   // (numéros jamais réutilisés d'un fil de calcul à l'autre)
             this._voiceWorker.onmessage = ({ data }) => {
+                if (this._voiceWorker !== worker) return;   // (fil libéré ou remplacé : réponse tardive ignorée)
                 if (data.type === 'progress') {
                     this._bytes.set(data.model, { loaded: data.loaded, total: data.total });
                     if (this.status.state === 'loading') {
@@ -363,6 +373,7 @@ class RadioVoices extends EventTarget {
             };
             this._voiceWorker.onerror = (event) => {
                 event.preventDefault?.();   // (échec traité ici : pas d'erreur dans la console en plus)
+                if (this._voiceWorker !== worker) return;
                 for (const request of this._requests.values()) request.reject(new Error(event.message || 'voix : erreur du fil de calcul'));
                 this._requests.clear();
                 // Fil planté : recréé à la prochaine demande (modèles relus depuis le cache du navigateur)
@@ -397,6 +408,7 @@ class RadioVoices extends EventTarget {
             const promise = this._ask({ type: 'load', model, base: VOICES_URL + MODELS[model] }).then(() => { this._loaded.add(model); });
             promise.catch((error) => {
                 this._models.delete(model);
+                if (error.kind === 'abandon') return;   // (fil de calcul libéré exprès : pas une panne du modèle)
                 this._unavailable.set(model, error);
                 // Aucune voix réaliste n'a encore parlé : abandon pour la session (toutes les voix de l'ordinateur) ;
                 // sinon, seuls les rôles de ce modèle passent à la voix de l'ordinateur
@@ -415,6 +427,22 @@ class RadioVoices extends EventTarget {
             this._emit();
         }
         this._signal(error);
+        this._release();
+    }
+
+    // Fil de calcul arrêté et ses modèles rendus (abandon des voix réalistes, voix de l'ordinateur choisie) : avant le
+    // 05/12/2026, il gardait jusqu'à la fin de la session les modèles déjà préparés (~400 Mo chacun) sans plus jamais
+    // servir. Demandes en cours : rejetées (kind 'abandon' : ni anomalie, ni nouvel essai, ni message dans la console)
+    _release() {
+        if (!this._voiceWorker) return;
+        const worker = this._voiceWorker, requests = this._requests;
+        this._voiceWorker = null;
+        this._requests = new Map();
+        try { worker.terminate(); } catch { /* déjà arrêté */ }
+        this._models.clear();
+        this._loaded.clear();
+        this._preloading = null;
+        for (const request of requests.values()) request.reject(Object.assign(new Error('voix : fil de calcul libéré'), { kind: 'abandon' }));
     }
 
     // Une anomalie et un avertissement par session (pas d'erreur dans la console : le repli est prévu)
@@ -431,6 +459,8 @@ class RadioVoices extends EventTarget {
     async _synthesize(cast, text, ids = null, priority = 1) {
         const { samples, sampleRate } = await this._ask({ type: 'synth', model: cast.model, base: VOICES_URL + MODELS[cast.model],
             text, speaker: cast.speaker ?? 0, lengthScale: cast.lengthScale ?? 1, priority }, ids);
+        // (résultat arrivé après l'abandon : il n'est pas joué, voir prepare ; la voix réaliste n'a donc pas « marché »)
+        if (this.status.state === 'error') return { samples, sampleRate };
         this._loaded.add(cast.model);
         this._failures = 0;
         this._worked = true;
@@ -480,6 +510,7 @@ class RadioVoices extends EventTarget {
     // Échec d'un calcul (déjà refait deux fois) : la voix réaliste n'est abandonnée, pour toute la session et tous les
     // rôles à la fois, qu'après trois échecs de suite ; jamais de changement de voix message par message
     _failed(error) {
+        if (error?.kind === 'abandon') return;   // (fil de calcul libéré exprès, voir _release)
         console.error('Voix réaliste en échec (calcul refait, voix inchangée) :', error);
         this._failures = (this._failures ?? 0) + 1;
         // Une fois qu'une voix réaliste a parlé, on ne change plus jamais de voix en cours de session : un message raté
@@ -534,6 +565,8 @@ class RadioVoices extends EventTarget {
                         return null;
                     });
                     if (token !== this._instructorToken) return;
+                    // (abandon pendant le calcul, rien encore dit : voix de l'ordinateur, comme pour la radio)
+                    if (!spokenAny && this.status.state === 'error') break;
                     if (!data) continue;   // morceau perdu : sauté, même voix pour la suite
                     spokenAny = true;
                     await this._play(data, 'instructor', audio === audios[audios.length - 1]);
