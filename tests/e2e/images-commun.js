@@ -255,7 +255,8 @@ export function analyse(raw) {
     // compilés ou non avant, leur premier usage coûte : jugé sans la durée des images, d'où le critère du profil WebKit)
     const newPrograms = rafInFlight.filter((f) => f.programmesNeufs).map((f) => ({
         vol: at(f), n: f.programmesNeufs, vue: f.vue,
-        objets: slowCallsIn(lents, f).filter((c) => c.cat === 'premier-dessin').map((c) => c.nom ?? c.info),
+        // (premiers dessins faits pendant cette image : appels de son rappel, instant de l'image)
+        objets: lents.filter((c) => !c.hors && c.t === f.t && c.cat === 'premier-dessin').map((c) => c.nom ?? c.info),
     }));
     return {
         avion: frames.find((f) => f.phase === 'vol')?.avion ?? null,
