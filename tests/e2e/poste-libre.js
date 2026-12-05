@@ -6,9 +6,15 @@
 // Le seuil des images n'est jamais touché : seule la validité de la mesure est vérifiée.
 // Autres bancs reconnus (ligne de commande des processus, sauf ceux de ce lancement Playwright) : lanceurs Playwright,
 // bancs de rendu de tools/ (nuages, mesure-*, scintillement, stabilité, captures, diagnostic, sonde) et navigateurs
-// pilotés par Playwright (dossier ms-playwright). Windows (PowerShell, Get-CimInstance) ; ailleurs : ps.
+// pilotés par Playwright (dossier ms-playwright). Interpréteurs de commandes (bash, sh, cmd, PowerShell) jamais comptés :
+// une commande qui ne fait que nommer un banc (grep, lecture d'un journal) ne charge pas le poste, et un banc lancé par
+// un interpréteur se voit par son propre processus (node, navigateur). Windows (PowerShell, Get-CimInstance) ; ailleurs : ps.
 import { execFileSync } from 'node:child_process';
 
+const SHELLS = new Set(['bash', 'sh', 'dash', 'zsh', 'cmd', 'powershell', 'pwsh']);
+// (programme lancé : premier mot de la ligne de commande, entre guillemets ou non, sans dossier ni .exe)
+const program = (cmd) => (cmd.match(/^\s*"([^"]*)"|^\s*(\S+)/)?.slice(1).find(Boolean) ?? '').split(/[\\/]/).pop().replace(/\.exe$/i, '').toLowerCase();
+const isShell = (cmd) => SHELLS.has(program(cmd));
 const BENCH = /tools[\\/](nuages[\\/]banc|mesure-[\w-]+|scintillement|stabilite|captures|diagnostic|sonde-[\w-]+|hud-f15|cabine-transparents)\.mjs|@playwright[\\/]test[\\/]cli\.js|playwright[\\/]cli\.js|ms-playwright[\\/]/i;
 
 // Processus : [{ pid, ppid, cmd }]
@@ -45,7 +51,7 @@ export function otherBenches() {
         const pid = stack.pop();
         for (const p of list) if (p.ppid === pid && !ours.has(p.pid)) { ours.add(p.pid); stack.push(p.pid); }
     }
-    return list.filter((p) => !ours.has(p.pid) && BENCH.test(p.cmd))
+    return list.filter((p) => !ours.has(p.pid) && !isShell(p.cmd) && BENCH.test(p.cmd))
         // (un navigateur d'un autre banc compte une fois : son processus principal, sans --type=)
         .filter((p) => !/ms-playwright/i.test(p.cmd) || !/--type=/.test(p.cmd))
         .map((p) => `${p.pid} ${p.cmd.replace(/\s+/g, ' ').slice(0, 160)}`);
