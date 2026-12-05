@@ -1,0 +1,2923 @@
+{
+ "version": 1,
+ "scenarios": {
+  "cause07-001-rtx-c172-palier-sous-jour60-midi-campagne-ultra-ext-ev-meteo": {
+   "scenario": {
+    "id": "cause07-001-rtx-c172-palier-sous-jour60-midi-campagne-ultra-ext-ev-meteo",
+    "lots": [
+     "cause-7"
+    ],
+    "appareil": "c172",
+    "manoeuvre": "palier",
+    "position": "sous",
+    "meteo": "jour60",
+    "heure": "midi",
+    "carte": "campagne",
+    "prereglage": "ultra",
+    "profil": "rtx",
+    "camera": "exterieure",
+    "joueurs": 0,
+    "evenement": "meteo",
+    "cadence": 60,
+    "graine": 20261203,
+    "images": {
+     "stabilisation": 120,
+     "mouvement": 120,
+     "fixe": 90
+    },
+    "remisesAttendues": []
+   },
+   "tentatives": 1,
+   "duree": 37.089,
+   "valeurs": {
+    "remisesInattendues": 5,
+    "gpuNuages": null,
+    "gpuImage": null,
+    "ips": null,
+    "clignotementLointain": 0,
+    "scintillementMouvement": 0.13094636434450596,
+    "scintillementMouvementP99": 0.31965550655076486,
+    "monteeIrregularite": 0.09274278581977483,
+    "scintillementFixe": 0.06610963405311253,
+    "scintillementFixeP99": 0.3163842669988083,
+    "trainees": 16.922102583741257,
+    "traineesImages": 41,
+    "grain": 1.7058065434496852,
+    "grainFige": 1.6696192908486505,
+    "bandes": 0.06183599793708097,
+    "lignesH": 1.1316448262532555,
+    "lignesV": null,
+    "sautes": 64.22005792990714,
+    "sautesNombre": 1,
+    "pompage": 0.018681476829213683
+   },
+   "sansObjet": {
+    "gpuNuages": "pas de segment de coût dans ce relevé",
+    "gpuImage": "pas de segment de coût dans ce relevé",
+    "ips": "pas de segment de coût dans ce relevé",
+    "lignesV": "intérieur des nuages trop étroit : aucune colonne de 96 points"
+   },
+   "details": {
+    "remises": [
+     {
+      "image": 59,
+      "cible": "nuages",
+      "raison": "carte"
+     },
+     {
+      "image": 59,
+      "cible": "nuages",
+      "raison": "taille"
+     },
+     {
+      "image": 59,
+      "cible": "taa",
+      "raison": "taille"
+     },
+     {
+      "image": 60,
+      "cible": "nuages",
+      "raison": "taille"
+     },
+     {
+      "image": 60,
+      "cible": "taa",
+      "raison": "taille"
+     }
+    ],
+    "lointain": {
+     "bascules": 0,
+     "cellules": 7.804761904761905,
+     "images": 210
+    },
+    "mouvement": {
+     "paires": 119,
+     "points": 18647,
+     "vertical": [
+      null,
+      -0.022,
+      0.026,
+      -0.002,
+      -0.039,
+      0.01,
+      -0.014,
+      -0.023,
+      -0.001,
+      -0.02,
+      0.019,
+      -0.008,
+      -0.029,
+      0.001,
+      -0.018,
+      -0.026,
+      -0.014,
+      -0.034,
+      0.008,
+      -0.01,
+      -0.036,
+      -0.004,
+      -0.01,
+      -0.034,
+      -0.01,
+      -0.03,
+      0.012,
+      -0.012,
+      -0.035,
+      -0.002,
+      -0.012,
+      -0.032,
+      -0.007,
+      -0.03,
+      0.012,
+      -0.008,
+      -0.023,
+      -0.006,
+      -0.012,
+      -0.026,
+      -0.009,
+      -0.025,
+      0.01,
+      -0.012,
+      -0.035,
+      0,
+      -0.007,
+      -0.036,
+      -0.008,
+      -0.026,
+      0.01,
+      -0.013,
+      -0.028,
+      -0.001,
+      -0.028,
+      -0.023,
+      -0.006,
+      -0.025,
+      0.018,
+      null,
+      0.077,
+      -0.045,
+      -0.005,
+      -0.041,
+      0,
+      -0.024,
+      -0.053,
+      -0.006,
+      -0.037,
+      -0.055,
+      -0.012,
+      -0.042,
+      0.002,
+      -0.035,
+      -0.053,
+      -0.011,
+      -0.041,
+      -0.052,
+      -0.016,
+      -0.04,
+      0.003,
+      -0.031,
+      -0.048,
+      -0.011,
+      -0.036,
+      -0.056,
+      -0.015,
+      -0.04,
+      0.001,
+      -0.031,
+      -0.05,
+      -0.008,
+      -0.035,
+      -0.056,
+      -0.01,
+      -0.042,
+      0,
+      -0.025,
+      -0.047,
+      -0.009,
+      -0.038,
+      -0.05,
+      -0.01,
+      -0.039,
+      0.003,
+      -0.027,
+      -0.046,
+      -0.006,
+      -0.031,
+      -0.052,
+      -0.014,
+      -0.037,
+      0.005,
+      -0.022,
+      -0.046,
+      -0.004,
+      -0.032,
+      -0.05,
+      -0.013,
+      -0.036,
+      0.004
+     ],
+     "desaccord": [
+      null,
+      0.01,
+      0.01,
+      0.02,
+      0.03,
+      0.02,
+      0.02,
+      0.03,
+      0.02,
+      0.03,
+      0.02,
+      0.02,
+      0.04,
+      0.02,
+      0.04,
+      0.05,
+      0.02,
+      0.03,
+      0.02,
+      0.03,
+      0.05,
+      0.02,
+      0.04,
+      0.04,
+      0.02,
+      0.03,
+      0.02,
+      0.04,
+      0.05,
+      0.02,
+      0.04,
+      0.05,
+      0.02,
+      0.04,
+      0.02,
+      0.03,
+      0.07,
+      0.02,
+      0.04,
+      0.05,
+      0.03,
+      0.04,
+      0.02,
+      0.03,
+      0.05,
+      0.02,
+      0.04,
+      0.04,
+      0.02,
+      0.05,
+      0.02,
+      0.03,
+      0.05,
+      0.03,
+      0.04,
+      0.05,
+      0.03,
+      0.05,
+      0.02,
+      null,
+      0.11,
+      0.06,
+      0.07,
+      0.06,
+      0.07,
+      0.06,
+      0.04,
+      0.04,
+      0.05,
+      0.05,
+      0.05,
+      0.05,
+      0.05,
+      0.07,
+      0.06,
+      0.05,
+      0.07,
+      0.06,
+      0.05,
+      0.05,
+      0.06,
+      0.05,
+      0.05,
+      0.04,
+      0.05,
+      0.06,
+      0.05,
+      0.04,
+      0.05,
+      0.06,
+      0.08,
+      0.05,
+      0.06,
+      0.06,
+      0.05,
+      0.06,
+      0.05,
+      0.07,
+      0.07,
+      0.05,
+      0.05,
+      0.08,
+      0.05,
+      0.05,
+      0.05,
+      0.09,
+      0.07,
+      0.05,
+      0.05,
+      0.05,
+      0.05,
+      0.06,
+      0.04,
+      0.07,
+      0.05,
+      0.05,
+      0.05,
+      0.07,
+      0.05,
+      0.05,
+      0.05
+     ]
+    },
+    "fixe": {
+     "images": 90,
+     "derive": false,
+     "points": 21462,
+     "interieur": 19390
+    },
+    "trainees": {
+     "plancher": 0.18214313435522184,
+     "ecarts": [
+      0.804,
+      0.782,
+      0.738,
+      0.738,
+      0.717,
+      0.689,
+      0.685,
+      0.667,
+      0.672,
+      0.662,
+      0.634,
+      0.64,
+      0.624,
+      0.602,
+      0.598,
+      0.588,
+      0.595,
+      0.592,
+      0.565,
+      0.57,
+      0.552,
+      0.53,
+      0.527,
+      0.516,
+      0.52,
+      0.518,
+      0.491,
+      0.496,
+      0.48,
+      0.463
+     ]
+    },
+    "sautes": [
+     59
+    ],
+    "pompage": {
+     "points": 31874,
+     "touteLImage": false
+    }
+   },
+   "verdict": {
+    "ok": false,
+    "depassements": [
+     {
+      "nom": "grain",
+      "valeur": 1.7058065434496852,
+      "limite": 1.5,
+      "seuil": 1.5
+     },
+     {
+      "nom": "grainFige",
+      "valeur": 1.6696192908486505,
+      "limite": 1.5,
+      "seuil": 1.5
+     },
+     {
+      "nom": "bandes",
+      "valeur": 0.06183599793708097,
+      "limite": 0.05,
+      "seuil": 0.05
+     },
+     {
+      "nom": "lignesH",
+      "valeur": 1.1316448262532555,
+      "limite": 0.7,
+      "seuil": 0.7
+     },
+     {
+      "nom": "sautes",
+      "valeur": 64.22005792990714,
+      "limite": 1,
+      "seuil": 1
+     },
+     {
+      "nom": "sautesNombre",
+      "valeur": 1,
+      "limite": 0,
+      "seuil": 0
+     },
+     {
+      "nom": "trainees",
+      "valeur": 16.922102583741257,
+      "limite": 1,
+      "seuil": 1
+     },
+     {
+      "nom": "traineesImages",
+      "valeur": 41,
+      "limite": 6,
+      "seuil": 6
+     },
+     {
+      "nom": "remisesInattendues",
+      "valeur": 5,
+      "limite": 0,
+      "seuil": 0
+     }
+    ],
+    "nonJuges": [
+     {
+      "nom": "monteeIrregularite",
+      "raison": "hors portée pour ce scénario"
+     }
+    ]
+   },
+   "etat": {
+    "phaseJeu": "vol",
+    "phases": [
+     "vol"
+    ],
+    "volumiques": true,
+    "taa": true,
+    "rendu": [
+     1280,
+     680
+    ],
+    "ratio": 1,
+    "images": 210,
+    "erreurs": [],
+    "notes": [
+     "déterminisme : date et temps du jeu imposés (2 horloge(s) du jeu), compteur de la marche des nuages, rang du décalage du lissage temporel",
+     "déterminisme : exposition automatique repartie de l'image à la moitié de la stabilisation",
+     "physique : reste de pas remis à zéro au départ (mêmes pas de 1/120 s à chaque passage)",
+     "rendu : taille de l'image changée pendant la mesure (image 59 : 1295 × 680)",
+     "rendu : taille de l'image changée pendant la mesure (image 60 : 1280 × 680)"
+    ],
+    "imagesSautees": 0,
+    "imagesRedessinees": 2,
+    "nuagesDessines": 212,
+    "taaDessine": 212,
+    "test": false,
+    "tempsSimule": 3.499999999999929,
+    "tempsReel": 7.2415,
+    "compose": false,
+    "remises": [
+     {
+      "image": 59,
+      "cible": "nuages",
+      "raison": "carte"
+     },
+     {
+      "image": 59,
+      "cible": "nuages",
+      "raison": "taille"
+     },
+     {
+      "image": 59,
+      "cible": "taa",
+      "raison": "taille"
+     },
+     {
+      "image": 60,
+      "cible": "nuages",
+      "raison": "taille"
+     },
+     {
+      "image": 60,
+      "cible": "taa",
+      "raison": "taille"
+     }
+    ],
+    "anomalies": [],
+    "anomaliesParFamille": {},
+    "detail": {
+     "largeur": 256,
+     "hauteur": 144,
+     "x": 416,
+     "y": 192,
+     "partNuage": 0.544,
+     "impose": false
+    },
+    "lointainMesurable": true,
+    "pilote": {
+     "description": "c172 palier (51.44 m/s, 0 m/s vertical, inclinaison 0°), position sous du nuage n° 249 (largeur 1329.5 m, base 332.5 m, sommet 985.4 m) à 1.2 km de l'origine, altitude 282.5 m, garde au sol 285.1 m ; météo jour 60 %, couverture 1.44, graine 20261203 ; midi (soleil à 40°, cap 30°), cap de l'appareil 60° ; vue exterieure ; événement meteo à mi-mouvement",
+     "compose": false,
+     "repere": {
+      "nuage": {
+       "index": 249,
+       "x": 599.7,
+       "z": -999,
+       "base": 332.5,
+       "sommet": 985.4,
+       "coeur": 659,
+       "largeur": 1329.5,
+       "demiAxes": [
+        498.6,
+        376.9
+       ],
+       "versAvant": 457.5,
+       "versCote": 398.9
+      },
+      "cote": "gauche",
+      "depart": {
+       "x": 555.1,
+       "y": 282.5,
+       "z": -973.3
+      },
+      "milieu": {
+       "x": 599.7,
+       "y": 282.5,
+       "z": -999
+      },
+      "fin": {
+       "x": 644.2,
+       "y": 282.5,
+       "z": -1024.7
+      },
+      "distanceOrigine": 1165.2,
+      "garde": 285.1,
+      "densite": {
+       "debut": 0,
+       "milieu": 0,
+       "fin": 0
+      },
+      "placementTenu": true,
+      "nappeCalee": false,
+      "graine": 20261203,
+      "couverture": 1.44,
+      "meteo": "jour",
+      "metar": null,
+      "nappe": null,
+      "astre": {
+       "nom": "soleil",
+       "hauteur": 40,
+       "cap": 30
+      },
+      "capMilieu": 60,
+      "manoeuvre": {
+       "vitesse": 51.44,
+       "vz": 0,
+       "pente": 0,
+       "inclinaison": 0,
+       "taux": 0,
+       "incidence": 2,
+       "facteurDeCharge": 1
+      },
+      "duree": 2,
+      "tenue": "vitesse",
+      "defauts": 0,
+      "vue": "exterieure",
+      "eclairs": null,
+      "piecesRetirees": [
+       "Propeller_Cone",
+       "symbologie du HUD du F-15",
+       "pluie de l’orage",
+       "gouttes du pare-brise"
+      ]
+     }
+    },
+    "evenementsPilote": [
+     {
+      "nom": "meteo",
+      "t": 1,
+      "effet": "météo nuageux, couverture 1.44 -> 1"
+     }
+    ],
+    "meteoPilote": "nuageux",
+    "finPilote": {
+     "couverture": 1,
+     "graine": 20261203,
+     "prereglage": "perso",
+     "rapport": 1,
+     "vue": "exterieure"
+    },
+    "controles": {
+     "images": 210,
+     "cadence": 60,
+     "tempsSimule": 3.499999999999929,
+     "tempsAttendu": 3.5,
+     "imagesSautees": 0,
+     "imagesRedessinees": 2,
+     "ecartTemps": 7.105427357601002e-14,
+     "cameraFixe": {
+      "position": 0,
+      "rotation": 0.0000024148365394514667
+     },
+     "cameraMouvement": {
+      "chemin": 102.03139322750984,
+      "premierPas": 0.8574066624799485
+     },
+     "pilote": {
+      "parti": true,
+      "fige": true,
+      "t": 2,
+      "duree": 2,
+      "ecartDepart": 0
+     },
+     "evenement": {
+      "nom": "meteo",
+      "t": 1,
+      "effet": "météo nuageux, couverture 1.44 -> 1"
+     }
+    }
+   },
+   "fichiers": {
+    "image": "cause07-001-rtx-c172-palier-sous-jour60-midi-campagne-ultra-ext-ev-meteo.jpg",
+    "sequence": "cause07-001-rtx-c172-palier-sous-jour60-midi-campagne-ultra-ext-ev-meteo.webm"
+   },
+   "passages": 1,
+   "octets": 131064
+  },
+  "cause07-002-rtx-c172-palier-dessus-jour60-midi-campagne-ultra-ext-ev-couverture": {
+   "scenario": {
+    "id": "cause07-002-rtx-c172-palier-dessus-jour60-midi-campagne-ultra-ext-ev-couverture",
+    "lots": [
+     "cause-7"
+    ],
+    "appareil": "c172",
+    "manoeuvre": "palier",
+    "position": "dessus",
+    "meteo": "jour60",
+    "heure": "midi",
+    "carte": "campagne",
+    "prereglage": "ultra",
+    "profil": "rtx",
+    "camera": "exterieure",
+    "joueurs": 0,
+    "evenement": "couverture",
+    "cadence": 60,
+    "graine": 20261203,
+    "images": {
+     "stabilisation": 120,
+     "mouvement": 120,
+     "fixe": 90
+    },
+    "remisesAttendues": []
+   },
+   "tentatives": 1,
+   "duree": 12.718,
+   "valeurs": {
+    "remisesInattendues": 1,
+    "gpuNuages": null,
+    "gpuImage": null,
+    "ips": null,
+    "clignotementLointain": 0,
+    "scintillementMouvement": 0.11714912928677827,
+    "scintillementMouvementP99": 0.24994282762543493,
+    "monteeIrregularite": 0.20970599866676004,
+    "scintillementFixe": 0.03544373835586118,
+    "scintillementFixeP99": 0.15937803559384103,
+    "trainees": 9.325943396412155,
+    "traineesImages": 32,
+    "grain": 0.505991371294249,
+    "grainFige": 0.1782020630856929,
+    "bandes": 0.07683797964473102,
+    "lignesH": 0,
+    "lignesV": 0.10939093695746528,
+    "sautes": 33.12466057439262,
+    "sautesNombre": 1,
+    "pompage": 0.013826983272968635
+   },
+   "sansObjet": {
+    "gpuNuages": "pas de segment de coût dans ce relevé",
+    "gpuImage": "pas de segment de coût dans ce relevé",
+    "ips": "pas de segment de coût dans ce relevé"
+   },
+   "details": {
+    "remises": [
+     {
+      "image": 59,
+      "cible": "nuages",
+      "raison": "carte"
+     }
+    ],
+    "lointain": {
+     "bascules": 0,
+     "cellules": 24.885714285714286,
+     "images": 210
+    },
+    "mouvement": {
+     "paires": 119,
+     "points": 23259,
+     "vertical": [
+      null,
+      0.052,
+      0.071,
+      0.05,
+      0.002,
+      0.071,
+      0.059,
+      0.028,
+      0.084,
+      0.072,
+      0.082,
+      0.067,
+      0.016,
+      0.071,
+      0.067,
+      0.028,
+      0.077,
+      0.078,
+      0.088,
+      0.061,
+      0.011,
+      0.078,
+      0.074,
+      0.047,
+      0.096,
+      0.085,
+      0.099,
+      0.081,
+      0.039,
+      0.083,
+      0.073,
+      0.035,
+      0.078,
+      0.079,
+      0.093,
+      0.069,
+      0.024,
+      0.062,
+      0.065,
+      0.033,
+      0.089,
+      0.099,
+      0.107,
+      0.087,
+      0.046,
+      0.08,
+      0.066,
+      0.031,
+      0.084,
+      0.071,
+      0.092,
+      0.075,
+      0.033,
+      0.073,
+      0.059,
+      0.03,
+      0.077,
+      0.078,
+      0.105,
+      null,
+      0.206,
+      0.165,
+      0.214,
+      -0.032,
+      0.19,
+      0.246,
+      0.12,
+      0.13,
+      -0.003,
+      0.114,
+      0.06,
+      0.012,
+      0.112,
+      0.067,
+      0.194,
+      0.125,
+      0.045,
+      0.155,
+      0.075,
+      -0.024,
+      0.123,
+      0.095,
+      0.146,
+      0.115,
+      0.052,
+      0.148,
+      0.073,
+      0.011,
+      0.181,
+      0.181,
+      0.203,
+      0.187,
+      0.084,
+      0.232,
+      0.118,
+      0.106,
+      0.253,
+      0.268,
+      0.154,
+      0.22,
+      0.041,
+      0.175,
+      0.104,
+      0.056,
+      0.245,
+      0.165,
+      0.26,
+      0.242,
+      0.08,
+      0.261,
+      0.228,
+      0.24,
+      0.337,
+      0.274,
+      0.352,
+      0.287,
+      0.229,
+      0.394,
+      0.34,
+      0.319,
+      0.398
+     ],
+     "desaccord": [
+      null,
+      0.02,
+      0.02,
+      0.02,
+      0.03,
+      0.02,
+      0.02,
+      0.02,
+      0.01,
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.03,
+      0.02,
+      0.02,
+      0.02,
+      0.03,
+      0.02,
+      0.02,
+      0.03,
+      0.02,
+      0.02,
+      0.02,
+      0.03,
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.03,
+      0.02,
+      0.02,
+      0.03,
+      0.04,
+      0.03,
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.03,
+      0.03,
+      0.04,
+      0.03,
+      0.02,
+      0.03,
+      0.02,
+      0.02,
+      0.03,
+      0.03,
+      0.04,
+      null,
+      1.42,
+      0.21,
+      0.24,
+      0.27,
+      0.2,
+      0.25,
+      0.3,
+      0.21,
+      0.2,
+      0.34,
+      0.31,
+      0.38,
+      0.45,
+      0.42,
+      0.41,
+      0.45,
+      0.32,
+      0.44,
+      0.38,
+      0.45,
+      0.43,
+      0.39,
+      0.33,
+      0.37,
+      0.3,
+      0.41,
+      0.3,
+      0.27,
+      0.26,
+      0.33,
+      0.24,
+      0.35,
+      0.25,
+      0.28,
+      0.25,
+      0.25,
+      0.32,
+      0.35,
+      0.33,
+      0.34,
+      0.26,
+      0.26,
+      0.25,
+      0.3,
+      0.36,
+      0.26,
+      0.3,
+      0.29,
+      0.33,
+      0.44,
+      0.42,
+      0.37,
+      0.46,
+      0.48,
+      0.54,
+      0.41,
+      0.47,
+      0.46,
+      0.47,
+      0.48,
+      0.46
+     ]
+    },
+    "fixe": {
+     "images": 90,
+     "derive": true,
+     "points": 34184,
+     "interieur": 31638
+    },
+    "trainees": {
+     "plancher": 0.11816631977419198,
+     "ecarts": [
+      0.7,
+      0.649,
+      0.605,
+      0.563,
+      0.528,
+      0.494,
+      0.464,
+      0.437,
+      0.42,
+      0.403,
+      0.384,
+      0.371,
+      0.358,
+      0.347,
+      0.336,
+      0.327,
+      0.318,
+      0.309,
+      0.299,
+      0.291,
+      0.287,
+      0.28,
+      0.273,
+      0.269,
+      0.264,
+      0.258,
+      0.254,
+      0.251,
+      0.249,
+      0.247
+     ]
+    },
+    "sautes": [
+     59
+    ],
+    "pompage": {
+     "points": 23173,
+     "touteLImage": false
+    }
+   },
+   "verdict": {
+    "ok": false,
+    "depassements": [
+     {
+      "nom": "bandes",
+      "valeur": 0.07683797964473102,
+      "limite": 0.05,
+      "seuil": 0.05
+     },
+     {
+      "nom": "sautes",
+      "valeur": 33.12466057439262,
+      "limite": 1,
+      "seuil": 1
+     },
+     {
+      "nom": "sautesNombre",
+      "valeur": 1,
+      "limite": 0,
+      "seuil": 0
+     },
+     {
+      "nom": "trainees",
+      "valeur": 9.325943396412155,
+      "limite": 1,
+      "seuil": 1
+     },
+     {
+      "nom": "traineesImages",
+      "valeur": 32,
+      "limite": 6,
+      "seuil": 6
+     },
+     {
+      "nom": "remisesInattendues",
+      "valeur": 1,
+      "limite": 0,
+      "seuil": 0
+     }
+    ],
+    "nonJuges": [
+     {
+      "nom": "monteeIrregularite",
+      "raison": "hors portée pour ce scénario"
+     }
+    ]
+   },
+   "etat": {
+    "phaseJeu": "vol",
+    "phases": [
+     "vol"
+    ],
+    "volumiques": true,
+    "taa": true,
+    "rendu": [
+     1280,
+     680
+    ],
+    "ratio": 1,
+    "images": 210,
+    "erreurs": [],
+    "notes": [
+     "déterminisme : date et temps du jeu imposés (2 horloge(s) du jeu), compteur de la marche des nuages, rang du décalage du lissage temporel",
+     "déterminisme : exposition automatique repartie de l'image à la moitié de la stabilisation",
+     "physique : reste de pas remis à zéro au départ (mêmes pas de 1/120 s à chaque passage)"
+    ],
+    "imagesSautees": 0,
+    "imagesRedessinees": 0,
+    "nuagesDessines": 210,
+    "taaDessine": 210,
+    "test": false,
+    "tempsSimule": 3.5000000000002984,
+    "tempsReel": 4.477599999964237,
+    "compose": false,
+    "remises": [
+     {
+      "image": 59,
+      "cible": "nuages",
+      "raison": "carte"
+     }
+    ],
+    "anomalies": [],
+    "anomaliesParFamille": {},
+    "detail": {
+     "largeur": 256,
+     "hauteur": 144,
+     "x": 288,
+     "y": 384,
+     "partNuage": 0.435,
+     "impose": false
+    },
+    "lointainMesurable": true,
+    "pilote": {
+     "description": "c172 palier (51.44 m/s, 0 m/s vertical, inclinaison 0°), position dessus du nuage n° 249 (largeur 1329.5 m, base 332.5 m, sommet 985.4 m) à 1.2 km de l'origine, altitude 1025.4 m, garde au sol 1028 m ; météo jour 60 %, couverture 1.44, graine 20261203 ; midi (soleil à 40°, cap 30°), cap de l'appareil 60° ; vue exterieure ; événement couverture à mi-mouvement",
+     "compose": false,
+     "repere": {
+      "nuage": {
+       "index": 249,
+       "x": 599.7,
+       "z": -999,
+       "base": 332.5,
+       "sommet": 985.4,
+       "coeur": 659,
+       "largeur": 1329.5,
+       "demiAxes": [
+        498.6,
+        376.9
+       ],
+       "versAvant": 457.5,
+       "versCote": 398.9
+      },
+      "cote": "gauche",
+      "depart": {
+       "x": 555.1,
+       "y": 1025.4,
+       "z": -973.3
+      },
+      "milieu": {
+       "x": 599.7,
+       "y": 1025.4,
+       "z": -999
+      },
+      "fin": {
+       "x": 644.2,
+       "y": 1025.4,
+       "z": -1024.7
+      },
+      "distanceOrigine": 1165.2,
+      "garde": 1028,
+      "densite": {
+       "debut": 0,
+       "milieu": 0,
+       "fin": 0
+      },
+      "placementTenu": true,
+      "nappeCalee": false,
+      "graine": 20261203,
+      "couverture": 1.44,
+      "meteo": "jour",
+      "metar": null,
+      "nappe": null,
+      "astre": {
+       "nom": "soleil",
+       "hauteur": 40,
+       "cap": 30
+      },
+      "capMilieu": 60,
+      "manoeuvre": {
+       "vitesse": 51.44,
+       "vz": 0,
+       "pente": 0,
+       "inclinaison": 0,
+       "taux": 0,
+       "incidence": 2,
+       "facteurDeCharge": 1
+      },
+      "duree": 2,
+      "tenue": "vitesse",
+      "defauts": 0,
+      "vue": "exterieure",
+      "eclairs": null,
+      "piecesRetirees": [
+       "Propeller_Cone",
+       "symbologie du HUD du F-15",
+       "pluie de l’orage",
+       "gouttes du pare-brise"
+      ]
+     }
+    },
+    "evenementsPilote": [
+     {
+      "nom": "couverture",
+      "t": 1,
+      "effet": "couverture 1.44 -> 2.56"
+     }
+    ],
+    "meteoPilote": "jour",
+    "finPilote": {
+     "couverture": 2.5600000000000005,
+     "graine": 20261203,
+     "prereglage": "perso",
+     "rapport": 1,
+     "vue": "exterieure"
+    },
+    "controles": {
+     "images": 210,
+     "cadence": 60,
+     "tempsSimule": 3.5000000000002984,
+     "tempsAttendu": 3.5,
+     "imagesSautees": 0,
+     "imagesRedessinees": 0,
+     "ecartTemps": 2.984279490192421e-13,
+     "cameraFixe": {
+      "position": 0,
+      "rotation": 0.0000024148365394514667
+     },
+     "cameraMouvement": {
+      "chemin": 102.03139333333324,
+      "premierPas": 0.857406666666694
+     },
+     "pilote": {
+      "parti": true,
+      "fige": true,
+      "t": 2,
+      "duree": 2,
+      "ecartDepart": 0
+     },
+     "evenement": {
+      "nom": "couverture",
+      "t": 1,
+      "effet": "couverture 1.44 -> 2.56"
+     }
+    }
+   },
+   "fichiers": {
+    "image": "cause07-002-rtx-c172-palier-dessus-jour60-midi-campagne-ultra-ext-ev-couverture.jpg",
+    "sequence": "cause07-002-rtx-c172-palier-dessus-jour60-midi-campagne-ultra-ext-ev-couverture.webm"
+   },
+   "passages": 1,
+   "octets": 108943
+  },
+  "cause07-004-rtx-c172-palier-sous-jour30-midi-campagne-ultra-cab-ev-couverture": {
+   "scenario": {
+    "id": "cause07-004-rtx-c172-palier-sous-jour30-midi-campagne-ultra-cab-ev-couverture",
+    "lots": [
+     "cause-7"
+    ],
+    "appareil": "c172",
+    "manoeuvre": "palier",
+    "position": "sous",
+    "meteo": "jour30",
+    "heure": "midi",
+    "carte": "campagne",
+    "prereglage": "ultra",
+    "profil": "rtx",
+    "camera": "cabine",
+    "joueurs": 0,
+    "evenement": "couverture",
+    "cadence": 60,
+    "graine": 20261203,
+    "images": {
+     "stabilisation": 120,
+     "mouvement": 120,
+     "fixe": 90
+    },
+    "remisesAttendues": []
+   },
+   "tentatives": 1,
+   "duree": 11.426,
+   "valeurs": {
+    "remisesInattendues": 1,
+    "gpuNuages": null,
+    "gpuImage": null,
+    "ips": null,
+    "clignotementLointain": null,
+    "scintillementMouvement": 0.137995016287366,
+    "scintillementMouvementP99": 0.341753685992697,
+    "monteeIrregularite": 0.11028578885271376,
+    "scintillementFixe": 0.05731963414079975,
+    "scintillementFixeP99": 0.3276837882349047,
+    "trainees": 6.472371275088382,
+    "traineesImages": 9,
+    "grain": 1.0252429265833682,
+    "grainFige": 0.984678637487555,
+    "bandes": 0.026092414370255244,
+    "lignesH": 0.531752848392417,
+    "lignesV": 0,
+    "sautes": 41.666747063321566,
+    "sautesNombre": 1,
+    "pompage": 0.00045402578827104554
+   },
+   "sansObjet": {
+    "gpuNuages": "pas de segment de coût dans ce relevé",
+    "gpuImage": "pas de segment de coût dans ce relevé",
+    "ips": "pas de segment de coût dans ce relevé",
+    "clignotementLointain": "nuages lointains sur moins de 1 % des cellules de l'image (8 cellules sur 840 au 3e quartile des images)"
+   },
+   "details": {
+    "remises": [
+     {
+      "image": 59,
+      "cible": "nuages",
+      "raison": "carte"
+     }
+    ],
+    "lointain": {
+     "bascules": null,
+     "cellules": null,
+     "images": null
+    },
+    "mouvement": {
+     "paires": 119,
+     "points": 24433,
+     "vertical": [
+      null,
+      -0.054,
+      -0.031,
+      -0.073,
+      -0.142,
+      -0.069,
+      -0.142,
+      -0.235,
+      -0.088,
+      -0.21,
+      -0.079,
+      -0.146,
+      -0.237,
+      -0.085,
+      -0.186,
+      -0.262,
+      -0.092,
+      -0.208,
+      -0.073,
+      -0.16,
+      -0.254,
+      -0.095,
+      -0.218,
+      -0.276,
+      -0.093,
+      -0.2,
+      -0.071,
+      -0.152,
+      -0.254,
+      -0.087,
+      -0.196,
+      -0.282,
+      -0.097,
+      -0.195,
+      -0.073,
+      -0.169,
+      -0.262,
+      -0.086,
+      -0.191,
+      -0.271,
+      -0.089,
+      -0.185,
+      -0.068,
+      -0.175,
+      -0.265,
+      -0.085,
+      -0.187,
+      -0.274,
+      -0.09,
+      -0.192,
+      -0.072,
+      -0.172,
+      -0.281,
+      -0.084,
+      -0.193,
+      -0.275,
+      -0.087,
+      -0.216,
+      -0.079,
+      null,
+      -0.134,
+      -0.001,
+      -0.108,
+      -0.183,
+      -0.073,
+      -0.153,
+      -0.049,
+      -0.108,
+      -0.163,
+      -0.045,
+      -0.143,
+      -0.205,
+      -0.072,
+      -0.17,
+      -0.078,
+      -0.123,
+      -0.158,
+      -0.085,
+      -0.145,
+      -0.205,
+      -0.065,
+      -0.143,
+      -0.052,
+      -0.109,
+      -0.155,
+      -0.06,
+      -0.12,
+      -0.189,
+      -0.074,
+      -0.144,
+      -0.049,
+      -0.112,
+      -0.154,
+      -0.058,
+      -0.117,
+      -0.153,
+      -0.065,
+      -0.135,
+      -0.049,
+      -0.121,
+      -0.172,
+      -0.064,
+      -0.117,
+      -0.155,
+      -0.067,
+      -0.116,
+      -0.036,
+      -0.104,
+      -0.153,
+      -0.057,
+      -0.113,
+      -0.16,
+      -0.068,
+      -0.117,
+      -0.044,
+      -0.09,
+      -0.127,
+      -0.052,
+      -0.089,
+      -0.199,
+      -0.048
+     ],
+     "desaccord": [
+      null,
+      0.05,
+      0.03,
+      0.11,
+      0.14,
+      0.03,
+      0.07,
+      0.11,
+      0.04,
+      0.1,
+      0.04,
+      0.07,
+      0.1,
+      0.04,
+      0.06,
+      0.08,
+      0.05,
+      0.06,
+      0.04,
+      0.08,
+      0.07,
+      0.04,
+      0.09,
+      0.12,
+      0.05,
+      0.07,
+      0.03,
+      0.09,
+      0.09,
+      0.03,
+      0.08,
+      0.09,
+      0.06,
+      0.11,
+      0.04,
+      0.1,
+      0.07,
+      0.05,
+      0.09,
+      0.11,
+      0.05,
+      0.11,
+      0.04,
+      0.11,
+      0.08,
+      0.04,
+      0.09,
+      0.09,
+      0.04,
+      0.11,
+      0.05,
+      0.13,
+      0.07,
+      0.05,
+      0.08,
+      0.09,
+      0.03,
+      0.09,
+      0.06,
+      null,
+      0.26,
+      0.14,
+      0.14,
+      0.16,
+      0.08,
+      0.12,
+      0.07,
+      0.09,
+      0.1,
+      0.06,
+      0.1,
+      0.11,
+      0.04,
+      0.11,
+      0.06,
+      0.08,
+      0.08,
+      0.07,
+      0.08,
+      0.1,
+      0.04,
+      0.08,
+      0.04,
+      0.06,
+      0.1,
+      0.05,
+      0.07,
+      0.08,
+      0.05,
+      0.08,
+      0.04,
+      0.07,
+      0.09,
+      0.05,
+      0.07,
+      0.08,
+      0.05,
+      0.08,
+      0.05,
+      0.08,
+      0.1,
+      0.05,
+      0.07,
+      0.05,
+      0.06,
+      0.06,
+      0.04,
+      0.06,
+      0.09,
+      0.05,
+      0.06,
+      0.07,
+      0.04,
+      0.06,
+      0.04,
+      0.05,
+      0.07,
+      0.04,
+      0.05,
+      0.1,
+      0.05
+     ]
+    },
+    "fixe": {
+     "images": 90,
+     "derive": false,
+     "points": 35868,
+     "interieur": 33458
+    },
+    "trainees": {
+     "plancher": 0.2176383256942945,
+     "ecarts": [
+      0.717,
+      0.678,
+      0.656,
+      0.642,
+      0.597,
+      0.574,
+      0.525,
+      0.493,
+      0.465,
+      0.439,
+      0.421,
+      0.42,
+      0.394,
+      0.381,
+      0.352,
+      0.343,
+      0.33,
+      0.322,
+      0.317,
+      0.321,
+      0.309,
+      0.312,
+      0.301,
+      0.3,
+      0.294,
+      0.289,
+      0.283,
+      0.284,
+      0.276,
+      0.274
+     ]
+    },
+    "sautes": [
+     59
+    ],
+    "pompage": {
+     "points": 34686,
+     "touteLImage": false
+    }
+   },
+   "verdict": {
+    "ok": false,
+    "depassements": [
+     {
+      "nom": "sautes",
+      "valeur": 41.666747063321566,
+      "limite": 1,
+      "seuil": 1
+     },
+     {
+      "nom": "sautesNombre",
+      "valeur": 1,
+      "limite": 0,
+      "seuil": 0
+     },
+     {
+      "nom": "trainees",
+      "valeur": 6.472371275088382,
+      "limite": 1,
+      "seuil": 1
+     },
+     {
+      "nom": "traineesImages",
+      "valeur": 9,
+      "limite": 6,
+      "seuil": 6
+     },
+     {
+      "nom": "remisesInattendues",
+      "valeur": 1,
+      "limite": 0,
+      "seuil": 0
+     }
+    ],
+    "nonJuges": [
+     {
+      "nom": "monteeIrregularite",
+      "raison": "hors portée pour ce scénario"
+     }
+    ]
+   },
+   "etat": {
+    "phaseJeu": "vol",
+    "phases": [
+     "vol"
+    ],
+    "volumiques": true,
+    "taa": true,
+    "rendu": [
+     1280,
+     680
+    ],
+    "ratio": 1,
+    "images": 210,
+    "erreurs": [],
+    "notes": [
+     "déterminisme : date et temps du jeu imposés (2 horloge(s) du jeu), compteur de la marche des nuages, rang du décalage du lissage temporel",
+     "déterminisme : exposition automatique repartie de l'image à la moitié de la stabilisation",
+     "physique : reste de pas remis à zéro au départ (mêmes pas de 1/120 s à chaque passage)"
+    ],
+    "imagesSautees": 0,
+    "imagesRedessinees": 0,
+    "nuagesDessines": 210,
+    "taaDessine": 210,
+    "test": false,
+    "tempsSimule": 3.5000000000002984,
+    "tempsReel": 3.879699999988079,
+    "compose": false,
+    "remises": [
+     {
+      "image": 59,
+      "cible": "nuages",
+      "raison": "carte"
+     }
+    ],
+    "anomalies": [],
+    "anomaliesParFamille": {},
+    "detail": {
+     "largeur": 256,
+     "hauteur": 144,
+     "x": 416,
+     "y": 160,
+     "partNuage": 0.535,
+     "impose": false
+    },
+    "lointainMesurable": true,
+    "pilote": {
+     "description": "c172 palier (51.44 m/s, 0 m/s vertical, inclinaison 0°), position sous du nuage n° 225 (largeur 1076.3 m, base 370.3 m, sommet 713.6 m) à 1.6 km de l'origine, altitude 320.3 m, garde au sol 315.4 m ; météo jour 30 %, couverture 0.36, graine 20261203 ; midi (soleil à 40°, cap 30°), cap de l'appareil 60° ; vue cabine ; événement couverture à mi-mouvement",
+     "compose": false,
+     "repere": {
+      "nuage": {
+       "index": 225,
+       "x": 640,
+       "z": 1460.4,
+       "base": 370.3,
+       "sommet": 713.6,
+       "coeur": 542,
+       "largeur": 1076.3,
+       "demiAxes": [
+        403.6,
+        376.2
+       ],
+       "versAvant": 396.2,
+       "versCote": 382.5
+      },
+      "cote": "gauche",
+      "depart": {
+       "x": 595.4,
+       "y": 320.3,
+       "z": 1486.1
+      },
+      "milieu": {
+       "x": 640,
+       "y": 320.3,
+       "z": 1460.4
+      },
+      "fin": {
+       "x": 684.5,
+       "y": 320.3,
+       "z": 1434.7
+      },
+      "distanceOrigine": 1594.5,
+      "garde": 315.4,
+      "densite": {
+       "debut": 0,
+       "milieu": 0,
+       "fin": 0
+      },
+      "placementTenu": true,
+      "nappeCalee": false,
+      "graine": 20261203,
+      "couverture": 0.36,
+      "meteo": "jour",
+      "metar": null,
+      "nappe": null,
+      "astre": {
+       "nom": "soleil",
+       "hauteur": 40,
+       "cap": 30
+      },
+      "capMilieu": 60,
+      "manoeuvre": {
+       "vitesse": 51.44,
+       "vz": 0,
+       "pente": 0,
+       "inclinaison": 0,
+       "taux": 0,
+       "incidence": 2,
+       "facteurDeCharge": 1
+      },
+      "duree": 2,
+      "tenue": "vitesse",
+      "defauts": 0,
+      "vue": "cabine",
+      "eclairs": null,
+      "piecesRetirees": [
+       "Propeller_Cone",
+       "symbologie du HUD du F-15",
+       "pluie de l’orage",
+       "gouttes du pare-brise"
+      ]
+     }
+    },
+    "evenementsPilote": [
+     {
+      "nom": "couverture",
+      "t": 1,
+      "effet": "couverture 0.36 -> 2.56"
+     }
+    ],
+    "meteoPilote": "jour",
+    "finPilote": {
+     "couverture": 2.5600000000000005,
+     "graine": 20261203,
+     "prereglage": "perso",
+     "rapport": 1,
+     "vue": "cabine"
+    },
+    "controles": {
+     "images": 210,
+     "cadence": 60,
+     "tempsSimule": 3.5000000000002984,
+     "tempsAttendu": 3.5,
+     "imagesSautees": 0,
+     "imagesRedessinees": 0,
+     "ecartTemps": 2.984279490192421e-13,
+     "cameraFixe": {
+      "position": 0,
+      "rotation": 0
+     },
+     "cameraMouvement": {
+      "chemin": 102.03139333333313,
+      "premierPas": 0.857406666666637
+     },
+     "pilote": {
+      "parti": true,
+      "fige": true,
+      "t": 2,
+      "duree": 2,
+      "ecartDepart": 0
+     },
+     "evenement": {
+      "nom": "couverture",
+      "t": 1,
+      "effet": "couverture 0.36 -> 2.56"
+     }
+    }
+   },
+   "fichiers": {
+    "image": "cause07-004-rtx-c172-palier-sous-jour30-midi-campagne-ultra-cab-ev-couverture.jpg",
+    "sequence": "cause07-004-rtx-c172-palier-sous-jour30-midi-campagne-ultra-cab-ev-couverture.webm"
+   },
+   "passages": 1,
+   "octets": 156946
+  },
+  "cause07-003-rtx-f15-rapide-dessus-jour60-midi-campagne-ultra-ext-ev-graine": {
+   "scenario": {
+    "id": "cause07-003-rtx-f15-rapide-dessus-jour60-midi-campagne-ultra-ext-ev-graine",
+    "lots": [
+     "cause-7"
+    ],
+    "appareil": "f15",
+    "manoeuvre": "rapide",
+    "position": "dessus",
+    "meteo": "jour60",
+    "heure": "midi",
+    "carte": "campagne",
+    "prereglage": "ultra",
+    "profil": "rtx",
+    "camera": "exterieure",
+    "joueurs": 0,
+    "evenement": "graine",
+    "cadence": 60,
+    "graine": 20261203,
+    "images": {
+     "stabilisation": 120,
+     "mouvement": 120,
+     "fixe": 90
+    },
+    "remisesAttendues": []
+   },
+   "tentatives": 1,
+   "duree": 23.542,
+   "valeurs": {
+    "remisesInattendues": 1,
+    "gpuNuages": null,
+    "gpuImage": null,
+    "ips": null,
+    "clignotementLointain": 0,
+    "scintillementMouvement": 0.1749504423546318,
+    "scintillementMouvementP99": 0.44680226177250576,
+    "monteeIrregularite": 0.12496897531796045,
+    "scintillementFixe": 0.12848807750843036,
+    "scintillementFixeP99": 0.4538597494868909,
+    "trainees": 16.498956713368,
+    "traineesImages": 11,
+    "grain": 2.5491101979757627,
+    "grainFige": 2.5155796661989673,
+    "bandes": 0.0017522724783703865,
+    "lignesH": 0.6303796566991364,
+    "lignesV": null,
+    "sautes": 22.857856275060815,
+    "sautesNombre": 1,
+    "pompage": 0.0018921366118994957
+   },
+   "sansObjet": {
+    "gpuNuages": "pas de segment de coût dans ce relevé",
+    "gpuImage": "pas de segment de coût dans ce relevé",
+    "ips": "pas de segment de coût dans ce relevé",
+    "lignesV": "intérieur des nuages trop étroit : aucune colonne de 96 points"
+   },
+   "details": {
+    "remises": [
+     {
+      "image": 59,
+      "cible": "nuages",
+      "raison": "carte"
+     }
+    ],
+    "lointain": {
+     "bascules": 0,
+     "cellules": 44.08571428571429,
+     "images": 210
+    },
+    "mouvement": {
+     "paires": 119,
+     "points": 10223,
+     "vertical": [
+      null,
+      -0.019,
+      0.029,
+      -0.043,
+      -0.047,
+      0.019,
+      -0.05,
+      -0.021,
+      0.056,
+      -0.005,
+      0.043,
+      -0.034,
+      -0.009,
+      0.039,
+      -0.037,
+      -0.036,
+      0.031,
+      -0.016,
+      0.024,
+      -0.023,
+      -0.044,
+      0.015,
+      -0.04,
+      -0.02,
+      0.04,
+      -0.021,
+      0.023,
+      -0.023,
+      -0.048,
+      -0.004,
+      -0.016,
+      -0.04,
+      0.027,
+      0.015,
+      0.039,
+      -0.037,
+      -0.037,
+      0.022,
+      -0.024,
+      -0.028,
+      0.015,
+      -0.016,
+      0.026,
+      -0.034,
+      -0.055,
+      0.025,
+      -0.031,
+      -0.018,
+      0.036,
+      -0.003,
+      0.006,
+      -0.006,
+      -0.025,
+      0.024,
+      -0.036,
+      -0.008,
+      0.042,
+      0.006,
+      0.036,
+      null,
+      0.018,
+      0.145,
+      0.022,
+      0.049,
+      0.186,
+      0.061,
+      0.14,
+      0.031,
+      0.035,
+      0.074,
+      0.027,
+      0.016,
+      0.053,
+      0.036,
+      0.069,
+      0.018,
+      -0.009,
+      0.025,
+      0,
+      -0.004,
+      0.027,
+      0.013,
+      0.054,
+      -0.002,
+      -0.043,
+      0.012,
+      -0.037,
+      -0.024,
+      0.023,
+      -0.017,
+      0.037,
+      -0.027,
+      -0.034,
+      -0.003,
+      -0.006,
+      -0.032,
+      0.027,
+      -0.01,
+      0.025,
+      -0.019,
+      -0.039,
+      0.033,
+      -0.043,
+      -0.037,
+      0.006,
+      -0.01,
+      0.023,
+      -0.028,
+      -0.026,
+      0.028,
+      -0.005,
+      -0.035,
+      0.045,
+      -0.011,
+      0.013,
+      -0.024,
+      -0.045,
+      0.023,
+      -0.026,
+      -0.024,
+      0.019
+     ],
+     "desaccord": [
+      null,
+      0.02,
+      0.02,
+      0.03,
+      0.03,
+      0.02,
+      0.02,
+      0.02,
+      0.03,
+      0.02,
+      0.02,
+      0.03,
+      0.03,
+      0.03,
+      0.03,
+      0.01,
+      0.03,
+      0.03,
+      0.03,
+      0.02,
+      0.02,
+      0.02,
+      0.03,
+      0.03,
+      0.02,
+      0.03,
+      0.03,
+      0.03,
+      0.03,
+      0.03,
+      0.04,
+      0.03,
+      0.03,
+      0.03,
+      0.03,
+      0.03,
+      0.03,
+      0.02,
+      0.03,
+      0.03,
+      0.02,
+      0.03,
+      0.03,
+      0.03,
+      0.03,
+      0.02,
+      0.03,
+      0.03,
+      0.03,
+      0.03,
+      0.03,
+      0.04,
+      0.02,
+      0.03,
+      0.03,
+      0.03,
+      0.03,
+      0.02,
+      0.03,
+      null,
+      0.11,
+      0.11,
+      0.05,
+      0.04,
+      0.07,
+      0.03,
+      0.06,
+      0.04,
+      0.04,
+      0.04,
+      0.03,
+      0.04,
+      0.05,
+      0.03,
+      0.04,
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.03,
+      0.02,
+      0.02,
+      0.02,
+      0.03,
+      0.02,
+      0.02,
+      0.02,
+      0.03,
+      0.02,
+      0.02,
+      0.03,
+      0.02,
+      0.02,
+      0.01,
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.03,
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.02
+     ]
+    },
+    "fixe": {
+     "images": 90,
+     "derive": false,
+     "points": 12291,
+     "interieur": 9131
+    },
+    "trainees": {
+     "plancher": 0.4532636201747186,
+     "ecarts": [
+      1.653,
+      1.55,
+      1.503,
+      1.386,
+      1.324,
+      1.273,
+      1.238,
+      1.13,
+      1.086,
+      1.009,
+      0.982,
+      0.913,
+      0.878,
+      0.853,
+      0.834,
+      0.771,
+      0.751,
+      0.705,
+      0.705,
+      0.66,
+      0.655,
+      0.662,
+      0.658,
+      0.634,
+      0.631,
+      0.616,
+      0.647,
+      0.642,
+      0.639,
+      0.641
+     ]
+    },
+    "sautes": [
+     59
+    ],
+    "pompage": {
+     "points": 34322,
+     "touteLImage": false
+    }
+   },
+   "verdict": {
+    "ok": false,
+    "depassements": [
+     {
+      "nom": "grain",
+      "valeur": 2.5491101979757627,
+      "limite": 1.5,
+      "seuil": 1.5
+     },
+     {
+      "nom": "grainFige",
+      "valeur": 2.5155796661989673,
+      "limite": 1.5,
+      "seuil": 1.5
+     },
+     {
+      "nom": "sautes",
+      "valeur": 22.857856275060815,
+      "limite": 1,
+      "seuil": 1
+     },
+     {
+      "nom": "sautesNombre",
+      "valeur": 1,
+      "limite": 0,
+      "seuil": 0
+     },
+     {
+      "nom": "trainees",
+      "valeur": 16.498956713368,
+      "limite": 1,
+      "seuil": 1
+     },
+     {
+      "nom": "traineesImages",
+      "valeur": 11,
+      "limite": 6,
+      "seuil": 6
+     },
+     {
+      "nom": "remisesInattendues",
+      "valeur": 1,
+      "limite": 0,
+      "seuil": 0
+     }
+    ],
+    "nonJuges": [
+     {
+      "nom": "monteeIrregularite",
+      "raison": "hors portée pour ce scénario"
+     }
+    ]
+   },
+   "etat": {
+    "phaseJeu": "vol",
+    "phases": [
+     "vol"
+    ],
+    "volumiques": true,
+    "taa": true,
+    "rendu": [
+     1280,
+     680
+    ],
+    "ratio": 1,
+    "images": 210,
+    "erreurs": [],
+    "notes": [
+     "déterminisme : date et temps du jeu imposés (2 horloge(s) du jeu), compteur de la marche des nuages, rang du décalage du lissage temporel",
+     "déterminisme : exposition automatique repartie de l'image à la moitié de la stabilisation",
+     "physique : reste de pas remis à zéro au départ (mêmes pas de 1/120 s à chaque passage)"
+    ],
+    "imagesSautees": 0,
+    "imagesRedessinees": 0,
+    "nuagesDessines": 210,
+    "taaDessine": 210,
+    "test": false,
+    "tempsSimule": 3.499999999999986,
+    "tempsReel": 4.345800000011921,
+    "compose": false,
+    "remises": [
+     {
+      "image": 59,
+      "cible": "nuages",
+      "raison": "carte"
+     }
+    ],
+    "anomalies": [],
+    "anomaliesParFamille": {},
+    "detail": {
+     "largeur": 256,
+     "hauteur": 144,
+     "x": 320,
+     "y": 224,
+     "partNuage": 0.383,
+     "impose": false
+    },
+    "lointainMesurable": true,
+    "pilote": {
+     "description": "f15 rapide (250 m/s, 0 m/s vertical, inclinaison 0°), position dessus du nuage n° 249 (largeur 1329.5 m, base 332.5 m, sommet 985.4 m) à 1.2 km de l'origine, altitude 1025.4 m, garde au sol 1016.5 m ; météo jour 60 %, couverture 1.44, graine 20261203 ; midi (soleil à 40°, cap 30°), cap de l'appareil 60° ; vue exterieure ; événement graine à mi-mouvement",
+     "compose": false,
+     "repere": {
+      "nuage": {
+       "index": 249,
+       "x": 599.7,
+       "z": -999,
+       "base": 332.5,
+       "sommet": 985.4,
+       "coeur": 659,
+       "largeur": 1329.5,
+       "demiAxes": [
+        498.6,
+        376.9
+       ],
+       "versAvant": 457.5,
+       "versCote": 398.9
+      },
+      "cote": "gauche",
+      "depart": {
+       "x": 383.1,
+       "y": 1025.4,
+       "z": -874
+      },
+      "milieu": {
+       "x": 599.7,
+       "y": 1025.4,
+       "z": -999
+      },
+      "fin": {
+       "x": 816.2,
+       "y": 1025.4,
+       "z": -1124
+      },
+      "distanceOrigine": 1165.2,
+      "garde": 1016.5,
+      "densite": {
+       "debut": 0,
+       "milieu": 0,
+       "fin": 0
+      },
+      "placementTenu": true,
+      "nappeCalee": false,
+      "graine": 20261203,
+      "couverture": 1.44,
+      "meteo": "jour",
+      "metar": null,
+      "nappe": null,
+      "astre": {
+       "nom": "soleil",
+       "hauteur": 40,
+       "cap": 30
+      },
+      "capMilieu": 60,
+      "manoeuvre": {
+       "vitesse": 250,
+       "vz": 0,
+       "pente": 0,
+       "inclinaison": 0,
+       "taux": 0,
+       "incidence": 2,
+       "facteurDeCharge": 1
+      },
+      "duree": 2,
+      "tenue": "vitesse",
+      "defauts": 0,
+      "vue": "exterieure",
+      "eclairs": null,
+      "piecesRetirees": [
+       "fanL",
+       "fanR",
+       "symbologie du HUD du F-15",
+       "pluie de l’orage",
+       "gouttes du pare-brise"
+      ]
+     }
+    },
+    "evenementsPilote": [
+     {
+      "nom": "graine",
+      "t": 1,
+      "effet": "graine 20261203 -> 20261204"
+     }
+    ],
+    "meteoPilote": "jour",
+    "finPilote": {
+     "couverture": 1.44,
+     "graine": 20261204,
+     "prereglage": "perso",
+     "rapport": 1,
+     "vue": "exterieure"
+    },
+    "controles": {
+     "images": 210,
+     "cadence": 60,
+     "tempsSimule": 3.499999999999986,
+     "tempsAttendu": 3.5,
+     "imagesSautees": 0,
+     "imagesRedessinees": 0,
+     "ecartTemps": 1.4210854715202004e-14,
+     "cameraFixe": {
+      "position": 0,
+      "rotation": 0
+     },
+     "cameraMouvement": {
+      "chemin": 495.8333331812809,
+      "premierPas": 4.166666660647613
+     },
+     "pilote": {
+      "parti": true,
+      "fige": true,
+      "t": 2,
+      "duree": 2,
+      "ecartDepart": 0
+     },
+     "evenement": {
+      "nom": "graine",
+      "t": 1,
+      "effet": "graine 20261203 -> 20261204"
+     }
+    }
+   },
+   "fichiers": {
+    "image": "cause07-003-rtx-f15-rapide-dessus-jour60-midi-campagne-ultra-ext-ev-graine.jpg",
+    "sequence": "cause07-003-rtx-f15-rapide-dessus-jour60-midi-campagne-ultra-ext-ev-graine.webm"
+   },
+   "passages": 1,
+   "octets": 141933
+  },
+  "cause07-005-iphone-c172-palier-flanc-jour60-midi-campagne-ultra-ext-ev-meteo": {
+   "scenario": {
+    "id": "cause07-005-iphone-c172-palier-flanc-jour60-midi-campagne-ultra-ext-ev-meteo",
+    "lots": [
+     "cause-7"
+    ],
+    "appareil": "c172",
+    "manoeuvre": "palier",
+    "position": "flanc",
+    "meteo": "jour60",
+    "heure": "midi",
+    "carte": "campagne",
+    "prereglage": "ultra",
+    "profil": "iphone",
+    "camera": "exterieure",
+    "joueurs": 0,
+    "evenement": "meteo",
+    "cadence": 30,
+    "graine": 20261203,
+    "images": {
+     "stabilisation": 60,
+     "mouvement": 60,
+     "fixe": 45
+    },
+    "remisesAttendues": []
+   },
+   "tentatives": 1,
+   "duree": 25.034,
+   "valeurs": {
+    "remisesInattendues": 1,
+    "gpuNuages": null,
+    "gpuImage": null,
+    "ips": null,
+    "clignotementLointain": 0,
+    "scintillementMouvement": 0.21599520095211758,
+    "scintillementMouvementP99": 0.7834698132106236,
+    "monteeIrregularite": 0.05862273215819083,
+    "scintillementFixe": 0.17545213663888243,
+    "scintillementFixeP99": 0.5689665695716595,
+    "trainees": 3.122599478226312,
+    "traineesImages": 4,
+    "grain": 1.8531264157472997,
+    "grainFige": 1.814365718861791,
+    "bandes": 0.012524461839530333,
+    "lignesH": 0,
+    "lignesV": null,
+    "sautes": 36.70719562657219,
+    "sautesNombre": 1,
+    "pompage": 0.010530386840843252
+   },
+   "sansObjet": {
+    "gpuNuages": "pas de segment de coût dans ce relevé",
+    "gpuImage": "pas de segment de coût dans ce relevé",
+    "ips": "pas de segment de coût dans ce relevé",
+    "lignesV": "intérieur des nuages trop étroit : aucune colonne de 96 points"
+   },
+   "details": {
+    "remises": [
+     {
+      "image": 29,
+      "cible": "nuages",
+      "raison": "carte"
+     }
+    ],
+    "lointain": {
+     "bascules": 0,
+     "cellules": 9,
+     "images": 105
+    },
+    "mouvement": {
+     "paires": 59,
+     "points": 5132,
+     "vertical": [
+      null,
+      -0.227,
+      -0.244,
+      -0.257,
+      -0.225,
+      -0.228,
+      -0.209,
+      -0.202,
+      -0.151,
+      -0.172,
+      -0.228,
+      -0.21,
+      -0.159,
+      -0.151,
+      -0.213,
+      -0.175,
+      -0.221,
+      -0.167,
+      -0.189,
+      -0.146,
+      -0.16,
+      -0.132,
+      -0.146,
+      -0.191,
+      -0.166,
+      -0.159,
+      -0.147,
+      -0.169,
+      -0.144,
+      null,
+      -0.001,
+      0.029,
+      0.015,
+      0.006,
+      -0.001,
+      0.005,
+      -0.003,
+      0.002,
+      -0.008,
+      0.019,
+      0.001,
+      0,
+      0.003,
+      0.005,
+      -0.003,
+      0.01,
+      -0.006,
+      0.009,
+      0.016,
+      0.002,
+      0.008,
+      0.001,
+      0.001,
+      0.012,
+      0.003,
+      0.001,
+      0.017,
+      0,
+      0.009,
+      0.005,
+      0.003
+     ],
+     "desaccord": [
+      null,
+      0.09,
+      0.09,
+      0.1,
+      0.08,
+      0.11,
+      0.06,
+      0.06,
+      0.07,
+      0.05,
+      0.07,
+      0.07,
+      0.07,
+      0.06,
+      0.08,
+      0.04,
+      0.07,
+      0.07,
+      0.08,
+      0.1,
+      0.11,
+      0.08,
+      0.06,
+      0.07,
+      0.06,
+      0.07,
+      0.09,
+      0.07,
+      0.06,
+      null,
+      0.04,
+      0.09,
+      0.03,
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.02,
+      0.03,
+      0.01,
+      0.02,
+      0.03,
+      0.02,
+      0.02,
+      0.02,
+      0.03,
+      0.02,
+      0.01,
+      0.06,
+      0.02,
+      0.02,
+      0.03,
+      0.04,
+      0.02,
+      0.04,
+      0.01,
+      0.04,
+      0.03,
+      0.04
+     ]
+    },
+    "fixe": {
+     "images": 45,
+     "derive": false,
+     "points": 4573,
+     "interieur": 2555
+    },
+    "trainees": {
+     "plancher": 0.31219887359674137,
+     "ecarts": [
+      0.816,
+      0.74,
+      0.69,
+      0.664,
+      0.64,
+      0.586,
+      0.54,
+      0.497,
+      0.472,
+      0.458,
+      0.429,
+      0.405,
+      0.394,
+      0.383,
+      0.384,
+      0.383,
+      0.366,
+      0.36,
+      0.342,
+      0.32,
+      0.305,
+      0.296,
+      0.279,
+      0.273,
+      0.267,
+      0.237,
+      0.234,
+      0.217,
+      0.21,
+      0.208
+     ]
+    },
+    "sautes": [
+     29
+    ],
+    "pompage": {
+     "points": 19817,
+     "touteLImage": false
+    }
+   },
+   "verdict": {
+    "ok": false,
+    "depassements": [
+     {
+      "nom": "grain",
+      "valeur": 1.8531264157472997,
+      "limite": 1.5,
+      "seuil": 1.5
+     },
+     {
+      "nom": "grainFige",
+      "valeur": 1.814365718861791,
+      "limite": 1.5,
+      "seuil": 1.5
+     },
+     {
+      "nom": "sautes",
+      "valeur": 36.70719562657219,
+      "limite": 1,
+      "seuil": 1
+     },
+     {
+      "nom": "sautesNombre",
+      "valeur": 1,
+      "limite": 0,
+      "seuil": 0
+     },
+     {
+      "nom": "trainees",
+      "valeur": 3.122599478226312,
+      "limite": 1,
+      "seuil": 1
+     },
+     {
+      "nom": "remisesInattendues",
+      "valeur": 1,
+      "limite": 0,
+      "seuil": 0
+     }
+    ],
+    "nonJuges": [
+     {
+      "nom": "monteeIrregularite",
+      "raison": "hors portée pour ce scénario"
+     }
+    ]
+   },
+   "etat": {
+    "phaseJeu": "vol",
+    "phases": [
+     "vol"
+    ],
+    "volumiques": true,
+    "taa": false,
+    "rendu": [
+     844,
+     390
+    ],
+    "ratio": 1,
+    "images": 105,
+    "erreurs": [],
+    "notes": [
+     "déterminisme : date et temps du jeu imposés (2 horloge(s) du jeu), compteur de la marche des nuages, rang du décalage du lissage temporel",
+     "déterminisme : exposition automatique repartie de l'image à la moitié de la stabilisation",
+     "physique : reste de pas remis à zéro au départ (mêmes pas de 1/120 s à chaque passage)"
+    ],
+    "imagesSautees": 0,
+    "imagesRedessinees": 0,
+    "nuagesDessines": 105,
+    "taaDessine": 0,
+    "test": false,
+    "tempsSimule": 3.499999999999927,
+    "tempsReel": 2.4993999999761582,
+    "compose": false,
+    "remises": [
+     {
+      "image": 29,
+      "cible": "nuages",
+      "raison": "carte"
+     }
+    ],
+    "anomalies": [],
+    "anomaliesParFamille": {},
+    "detail": {
+     "largeur": 256,
+     "hauteur": 144,
+     "x": 169,
+     "y": 42,
+     "partNuage": 0.349,
+     "impose": false
+    },
+    "lointainMesurable": true,
+    "pilote": {
+     "description": "c172 palier (51.44 m/s, 0 m/s vertical, inclinaison 0°), position flanc du nuage n° 249 (largeur 1329.5 m, base 332.5 m, sommet 985.4 m) à 0.7 km de l'origine, altitude 659 m, garde au sol 659 m ; météo jour 60 %, couverture 1.44, graine 20261203 ; midi (soleil à 40°, cap 30°), cap de l'appareil 60° ; vue exterieure ; événement meteo à mi-mouvement",
+     "compose": false,
+     "repere": {
+      "nuage": {
+       "index": 249,
+       "x": 599.7,
+       "z": -999,
+       "base": 332.5,
+       "sommet": 985.4,
+       "coeur": 659,
+       "largeur": 1329.5,
+       "demiAxes": [
+        498.6,
+        376.9
+       ],
+       "versAvant": 457.5,
+       "versCote": 398.9
+      },
+      "cote": "gauche",
+      "depart": {
+       "x": 512.6,
+       "y": 659,
+       "z": -314.9
+      },
+      "milieu": {
+       "x": 557.1,
+       "y": 659,
+       "z": -340.6
+      },
+      "fin": {
+       "x": 601.7,
+       "y": 659,
+       "z": -366.4
+      },
+      "distanceOrigine": 653,
+      "garde": 659,
+      "densite": {
+       "debut": 0,
+       "milieu": 0,
+       "fin": 0
+      },
+      "placementTenu": true,
+      "nappeCalee": false,
+      "graine": 20261203,
+      "couverture": 1.44,
+      "meteo": "jour",
+      "metar": null,
+      "nappe": null,
+      "astre": {
+       "nom": "soleil",
+       "hauteur": 40,
+       "cap": 30
+      },
+      "capMilieu": 60,
+      "manoeuvre": {
+       "vitesse": 51.44,
+       "vz": 0,
+       "pente": 0,
+       "inclinaison": 0,
+       "taux": 0,
+       "incidence": 2,
+       "facteurDeCharge": 1
+      },
+      "duree": 2,
+      "tenue": "vitesse",
+      "defauts": 0,
+      "vue": "exterieure",
+      "eclairs": null,
+      "piecesRetirees": [
+       "Group sans nom (Mesh, Mesh)",
+       "Propeller_Cone",
+       "symbologie du HUD du F-15",
+       "pluie de l’orage",
+       "gouttes du pare-brise"
+      ]
+     }
+    },
+    "evenementsPilote": [
+     {
+      "nom": "meteo",
+      "t": 1,
+      "effet": "météo nuageux, couverture 1.44 -> 1"
+     }
+    ],
+    "meteoPilote": "nuageux",
+    "finPilote": {
+     "couverture": 1,
+     "graine": 20261203,
+     "prereglage": "perso",
+     "rapport": 1,
+     "vue": "exterieure"
+    },
+    "controles": {
+     "images": 105,
+     "cadence": 30,
+     "tempsSimule": 3.499999999999927,
+     "tempsAttendu": 3.5,
+     "imagesSautees": 0,
+     "imagesRedessinees": 0,
+     "ecartTemps": 7.283063041541027e-14,
+     "cameraFixe": {
+      "position": 0,
+      "rotation": 0.0000024148365394514667
+     },
+     "cameraMouvement": {
+      "chemin": 101.17398653115796,
+      "premierPas": 1.7148133228157032
+     },
+     "pilote": {
+      "parti": true,
+      "fige": true,
+      "t": 2,
+      "duree": 2,
+      "ecartDepart": 0
+     },
+     "evenement": {
+      "nom": "meteo",
+      "t": 1,
+      "effet": "météo nuageux, couverture 1.44 -> 1"
+     }
+    }
+   },
+   "fichiers": {
+    "image": "cause07-005-iphone-c172-palier-flanc-jour60-midi-campagne-ultra-ext-ev-meteo.jpg",
+    "sequence": "cause07-005-iphone-c172-palier-flanc-jour60-midi-campagne-ultra-ext-ev-meteo.webm"
+   },
+   "passages": 1,
+   "octets": 88047
+  }
+ },
+ "serie": "avant",
+ "lot": "cause-7",
+ "lots": [
+  "cause-7"
+ ],
+ "copie": "C:\\Users\\melia\\Documents\\IronCraft 25\\ESME-SIMU-2-chantiers\\nzd-reference",
+ "commit": {
+  "id": "d40d3053242693c3bd77a7d0aaeea6c0060cfaed",
+  "modifie": false
+ },
+ "date": "2026-12-05T08:20:47.221Z",
+ "cartesGraphiques": {
+  "rtx": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Ti Laptop GPU (0x00002F58) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "iphone": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Ti Laptop GPU (0x00002F58) Direct3D11 vs_5_0 ps_5_0, D3D11)"
+ },
+ "repetitions": 1,
+ "ordre": [
+  "cause07-001-rtx-c172-palier-sous-jour60-midi-campagne-ultra-ext-ev-meteo",
+  "cause07-002-rtx-c172-palier-dessus-jour60-midi-campagne-ultra-ext-ev-couverture",
+  "cause07-004-rtx-c172-palier-sous-jour30-midi-campagne-ultra-cab-ev-couverture",
+  "cause07-003-rtx-f15-rapide-dessus-jour60-midi-campagne-ultra-ext-ev-graine",
+  "cause07-005-iphone-c172-palier-flanc-jour60-midi-campagne-ultra-ext-ev-meteo"
+ ],
+ "carteGraphique": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Ti Laptop GPU (0x00002F58) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+ "releves": "test-results/nzd/releves/avant/cause-07",
+ "taille": {
+  "total": 682063,
+  "parScenario": 136413,
+  "budget": 45000000,
+  "scenariosSerie": 261,
+  "pourSerie": 35603793
+ }
+}
