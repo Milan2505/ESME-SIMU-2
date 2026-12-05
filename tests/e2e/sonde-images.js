@@ -276,7 +276,8 @@ export function frameProbeInit(options = {}) {
                 try { return native.apply(this, args); } finally {
                     const ms = now() - t;
                     add(first ? 'premier-dessin' : 'dessin', ms);
-                    if (ms > SLOW) slow(first ? 'premier-dessin' : 'dessin', ms, { program }, name);
+                    // (premier dessin d'un programme pendant une image : toujours gardé, pour le nommer même rapide)
+                    if (ms > SLOW || (first && inFrame)) slow(first ? 'premier-dessin' : 'dessin', ms, { program }, name);
                 }
             };
         }

@@ -77,7 +77,7 @@ for (const profile of ['ordinateur', 'iphone']) {
                     if (m.tailles.length) log(`  taille de l'image : ${m.tailles.map((c) => `${c.taille} à +${c.vol} s`).join(', ')}`);
                     for (const a of m.anomalies) log(`  anomalie ${a.type} ${JSON.stringify(a.valeurs)} ×${a.fois}`);
                     if (m.postePartage.length) log(`  POSTE PARTAGÉ, mesure non valable : ${m.postePartage.join(' | ')}`);
-                    if (m.programmesEnVol.length) log(`  programmes au premier usage en vol : ${m.programmesEnVol.map((p) => `${p.n} à +${p.vol} s (${p.vue})`).join(', ')}`);
+                    if (m.programmesEnVol.length) log(`  programmes au premier usage en vol : ${m.programmesEnVol.map((p) => `${p.n} à +${p.vol} s (${p.vue}${p.objets?.length ? ` : ${p.objets.join(' ; ')}` : ''})`).join(', ')}`);
                     expect.soft(m.postePartage, `${label} : poste partagé avec un autre banc, mesure non valable (à refaire poste libre)`).toEqual([]);
                     expect.soft(m.etatFin.crashed, `${label} : pas d'accident pendant la mesure`).toBe(false);
                     if (!durations) {
