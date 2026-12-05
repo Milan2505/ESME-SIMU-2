@@ -42,19 +42,35 @@ export function installWorldLoading(S) {
     // dessin de nuit, qui trouve le programme de nuit dans programs, levait « Cannot set properties of undefined (setting
     // 'clippingPlanes') » à chaque image (three.js 0.174, getProgram ; relecture du 05/12/2026). Pas de risque de dessin
     // avec le programme de nuit de jour : jamais dessinée (__version absent), son premier dessin recalcule la clé
+    // Uniformes aussi remis : getProgram écrit en place dans l'objet uniforms de la matière (le même avant et après) les
+    // tableaux de lumières et d'ombres de l'état de rendu de la compilation (uniforms.directionalLights.value =
+    // lights.state.directional…). Compilée dans la scène dérivée de la nuit (nightScene, son propre état de rendu), chaque
+    // matière déjà dessinée gardait de jour les lumières et les ombres figées de la compilation, et lightsStateVersion,
+    // remis, empêchait three.js de la relier de nouveau : sol et avions assombris (nuages-rendu.spec.js, dessus.png ;
+    // test « lisent les lumières du jeu » de tests/e2e/nuit-apres-prechauffage.spec.js)
     function keepCurrentPrograms(materials, compile) {
         const saved = materials.filter(Boolean).flatMap((material) => {
             const properties = S.renderer.properties.get(material);
-            return properties.programs ? [[properties, { ...properties }]] : [];
+            if (!properties.programs) return [];
+            const uniforms = properties.uniforms;
+            const entries = uniforms ? Object.entries(uniforms).map(([name, entry]) => [name, entry, entry?.value]) : [];
+            return [[properties, { ...properties }, uniforms, entries]];
         });
         try {
             return compile();
         } finally {
-            for (const [properties, before] of saved) {
+            for (const [properties, before, uniforms, entries] of saved) {
                 const programs = properties.programs;
                 for (const key of Object.keys(properties)) if (!(key in before)) delete properties[key];
                 Object.assign(properties, before);
                 if (programs) properties.programs = programs;   // (variantes gardées, programme de nuit compris)
+                if (!uniforms) continue;
+                const names = new Set(entries.map(([name]) => name));
+                for (const name of Object.keys(uniforms)) if (!names.has(name)) delete uniforms[name];
+                for (const [name, entry, value] of entries) {
+                    uniforms[name] = entry;
+                    if (entry && typeof entry === 'object' && 'value' in entry) entry.value = value;
+                }
             }
         }
     }
