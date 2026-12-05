@@ -30,7 +30,7 @@
 import { test, expect } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { IPHONE_CONTEXT, analyse, describeLong, flyFromHangar, openMap, playerPreset, probePage } from './images-commun.js';
-import { otherBenches, waitFreeStation } from './poste-libre.js';
+import { otherBenches, waitFreeStation, watchBenches } from './poste-libre.js';
 
 const LIMIT = 100;   // ms
 const ORDER = { campagne: ['c172', 'f15', 'r44'], ville: ['f15', 'r44', 'c172'], mer: ['f15', 'c172', 'r44'], provence: ['r44', 'c172', 'f15'] };
@@ -65,10 +65,13 @@ for (const profile of ['ordinateur', 'iphone']) {
                 for (const aircraft of ORDER[map].filter((a) => !only || only.includes(a))) {
                     const label = `${profile} ${map} ${aircraft}`;
                     const busyBefore = await waitFreeStation({ log });
-                    const m = { profil: profile, projet: testInfo.project.name, carte: map, premier: results.length === 0, ...analyse(await flyFromHangar(page, { aircraft, since, cpu, log })) };
+                    const watch = watchBenches();   // (relevé toutes les 10 s pendant le vol : bancs intermittents)
+                    let flight;
+                    try { flight = await flyFromHangar(page, { aircraft, since, cpu, log }); } finally { var busyDuring = watch.stop(); }
+                    const m = { profil: profile, projet: testInfo.project.name, carte: map, premier: results.length === 0, ...analyse(flight) };
                     since = null;
                     // (poste partagé avant ou pendant le vol : mesure non valable, rangée telle quelle dans le relevé)
-                    m.postePartage = [...busyBefore, ...otherBenches()];
+                    m.postePartage = [...new Set([...busyBefore, ...busyDuring, ...otherBenches()])];
                     results.push(m);
                     save();
                     log(`${map} ${aircraft} (${m.preset}) : pire ${m.pire} ms, > 50 ms : ${m.plus50}, > 100 ms : ${m.plus100}, ${m.images} images en ${m.secondes} s ;`

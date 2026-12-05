@@ -11,7 +11,12 @@
 // mesure) ne la charge pas ; compté, il bloquait la mesure 30 min puis la rendait non valable. Interpréteurs de commandes (bash, sh, cmd, PowerShell) jamais comptés :
 // une commande qui ne fait que nommer un banc (grep, lecture d'un journal) ne charge pas le poste, et un banc lancé par
 // un interpréteur se voit par son propre processus (node, navigateur). Windows (PowerShell, Get-CimInstance) ; ailleurs : ps.
-import { execFileSync } from 'node:child_process';
+// Bancs intermittents (05/12/2026) : un banc qui relance son navigateur à chaque essai (une minute environ, quelques
+// secondes sans navigateur entre deux) passait entre les deux relevés d'une mesure (avant et après le vol) : vols
+// ralentis de bout en bout (images « javascript » de 50 à 130 ms), mesure jugée valable. D'où : poste libre exigé
+// pendant quietMs d'affilée avant de mesurer (waitFreeStation), et relevé toutes les 10 s pendant le vol (watchBenches),
+// sans bloquer le processus (execFile).
+import { execFile, execFileSync } from 'node:child_process';
 
 const SHELLS = new Set(['bash', 'sh', 'dash', 'zsh', 'cmd', 'powershell', 'pwsh']);
 // (programme lancé : premier mot de la ligne de commande, entre guillemets ou non, sans dossier ni .exe)
@@ -19,16 +24,24 @@ const program = (cmd) => (cmd.match(/^\s*"([^"]*)"|^\s*(\S+)/)?.slice(1).find(Bo
 const isShell = (cmd) => SHELLS.has(program(cmd));
 const BENCH = /tools[\\/](nuages[\\/]banc|mesure-[\w-]+|scintillement|stabilite|captures|diagnostic|sonde-[\w-]+|hud-f15|cabine-transparents)\.mjs|@playwright[\\/]test[\\/]cli\.js|playwright[\\/]cli\.js|ms-playwright[\\/]/i;
 
+const PS_ARGS = ['-NoProfile', '-NonInteractive', '-Command',
+    'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId)`t$($_.ParentProcessId)`t$($_.CommandLine)" }'];
+// (sortie de PS_ARGS : une ligne par processus, champs séparés par des tabulations ; pur : tests/poste-libre.test.js)
+export const parseWin = (out) => out.split(/\r?\n/).filter(Boolean).map((l) => {
+    const [pid, ppid, ...cmd] = l.split('\t');
+    return { pid: Number(pid), ppid: Number(ppid), cmd: cmd.join('\t') };
+});
+// (même liste, sans bloquer le processus : relevés pendant le vol)
+function processesAsync() {
+    if (process.platform !== 'win32') return Promise.resolve(processes());
+    return new Promise((resolve, reject) => execFile('powershell.exe', PS_ARGS, { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 },
+        (error, out) => (error ? reject(error) : resolve(parseWin(out)))));
+}
+
 // Processus : [{ pid, ppid, cmd }]
 function processes() {
     if (process.platform === 'win32') {
-        const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-            'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId)`t$($_.ParentProcessId)`t$($_.CommandLine)" }'],
-        { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
-        return out.split(/\r?\n/).filter(Boolean).map((l) => {
-            const [pid, ppid, ...cmd] = l.split('\t');
-            return { pid: Number(pid), ppid: Number(ppid), cmd: cmd.join('\t') };
-        });
+        return parseWin(execFileSync('powershell.exe', PS_ARGS, { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 }));
     }
     const out = execFileSync('ps', ['-eo', 'pid=,ppid=,args='], { encoding: 'utf8' });
     return out.split('\n').filter(Boolean).map((l) => {
@@ -72,14 +85,44 @@ export function benchesAmong(list, self) {
         .map((p) => `${p.pid} ${p.cmd.replace(/\s+/g, ' ').slice(0, 160)}`);
 }
 
-// Attend que le poste soit libre (aucun autre banc), au plus `maxMs` ; rend la liste des bancs encore là (vide : libre)
-export async function waitFreeStation({ maxMs = 30 * 60_000, everyMs = 30_000, log = () => {} } = {}) {
+// Attend que le poste soit libre (aucun autre banc relevé pendant quietMs d'affilée, un relevé toutes les quietEveryMs), au
+// plus `maxMs` ; rend la liste des bancs vus pendant la dernière attente (vide : libre)
+export async function waitFreeStation({ maxMs = 30 * 60_000, quietMs = 30_000, quietEveryMs = 5_000, log = () => {} } = {}) {
     const end = Date.now() + maxMs;
-    let others = otherBenches();
-    while (others.length && Date.now() < end) {
-        log(`poste partagé, mesure en attente : ${others.join(' | ')}`);
-        await new Promise((resolve) => setTimeout(resolve, everyMs));
-        others = otherBenches();
+    let freeSince = null, others = [], lastLog = 0;
+    for (;;) {
+        const now = Date.now();
+        const seen = otherBenches();
+        if (seen.length) {
+            others = seen;
+            freeSince = null;
+            if (now - lastLog > 60_000) { log(`poste partagé, mesure en attente : ${seen.join(' | ')}`); lastLog = now; }
+        } else {
+            freeSince ??= now;
+            if (now - freeSince >= quietMs) return [];
+        }
+        if (now >= end) return others.length ? others : seen;
+        await new Promise((resolve) => setTimeout(resolve, quietEveryMs));
     }
-    return others;
+}
+
+// Relevé des autres bancs toutes les everyMs pendant une mesure ; stop() rend ceux qui ont été vus (sans doublon)
+export function watchBenches({ everyMs = 10_000 } = {}) {
+    const seen = new Map();
+    let running = true, pending = null;
+    const tick = async () => {
+        if (!running) return;
+        try {
+            for (const b of benchesAmong(await processesAsync(), process.pid)) seen.set(b.split(' ')[0], b);
+        } catch { /* liste impossible : rien à dire */ }
+        if (running) pending = setTimeout(tick, everyMs);
+    };
+    pending = setTimeout(tick, 0);
+    return {
+        stop() {
+            running = false;
+            clearTimeout(pending);
+            return [...seen.values()];
+        },
+    };
 }
