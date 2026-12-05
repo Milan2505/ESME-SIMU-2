@@ -116,19 +116,20 @@ async function fetchCached(url, onProgress = null) {
             return buffer;
         }
     } catch { /* cache indisponible (navigation privée…) */ }
-    const response = await fetchRetried(url);
-    const total = Number(response.headers.get('Content-Length')) || 0;
-    const reader = response.body.getReader();
-    const chunks = [];
-    let loaded = 0;
-    for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        chunks.push(value);
-        loaded += value.length;
-        onProgress?.(loaded, total || loaded);
-    }
-    const blob = new Blob(chunks);
+    const blob = await fetchRetried(url, async (response) => {
+        const total = Number(response.headers.get('Content-Length')) || 0;
+        const reader = response.body.getReader();
+        const chunks = [];
+        let loaded = 0;
+        for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            chunks.push(value);
+            loaded += value.length;
+            onProgress?.(loaded, total || loaded);
+        }
+        return new Blob(chunks);
+    });
     try { await cache?.put(url, new Response(blob)); } catch { /* quota dépassé : retéléchargé la prochaine fois */ }
     return blob.arrayBuffer();
 }
@@ -136,14 +137,17 @@ async function fetchCached(url, onProgress = null) {
 // Téléchargement réessayé (comme Net.js pour les fichiers du jeu, en plus court) : une coupure passagère ou un CDN
 // occupé (5xx, 408, 429) ne fait pas abandonner les voix réalistes pour la session ; jamais plus de FETCH_ATTEMPTS
 // essais (pas de boucle). Réponse 4xx : pas de nouvel essai (adresse à corriger chez nous)
+// read : lecture du corps, comprise dans l'essai (05/12/2026) : un modèle de 60 Mo coupé en cours de transfert (Wi-Fi qui
+// décroche, connexion fermée par le CDN) est retéléchargé ; avant, seule la réponse était réessayée et un corps coupé
+// abandonnait les voix réalistes pour la session (tests/voice-worker.test.js)
 const FETCH_ATTEMPTS = 3, FETCH_DELAYS = [1000, 3000];
 const retryable = (status) => status >= 500 || status === 408 || status === 429;
-async function fetchRetried(url) {
+async function fetchRetried(url, read) {
     for (let attempt = 1; ; attempt++) {
         let error;
         try {
             const response = await fetch(url);
-            if (response.ok) return response;
+            if (response.ok) return await read(response);
             error = Object.assign(new Error(`${url} : ${response.status}`), { kind: 'http', status: response.status });
         } catch (caught) {
             error = caught;   // (réseau : TypeError)
