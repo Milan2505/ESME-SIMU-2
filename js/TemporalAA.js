@@ -1,7 +1,7 @@
 // Lissage temporel de toute l'image (TAA, réglage « Lissage temporel ») : la caméra est décalée d'une fraction de pixel
 // à chaque image (suite de Halton 2-3, 8 positions) et chaque image est mêlée à l'historique des précédentes, ramené à
 // sa place. Ce que le MSAA ne lisse pas s'en trouve lissé : feuillages et grillages découpés dans une texture, reflets
-// fins qui scintillent, lignes de la piste au loin, bords des ombres, grain restant des nuages volumiques.
+// fins qui scintillent, lignes de la piste au loin, bords des ombres.
 //  - Reprojection par la profondeur de la scène : point du monde du pixel, revu par la caméra de l'image précédente.
 //    Calculs relatifs à la caméra courante (matrices composées en double précision côté JS) : en coordonnées du monde,
 //    les flottants 32 bits du GPU perdaient quelques millimètres à 20-30 km de l'origine (carte Provence), soit
@@ -17,6 +17,16 @@
 //    c / (1 + luminance) (un reflet très lumineux ne laisse pas de traînée).
 //  - Historique repris de zéro au changement de taille et aux sauts de caméra (changement de vue, départ), et au retour
 //    du contexte WebGL (Graphics.resetTemporal).
+//  - Nuages volumiques exclus (05/12/2026, chantier « nuages zéro défaut », cause 1) : ils ont leur propre historique
+//    (VolumetricClouds.js), calculé sans le décalage de la caméra et reprojeté à leur profondeur. Les accumuler une
+//    seconde fois ici, reprojetés à la profondeur du décor derrière eux (ciel : le plan lointain), doublait leur
+//    retard : taches qui restaient après l'arrêt de la caméra. La composition des nuages laisse dans l'alpha de
+//    l'image la part de la scène encore vue (transmittance ; les transparents dessinés ensuite, verrières, HUD,
+//    fumées, la remontent là où ils couvrent le nuage) : cette part seule est mêlée à l'historique et renforcée en
+//    netteté, le reste du pixel vient de l'image courante. Mesure (lot cause-1 du banc, médiane de 5 scénarios, mêmes
+//    nuages sans décalage) : traînées 9,0 -> 6,7 niveaux × image, images de traînée 18 -> 9 ; l'autre voie (plus
+//    d'historique des nuages, ce lissage seul avec la profondeur des nuages) : traînées 1,9, mais scintillement à
+//    caméra fixe 0,05 -> 0,27 (99e centile 0,22 -> 1,9) et sautes de 5 niveaux en traversant la couche.
 //  - Occlusion ambiante appliquée ici à l'image courante, avant le mélange (calculée sur l'image décalée, elle était
 //    posée sur l'image lissée par la passe finale : bords d'occlusion qui scintillaient au rythme du décalage).
 // Passe placée après les nuages volumiques et les effets transparents, avant le halo et la passe finale, qui lisent
@@ -168,6 +178,9 @@ const TAA_SHADER = {
         void main() {
             // Voisinage 3 × 3 de l'image courante : moyenne et écart type (YCoCg, compressé)
             vec3 linear = linearColor(vUv);
+            // Part du pixel que les nuages volumiques laissent à ce lissage (alpha de l'image : transmittance posée par
+            // leur composition, remontée par les transparents dessinés devant eux ; 1 sans nuages volumiques)
+            float seen = uCloudsT > 0.0 ? clamp(texture2D(tColor, vUv).a, 0.0, 1.0) : 1.0;
             float ao = uAO > 0.0 ? aoFactor(linear, vUv) : 1.0;
             vec3 current = toYCoCg(compress(linear * ao));
             vec3 m1 = current, m2 = current * current;
@@ -181,8 +194,9 @@ const TAA_SHADER = {
             vec3 sigma = sqrt(max(m2 / 9.0 - m1 * m1, 0.0));
             vec3 lo = m1 - 1.25 * sigma, hi = m1 + 1.25 * sigma;
             // (netteté : luminance de l'image courante écartée de la moyenne du voisinage, voir SHARPEN ; seulement avec un
-            // historique, sinon l'image d'après un saut de caméra serait trop dure)
-            if (uBlend < 1.0) current.x = max(current.x + ${SHARPEN.toFixed(2)} * (current.x - m1.x), 0.0);
+            // historique, sinon l'image d'après un saut de caméra serait trop dure ; pas sur les nuages volumiques : rien
+            // ne les adoucit ici, la netteté n'y renforcerait que leur grain)
+            if (uBlend < 1.0) current.x = max(current.x + ${SHARPEN.toFixed(2)} * seen * (current.x - m1.x), 0.0);
             vec3 result = current;
             if (uBlend < 1.0) {
                 float z = texture2D(tDepth, vUv).r;
@@ -209,7 +223,8 @@ const TAA_SHADER = {
                     // Image qui bouge vite (en pixels) : historique moins gardé, moins de flou de mouvement
                     float speed = length((vUv - prev) / uTexel);
                     float blend = clamp(uBlend + speed * 0.01, uBlend, 0.35);
-                    result = mix(history, current, blend);
+                    // (nuages volumiques : image courante, déjà accumulée par leur propre historique)
+                    result = mix(history, current, mix(1.0, blend, seen));
                 }
             }
             vec3 rgb = expand(toRGB(result));

@@ -10,6 +10,10 @@
 //  - Bruit de la marche : décalage par pixel (bruit bleu 64 × 64, BlueNoise.js) qui tourne d'une image à l'autre ; passe de
 //    résolution : historique reprojeté, limité aux valeurs du voisinage 3 × 3 de l'image courante (pas de traînées), et
 //    mélangé à 1/10. Composition sur l'image de la scène : couleur des nuages + scène × transmittance.
+//  - Une seule accumulation (05/12/2026, cause 1) : cet historique est le seul à traiter les nuages, avec ou sans
+//    lissage temporel de l'image (TemporalAA.js, absent sur iPhone et iPad). La passe calcule tout avec la projection
+//    sans le décalage du lissage temporel (setProjection) et laisse la transmittance dans l'alpha de l'image : le
+//    lissage temporel n'accumule que la part de la scène encore vue (mesures des deux voies : en-tête de TemporalAA.js).
 //  - Précision (05/12/2026) : tout est calculé relativement à la caméra, comme la reprojection du lissage temporel
 //    (TemporalAA.js). La carte graphique calcule en flottants 32 bits : en coordonnées du monde, l'inverse de la
 //    projection porte la position de la caméra multipliée par ±1 / (2 × plan proche), deux termes de ±150 000 à 30 km
@@ -39,7 +43,8 @@ import {
     Vector2,
     Vector3,
     Vector4,
-    WebGLRenderTarget
+    WebGLRenderTarget,
+    ZeroFactor
 } from 'three';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { ATMO_UNIFORMS, ATMO_GLSL } from './AtmosphereRenderer.js';
@@ -503,6 +508,7 @@ export class VolumetricCloudsPass extends Pass {
         this._frame = 0;
         this._previous = new Matrix4();
         this._viewProjection = new Matrix4();
+        this._projection = new Matrix4().copy(camera.projectionMatrix);
         this._position = new Vector3();
         this.map = new DataTexture(new Uint8Array(4), 1, 1, RGBAFormat, UnsignedByteType);
         this.map.wrapS = this.map.wrapT = RepeatWrapping;
@@ -538,8 +544,11 @@ export class VolumetricCloudsPass extends Pass {
             uniforms: { tClouds: { value: null }, tHit: { value: this.current.textures[1] }, tDepth: { value: null }, uHasDepth: { value: 0 }, uSkyDistance: { value: 1e9 }, uTexel: { value: new Vector2(1, 1) },
                 uInverseViewProjection: { value: new Matrix4() } },
             depthTest: false, depthWrite: false, transparent: true,
+            // (couleur : nuages + scène × transmittance ; alpha : la transmittance seule, lue par le lissage temporel
+            // comme la part du pixel qui lui reste, voir TemporalAA.js ; avant le 05/12/2026, alpha de la scène × T + T,
+            // que personne ne lisait)
             blending: CustomBlending, blendSrc: OneFactor, blendDst: SrcAlphaFactor,
-            blendSrcAlpha: OneFactor, blendDstAlpha: SrcAlphaFactor,
+            blendSrcAlpha: OneFactor, blendDstAlpha: ZeroFactor,
         }));
     }
 
@@ -564,6 +573,16 @@ export class VolumetricCloudsPass extends Pass {
         this.blue.unpackAlignment = 1;
         this.blue.needsUpdate = true;
         this.march.material.uniforms.tBlue.value = this.blue;
+    }
+
+    // Projection de l'image, prise par Graphics.render AVANT le décalage du lissage temporel (taa.jitterCamera : ±0,25
+    // point, autre à chaque image). La marche, la reprojection de l'historique et la composition lisent celle-ci, jamais
+    // camera.projectionMatrix pendant le dessin : avec la projection décalée, les rayons de l'image et la matrice de
+    // l'image précédente portaient deux décalages différents, l'historique était relu jusqu'à un quart de texel à côté
+    // (flou bilinéaire empilé à chaque image), et l'image des nuages tremblait au rythme du décalage (lot cause-1 du
+    // banc, à-coups verticaux en montée : 0,10 -> 0,06 point en médiane, 0,17 -> 0,07 au pire)
+    setProjection(matrix) {
+        this._projection.copy(matrix);
     }
 
     // Carte de couverture (CloudMap.rasterizeClouds) et tranche d'altitude
@@ -639,7 +658,8 @@ export class VolumetricCloudsPass extends Pass {
         }
         this._ensureNoise();
         const camera = this.camera, m = this.march.material.uniforms, r = this.resolve.material.uniforms;
-        this._viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+        // (projection sans le décalage du lissage temporel, voir setProjection)
+        this._viewProjection.multiplyMatrices(this._projection, camera.matrixWorldInverse);
         // Tout relatif à la caméra (voir l'en-tête) : matrices, carte et bruit réduits ici, en double précision
         const position = this._position.setFromMatrixPosition(camera.matrixWorld);
         cameraRelativeMatrices(position, this._viewProjection, this._previous, { inverse: m.uInverseViewProjection.value, previous: r.uPreviousViewProjection.value });

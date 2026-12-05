@@ -528,7 +528,8 @@ class Graphics {
         this.overlay = new OverlayPass(scene, camera);
         this.composer.addPass(this.overlay);
         // Lissage temporel (réglage « Lissage temporel », voir TemporalAA.js) : après les nuages et les effets
-        // transparents ; halo, exposition et passe finale lisent son résultat
+        // transparents ; halo, exposition et passe finale lisent son résultat. Il n'accumule pas les nuages volumiques
+        // (part du pixel donnée par l'alpha de l'image, posé par leur composition) : ils ont leur propre historique
         this.taa = new TemporalAAPass(camera, { halfFloat: this.halfFloat });
         this.taa.composer = this.composer;
         this.composer.addPass(this.taa);
@@ -817,8 +818,9 @@ class Graphics {
         this.composer.setPixelRatio(ratio);
     }
 
-    // Résolution des nuages volumiques (02/12/2026). Avec le lissage temporel : moitié de l'image calculée (il lisse leurs
-    // bords). Sans (iPhone, iPad : memoryLimited) : un point par pixel CSS, quelle que soit la résolution du moment
+    // Résolution des nuages volumiques (02/12/2026). Avec le lissage temporel : moitié de l'image calculée (agrandie par
+    // leur composition ; depuis le 05/12/2026 le lissage temporel ne les accumule plus). Sans (iPhone, iPad :
+    // memoryLimited) : un point par pixel CSS, quelle que soit la résolution du moment
     // (part 1 / rapport de pixels, au plus l'image entière). À demi-résolution, un point de nuage couvrait 2 × 2 pixels CSS
     // ou plus, sans rien pour lisser : nuages pixelisés. Taille fixe en pixels CSS, et non selon un seuil du rapport de
     // pixels (règle du premier correctif, pleine résolution sous 1,5) : la résolution automatique d'un téléphone passe ce
@@ -998,6 +1000,8 @@ class Graphics {
         // (caméra décalée d'une fraction de pixel pendant le dessin, lissage temporel ; la passe TAA fait lire son
         // résultat par la suite des passes : cible de la scène remise en place ensuite)
         const sceneTarget = this.composer.readBuffer;
+        // (les nuages volumiques gardent la projection d'avant le décalage : voir VolumetricCloudsPass.setProjection)
+        this.clouds3d.setProjection(this.camera.projectionMatrix);
         this.taa.jitterCamera();
         try {
             this.composer.render();
