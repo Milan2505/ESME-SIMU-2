@@ -226,6 +226,96 @@ export function installWorldLoading(S) {
         return Promise.race([compiling, new Promise((resolve) => setTimeout(resolve, 8000))]);
     }
 
+    // Premier dessin fait d'avance, hors de l'écran (05/12/2026, docs/images-premier-vol.md, cause I). Un programme compilé
+    // et déjà utilisé (getUniforms) n'a pas encore été dessiné : son premier dessin coûte encore (ANGLE : shaders Direct3D
+    // ou Metal refaits pour la disposition des sommets et l'état de la cible, la première fois), et il tombait en vol :
+    // flammes de la postcombustion du F-15 à l'allumage (+3,6 s), HUD du F-15 au premier passage en cabine (+30 s), kart
+    // du décor quand l'avion passe à moins de 600 m, ombre d'un objet à transparence découpée qui entre dans la zone des
+    // ombres. Ici : la scène dessinée une fois dans une petite cible de même format que celle du rendu (même variante des
+    // programmes : composer.renderTarget1, échantillons du MSAA compris), caméra réglée sur un calque à part (WARM_LAYER)
+    // posé le temps du rendu sur les objets choisis et sur les lumières que la caméra voit (mêmes lumières, donc même
+    // clé de programme qu'en vol), sans tri par le champ de la caméra (frustumCulled), passe d'ombre comprise (ombres
+    // refaites à l'image suivante : shadowMap.autoUpdate). hidden : objets cachés montrés le temps du rendu (pièces cachées
+    // de l'appareil : flammes, HUD ; jamais les lumières, dont le nombre change la clé de tous les programmes).
+    // Rien n'est vu par le joueur : la cible n'est jamais montrée
+    const WARM_LAYER = 30;
+    // Décor caché selon la distance, montré le temps du premier dessin : objets très détaillés (kart, à moins de 600 m),
+    // aérodromes hors de portée de vue (Airport.setVisibleFrom : l'autre aérodrome, vu pour la première fois en vol ;
+    // ombre d'une de ses pièces dessinée pour la première fois à +9,7 s de vol, F-15 sur la Ville)
+    const hiddenByDistance = () => [...S.detailedObjects, ...(S.airport.list ?? []).map((field) => field.group).filter(Boolean)];
+    let warmTarget = null;
+    function drawOnce(roots, { hidden = false, extra = [] } = {}) {
+        const source = S.graphics.composer.renderTarget1;
+        if (!warmTarget || warmTarget.samples !== source.samples || warmTarget.texture.type !== source.texture.type
+            || warmTarget.texture.colorSpace !== source.texture.colorSpace) {
+            warmTarget?.dispose();
+            warmTarget = source.clone();
+            warmTarget.setSize(8, 8);
+        }
+        const camera = S.camera, saved = [], shadowHooks = [], hooked = new Set();
+        const mark = (object, show) => {
+            saved.push([object, object.layers.mask, object.visible, object.frustumCulled]);
+            object.layers.enable(WARM_LAYER);
+            object.frustumCulled = false;
+            if (show) object.visible = true;
+            // Passe d'ombre : three.js 0.174 dessine tous les objets sans matière d'ombre propre avec UNE matière de
+            // profondeur commune (WebGLShadowMap.getDepthMaterial), dont il change la face et la texture d'un objet à
+            // l'autre sans changer sa version : il ne reprend le programme de la combinaison de l'objet (face, texture,
+            // découpe) que si autre chose change (instances, os...), d'où des combinaisons dessinées pour la première fois
+            // en vol selon l'ordre de dessin (ombre des aérodromes, +9,7 s de vol, F-15 sur la Ville). Ici, chaque objet qui
+            // fait ombre fait reprendre le programme de sa combinaison (version de la matière de profondeur changée) : toutes
+            // sont dessinées une fois
+            if (object.castShadow && !hooked.has(object)) {
+                hooked.add(object);
+                const own = Object.prototype.hasOwnProperty.call(object, 'onBeforeShadow'), before = object.onBeforeShadow;
+                shadowHooks.push([object, own, before]);
+                object.onBeforeShadow = function (renderer, o, cam, shadowCamera, geometry, depthMaterial, group) {
+                    if (depthMaterial) depthMaterial.needsUpdate = true;
+                    return before.call(this, renderer, o, cam, shadowCamera, geometry, depthMaterial, group);
+                };
+            }
+        };
+        // (lots de particules vides, fumées et feux : Billboards.js, cachés tant qu'ils n'ont rien à dessiner ; une
+        // particule le temps du rendu, de taille et d'opacité nulles)
+        const emptied = [];
+        for (const root of roots) {
+            root.traverse((object) => {
+                if (object.isLight) return;
+                const empty = object.geometry?.isInstancedBufferGeometry && object.geometry.instanceCount === 0
+                    && Object.values(object.geometry.attributes).every((a) => !a.isInstancedBufferAttribute || a.count > 0);
+                if (empty) {
+                    emptied.push(object.geometry);
+                    object.geometry.instanceCount = 1;
+                }
+                mark(object, hidden || empty);
+            });
+        }
+        for (const object of extra) mark(object, true);
+        S.scene.traverseVisible((object) => { if (object.isLight && object.layers.test(camera.layers)) mark(object, false); });
+        const mask = camera.layers.mask, previous = S.renderer.getRenderTarget();
+        try {
+            camera.layers.set(WARM_LAYER);
+            S.renderer.setRenderTarget(warmTarget);
+            S.renderer.render(S.scene, camera);
+        } catch (error) {
+            S.freezes.recordError('shaders', error);
+        } finally {
+            S.renderer.setRenderTarget(previous);
+            camera.layers.mask = mask;
+            for (let i = saved.length - 1; i >= 0; i--) {
+                const [object, layers, visible, culled] = saved[i];
+                object.layers.mask = layers;
+                object.visible = visible;
+                object.frustumCulled = culled;
+            }
+            for (const geometry of emptied) geometry.instanceCount = 0;
+            for (const [object, own, before] of shadowHooks) {
+                if (own) object.onBeforeShadow = before;
+                else delete object.onBeforeShadow;
+            }
+        }
+    }
+
     // Appareil choisi au hangar, prêt pour le vol avant que le joueur puisse partir (boutons du hangar grisés pendant ce
     // temps, voir SpawnChoice.js) : extérieur et cockpit, pièces cachées comprises (flammes, pétales des tuyères), passe
     // d'ombre comprise (compileShadows), textures envoyées ; programmes attendus jusqu'à leur fin de compilation, puis leur
@@ -258,6 +348,14 @@ export function installWorldLoading(S) {
             }
             usedPrograms.add(program);
         }
+        // (premier dessin de chaque programme, pièces cachées comprises : voir drawOnce ; puis le décor : des variantes
+        // de ses programmes sont compilées au hangar après le changement d'appareil, jamais dessinées tant que le décor
+        // n'est pas dans le champ ou dans la zone des ombres : ombre des avions garés du parking, programme créé au
+        // hangar, dessiné pour la première fois à +9,7 s de vol, F-15 sur la Ville)
+        await frameBudget.nextSlice();
+        drawOnce(roots, { hidden: true });
+        await frameBudget.nextSlice();
+        drawOnce([S.scene], { extra: hiddenByDistance() });
         await precompileNightLightsNow(Math.max(0, maxWait - (performance.now() - start)));
     }
 
@@ -355,6 +453,13 @@ export function installWorldLoading(S) {
                     S.graphics.render();
                     await nextFrame();
                 }
+                // Premier dessin de tout le décor montré depuis cet aérodrome (l'autre et ses abords : cachés à distance,
+                // voir Airport.update), hors du champ de la caméra compris, objets très détaillés (kart : dessinés
+                // seulement à moins de 600 m) compris, passe d'ombre comprise (voir drawOnce) ; une fois par aérodrome
+                if (kind === 'cabine') {
+                    drawOnce([S.scene], { extra: hiddenByDistance() });
+                    await nextFrame();
+                }
                 warming.progress((i + 1) / views.length);
             }
             compiling.done();
@@ -412,7 +517,9 @@ export function installWorldLoading(S) {
             await loadingScreen.open(async () => {
                 if (worldWarm) return;
                 await warmUpWorld();
-                await precompileNightLightsNow();   // (appareil du départ ; les autres : au hangar, voir prepareAircraft)
+                // Appareil du départ préparé comme un appareil choisi au hangar (voir prepareAircraft : premier dessin des
+                // pièces cachées, flammes de la postcombustion et HUD du F-15 compris ; variantes de nuit)
+                await S.prepareAircraft();
                 worldWarm = true;
             }, async () => {
                 await start();   // (hangar d'équipe en Wardog : attend le F-15)
