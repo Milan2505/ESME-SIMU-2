@@ -98,6 +98,68 @@ test('coût mesuré, anomalies provoquées relevées, journal, instantané, voya
     expect(errors).toEqual([]);
 });
 
+// Rapport v590 (05/12/2026) : « pas-manques » (3,9 s perdues) juste après une réapparition suivant un crash. Une seule
+// image de 3 à 4 s (le détecteur se vide à chaque alerte, au-delà de 1 s) ; la réapparition elle-même ne dure rien (mesuré :
+// remise au départ 0 à 1 ms, image suivante 19 à 24 ms). Page cachée pendant l'écran du crash (autre fenêtre), réapparition
+// faite pendant ce temps par le minuteur du jeu : aucune image tant qu'elle est cachée, la première image visible, en vol,
+// portait tout le temps passé caché. Page cachée émulée : Chromium sans fenêtre ne cache jamais une page ; document.hidden
+// forcé, visibilitychange, fil principal tenu (aucune image), remise au départ faite comme par le minuteur du crash
+async function hidePage(page, ms, { respawn = false } = {}) {
+    await page.evaluate(([duration, again]) => new Promise((resolve) => setTimeout(() => {
+        const d = document;
+        Object.defineProperty(d, 'hidden', { configurable: true, get: () => true });
+        Object.defineProperty(d, 'visibilityState', { configurable: true, get: () => 'hidden' });
+        d.dispatchEvent(new Event('visibilitychange'));
+        const end = performance.now() + duration;
+        while (performance.now() < end) { /* page cachée : aucune image */ }
+        if (again && window.__sim.phase === 'crash') window.__sim.controls.reset();
+        delete d.hidden;
+        delete d.visibilityState;
+        d.dispatchEvent(new Event('visibilitychange'));
+        resolve();
+    }, 0)), [ms, respawn]);
+}
+// Vraies longues images en vol, page visible : fil principal tenu ms
+const block = (page, ms) => page.evaluate((duration) => new Promise((resolve) => setTimeout(() => {
+    const end = performance.now() + duration;
+    while (performance.now() < end) { /* image longue */ }
+    resolve();
+}, 0)), ms);
+const missedEntries = (page) => page.evaluate(() => window.__sim.anomalies.entries.filter((e) => e.type === 'pas-manques'));
+
+test('pas-manques : réapparition après un crash et page cachée non comptées, vraies longues images en vol comptées', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await startFlight(page);
+    await page.evaluate(() => window.__sim.setTimeScale(1));
+    await waitSimSeconds(page, 5);
+    // Crash, page cachée 3 s pendant son écran, réapparition pendant ce temps (minuteur du jeu : 5 s après le crash)
+    await page.evaluate(() => window.__sim.model.crash('essai'));
+    await simWait(page, () => window.__sim.phase === 'crash', null, { sim: 5 });
+    await waitSimSeconds(page, 2.5);
+    await hidePage(page, 3000, { respawn: true });
+    await simWait(page, () => window.__sim.phase === 'vol', null, { sim: 5 });
+    await waitSimSeconds(page, 5);
+    let found = await missedEntries(page);
+    expect(found, `réapparition, page cachée : ${describeEntries(found)}`).toEqual([]);
+    // Page cachée 3 s en plein vol
+    await hidePage(page, 3000);
+    await waitSimSeconds(page, 5);
+    found = await missedEntries(page);
+    expect(found, `page cachée en vol : ${describeEntries(found)}`).toEqual([]);
+    // Vraies longues images en vol (3 de 0,6 s : 1,5 s perdue) : toujours relevées
+    for (let k = 0; k < 3; k++) {
+        await block(page, 600);
+        await waitSimSeconds(page, 0.5);
+    }
+    await simWait(page, () => window.__sim.anomalies.entries.some((e) => e.type === 'pas-manques'), null, { sim: 5 });
+    found = await missedEntries(page);
+    expect(found).toHaveLength(1);
+    expect(found[0].valeurs.perdues).toBeGreaterThan(1);
+    expect(found[0].valeurs.perdues).toBeLessThan(2.5);
+    expect(errors).toEqual([]);
+});
+
 test('envoi automatique proposé une fois, accepté : rapport anonyme reçu par le relais et regroupé', async ({ page }) => {
     const relay = await startRelay();
     try {

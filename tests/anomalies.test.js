@@ -161,6 +161,46 @@ test('pas de physique manqués : plus d\'une seconde perdue en une minute', () =
     assert.deepEqual(types(), ['pas-manques']);
 });
 
+// Rapport v590 (05/12/2026) : « pas-manques », 3,9 s perdues, juste après une réapparition suivant un crash. Le temps
+// d'une image est celui écoulé depuis l'image d'avant : la première image jugée après des images qui ne l'étaient pas
+// (écran du crash, départ, rejeu) ou après une page cachée (aucune image) porte du temps passé hors du vol jugé
+const frames = ({ m, clock }) => (seconds, judged = true, ms = 16) => { clock.t += ms; m.missed(seconds, judged); };
+
+test('pas manqués : l\'image de la réapparition après un crash n\'est pas comptée, les longues images qui la suivent si', () => {
+    const t = monitor(), frame = frames(t);
+    for (let k = 0; k < 60; k++) frame(0);
+    for (let k = 0; k < 300; k++) frame(0, false);   // écran du crash, 5 s : images non jugées
+    frame(3.9, true, 4000);                          // réapparition : première image jugée, 4 s après la précédente
+    for (let k = 0; k < 60; k++) frame(0);
+    assert.deepEqual(t.types(), [], 'image de la réapparition comptée');
+    // De vraies longues images juste après l'image de la réapparition : comptées
+    const u = monitor(), next = frames(u);
+    for (let k = 0; k < 300; k++) next(0, false);
+    next(3.9, true, 4000);
+    next(1.2, true, 1300);                           // deuxième image jugée : vraie longue image en vol
+    assert.deepEqual(u.types(), ['pas-manques']);
+    assert.equal(u.found[0].valeurs.perdues, 1.2);
+});
+
+test('pas manqués : page de nouveau visible (aucune image pendant qu\'elle était cachée), première image non comptée', () => {
+    const t = monitor(), frame = frames(t);
+    for (let k = 0; k < 60; k++) frame(0);
+    t.m.transition();                                // visibilitychange
+    frame(3.9, true, 4000);
+    for (let k = 0; k < 60; k++) frame(0);
+    assert.deepEqual(t.types(), []);
+    frame(1.5, true, 1600);                          // vraie longue image ensuite : comptée
+    assert.deepEqual(t.types(), ['pas-manques']);
+});
+
+test('pas manqués : cas normal voisin, une longue image en plein vol sans transition est comptée', () => {
+    const t = monitor(), frame = frames(t);
+    for (let k = 0; k < 60; k++) frame(0);
+    frame(3.9, true, 4000);
+    assert.deepEqual(t.types(), ['pas-manques']);
+    assert.equal(t.found[0].valeurs.perdues, 3.9);
+});
+
 test('chargement : fichier en échec, lent, essais en rafale, CDN', () => {
     const { m, clock, types } = monitor();
     m.net('reseau-fini', { url: 'asset/a.glb', ms: 800 });

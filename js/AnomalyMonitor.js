@@ -36,6 +36,7 @@ class AnomalyMonitor {
         this._accelTicks = 0;
         this._underTime = 0;
         this._missed = [];            // [t (s), s perdues]
+        this._judgedBefore = false;   // image précédente jugée (voir missed)
         // réseau, multijoueur
         this._retries = [];
         this._rejected = [];
@@ -242,9 +243,17 @@ class AnomalyMonitor {
         } else this._underTime = 0;
     }
 
-    // Temps perdu par la physique dans une image (image de plus de 0,1 s : PlaneControls n'en simule que 0,1 s)
-    missed(seconds) {
-        if (!(seconds > 0)) return;
+    // Temps perdu par la physique dans une image (image de plus de 0,1 s : PlaneControls n'en simule que 0,1 s), appelée à
+    // chaque image ; judged : image jugée (vol, page visible, temps réel, pas de rejeu). La première image jugée après une
+    // image qui ne l'était pas (réapparition après un crash, départ, fin du rejeu, retour au temps réel) ou après
+    // transition() n'est pas comptée : son temps est celui écoulé depuis l'image d'avant, hors du vol jugé (image de
+    // l'écran du crash, remise au départ, page cachée sans aucune image). Sa propre durée l'est, à l'image suivante.
+    // Rapport v590 (05/12/2026) : 3,9 s « perdues » à la première image après une réapparition, page cachée pendant
+    // l'écran du crash (tests/anomalies.test.js, tests/e2e/anomalies.spec.js)
+    missed(seconds, judged = true) {
+        const transition = !this._judgedBefore;
+        this._judgedBefore = judged;
+        if (!judged || transition || !(seconds > 0)) return;
         const t = this._seconds(), m = this.t.physics.missed;
         this._missed.push([t, seconds]);
         while (this._missed[0][0] < t - m.window) this._missed.shift();
@@ -253,6 +262,12 @@ class AnomalyMonitor {
             this.report('pas-manques', { perdues: round(lost, 2), secondes: m.window });
             this._missed.length = 0;
         }
+    }
+
+    // Page cachée ou de nouveau visible (visibilitychange) : plus aucune image tant qu'elle est cachée, la première image
+    // visible porte tout ce temps ; elle n'est pas comptée (voir missed)
+    transition() {
+        this._judgedBefore = false;
     }
 
     // --- Chargement et réseau --------------------------------------------------------------------------------------

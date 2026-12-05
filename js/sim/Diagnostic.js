@@ -93,7 +93,9 @@ export function installDiagnostic(S) {
         const start = performance.now();
         const judged = !document.hidden && S.simTimeScale === 1 && !S.replay && S.gamePhase() === 'vol';
         S.anomalies.frame(delta * 1000, judged);
-        if (judged && delta > 0.1 && delta < 5) S.anomalies.missed(delta - 0.1);
+        // (à chaque image, jugée ou non : la première image jugée après une image qui ne l'était pas n'est pas comptée, voir
+        // AnomalyMonitor.missed ; image de 5 s ou plus : jamais comptée)
+        S.anomalies.missed(delta > 0.1 && delta < 5 ? delta - 0.1 : 0, judged);
         anomalyFrames.push([Math.round(delta * 1000), Math.round(S.controls.getSpeed() * 1.94384), Math.round(S.aircraft.position.y / 0.3048)]);
         if (anomalyFrames.length > 240) anomalyFrames.shift();
         anomalyCost.ms += performance.now() - start;
@@ -168,7 +170,10 @@ export function installDiagnostic(S) {
         updateAnomalyIndicator();
     });
     addEventListener('resize', () => S.anomalies.settle());
-    document.addEventListener('visibilitychange', () => S.anomalies.settle());
+    document.addEventListener('visibilitychange', () => {
+        S.anomalies.settle();
+        S.anomalies.transition();   // (pas manqués : temps passé caché non compté)
+    });
     document.addEventListener('aircraft-change', () => S.anomalies.resetMemory());
     // Avions distants : saccades
     S.remotePlayers.onStep = (id, step, speed, dt) => S.anomalies.remoteStep(id, step, speed, dt);
