@@ -36,11 +36,16 @@ export function installWorldLoading(S) {
     // pourtant les lumières : l'image suivante dessinait le dôme du ciel, le soleil, les balises... avec le programme de
     // nuit tout juste lancé, et son premier usage attendait la fin de sa compilation (images de 50 à 183 ms à +3,5 s de
     // vol, toutes cartes, tous appareils : docs/images-premier-vol.md, cause A). Ici, l'état de dessin de chaque matière
-    // est remis comme avant ; seul le programme neuf reste rangé dans ses variantes (programs), prêt pour la nuit
+    // est remis comme avant ; seul le programme neuf reste rangé dans ses variantes (programs), prêt pour la nuit.
+    // Matière jamais compilée (objet caché arrivé hors de la surveillance des nouveaux objets) : rien à remettre, l'état
+    // laissé par la compilation est gardé entier. Remise à vide sauf programs, elle perdait ses uniformes, et son premier
+    // dessin de nuit, qui trouve le programme de nuit dans programs, levait « Cannot set properties of undefined (setting
+    // 'clippingPlanes') » à chaque image (three.js 0.174, getProgram ; relecture du 05/12/2026). Pas de risque de dessin
+    // avec le programme de nuit de jour : jamais dessinée (__version absent), son premier dessin recalcule la clé
     function keepCurrentPrograms(materials, compile) {
-        const saved = materials.filter(Boolean).map((material) => {
+        const saved = materials.filter(Boolean).flatMap((material) => {
             const properties = S.renderer.properties.get(material);
-            return [properties, { ...properties }];
+            return properties.programs ? [[properties, { ...properties }]] : [];
         });
         try {
             return compile();
