@@ -2918,11 +2918,16 @@ document.getElementById('multi-fermer').addEventListener('click', () => multiDia
 // Entrée dans une partie (en général au menu) : ce qui figeait le jeu en vol est préparé tout de suite
 // - projecteurs des autres avions ajoutés à la scène (toute nouvelle lumière fait recompiler tous les shaders) ;
 // - F-15 chargé d'avance (sauf tablettes, mémoire limitée) : sinon, en Cessna, il se chargeait (11 Mo, préparation du
-//   modèle) en plein vol, quand un autre joueur prenait un F-15
+//   modèle) en plein vol, quand un autre joueur prenait un F-15 ;
+// - R44 de même (05/12/2026, ~6 Mo) : chargé en vol à l'arrivée d'un joueur en R44, ses textures partaient pendant le vol
+//   (vitre, 35 ms d'envoi d'un coup, image de 50 ms à l'arrivée ; docs/images-premier-vol.md, cause K)
 multiplayer.addEventListener('status', () => {
     if (!multiplayer.code) return;
     if (remotePlayers.ensureSpots() && sceneObjects >= 0) worldLoading.compileScene().catch(() => {});
-    if (!isTablet()) setupJet().catch(() => {});
+    if (!isTablet()) {
+        setupJet().catch(() => {});
+        setupHeli().catch(() => {});
+    }
 });
 multiplayer.addEventListener('joined', ({ detail }) => {
     const early = teamChosenEarly;
