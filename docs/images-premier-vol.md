@@ -12,6 +12,83 @@ dans les 30 premières secondes, et un trou de 11,5 s sans image vers le hangar.
 Mesure et attribution du 04/12/2026 (sections « Résultats » à « Reproductibilité » : état AVANT correction), puis
 corrections des causes A, B et C (section « Corrections », mesures après). Branche `chantier/net-prechauffage`.
 
+## Mesures du 05/12/2026 sous le verrou de la carte graphique (causes G à J)
+
+Toutes les mesures de cette section sont faites sous le verrou commun de la carte graphique (`tools/verrou-gpu.mjs`,
+pris par `npm run test:images` pour tout le lancement) : aucun autre banc de mesure sur la carte graphique pendant (le
+banc des nuages d'un autre chantier, `tools/nuages/banc.mjs`, a été attendu plusieurs fois : lignes « attend la carte
+graphique » des relevés). Les mesures Ville / Mer du matin (avant le verrou) ne comptent plus.
+
+Ville et Mer refaites d'abord, avant toute attribution (C172, F-15, R44, profils ordinateur et iPhone, Chromium) : aucune
+image de plus de 100 ms en ordinateur ; une en iPhone (Mer, C172, 117 ms à +38,1 s en cabine, « javascript » sans
+travail WebGL, non reproduite à la mesure suivante avec profil du processeur : cause F). Programmes dessinés pour la
+première fois pendant la minute de vol : flammes de la postcombustion du F-15 (+3,6 s), HUD du F-15 (premier passage en
+cabine, +30,2 s), kart du décor (+9 s, F-15 sur la Ville), ombre d'une pièce des aérodromes (+9,7 s, F-15 sur la Ville),
+traînée de fumée (+37,7 s, C172 sur la Ville). Puis `npm run test:images` en entier : seule image de plus de 100 ms,
+F-15 sur Provence au profil iPhone, 200 ms à +0,2 s (cause J).
+
+| Cause | Mécanisme | Correction | Commit |
+|---|---|---|---|
+| G, variantes de nuit et état de rendu du jeu | la compilation des variantes de nuit, faite dans l'état de rendu de la scène, y changeait la liste des lumières : chaque matière éclairée recalculait la clé de son programme au dessin suivant | compilation de nuit dans une scène dérivée (`Object.create(scene)`), son propre état de rendu (`nightScene`, `js/sim/WorldLoading.js`) | 20dbc18 |
+| H, flammes de la postcombustion en trois programmes | longueur du cône écrite dans le texte du shader : trois couches, trois programmes | longueur en uniforme (`uLength`, `js/F15Model.js`) : un seul programme | 7b94a79 |
+| I, programmes compilés mais jamais dessinés avant le vol | un programme compilé et déjà utilisé (`getUniforms`) n'a pas encore été dessiné ; son premier dessin tombait en vol : pièces cachées de l'appareil (flammes, HUD), lots de particules vides, kart (dessiné à moins de 600 m), aérodrome hors de portée de vue ; passe d'ombre : three.js 0.174 dessine avec une matière de profondeur commune dont il change face et texture sans changer sa version, et ne reprend le programme de la combinaison de l'objet que si autre chose change (instances, os) : une combinaison pouvait n'être dessinée qu'en vol, selon l'ordre de dessin | `drawOnce` (`js/sim/WorldLoading.js`) : scène dessinée une fois dans une cible de 8 × 8 de même format que celle du rendu, caméra sur un calque à part posé sur les objets choisis et sur les lumières vues (même clé qu'en vol), sans tri par le champ, passe d'ombre comprise, chaque objet qui fait ombre faisant reprendre le programme de sa combinaison (`onBeforeShadow`) ; au préchauffage (une fois par aérodrome) et au choix de l'appareil (`prepareAircraft` : appareil, pièces cachées montrées, puis tout le décor) ; l'appareil du départ préparé comme au hangar sous l'écran de chargement | 8563511 |
+| J, toute la scène recompilée à l'arrivée d'objets | `checkNewShaders` (`js/sim/Warmup.js`) compilait toute la scène dès que le nombre d'objets changeait : paramètres et clé de programme de chaque matière (~120 ms au profil iPhone), dans la première image du vol (profil : `getProgramCacheKey`, `getProgram`, `getParameters`, `countSceneObjects`) | seuls les objets arrivés sont compilés (objets déjà comptés retenus) | 622746b |
+
+G tient : aucune image « etat-programmes » ni recalcul de clés dans les premières secondes de vol, sur aucune carte,
+aucun profil (mesures ci-dessous). H tient : les flammes ne sont plus qu'un programme, dessiné pour la première fois au
+hangar avec la correction I (plus aucun programme dessiné pour la première fois en vol). Banc : la sonde nomme
+maintenant l'objet dessiné et l'âge du programme au premier dessin (`tests/e2e/sonde-images.js`, commit dac5ef8 ; c'est
+ce qui a distingué « compilé au premier usage » de « compilé d'avance, jamais dessiné »).
+
+Hors critère, toujours là : image du choix de la carte ou du hangar au vol de 183 à 1 250 ms (Mer, F-15 : textures au
+choix de la carte ; F-15 au hangar : « etat-programmes », 400 à 650 ms) ; cause D inchangée.
+
+### Tableau final : pire image de la première minute de vol (ms, Chromium, carte graphique)
+
+Passage complet sous le verrou (`npm run test:images`, relevés `mesures/complet-1/`, code de 8563511 : causes G, H, I),
+préréglage du joueur (Ultra en ordinateur), plus Provence iPhone refaite après J (622746b). Seuil : 100 ms.
+
+| Carte | Profil | C172 | F-15 | R44 |
+|---|---|---|---|---|
+| Campagne | ordinateur | 33 | 17 | 33 |
+| Campagne | iPhone | 50 | 50 | 50 |
+| Ville | ordinateur | 67 | 17 | 33 |
+| Ville | iPhone | 50 | 50 | 67 |
+| Mer | ordinateur | 17 | 33 | 33 |
+| Mer | iPhone | 50 | 50 | 50 |
+| Provence | ordinateur | 33 | 50 | 33 |
+| Provence | iPhone | 83 | 200 avant J, 67 après J | 50 |
+
+Aucun programme dessiné pour la première fois en vol, sur aucune carte, aucun profil, WebKit compris (sonde du premier
+dessin). WebKit sous Windows (projet `webkit-iphone`) : pires images de 378 à 499 ms, non jugées (durées non fidèles,
+voir « Quel profil iPhone est fidèle »).
+
+### Poste dégradé le soir du 05/12/2026 : mesures suivantes non comparables
+
+Les passages complets suivants (après J) n'ont pas pu être menés au bout dans les mêmes conditions : vols ralentis de
+bout en bout sur toutes les cartes (2 700 à 3 100 images par minute au lieu de 3 600, images « javascript » de 50 à
+130 ms, une à deux images de 100 à 167 ms par vol), sans autre banc pendant le vol (relevé toutes les 10 s, ci-dessous)
+et sans charge visible du poste. Le code n'est pas en cause : la copie du commit 8563511, celle du passage complet
+ci-dessus (3 618 images, pire 33 ms en Campagne C172), refaite le même soir dans les mêmes conditions, donne la même
+lenteur (Campagne : C172 2 982 images, pire 100 ms ; F-15 150 ms ; R44 83 ms). Essai à priorité normale (au lieu de
+« inférieure à la normale ») : même lenteur, non retenu. Seule mesure rapide du soir (Campagne C172 avec profil du
+processeur : 3 353 images) : une image de 100,1 ms à +0,2 s, `getBufferSubData` 81 ms, relecture de la sonde de
+l'image du diagnostic (cause E). Cause de la dégradation non établie (état thermique ou énergétique du poste après une
+journée de bancs de la carte graphique : hypothèse). À refaire sur poste reposé : `npm run test:images`.
+
+### Banc : bancs intermittents (05/12/2026, c2ae837)
+
+Un banc d'une autre copie relançait son navigateur à chaque essai (quelques secondes sans navigateur entre deux) sans
+prendre le verrou : il passait entre les deux relevés du poste d'une mesure (avant et après le vol). Le banc exige
+désormais un poste libre 30 s d'affilée avant de mesurer et relève les autres bancs toutes les 10 s pendant le vol
+(`tests/e2e/poste-libre.js` : `waitFreeStation`, `watchBenches` ; `tests/poste-libre.test.js`). Depuis, ce banc prend
+aussi le verrou commun (lignes « attend la carte graphique » des relevés).
+
+### J : déclencheur gardé (ff050d8)
+
+`checkNewShaders` ne compile que les objets arrivés (622746b) et reste déclenché par un nombre d'objets changé, comme
+avant : des objets remplacés en vol par d'autres de mêmes matières (dalles du relief) ne suspendent pas le dessin.
+
 ## Corrections (04/12/2026, un commit par cause)
 
 | Cause | Correction | Commit |
