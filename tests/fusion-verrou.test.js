@@ -115,7 +115,8 @@ test('.claude/settings.json : fusion et push de main seulement par npm run fusio
     const { permissions } = JSON.parse(readFileSync(new URL('../.claude/settings.json', import.meta.url), 'utf8'));
     for (const shell of ['Bash', 'PowerShell']) {
         for (const command of ['git merge', 'git -C * merge', 'git push', 'git -C * push', 'git -C * pull', 'git update-ref']) {
-            assert.ok(permissions.deny.includes(`${shell}(${command}:*)`), `${shell}(${command}:*) interdit`);
+            const rule = command.includes('*') ? `${shell}(${command} *)` : `${shell}(${command}:*)`;
+            assert.ok(permissions.deny.includes(rule), `${rule} interdit`);
         }
     }
     assert.ok(permissions.deny.includes('Bash(gh pr merge:*)'));
@@ -125,7 +126,10 @@ test('.claude/settings.json : fusion et push de main seulement par npm run fusio
 
 // Règles de Claude Code (code.claude.com/docs/en/permissions) : deny d'abord, puis allow ; `*` : tout texte, espaces
 // compris ; `:*` final = ` *` ; « X *» couvre aussi X nu ; sans `*` : commande exacte
+// Une règle qui mêle un `*` et le `:*` final est un préfixe littéral : le `*` n'y est pas développé (avertissement de
+// Claude Code du 05/12/2026 : « git -C * push:* » ne refusait pas « git -C ../fusion push »).
 function ruleMatches(rule, command) {
+    if (/:\*$/.test(rule) && rule.slice(0, -2).includes('*')) return command.startsWith(rule.slice(0, -2));
     const body = rule.replace(/:\*$/, ' *');
     let re = body.split('*').map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*');
     if (body.endsWith(' *')) re = `${re.slice(0, -3)}( .*)?`;
@@ -145,7 +149,9 @@ test('.claude/settings.json : git pull --ff-only autorisé (deux postes), tout p
         }
         for (const command of ['git pull', 'git pull --rebase', 'git pull --ff-only --rebase', 'git pull --ff-only origin main --no-ff',
             'git pull -r', 'git pull --ff', 'git pull --ff-only origin main --ff', 'git pull --squash origin main', 'git pull --no-ff',
-            'git -C ../fusion pull --ff-only', 'git merge origin/main', 'git push origin main']) {
+            'git -C ../fusion pull --ff-only', 'git merge origin/main', 'git push origin main',
+            'git -C ../fusion push', 'git -C ../fusion push origin main', 'git -C ../fusion merge chantier/x',
+            'git -C ../fusion update-ref refs/heads/main HEAD', 'git -C ../fusion branch -f main HEAD']) {
             assert.equal(decision(permissions, shell, command), 'refusé', `${shell} : ${command}`);
         }
         // (pull vers une autre forme, sans option de fusion : demandé, et pull.ff=only le garde en avance rapide)
