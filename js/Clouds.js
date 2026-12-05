@@ -144,6 +144,7 @@ class Clouds {
         this.material.uniforms.uMap.value = map;
 
         this.mesh = new Mesh(geometry, this.material);
+        this.mesh.name = 'bouffees-nuages';   // (nom relevé par les bancs de mesure des images)
         this.mesh.frustumCulled = false;
         this.mesh.renderOrder = 1;
 

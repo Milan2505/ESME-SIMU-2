@@ -107,7 +107,11 @@ export function frameProbeInit(options = {}) {
             return indices.map((i) => {
                 const ref = refs[i];
                 if (!ref) return null;
-                if ('program' in ref) return describeProgram(ref.program);
+                // (premier dessin : objet three.js dessiné, utile pour les programmes « hors scène » : ombres, post-traitement)
+                if ('program' in ref) {
+                    const name = describeProgram(ref.program);
+                    return ref.objet && name && !name.startsWith(ref.objet) ? `${name} <- ${ref.objet}` : name;
+                }
                 if (ref.source) return describeSource(ref.source);
                 return null;
             });
@@ -125,6 +129,28 @@ export function frameProbeInit(options = {}) {
         if (probe.lents.length > 20000) probe.lents.splice(0, 5000);
     };
     const drawnPrograms = new WeakSet();
+    const createdAt = new WeakMap();   // programme -> instant de sa création (attachShader) : compilé juste avant, ou bien avant
+    // Objet three.js en cours de dessin (renderBufferDirect du renderer du jeu, enveloppé à son premier dessin) : nomme
+    // l'objet d'un programme dessiné pour la première fois même quand le programme n'est pas celui de sa matière (passe
+    // d'ombre : matière de profondeur ; « hors scène » sinon)
+    let drawnObject, hookedRenderer = null;
+    const drawnLabel = () => {
+        if (!drawnObject) return undefined;
+        const [o, material, camera] = drawnObject;
+        const path = [];
+        for (let n = o?.parent; n && path.length < 4; n = n.parent) if (n.name) path.push(n.name);
+        return `${o?.name || '?'}${path.length ? ` (dans ${path.join(' < ')})` : ''} / ${o?.type ?? '?'} ${o?.geometry?.type ?? ''} / ${material?.name || material?.type}${camera?.isOrthographicCamera ? ' (ombre)' : ''}`;
+    };
+    const hookRenderer = () => {
+        const renderer = window.esmeDebug?.renderer;
+        if (!renderer || typeof renderer.renderBufferDirect !== 'function') return;
+        hookedRenderer = renderer;
+        const native = renderer.renderBufferDirect;
+        renderer.renderBufferDirect = function (camera, scene, geometry, material, object, group) {
+            drawnObject = [object, material, camera];   // (nommé seulement au premier dessin d'un programme : drawnLabel)
+            try { return native.call(this, camera, scene, geometry, material, object, group); } finally { drawnObject = undefined; }
+        };
+    };
     const shaderProgram = new WeakMap();   // shader -> programme (attachShader)
     let program = null, newPrograms = 0;
     let lastCanvas = null;   // (canvas du dernier dessin : taille de l'image rendue, changements de résolution)
@@ -254,6 +280,7 @@ export function frameProbeInit(options = {}) {
         const attachShader = proto.attachShader;
         proto.attachShader = function (p, shader) {
             shaderProgram.set(shader, p);
+            if (!createdAt.has(p)) createdAt.set(p, now());
             return attachShader.call(this, p, shader);
         };
         const useProgram = proto.useProgram;
@@ -266,6 +293,7 @@ export function frameProbeInit(options = {}) {
             if (typeof native !== 'function') continue;
             proto[name] = function (...args) {
                 const first = program && !drawnPrograms.has(program);
+                if (first && !hookedRenderer) hookRenderer();
                 if (first) {
                     drawnPrograms.add(program);
                     if (inFrame) newPrograms++;
@@ -277,7 +305,7 @@ export function frameProbeInit(options = {}) {
                     const ms = now() - t;
                     add(first ? 'premier-dessin' : 'dessin', ms);
                     // (premier dessin d'un programme pendant une image : toujours gardé, pour le nommer même rapide)
-                    if (ms > SLOW || (first && inFrame)) slow(first ? 'premier-dessin' : 'dessin', ms, { program }, name);
+                    if (ms > SLOW || (first && inFrame)) slow(first ? 'premier-dessin' : 'dessin', ms, { program, objet: first ? `${drawnLabel() ?? '?'}, programme créé ${createdAt.has(program) ? `${((now() - createdAt.get(program)) / 1000).toFixed(1)} s avant` : 'avant la sonde'}` : undefined }, name);
                 }
             };
         }
