@@ -41,7 +41,9 @@ export function installWarmup(S) {
         S.nextWarmCheck = now + 1000;
         const fresh = [];
         const objects = countSceneObjects(fresh);
-        if (objects === S.sceneObjects && !fresh.length) return;
+        // (déclenchée par un nombre d'objets changé seulement, comme avant : en vol, des objets sont remplacés par
+        // d'autres de mêmes matières (dalles du relief...) ; les compiler suspendrait le dessin pour rien, voir drawFrame)
+        if (objects === S.sceneObjects) return;
         S.sceneObjects = objects;
         if (!fresh.length) return;   // (objets retirés seulement : rien à compiler)
         // (menu principal : ce qui arrive est retenu jusqu'à ce que ses shaders soient prêts, sans suspendre le dessin, voir
