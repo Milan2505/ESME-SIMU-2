@@ -7,12 +7,17 @@
 // Copie mesurée : un dossier qui contient le site (la copie de travail, ou une version extraite par
 // tools/mesure-menu-serie.mjs : git archive dans test-results/mesure-menu/<nom>, node_modules relié par une jonction).
 // Résultats, traces et captures : test-results/mesure-menu/ (non suivi par git).
+// Verrou commun de la carte graphique (tools/verrou-gpu.mjs, 05/12/2026) : pris par open() avant le premier navigateur,
+// gardé jusqu'à la fin du processus (plusieurs ouvertures d'une même mesure sans trou où un autre banc s'intercale) :
+// tout banc de tools/ qui passe par open() (mesure-*, scintillement, stabilité, captures, sondes…) mesure seul.
+// ESME_VERROU_GPU_ATTENTE : attente au plus, en minutes (60 par défaut).
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { prendreVerrouGpu } from './verrou-gpu.mjs';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const OUT = resolve(ROOT, 'test-results/mesure-menu');
@@ -68,7 +73,17 @@ export async function serve(copy, port) {
 
 // Navigateur et contexte : profil neuf (première visite), ou profil gardé d'un lancement à l'autre (profile : dossier ;
 // caches des shaders et du navigateur chauds, comme chez un joueur qui revient)
+let verrou = null;
+// Verrou de la carte graphique, pris une fois par processus et gardé jusqu'à sa sortie (voir l'en-tête)
+export function verrouGpu() {
+    verrou ??= prendreVerrouGpu({
+        nom: process.argv[1]?.split(/[\\/]/).pop() ?? 'banc', attenteMax: Number(process.env.ESME_VERROU_GPU_ATTENTE ?? 60) * 60_000,
+    });
+    return verrou;
+}
+
 export async function open(profile) {
+    await verrouGpu();
     if (profile) {
         const context = await chromium.launchPersistentContext(profile, { ...LAUNCH, ...CONTEXT });
         return { context, close: () => context.close() };
