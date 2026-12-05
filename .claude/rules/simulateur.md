@@ -67,6 +67,12 @@ textures envoyées (`holdUncompiled` / `warmUp`, post-traitement compris : `Grap
 `esmeDebug.menuWarm`) ; relief du survol construit hors de l'image (`Terrain._buildInBackground`) ; textures décodées
 hors du fil principal (`Loading.loadTexture`, ImageBitmap ; pas sur iPhone / iPad) ; OBJ du décor lus dans un worker (`ObjWorker.js`,
 `ObjData.js` ; pas sur iPhone / iPad).
+Première minute de vol sans image de plus de 100 ms (04/12/2026, `npm run test:images`, `docs/images-premier-vol.md`) :
+appareil choisi au hangar préparé avant de pouvoir partir, boutons grisés (`prepareAircraft` de `js/sim/WorldLoading.js` :
+extérieur, cockpit, pièces cachées, passe d'ombre, premier usage des programmes, textures par tranches, variantes de nuit) ;
+variantes de nuit de l'appareil du départ compilées sous l'écran de chargement (`precompileNightLightsNow`), sans changer le
+programme de dessin des matières (`keepCurrentPrograms`) ; compilations faites avec les lumières de la scène seulement
+(`prepareForDisplay`) ; passe des transparents (`OverlayPass`) dessinée avec les lumières de la scène (même variante).
 
 - Interface : `Settings.js` (qualité, aides au pilotage ; `persist` ; `auto` : préréglage choisi par le jeu), `QualityAuto.js` (pur : préréglage du premier lancement d'après la carte graphique, baisse d'un cran en vol si les i/s restent bas, `FpsGovernor`), `TouchControls.js`, `TabletRegistry.js`,
   `TabletPanels.js`, `Draggable.js`, `Device.js` (`memoryLimited` : iPhone et iPad seulement ; `memoryLimitedPhone` : iPhone), `Loading.js` (écran de

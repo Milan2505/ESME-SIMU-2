@@ -32,7 +32,7 @@ paths:
   (« Diagnostic en temps réel ») : physique dans beforeTick / afterTick, images et secondes dans drawFrame / updatePerf,
   mémoire avec le journal (en vol), Net.js (`reseau-fini` : durée), Multiplayer (`rejected`, `stateCounts`),
   RemotePlayers (`onStep`), VolumetricClouds (`onHistoryReset`, raison), Graphics (`onPixelRatio`, `temporalResetAt`),
-  CDN (`signalCdnFailure` : Scenery, RadioVoices). Performance jugée seulement en vol, page visible, temps réel (×1).
+  CDN (`signalCdnFailure` : Scenery, RadioVoices ; gravité facultative du service). Aucun rapport envoyé par un navigateur piloté hors du mode test (`navigator.webdriver` : bancs de tools/). Performance jugée seulement en vol, page visible, temps réel (×1).
   Anomalie : `Journal.anomaly` (persistant), voyant `#anomalies-voyant` (réglage `anomalyIndicator`), liste du panneau P,
   grave : instantané (`Diagnostic.instantSnapshot`, un par minute) ; « Envoyer le rapport » (fichier) ; envoi automatique
   anonyme (réglage `anomalyReports`, désactivé, proposé une fois : localStorage `esme-rapports-propose`) par

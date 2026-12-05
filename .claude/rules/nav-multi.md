@@ -38,7 +38,7 @@ paths:
   altimétrique, ADF KR 87, `adfBearing`), `NavAudio.js` (sons des radiobornes, morse des NDB, alarmes du pilote
   automatique), `KAP140.js` (pilote automatique pur : modes, boucles, trim ; servos par `PlaneControls.setAutopilotOutput`),
   `ATC.js`
-  (contrôleur à règles, bilingue), `RadioVoices.js` + `VoiceWorker.js` (voix Piper dans un worker, modèles téléchargés),
+  (contrôleur à règles, bilingue), `RadioVoices.js` + `VoiceWorker.js` (voix Piper dans un worker, modèles téléchargés ; indisponibles : 3 essais dans le worker, puis modèle plus redemandé de la session, voix de l'ordinateur, une anomalie `cdn-indisponible` dont la gravité vient de `voiceFailureGravity` : « info » réseau ou CDN en panne, « alerte » 4xx, calcul ou sans repli ; résultat arrivé après l'abandon jamais joué, worker libéré à l'abandon ; bancs de tools/ en voix de l'ordinateur),
   `Radio.js` (voix entre joueurs), `MapView.js` (carte vue de dessus), `FlightHud.js` (infos de vol en vue extérieure).
 - Multijoueur : `Multiplayer.js` (relais MQTT publics, `offline` en mode test ; instant d'envoi `sent` de chaque message), `RemotePlayers.js` (avions distants montrés dans le passé par `SnapshotBuffer.js` : retard adaptatif de 0,2 à 0,4 s selon la gigue mesurée de chaque joueur, horloge commune, Hermite, prédiction limitée à taux de virage constant), `HitCheck.js` (pur : coups au but vérifiés par la victime, trajectoire `TrackHistory`, refusés comptés dans `multiplayer.suspects`), `LinkQuality.js` (pur : qualité de la liaison par joueur, pastille de la liste « En ligne », `multiplayer.linkQuality(id)`), `Chat.js`.
 - Périphériques (Gamepad API : manches, yokes, palonniers, manettes) : `GamepadMapping.js` (pur : fonctions,
