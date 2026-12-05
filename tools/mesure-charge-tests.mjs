@@ -14,6 +14,7 @@ import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import keepAwake from '../tests/e2e/keep-awake.js';
 import { constants, setPriority } from 'node:os';
+import { verrouGpu } from './mesure-commun.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -35,6 +36,8 @@ const COUNTER = [
 // (pas de veille pendant toute la commande, tests Node compris : le 01/12/2026, une mesure lancée le soir a vu ses tests Node
 // durer 6,8 h, poste en veille ; keep-awake.js ne protège que la partie Playwright ; priorité de l'outil remise à la
 // normale : keepAwake la baisse, la commande mesurée en hériterait et la comparaison avec « avant » serait faussée)
+// (verrou commun de la carte graphique : aucun banc de mesure sur la carte graphique pendant la mesure de la charge)
+await verrouGpu();
 const stopKeepAwake = keepAwake();
 setPriority(constants.priority.PRIORITY_NORMAL);
 const samples = [];

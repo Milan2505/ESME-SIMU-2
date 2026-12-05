@@ -10,7 +10,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { ROOT, out, OUT, freePort } from './mesure-commun.mjs';
+import { ROOT, out, OUT, freePort, verrouGpu } from './mesure-commun.mjs';
 
 const args = process.argv.slice(2);
 const option = (name) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
@@ -36,6 +36,9 @@ if (args[0] === '--tableau') {
     table(args[1]);
     process.exit(0);
 }
+
+// (verrou de la carte graphique pour toute la série : les mesures lancées une par processus en héritent)
+await verrouGpu();
 
 const copies = args.filter((a) => !a.startsWith('--')).map((a) => {
     const [name, ref] = a.split('=');

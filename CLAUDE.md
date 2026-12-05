@@ -31,6 +31,7 @@ Règles :
   `js/Propulsion.js`, `js/Atmosphere.js`, `js/InputRamp.js`, `js/PlaneControls.js`), une seule fois avant le commit. Les
   tests de bout en bout tournent en parallèle et en temps accéléré (`window.__sim.setTimeScale`, mode test seulement : même
   physique, pas de 0,1 s au plus ; radio et moniteur muets et accélérés).
+- Verrou commun de la carte graphique (05/12/2026, `tools/verrou-gpu.mjs`, `tests/verrou-gpu.test.js`) : tout banc de mesure de durées sur la carte graphique le prend (`await prendreVerrouGpu({ nom, attenteMax })` -> `rendre()` ; déjà pris par `npm run test:images` (globalSetup `tests/e2e/verrou-gpu-setup.js`) et par les bancs de `tools/` qui passent par `mesure-commun.mjs` `open()`, plus `mesure-menu-serie`, `mesure-charge-tests`) ; fichier `<.git commun>/esme-verrou-gpu.json`, un banc à la fois toutes copies confondues, verrou d'un processus mort repris (pid, redémarrage), hérité par les processus enfants ; `poste-libre.js` reste le second filet.
 - PC utilisable pendant les tests (02/12/2026) : 3 simulateurs au plus, jamais plus du quart des cœurs logiques
   (`playwright.config.js`) ; tout le lancement à priorité « inférieure à la normale » (`tests/e2e/keep-awake.js`, héritée
   par workers et navigateurs ; Chromium en `--in-process-gpu`, sinon il relève son processus GPU au-dessus de la normale).
