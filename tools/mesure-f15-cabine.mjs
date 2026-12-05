@@ -9,7 +9,7 @@
 // profil neuf à chaque essai (caches des programmes froids), mode test (?test=1 : pilote de test, temps simulé lisible ;
 // multijoueur et arbres EZ-Tree coupés), préréglage que le jeu choisit pour ce poste (QualityAuto.pickPreset : Ultra sur
 // ordinateur, celui du joueur). Partie par les vrais boutons : carte Provence, aérodrome, hangar, F-15 choisi au hangar,
-// départ en vol « Sainte-Victoire » ; dès l'arrivée en vol : placeInFlight à 4 500 ft, 583 kt, cap 260 (vers Aix et LFMA,
+// départ en vol « Sainte-Victoire » ; dès l'arrivée en vol : placeInFlight à 3 000 ft, ~583 kt indiqués, trim nul, cap 260 (vers Aix et LFMA,
 // dans l'emprise du relief réel), vue cabine aussitôt, pilote de test au pas de la physique (ailes à plat, altitude
 // tenue) ; plein gaz sec (MIL, 0,85) pendant PC_AT s, puis plein gaz (postcombustion allumée comme le ferait le joueur ;
 // repère « pc » à la première image où elle dépasse 0,02, seuil d'apparition des flammes de F15Model.js) ; vue extérieure
@@ -21,6 +21,7 @@
 // « poste partagé » sinon.
 //
 //   node tools/mesure-f15-cabine.mjs --copie=C:/…/copie --nom=d40d305 [--essais=3] [--numero=1] [--secondes=60] [--cpu]
+//   node tools/mesure-f15-cabine.mjs --copies="d40d305=C:/…/a|95ba1c8=C:/…/b" [--essais=3] …
 //
 // Sortie : test-results/mesure-f15-cabine/<nom>-<essai>.json et résumé sur la console. Mesures : docs/images-premier-vol.md
 // (« F-15 en cabine à 583 kt sur Provence »).
@@ -35,15 +36,19 @@ const { ROOT, open, serve } = await import('./mesure-commun.mjs');
 
 const args = process.argv.slice(2);
 const option = (name) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
-const COPY = resolve(option('copie') ?? ROOT);
-const NAME = option('nom') ?? 'copie';
+// Copies mesurées : --copie=dossier --nom=nom, ou --copies=nom=dossier|nom=dossier|… (essais entrelacés : essai 1 de
+// chaque copie, puis essai 2…, dans un seul processus qui garde le verrou de la carte graphique jusqu'au bout)
+const COPIES = option('copies')
+    ? option('copies').split('|').map((pair) => { const i = pair.indexOf('='); return { name: pair.slice(0, i), copy: resolve(pair.slice(i + 1)) }; })
+    : [{ name: option('nom') ?? 'copie', copy: resolve(option('copie') ?? ROOT) }];
 const TRIALS = Number(option('essais') ?? 3);
-const FIRST = Number(option('numero') ?? 1);   // (numéro du premier essai : essais d'une série entrelacée entre versions)
+const FIRST = Number(option('numero') ?? 1);   // (numéro du premier essai)
 const SECONDS = Number(option('secondes') ?? 60);
 const CPU = args.includes('--cpu');
 const PC_AT = 10, VIEW_OUT = 45;   // s de vol : postcombustion allumée, puis vue extérieure
-const FLIGHT = { altitudeFt: 4500, speedKt: 583, headingDeg: 260 };
+const FLIGHT = { altitudeFt: 3000, speedKt: 600, headingDeg: 260 };   // (600 kt calibrés : ~583 kt indiqués au badin)
 const OUT = resolve(ROOT, 'test-results/mesure-f15-cabine');
+let NAME = '', COPY = '';
 const log = (text) => console.log(`[f15-cabine ${NAME}] ${text}`);
 
 const click = (page, selector) => page.evaluate((s) => document.querySelector(s).click(), selector);
@@ -84,6 +89,7 @@ async function trial(n) {
                 const sim = window.__sim, d = window.esmeDebug, probe = window.__images;
                 probe.mark('vol');
                 sim.placeInFlight(flight);
+                sim.model.trim = 0;   // (trim de croisière du départ en vol : 14°, fait monter le F-15 à cette vitesse)
                 if (d.chaseView()) d.toggleView();
                 probe.mark('cabine');
                 const target = sim.state.altitude, before = sim.controls.beforeTick;
@@ -96,7 +102,7 @@ async function trial(n) {
                     t += dt;
                     const st = sim.state;
                     sim.setThrottle(t < pcAt ? 0.85 : 1);
-                    sim.setInput({ roll: clamp(-st.roll * 2, 0.5), pitch: clamp((target - st.altitude) * 0.004 - st.verticalSpeed * 0.02, 0.3) });
+                    sim.setInput({ roll: clamp(-st.roll * 2, 0.5), pitch: clamp((target - st.altitude) * 0.01 - st.verticalSpeed * 0.05, 0.6) });
                     const ab = d.jetSystems.afterburner;
                     if (!lit && ab > 0.02) { lit = true; probe.mark('pc'); window.__f15.pc = Math.round(t * 10) / 10; }
                     if (t >= next) {
@@ -134,7 +140,8 @@ async function trial(n) {
 }
 
 const results = [];
-for (let n = FIRST; n < FIRST + TRIALS; n++) {
+for (let n = FIRST; n < FIRST + TRIALS; n++) for (const c of COPIES) {
+    ({ name: NAME, copy: COPY } = c);
     const m = await trial(n);
     results.push(m);
     const kt = m.f15.log.map((e) => e.kt);
@@ -147,5 +154,9 @@ for (let n = FIRST; n < FIRST + TRIALS; n++) {
     if (m.postePartage.length) log(`  POSTE PARTAGÉ, essai non valable : ${m.postePartage.join(' | ')}`);
     if (m.erreurs.length) log(`  erreurs de page : ${m.erreurs.join(' | ')}`);
 }
-log(`résumé : pires ${results.map((m) => m.pire).join(', ')} ms ; > 100 ms : ${results.map((m) => m.plus100).join(', ')}`);
+for (const c of COPIES) {
+    const mine = results.filter((m) => m.nom === c.name);
+    NAME = c.name;
+    log(`résumé : pires ${mine.map((m) => m.pire).join(', ')} ms ; > 100 ms : ${mine.map((m) => m.plus100).join(', ')}`);
+}
 process.exit(0);

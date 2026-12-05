@@ -12,6 +12,39 @@ dans les 30 premières secondes, et un trou de 11,5 s sans image vers le hangar.
 Mesure et attribution du 04/12/2026 (sections « Résultats » à « Reproductibilité » : état AVANT correction), puis
 corrections des causes A, B et C (section « Corrections », mesures après). Branche `chantier/net-prechauffage`.
 
+## F-15 en cabine à 583 kt sur Provence (rapport v590, mesure du 05/12/2026 sous le verrou)
+
+Rapport : v590 (main d40d305), Radeon RX 6900 XT, Ultra, Provence, multijoueur ; image de 193 ms en cabine du F-15 à
+583 kt. Question : la correction H (7b94a79, rebasée en 15b228e : flammes de la postcombustion en un seul programme) la
+supprime-t-elle ?
+
+Banc `tools/mesure-f15-cabine.mjs` (en tête : scénario complet), sous le verrou de la carte graphique (attendu derrière
+`tools/nuages/banc.mjs`), poste libre avant et pendant chaque essai (aucun essai « poste partagé ») : Chromium avec
+fenêtre, RTX 5070 Ti (Direct3D 11), images au rythme de l'écran, profil neuf, préréglage du joueur (Ultra), Provence par
+les vrais boutons, F-15 choisi au hangar, départ en vol Sainte-Victoire ; dès l'arrivée : 3 000 ft, 580 kt indiqués
+(626 kt au plus), vue cabine aussitôt, MIL puis postcombustion à +10 s (flammes allumées à +10,0 s), vue extérieure de
++45 à +60 s, temps réel. Essais entrelacés entre versions (essai 1 de chaque version, puis 2, puis 3), même banc et même
+sonde pour toutes ; relevés `test-results/mesure-f15-cabine/` (non versionnés).
+
+| Version | Pire image (ms), essais 1 / 2 / 3 | > 100 ms | Images longues (> 50 ms) | Programmes dessinés pour la 1re fois en vol |
+|---|---|---|---|---|
+| d40d305 (main, v590 du joueur) | 213 / 217 / 242 | 1 / 1 / 2 | 213 à 242 ms à +0,2 s en cabine (« etat-programmes » : `knob-freq-volume` 87 à 101 ms et `StandbyCompassFrameMount` 84 à 97 ms) ; 58 à 129 ms à +3,6 s (dôme du ciel, `SphereGeometry / ShaderMaterial`, cause A) | 3 flammes à +10,1 s ; 9 de +3 à +3,6 s (ombres, sprite, dôme du ciel) |
+| 9e7bee7 (juste avant B) | 213 / 229 | 1 / 1 | 213 à 229 ms à +0,2 s, mêmes deux programmes | |
+| c0f0f54 (B seule) | 67 / 50 | 0 / 0 | 67 ms à +3,4 s (« javascript » : `FlightRecorder.record` 54 ms) | |
+| 15b228e^ = 5a30078 (avant H) | 33 / 38 / 33 | 0 / 0 / 0 | aucune | 3 flammes à +10 s, sans image > 50 ms |
+| 15b228e (avec H) | 46 / 33 / 29 | 0 / 0 / 0 | aucune | 1 flamme à +10 s, sans image > 50 ms |
+| 95ba1c8 (H, I, J) | 38 / 38 / 38 | 0 / 0 / 0 | aucune | aucun |
+
+Conclusion (mesurée) : l'image se reproduit sur d40d305 (213 à 242 ms ici, 193 ms chez le joueur), toujours à +0,2 s du
+passage en cabine ; ce n'est pas la postcombustion (flammes dessinées pour la première fois à +10 s sans image de plus de
+50 ms, à toutes les versions qui les dessinent en vol). C'est la cause B (verres des instruments de la cabine recompilés
+sans lumières par la passe des transparents) : présente en 9e7bee7, absente en c0f0f54 (mêmes programmes, même
+instant), donc déjà supprimée avant H ; 15b228e^ et 15b228e n'ont aucune image de plus de 50 ms. H réduit les flammes de
+3 à 1 programme et I les retire du vol (95ba1c8 : plus aucun programme dessiné pour la première fois en vol), sans
+effet mesurable sur la durée des images sur ce poste. Supposé, non mesuré : sur la Radeon du joueur, le premier dessin
+des flammes (compilées 12 s avant) pourrait coûter plus ; 95ba1c8 ne le fait plus en vol de toute façon. Aucune image
+de plus de 100 ms sur 95ba1c8 : rien à corriger. Réserve : mode test (multijoueur et arbres EZ-Tree coupés).
+
 ## Mesures du 05/12/2026 sous le verrou de la carte graphique (causes G à J)
 
 Toutes les mesures de cette section sont faites sous le verrou commun de la carte graphique (`tools/verrou-gpu.mjs`,
