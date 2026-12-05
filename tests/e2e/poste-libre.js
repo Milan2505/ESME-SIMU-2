@@ -6,7 +6,9 @@
 // Le seuil des images n'est jamais touché : seule la validité de la mesure est vérifiée.
 // Autres bancs reconnus (ligne de commande des processus, sauf ceux de ce lancement Playwright) : lanceurs Playwright,
 // bancs de rendu de tools/ (nuages, mesure-*, scintillement, stabilité, captures, diagnostic, sonde) et navigateurs
-// pilotés par Playwright (dossier ms-playwright). Interpréteurs de commandes (bash, sh, cmd, PowerShell) jamais comptés :
+// pilotés par Playwright (dossier ms-playwright). Un banc ou un lanceur n'est compté qu'avec un navigateur parmi ses
+// descendants (05/12/2026) : un banc qui attend le verrou commun de la carte graphique (tools/verrou-gpu.mjs, tenu par la
+// mesure) ne la charge pas ; compté, il bloquait la mesure 30 min puis la rendait non valable. Interpréteurs de commandes (bash, sh, cmd, PowerShell) jamais comptés :
 // une commande qui ne fait que nommer un banc (grep, lecture d'un journal) ne charge pas le poste, et un banc lancé par
 // un interpréteur se voit par son propre processus (node, navigateur). Windows (PowerShell, Get-CimInstance) ; ailleurs : ps.
 import { execFileSync } from 'node:child_process';
@@ -40,20 +42,33 @@ function processes() {
 export function otherBenches() {
     let list;
     try { list = processes(); } catch { return []; }   // (liste des processus impossible : rien à dire)
+    return benchesAmong(list, process.pid);
+}
+
+// Même chose sur une liste de processus donnée [{ pid, ppid, cmd }], vue du processus self (pur : tests/poste-libre.test.js)
+export function benchesAmong(list, self) {
     const byPid = new Map(list.map((p) => [p.pid, p]));
     const ancestors = new Set();
-    for (let pid = process.pid; pid && byPid.has(pid) && !ancestors.has(pid); pid = byPid.get(pid).ppid) ancestors.add(pid);
+    for (let pid = self; pid && byPid.has(pid) && !ancestors.has(pid); pid = byPid.get(pid).ppid) ancestors.add(pid);
     // (les nôtres : ancêtres et descendants du lanceur Playwright de ce lancement, ou de ce processus à défaut)
     const roots = [...ancestors].filter((pid) => /playwright/i.test(byPid.get(pid).cmd));
     const ours = new Set([...ancestors]);
-    const stack = roots.length ? roots : [process.pid];
+    const stack = [...roots, self];   // (descendants de ce processus compris : ses navigateurs)
     while (stack.length) {
         const pid = stack.pop();
         for (const p of list) if (p.ppid === pid && !ours.has(p.pid)) { ours.add(p.pid); stack.push(p.pid); }
     }
+    const browser = (p) => /ms-playwright/i.test(p.cmd);
+    // (un banc sans navigateur ne charge pas la carte graphique : en attente du verrou commun tools/verrou-gpu.mjs, ou pas
+    // encore lancé ; compté seulement s'il a un navigateur parmi ses descendants)
+    const children = new Map();
+    for (const p of list) children.set(p.ppid, [...(children.get(p.ppid) ?? []), p]);
+    const seen = new Set();
+    const hasBrowser = (pid) => (children.get(pid) ?? []).some((c) => !seen.has(c.pid) && (seen.add(c.pid), browser(c) || hasBrowser(c.pid)));
     return list.filter((p) => !ours.has(p.pid) && !isShell(p.cmd) && BENCH.test(p.cmd))
         // (un navigateur d'un autre banc compte une fois : son processus principal, sans --type=)
-        .filter((p) => !/ms-playwright/i.test(p.cmd) || !/--type=/.test(p.cmd))
+        .filter((p) => !browser(p) || !/--type=/.test(p.cmd))
+        .filter((p) => { seen.clear(); return browser(p) || hasBrowser(p.pid); })
         .map((p) => `${p.pid} ${p.cmd.replace(/\s+/g, ' ').slice(0, 160)}`);
 }
 
