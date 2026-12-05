@@ -68,7 +68,8 @@ const SCENARIO = { id: 'synthese', appareil: 'c172', manoeuvre: 'montee', positi
 //   pompage (part par seconde, ciel de l'image entière) ; remises ; gpu ;
 //   exposition { amplitude, periode } exposition en triangle avant la courbe de ton, toute l'image ; absent { image }
 //   nuages absents d'une image (ciel seul, masque vide) ; remise { image, sigma } image brute puis bruit qui s'éteint
-//   (× 0,9 par image) ; toutNuage : l'image entière est un nuage (pompage sans ciel).
+//   (× 0,9 par image) ; toutNuage : l'image entière est un nuage (pompage sans ciel) ; coupure { image } : à partir de
+//   cette image, une autre vue du même champ (changement de vue : l'image change d'un coup et le reste).
 function releve(o = {}) {
     const { cadence = 30, vitesse = [0.3, 0.2], roulis = 0, zoom = 0, nuit = false, derive = 0, genre = 'nuages', defaut = {} } = o;
     const mouvement = 2 * cadence, fixe = 1.5 * cadence, n = mouvement + fixe, t = toile(genre), rnd = mulberry32(o.graine ?? 5);
@@ -82,7 +83,8 @@ function releve(o = {}) {
     let opaciteFixe = null;
     for (let i = 0; i < n; i++) {
         const pas = Math.min(i, mouvement), apres = Math.max(0, i - mouvement), angle = roulis * pas, echelle = 1 / (1 + zoom * pas), c = Math.cos(angle) * echelle, s = Math.sin(angle) * echelle;
-        const px = vitesse[0] * pas + derive * apres, py = vitesse[1] * pas + (defaut.acoup && i >= defaut.acoup.image ? defaut.acoup.points : 0);
+        const autreVue = defaut.coupure && i >= defaut.coupure.image;
+        const px = vitesse[0] * pas + derive * apres + (autreVue ? 97 : 0), py = vitesse[1] * pas + (defaut.acoup && i >= defaut.acoup.image ? defaut.acoup.points : 0) + (autreVue ? 41 : 0);
         const phase = i < mouvement ? 'mouvement' : 'fixe', detail = new Uint8Array(L * H), prise = i % 6 === 0 || i === n - 1, opacite = prise ? new Uint8Array(L * H) : null;
         const bruit = defaut.bruit?.phase === phase ? defaut.bruit : null;
         const fantome = defaut.fantome ? defaut.fantome.niveaux * (apres ? Math.max(0, 1 - apres / defaut.fantome.images) : Math.min(1, i / (mouvement / 2))) : 0;
@@ -380,6 +382,28 @@ test('remise à zéro non attendue : comptée ; attendue pour la même cible : a
     const eclair = M.mesurer(coupure.releve, { ...attendu, evenement: 'eclair' });
     assert.equal(eclair.valeurs.sautes, null);
     assert.match(eclair.sansObjet.sautes, /éclair/);
+});
+
+test('bascule de vue sans remise relevée (préréglage Bas) : la coupure du scénario « changement » n\'est pas une saute', () => {
+    // Autre vue du même champ à partir de l'image du milieu du mouvement (60 images à 30 i/s : celle de rang 29), sans
+    // aucune remise à zéro : en Bas ni la passe volumique ni le lissage temporel ne tournent
+    const r = releve({ defaut: { coupure: { image: 29 } } });
+    const change = { ...r.scenario, camera: 'changement' };
+    assert.equal(M.imageBascule(change, r.releve.images), 29);
+    assert.equal(M.imageBascule(r.scenario, r.releve.images), null);
+    assert.equal(M.imageBascule({ camera: 'changement' }, releve({ cadence: 60 }).releve.images), 59);
+    const m = M.mesurer(r.releve, change);
+    seuls(m.valeurs, change, []);
+    assert.ok(m.valeurs.sautes < SEUILS.sautes.max / 3, `sautes ${m.valeurs.sautes}`);
+    // Le même relevé sans changement de vue annoncé : la coupure est une saute, et une seule
+    const sans = M.mesurer(r.releve, r.scenario);
+    assert.ok(sans.valeurs.sautes > 5 * SEUILS.sautes.max, `sautes ${sans.valeurs.sautes}`);
+    assert.deepEqual(sans.details.sautes, [29]);
+    // Changement de vue annoncé mais image qui saute ailleurs (2 images plus tard) : toujours vue
+    const tard = releve({ defaut: { coupure: { image: 31 } } });
+    const t = M.mesurer(tard.releve, { ...tard.scenario, camera: 'changement' });
+    assert.ok(t.valeurs.sautes > 5 * SEUILS.sautes.max, `sautes ${t.valeurs.sautes}`);
+    assert.deepEqual(t.details.sautes, [31]);
 });
 
 test('coût : médianes du segment, i/s ; passe des nuages absente : null avec sa raison', () => {

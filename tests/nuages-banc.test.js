@@ -324,4 +324,15 @@ test('contrôles d’un relevé : avions distants vraiment visibles, événement
     const fait = { ...pilote, evenements: [{ nom: 'vue', t: 0.1, effet: 'cabine' }, { nom: 'meteo', t: 0.1, effet: 'météo nuageux' }] };
     assert.deepEqual(valable(releve, ev, [], fait, repere), { ok: true });
     assert.equal(controles(releve, ev, fait, repere).evenement.effet, 'météo nuageux');
+    // Bascule de vue : faite par le pilote dans l'image que la mesure écarte (12 images de mouvement à 60 i/s : la 6e,
+    // de rang 5, prise à 0,1 s), sinon la coupure compterait pour une saute
+    const chg = { ...SCENARIO, camera: 'changement' };
+    assert.deepEqual(controles(releve, chg, fait, repere).bascule, { attendue: 5, image: 5 });
+    assert.deepEqual(valable(releve, chg, [], fait, repere), { ok: true });
+    assert.match(valable(releve, chg, [], pilote, repere).raison, /bascule de vue non faite par le pilote \(attendue à l'image 5\)/);
+    const tard = { ...pilote, evenements: [{ nom: 'vue', t: 0.1 + 1 / 120, effet: 'cabine' }] };
+    assert.match(valable(releve, chg, [], tard, repere).raison, /bascule de vue à l'image 6 \(attendue à l'image 5\)/);
+    // (sans changement de vue annoncé, rien n'est contrôlé ; sans état du pilote non plus : relevé remesuré)
+    assert.equal(controles(releve, SCENARIO, fait, repere).bascule, undefined);
+    assert.deepEqual(valable(releve, chg), { ok: true });
 });

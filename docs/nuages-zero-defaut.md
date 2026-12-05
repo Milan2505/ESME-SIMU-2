@@ -796,6 +796,24 @@ Bruit du rapport B / A, A = B = copie de référence (demi-étendue des rapports
 Budget lu sur ces chiffres : + 10 % de `gpuNuages` valent 0,06 à 0,21 ms sur la RTX et 1,0 à 1,9 ms sur la carte Intel,
 où les nuages coûtent déjà la moitié de l'image (19 ms sur 37 en Ultra dans un nuage, 26 i/s).
 
+#### Corrections du banc après la série « avant » (05/12/2026)
+
+Deux défauts du banc trouvés en relisant la série « avant ». Les 15 scénarios touchés ont été rejoués sur la copie de
+référence (mêmes graines) ; le reste de la série n'a pas changé. La série compte 186 scénarios valables sur 186, dont
+156 dépassent au moins un seuil (avant correction : 185 valables, 160 en dépassement).
+
+- Bascule de vue comptée pour une saute en Bas. La mesure n'écartait la paire d'images d'une coupure de vue que si le
+  moteur relevait une remise à zéro (nuages volumiques ou TAA). En Bas ni l'un ni l'autre ne tourne : l'image de la
+  bascule (rang 59 à 60 i/s, 29 à 30 i/s) comptait pour une saute de 6 à 126 niveaux dans 12 scénarios. La bascule est
+  maintenant écartée d'après le scénario lui-même (`imageBascule`, `metriques.mjs`), et le banc refuse un relevé où le
+  pilote n'a pas basculé à cette image (`controles`, `valable`). Après rejeu : sautes de 0,01 à 0,55 dans ces 12
+  scénarios, autres métriques inchangées. `sautes` dépasse son seuil dans 49 scénarios au lieu de 60.
+- `rtx-086` (F-15, piqué à 25° sous la couche, Provence, Moyen) n'était pas mesuré : à 30 km de l'origine, la
+  trajectoire passait à 115 m sous le relief aux quatre ancres. Le pilote essaie maintenant des ancres de repli (rayons
+  de 25 à 5 km, relief le plus bas d'abord), seulement quand aucune ancre préférée ne tient le sol à 20 m : le placement
+  des autres scénarios ne change pas. `rtx-086` est mesuré à 26,2 km de l'origine, à 221 m du sol au plus bas
+  (`repere.ancreDeRepli` dans `metriques.json`) : 7 dépassements, dont traînées 57 et 9 sautes.
+
 ## 4. Causes : ordre de correction
 
 Toutes les causes passent par le même shader : elles se corrigent l'une après l'autre.

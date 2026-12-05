@@ -424,12 +424,17 @@ async function dansLaPage({ version, G, sources, METEOS, HEURES, MANOEUVRES, GRA
     };
 
     // --- Nuage de référence et trajectoire ---
-    const ancres = () => {
-        const b = d.terrain.bounds, liste = [];
+    // secours : ancres de repli (Provence : les rayons plus petits, relief le plus bas d'abord), essayées seulement quand
+    // la trajectoire passe sous le sol à toutes les ancres préférées (voir choisir)
+    const ancres = (secours = false) => {
+        const b = d.terrain.bounds;
         if (sim.map === 'provence' && b) {
             // Provence : à 30 km de l'origine (LFMA) si la carte le permet (cause 13 : précision loin de l'origine), sinon
             // au plus loin ; le relief le plus bas d'abord (les bases sont vers 400 à 650 m, la Sainte-Victoire à 1 011 m)
-            for (const rayon of [30000, 25000, 20000, 15000, 10000]) {
+            const repli = [];
+            let preferees = null;
+            for (const rayon of [30000, 25000, 20000, 15000, 10000, 5000]) {
+                const liste = [];
                 for (let k = 0; k < 12; k++) {
                     const x = rayon * Math.sin(k * 30 * DEG), z = -rayon * Math.cos(k * 30 * DEG);
                     if (x < b.minX + 3000 || x > b.maxX - 3000 || z < b.minZ + 3000 || z > b.maxZ - 3000) continue;
@@ -437,11 +442,13 @@ async function dansLaPage({ version, G, sources, METEOS, HEURES, MANOEUVRES, GRA
                     for (const [ox, oz] of [[0, 0], [2000, 0], [-2000, 0], [0, 2000], [0, -2000]]) haut = Math.max(haut, sol(x + ox, z + oz));
                     liste.push({ x, z, haut });
                 }
-                if (liste.length) break;
+                if (!liste.length) continue;
+                liste.sort((a, c) => a.haut - c.haut);
+                if (!preferees) { preferees = liste.slice(0, 4); if (!secours) return preferees; } else repli.push(...liste.slice(0, 4));
             }
-            liste.sort((a, c) => a.haut - c.haut);
-            if (liste.length) return liste.slice(0, 4);
+            if (secours) return repli.sort((a, c) => a.haut - c.haut);
         }
+        if (secours) return [];
         const rw = d.airport.runways[0], t = rw.threshold;
         return [{ x: t.x, z: t.z }, { x: t.x + 3000, z: t.z }, { x: t.x - 3000, z: t.z }, { x: t.x, z: t.z + 3000 }, { x: t.x, z: t.z - 3000 }];
     };
@@ -514,19 +521,29 @@ async function dansLaPage({ version, G, sources, METEOS, HEURES, MANOEUVRES, GRA
         const f = lireChamp(), portee = 2 * f.rayon;
         let meilleur = null;
         const cotes = scenario.position === 'flanc' ? [-1, 1] : [-1];
-        for (const ancre of ancres()) {
-            const candidats = f.nuages.filter((c) => c.rank <= f.couverture).map((c) => {
-                const cx = c.x + Math.round((ancre.x - c.x) / portee) * portee, cz = c.z + Math.round((ancre.z - c.z) / portee) * portee;
-                return { c, cx, cz, score: c.rx * c.rz / (1 + Math.hypot(cx - ancre.x, cz - ancre.z) / 2000) };
-            }).sort((p, q) => q.score - p.score).slice(0, 5);
-            for (const { c, cx, cz } of candidats) {
-                for (const cote of cotes) {
-                    const essai = construire(scenario, m, cap, T, c, cx, cz, cote, f);
-                    if (!meilleur || essai.defauts < meilleur.defauts) meilleur = essai;
-                    if (!essai.defauts) return meilleur;
+        // Vrai dès qu'un placement tient sans défaut à l'une des ancres de la liste
+        const parcourir = (liste, repli) => {
+            for (const ancre of liste) {
+                const candidats = f.nuages.filter((c) => c.rank <= f.couverture).map((c) => {
+                    const cx = c.x + Math.round((ancre.x - c.x) / portee) * portee, cz = c.z + Math.round((ancre.z - c.z) / portee) * portee;
+                    return { c, cx, cz, score: c.rx * c.rz / (1 + Math.hypot(cx - ancre.x, cz - ancre.z) / 2000) };
+                }).sort((p, q) => q.score - p.score).slice(0, 5);
+                for (const { c, cx, cz } of candidats) {
+                    for (const cote of cotes) {
+                        const essai = construire(scenario, m, cap, T, c, cx, cz, cote, f);
+                        if (repli) essai.repere.ancreDeRepli = true;
+                        if (!meilleur || essai.defauts < meilleur.defauts) meilleur = essai;
+                        if (!essai.defauts) return true;
+                    }
                 }
             }
-        }
+            return false;
+        };
+        if (parcourir(ancres(), false)) return meilleur;
+        // Trajectoire sous le sol (ou à moins de 20 m) à toutes les ancres préférées : un piqué à 25° sous une base basse
+        // au-dessus d'un relief haut (rtx-086, Provence à 30 km : -115 m). Ancres de repli, relief plus bas. Les
+        // placements qui tenaient ne changent pas : le repli ne s'essaie que dans ce cas
+        if (meilleur && meilleur.defauts >= 100) parcourir(ancres(true), true);
         if (!meilleur) throw new Error('pilote : aucun nuage dans le champ (couverture nulle ?)');
         return meilleur;
     };

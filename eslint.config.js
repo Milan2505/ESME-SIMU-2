@@ -4,7 +4,7 @@ import js from '@eslint/js';
 import globals from 'globals';
 
 export default [
-    { ignores: ['node_modules/', 'lib/', 'test-results/', 'playwright-report/', 'asset/', 'docs/', '.vscode/', 'tools/'] },
+    { ignores: ['node_modules/', 'lib/', 'test-results/', 'playwright-report/', 'asset/', 'docs/', '.vscode/', 'tools/', '.nzd/'] },
     js.configs.recommended,
     {
         // Le jeu : modules ES chargés par le navigateur

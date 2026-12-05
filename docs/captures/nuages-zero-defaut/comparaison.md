@@ -4,7 +4,7 @@
 
 ## Séries
 
-- avant (docs/captures/nuages-zero-defaut/avant) : lots rtx, intel, iphone, multijoueur, 186 scénarios dont 1 en échec, commit d40d305, 2026-12-05 08:07, carte graphique rtx : ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Ti Laptop GPU (0x00002F58) Direct3D11 vs_5_0 ps_5_0, D3D11) ; intel : ANGLE (Intel, Intel(R) Graphics (0x00007D67) Direct3D11 vs_5_0 ps_5_0, D3D11) ; iphone : ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Ti Laptop GPU (0x00002F58) Direct3D11 vs_5_0 ps_5_0, D3D11)
+- avant (docs/captures/nuages-zero-defaut/avant) : lots rtx, intel, iphone, multijoueur, 186 scénarios dont 0 en échec, commit d40d305, 2026-12-05 09:04, carte graphique rtx : ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Ti Laptop GPU (0x00002F58) Direct3D11 vs_5_0 ps_5_0, D3D11) ; intel : ANGLE (Intel, Intel(R) Graphics (0x00007D67) Direct3D11 vs_5_0 ps_5_0, D3D11) ; iphone : ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Ti Laptop GPU (0x00002F58) Direct3D11 vs_5_0 ps_5_0, D3D11)
 - après : absente
 
 ## Par métrique
@@ -14,38 +14,36 @@
 | Métrique | Seuil | Médiane avant | Médiane après | 95e centile avant | 95e centile après | Pire avant | Pire après | Au-dessus avant | Au-dessus après |
 |---|---|---|---|---|---|---|---|---|---|
 | `scintillementFixe` | ≤ 0.5 niveaux | 0.110 | - | 1.013 | - | 4.458 | - | 14 | - |
-| `scintillementFixeP99` | ≤ 1 niveaux | 0.609 | - | 4.939 | - | 11.1 | - | 46 | - |
+| `scintillementFixeP99` | ≤ 1 niveaux | 0.605 | - | 4.939 | - | 11.1 | - | 46 | - |
 | `scintillementMouvement` | ≤ 0.75 niveaux | 0.255 | - | 1.572 | - | 2.813 | - | 27 | - |
-| `scintillementMouvementP99` | ≤ 1.5 niveaux | 0.958 | - | 5.797 | - | 7.712 | - | 50 | - |
-| `grain` | ≤ 1.5 niveaux | 1.456 | - | 3.944 | - | 11.3 | - | 70 | - |
-| `grainFige` | ≤ 1.5 niveaux | 1.347 | - | 3.896 | - | 11.1 | - | 65 | - |
+| `scintillementMouvementP99` | ≤ 1.5 niveaux | 1.030 | - | 5.797 | - | 7.712 | - | 50 | - |
+| `grain` | ≤ 1.5 niveaux | 1.464 | - | 3.944 | - | 11.3 | - | 71 | - |
+| `grainFige` | ≤ 1.5 niveaux | 1.354 | - | 3.896 | - | 11.1 | - | 66 | - |
 | `bandes` | ≤ 0.05 part | 0.012 | - | 0.079 | - | 0.248 | - | 25 | - |
-| `lignesH` | ≤ 0.7 niveaux | 0 | - | 3.403 | - | 19.5 | - | 23 | - |
+| `lignesH` | ≤ 0.7 niveaux | 0 | - | 3.403 | - | 19.5 | - | 24 | - |
 | `lignesV` | ≤ 0.7 niveaux | 0 | - | 0.139 | - | 1.529 | - | 1 | - |
-| `sautes` | ≤ 1 niveaux | 0.339 | - | 44.4 | - | 127 | - | 60 | - |
-| `sautesNombre` | ≤ 0 sautes | 0 | - | 10 | - | 24 | - | 60 | - |
-| `trainees` | ≤ 1 niveaux × images | 9.228 | - | 64.9 | - | 123 | - | 121 | - |
-| `traineesImages` | ≤ 6 images | 6 | - | 39 | - | 48 | - | 75 | - |
+| `sautes` | ≤ 1 niveaux | 0.264 | - | 8.798 | - | 83.5 | - | 49 | - |
+| `sautesNombre` | ≤ 0 sautes | 0 | - | 10 | - | 24 | - | 49 | - |
+| `trainees` | ≤ 1 niveaux × images | 9.385 | - | 64.9 | - | 123 | - | 122 | - |
+| `traineesImages` | ≤ 6 images | 6 | - | 39 | - | 48 | - | 76 | - |
 | `clignotementLointain` | ≤ 1 bascules par 1 000 cellules et par s | 0 | - | 299 | - | 560 | - | 34 | - |
-| `monteeIrregularite` | ≤ 0.5 points | 0.163 | - | 1.585 | - | 3.884 | - | 15 | - |
+| `monteeIrregularite` | ≤ 0.5 points | 0.172 | - | 1.480 | - | 3.884 | - | 15 | - |
 | `pompage` | ≤ 0.05 part par s | 0.003 | - | 0.068 | - | 0.348 | - | 22 | - |
 | `remisesInattendues` | ≤ 0 remises | 0 | - | 0 | - | 2 | - | 3 | - |
 | `gpuNuages` | ≤ 1.1 × avant | - | - | - | - | - | - | 0 | - |
 | `gpuImage` | ≤ 1.1 × avant | - | - | - | - | - | - | 0 | - |
 | `ips` | ≥ 30 i/s | - | - | - | - | - | - | 0 | - |
 
-## Scénarios en dépassement (avant) : 160 sur 186
+## Scénarios en dépassement (avant) : 156 sur 186
 
-- rtx-023-c172-virage30-sous-tempete-aube-campagne-bas-chg : `bandes` 0.144 (seuil 0.050), `sautes` 6.360 (seuil 1), `sautesNombre` 1 (seuil 0)
+- rtx-023-c172-virage30-sous-tempete-aube-campagne-bas-chg : `bandes` 0.145 (seuil 0.050)
 - rtx-026-c172-virage30-dans-jour60-nuit-campagne-bas-cab : `grain` 2.167 (seuil 1.500), `grainFige` 2.167 (seuil 1.500)
-- rtx-037-c172-virage45-dessus-jour30-aube-campagne-bas-chg : `grain` 2.668 (seuil 1.500), `grainFige` 2.656 (seuil 1.500), `sautes` 14.6 (seuil 1), `sautesNombre` 1 (seuil 0), `trainees` 3.987 (seuil 1)
+- rtx-037-c172-virage45-dessus-jour30-aube-campagne-bas-chg : `grain` 2.645 (seuil 1.500), `grainFige` 2.633 (seuil 1.500), `trainees` 3.960 (seuil 1)
 - rtx-050-c172-descente-dessus-reelle-nuit-campagne-bas-ext : `bandes` 0.061 (seuil 0.050)
 - rtx-054-c172-descente-dessus1500-jour100-coucher-campagne-bas-cab : `grain` 1.813 (seuil 1.500), `grainFige` 1.813 (seuil 1.500)
-- rtx-070-f15-montee5000-sous-reelle-midi-campagne-bas-chg : `lignesH` 4.414 (seuil 0.700), `sautes` 52.5 (seuil 1), `sautesNombre` 1 (seuil 0)
-- rtx-085-f15-pique25-sous-jour30-soir-campagne-bas-chg : `sautes` 69.5 (seuil 1), `sautesNombre` 1 (seuil 0)
+- rtx-070-f15-montee5000-sous-reelle-midi-campagne-bas-chg : `lignesH` 4.414 (seuil 0.700)
 - rtx-090-f15-pique25-travers-nuageux-coucher-campagne-bas-cab : `trainees` 3.926 (seuil 1)
 - rtx-094-f15-pique25-flanc-jour30-aube-campagne-bas-ext : `monteeIrregularite` 0.680 (seuil 0.500)
-- rtx-103-f15-virage-serre-dans-jour60-soir-campagne-bas-chg : `sautes` 93.8 (seuil 1), `sautesNombre` 1 (seuil 0)
 - rtx-121-r44-stationnaire-flanc-reelle-nuit-campagne-bas-cab : `grain` 2.306 (seuil 1.500), `grainFige` 2.306 (seuil 1.500), `lignesV` 1.529 (seuil 0.700)
 - rtx-008-c172-montee-dessus-jour60-aube-campagne-moyen-chg : `grain` 3.528 (seuil 1.500), `grainFige` 3.497 (seuil 1.500), `lignesH` 0.991 (seuil 0.700), `trainees` 37.9 (seuil 1), `traineesImages` 21 (seuil 6)
 - rtx-016-c172-palier-dans-jour30-soir-campagne-moyen-chg : `sautes` 3.566 (seuil 1), `sautesNombre` 2 (seuil 0), `trainees` 11.2 (seuil 1), `traineesImages` 11 (seuil 6)
@@ -91,12 +89,11 @@
 - rtx-105-f15-virage-serre-dessus-reelle-nuit-campagne-ultra-ext : `lignesH` 0.786 (seuil 0.700), `trainees` 23.5 (seuil 1), `traineesImages` 42 (seuil 6)
 - rtx-111-f15-virage-serre-alt6km-jour30-midi-campagne-ultra-chg : `clignotementLointain` 45.9 (seuil 1), `pompage` 0.062 (seuil 0.050)
 - rtx-117-r44-stationnaire-dans-tempete-aube-campagne-ultra-cab : `bandes` 0.075 (seuil 0.050)
-- rtx-006-c172-montee-travers-reelle-midi-provence-bas-chg : `bandes` 0.053 (seuil 0.050), `sautes` 18.9 (seuil 1), `sautesNombre` 1 (seuil 0), `trainees` 2.154 (seuil 1)
-- rtx-031-c172-virage30-dessus1500-jour60-nuit-provence-bas-chg : `sautes` 68.4 (seuil 1), `sautesNombre` 1 (seuil 0)
+- rtx-006-c172-montee-travers-reelle-midi-provence-bas-chg : `bandes` 0.053 (seuil 0.050), `trainees` 2.154 (seuil 1)
 - rtx-034-c172-virage45-sous-nuageux-soir-provence-bas-ext : `bandes` 0.063 (seuil 0.050)
 - rtx-044-c172-descente-sous-jour100-midi-provence-bas-cab : `grain` 1.640 (seuil 1.500), `grainFige` 1.640 (seuil 1.500)
 - rtx-046-c172-descente-dans-jour60-midi-provence-bas-ext : `trainees` 2.377 (seuil 1)
-- rtx-057-f15-rapide-dans-tempete-soir-provence-bas-chg : `sautes` 127 (seuil 1), `sautesNombre` 1 (seuil 0), `pompage` 0.071 (seuil 0.050)
+- rtx-057-f15-rapide-dans-tempete-soir-provence-bas-chg : `pompage` 0.071 (seuil 0.050)
 - rtx-074-f15-montee5000-travers-jour60-coucher-provence-bas-cab : `trainees` 1.830 (seuil 1)
 - rtx-081-f15-montee5000-alt6km-jour100-nuit-provence-bas-chg : `pompage` 0.064 (seuil 0.050)
 - rtx-106-f15-virage-serre-dessus-nuageux-aube-provence-bas-cab : `trainees` 6.570 (seuil 1)
@@ -111,6 +108,7 @@
 - rtx-053-c172-descente-dessus1500-tempete-aube-provence-moyen-ext : `scintillementFixeP99` 1.076 (seuil 1), `scintillementMouvement` 1.039 (seuil 0.750), `scintillementMouvementP99` 4.121 (seuil 1.500), `grain` 3.387 (seuil 1.500), `grainFige` 3.336 (seuil 1.500), `sautes` 1.780 (seuil 1), `sautesNombre` 5 (seuil 0), `trainees` 75.0 (seuil 1), `traineesImages` 26 (seuil 6), `clignotementLointain` 84.2 (seuil 1), `monteeIrregularite` 1.639 (seuil 0.500)
 - rtx-069-f15-montee5000-sous-tempete-nuit-provence-moyen-cab : `trainees` 1.101 (seuil 1), `clignotementLointain` 182 (seuil 1), `monteeIrregularite` 0.923 (seuil 0.500)
 - rtx-079-f15-montee5000-dessus1500-jour30-aube-provence-moyen-ext : `scintillementFixe` 0.932 (seuil 0.500), `scintillementFixeP99` 4.830 (seuil 1), `scintillementMouvement` 1.591 (seuil 0.750), `scintillementMouvementP99` 5.797 (seuil 1.500), `grain` 1.784 (seuil 1.500), `grainFige` 1.585 (seuil 1.500), `sautes` 3.745 (seuil 1), `sautesNombre` 10 (seuil 0), `trainees` 15.8 (seuil 1), `clignotementLointain` 348 (seuil 1), `monteeIrregularite` 1.480 (seuil 0.500)
+- rtx-086-f15-pique25-sous-jour100-midi-provence-moyen-ext : `grain` 2.159 (seuil 1.500), `grainFige` 2.119 (seuil 1.500), `lignesH` 0.816 (seuil 0.700), `sautes` 2.205 (seuil 1), `sautesNombre` 9 (seuil 0), `trainees` 57.0 (seuil 1), `traineesImages` 32 (seuil 6)
 - rtx-089-f15-pique25-travers-jour60-aube-provence-moyen-chg : `scintillementFixeP99` 1.948 (seuil 1), `scintillementMouvement` 0.986 (seuil 0.750), `scintillementMouvementP99` 2.950 (seuil 1.500), `lignesH` 0.835 (seuil 0.700), `sautes` 4.228 (seuil 1), `sautesNombre` 3 (seuil 0), `trainees` 33.8 (seuil 1), `traineesImages` 34 (seuil 6), `monteeIrregularite` 0.853 (seuil 0.500)
 - rtx-095-f15-pique25-dessus1500-reelle-midi-provence-moyen-cab : `scintillementMouvementP99` 3.536 (seuil 1.500), `grain` 2.192 (seuil 1.500), `grainFige` 2.159 (seuil 1.500), `sautes` 1.594 (seuil 1), `sautesNombre` 1 (seuil 0), `trainees` 25.7 (seuil 1), `traineesImages` 36 (seuil 6), `clignotementLointain` 191 (seuil 1), `monteeIrregularite` 0.715 (seuil 0.500)
 - rtx-112-f15-virage-serre-alt6km-reelle-coucher-provence-moyen-ext : `scintillementFixe` 1.353 (seuil 0.500), `scintillementFixeP99` 8.087 (seuil 1), `scintillementMouvement` 2.597 (seuil 0.750), `scintillementMouvementP99` 7.263 (seuil 1.500), `grain` 1.902 (seuil 1.500), `grainFige` 1.722 (seuil 1.500), `sautes` 7.898 (seuil 1), `sautesNombre` 24 (seuil 0), `trainees` 23.5 (seuil 1), `clignotementLointain` 299 (seuil 1)
@@ -147,7 +145,7 @@
 - rtx-116-r44-stationnaire-sous-jour60-nuit-provence-ultra-ext : `grain` 3.218 (seuil 1.500), `grainFige` 3.193 (seuil 1.500), `trainees` 3.654 (seuil 1)
 - rtx-122-r44-stationnaire-flanc-tempete-midi-provence-ultra-ext : `bandes` 0.073 (seuil 0.050), `trainees` 7.151 (seuil 1)
 - intel-014-c172-descente-dessus1500-jour60-aube-campagne-bas-ext : `grain` 2.039 (seuil 1.500), `grainFige` 2.039 (seuil 1.500)
-- intel-005-f15-montee5000-flanc-tempete-nuit-campagne-bas-chg : `scintillementMouvementP99` 6.087 (seuil 1.500), `sautes` 55.5 (seuil 1), `sautesNombre` 1 (seuil 0), `trainees` 2.508 (seuil 1), `pompage` 0.081 (seuil 0.050)
+- intel-005-f15-montee5000-flanc-tempete-nuit-campagne-bas-chg : `scintillementMouvementP99` 6.081 (seuil 1.500), `trainees` 2.508 (seuil 1), `pompage` 0.081 (seuil 0.050)
 - intel-008-f15-virage-serre-alt12km-reelle-midi-campagne-moyen-chg : `pompage` 0.060 (seuil 0.050)
 - intel-011-f15-montee5000-travers-nuageux-coucher-campagne-moyen-cab : `scintillementFixeP99` 1.724 (seuil 1), `scintillementMouvementP99` 2.004 (seuil 1.500), `grain` 3.229 (seuil 1.500), `grainFige` 3.023 (seuil 1.500), `lignesH` 3.848 (seuil 0.700), `sautes` 42.9 (seuil 1), `sautesNombre` 3 (seuil 0), `trainees` 20.2 (seuil 1), `traineesImages` 8 (seuil 6)
 - intel-010-c172-virage30-dans-jour100-soir-campagne-haut-ext : `scintillementFixeP99` 1.295 (seuil 1), `bandes` 0.074 (seuil 0.050), `trainees` 12.4 (seuil 1)
@@ -156,7 +154,6 @@
 - intel-018-r44-stationnaire-dans-reelle-coucher-campagne-haut-chg : `scintillementFixeP99` 1.415 (seuil 1)
 - intel-020-f15-virage-serre-dessus-jour30-nuit-campagne-ultra-ext : `grain` 2.487 (seuil 1.500), `grainFige` 2.454 (seuil 1.500), `trainees` 9.870 (seuil 1), `traineesImages` 10 (seuil 6), `clignotementLointain` 32.6 (seuil 1), `pompage` 0.066 (seuil 0.050)
 - intel-004-r44-stationnaire-dessus-nuageux-aube-campagne-ultra-ext : `grain` 1.878 (seuil 1.500), `grainFige` 1.834 (seuil 1.500)
-- intel-019-c172-montee-travers-nuageux-soir-provence-bas-chg : `sautes` 20.6 (seuil 1), `sautesNombre` 1 (seuil 0)
 - intel-017-c172-virage30-sous-tempete-aube-provence-moyen-cab : `bandes` 0.079 (seuil 0.050)
 - intel-026-c172-palier-flanc-jour100-midi-provence-moyen-ext-ev-resolution : `scintillementFixeP99` 2.305 (seuil 1), `scintillementMouvement` 0.773 (seuil 0.750), `scintillementMouvementP99` 6.443 (seuil 1.500), `grain` 2.182 (seuil 1.500), `grainFige` 2.106 (seuil 1.500), `sautes` 1.001 (seuil 1), `sautesNombre` 1 (seuil 0), `trainees` 6.869 (seuil 1)
 - intel-002-f15-rapide-dans-jour60-soir-provence-moyen-ext : `scintillementFixeP99` 1.548 (seuil 1), `scintillementMouvement` 1.368 (seuil 0.750), `scintillementMouvementP99` 2.432 (seuil 1.500), `sautes` 5.194 (seuil 1), `sautesNombre` 3 (seuil 0), `trainees` 21.6 (seuil 1), `traineesImages` 10 (seuil 6)
@@ -169,7 +166,7 @@
 - intel-022-f15-montee5000-dessus1500-jour100-aube-provence-ultra-chg : `scintillementFixe` 0.884 (seuil 0.500), `scintillementFixeP99` 5.623 (seuil 1), `scintillementMouvement` 1.360 (seuil 0.750), `scintillementMouvementP99` 4.377 (seuil 1.500), `grain` 2.873 (seuil 1.500), `grainFige` 2.559 (seuil 1.500), `trainees` 11.2 (seuil 1), `clignotementLointain` 6.126 (seuil 1), `monteeIrregularite` 0.570 (seuil 0.500)
 - iphone-001-c172-montee-sous-jour30-midi-campagne-bas-cab : `scintillementMouvementP99` 1.538 (seuil 1.500)
 - iphone-014-c172-descente-dessus1500-jour60-aube-campagne-bas-ext : `grain` 2.959 (seuil 1.500), `grainFige` 2.959 (seuil 1.500)
-- iphone-005-f15-montee5000-flanc-tempete-nuit-campagne-bas-chg : `scintillementMouvementP99` 3.484 (seuil 1.500), `grain` 1.917 (seuil 1.500), `grainFige` 1.698 (seuil 1.500), `sautes` 53.7 (seuil 1), `sautesNombre` 1 (seuil 0), `trainees` 59.6 (seuil 1), `traineesImages` 14 (seuil 6), `pompage` 0.082 (seuil 0.050)
+- iphone-005-f15-montee5000-flanc-tempete-nuit-campagne-bas-chg : `scintillementMouvementP99` 3.444 (seuil 1.500), `grain` 1.917 (seuil 1.500), `grainFige` 1.698 (seuil 1.500), `trainees` 59.6 (seuil 1), `traineesImages` 14 (seuil 6), `pompage` 0.082 (seuil 0.050)
 - iphone-008-f15-virage-serre-alt12km-reelle-midi-campagne-moyen-chg : `pompage` 0.051 (seuil 0.050)
 - iphone-011-f15-montee5000-travers-nuageux-coucher-campagne-moyen-cab : `scintillementFixeP99` 3.137 (seuil 1), `scintillementMouvement` 1.688 (seuil 0.750), `scintillementMouvementP99` 6.368 (seuil 1.500), `grain` 3.641 (seuil 1.500), `grainFige` 3.182 (seuil 1.500), `lignesH` 7.004 (seuil 0.700), `sautes` 44.4 (seuil 1), `sautesNombre` 3 (seuil 0), `trainees` 12.7 (seuil 1), `traineesImages` 9 (seuil 6)
 - iphone-010-c172-virage30-dans-jour100-soir-campagne-haut-ext : `scintillementFixeP99` 1.502 (seuil 1), `bandes` 0.057 (seuil 0.050), `trainees` 13.9 (seuil 1), `traineesImages` 8 (seuil 6)
@@ -179,7 +176,6 @@
 - iphone-015-f15-rapide-alt6km-jour100-nuit-campagne-ultra-cab : `trainees` 3.892 (seuil 1), `traineesImages` 7 (seuil 6)
 - iphone-020-f15-virage-serre-dessus-jour30-nuit-campagne-ultra-ext : `scintillementMouvementP99` 4.302 (seuil 1.500), `grain` 2.744 (seuil 1.500), `grainFige` 2.718 (seuil 1.500), `trainees` 7.103 (seuil 1), `traineesImages` 10 (seuil 6), `pompage` 0.064 (seuil 0.050)
 - iphone-004-r44-stationnaire-dessus-nuageux-aube-campagne-ultra-ext : `scintillementFixeP99` 1.188 (seuil 1), `grain` 3.633 (seuil 1.500), `grainFige` 3.563 (seuil 1.500), `lignesH` 1.981 (seuil 0.700), `trainees` 1.066 (seuil 1)
-- iphone-019-c172-montee-travers-nuageux-soir-provence-bas-chg : `sautes` 15.6 (seuil 1), `sautesNombre` 1 (seuil 0)
 - iphone-023-f15-virage-serre-alt6km-jour60-coucher-provence-bas-cab : `scintillementMouvement` 0.774 (seuil 0.750), `scintillementMouvementP99` 2.726 (seuil 1.500)
 - iphone-017-c172-virage30-sous-tempete-aube-provence-moyen-cab : `bandes` 0.114 (seuil 0.050), `trainees` 1.253 (seuil 1)
 - iphone-026-c172-palier-flanc-jour100-midi-provence-moyen-ext-ev-resolution : `scintillementFixeP99` 2.912 (seuil 1), `scintillementMouvement` 0.780 (seuil 0.750), `scintillementMouvementP99` 3.356 (seuil 1.500), `grain` 1.963 (seuil 1.500), `grainFige` 1.842 (seuil 1.500), `bandes` 0.070 (seuil 0.050), `sautes` 9.703 (seuil 1), `sautesNombre` 1 (seuil 0), `trainees` 6.482 (seuil 1)
@@ -196,7 +192,3 @@
 - mj-003-rtx-f15-rapide-dessus-nuageux-midi-campagne-ultra-cab-j3 : `bandes` 0.058 (seuil 0.050), `trainees` 6.516 (seuil 1), `traineesImages` 10 (seuil 6)
 - mj-002-rtx-c172-virage30-flanc-jour100-soir-provence-haut-cab-j3 : `trainees` 9.054 (seuil 1), `traineesImages` 8 (seuil 6)
 - mj-005-iphone-c172-palier-flanc-jour60-midi-campagne-ultra-ext-j3 : `scintillementFixeP99` 1.351 (seuil 1), `scintillementMouvementP99` 1.981 (seuil 1.500), `grain` 10.2 (seuil 1.500), `grainFige` 10.1 (seuil 1.500), `lignesH` 19.5 (seuil 0.700), `trainees` 9.228 (seuil 1), `traineesImages` 7 (seuil 6)
-
-### Échecs (avant) : 1
-
-- rtx-086-f15-pique25-sous-jour100-midi-provence-moyen-ext : erreur : page.evaluate: Error: pilote : trajectoire à -115.2 m du sol (rtx-086-f15-pique25-sous-jour100-midi-provence-moyen-ext)

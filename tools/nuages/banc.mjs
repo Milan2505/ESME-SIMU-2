@@ -36,6 +36,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ROOT, LAUNCH, chromium, serve, gamePage } from '../mesure-commun.mjs';
 import { startFlight } from '../captures.mjs';
 import { png, gifGris, encoderSequence, versJpeg } from './media.mjs';
+import { imageBascule } from './metriques.mjs';
 
 export const CAPTURES = resolve(ROOT, 'docs/captures/nuages-zero-defaut');
 export const BUDGET_SERIE = 45e6;              // octets par série (consigne)
@@ -229,6 +230,12 @@ export function controles(releve, scenario, pilote = null, repere = null) {
         }
         // (événement du scénario : fait par le pilote à mi-mouvement, avec son effet)
         if (scenario.evenement) c.evenement = (pilote.evenements ?? []).find((x) => x.nom === scenario.evenement) ?? null;
+        // (bascule de vue : la mesure écarte l'image où le scénario la place, imageBascule ; le pilote l'a-t-il faite là ?
+        // l'image i est prise au temps (i + 1) / cadence)
+        if (scenario.camera === 'changement') {
+            const vue = (pilote.evenements ?? []).find((x) => x.nom === 'vue');
+            c.bascule = { attendue: imageBascule(scenario, images), image: vue ? Math.ceil(vue.t * cadence - 1e-6) - 1 : null };
+        }
     }
     return c;
 }
@@ -260,6 +267,9 @@ export function valable(releve, scenario, erreursPage = [], pilote = null, reper
     // l'appareil piloté : le troisième est derrière le nuage par construction ; événement fait)
     if (c.distants && (c.distants.presents < c.distants.demandes || c.distants.affiches < c.distants.demandes || c.distants.visibles < Math.min(2, c.distants.demandes))) return { ok: false, raison: `avions distants : ${c.distants.presents} connus, ${c.distants.affiches} affichés, ${c.distants.dansLeCadre} dans l'image, ${c.distants.visibles} non cachés par l'appareil sur ${c.distants.demandes}` };
     if (c.pilote && scenario.evenement && !c.evenement) return { ok: false, raison: `événement ${scenario.evenement} non déclenché par le pilote` };
+    // (bascule de vue ailleurs qu'à l'image écartée par la mesure : la coupure compterait pour une saute, ou une vraie
+    // saute passerait pour la coupure)
+    if (c.bascule && c.bascule.image !== c.bascule.attendue) return { ok: false, raison: `bascule de vue ${c.bascule.image === null ? 'non faite par le pilote' : `à l'image ${c.bascule.image}`} (attendue à l'image ${c.bascule.attendue})` };
     if (c.cameraFixe && (c.cameraFixe.position > TOLERANCES.position || c.cameraFixe.rotation > TOLERANCES.rotation)) return { ok: false, raison: `phase fixe pas fixe : caméra déplacée de ${c.cameraFixe.position.toFixed(4)} m, tournée de ${c.cameraFixe.rotation.toFixed(4)}°` };
     return { ok: true };
 }

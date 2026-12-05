@@ -862,6 +862,16 @@ export function remisesInattendues(remises = [], attendues = []) {
     return { nombre: inattendues.length, inattendues, attendues: couvertes };
 }
 
+// Image (comptée de 0) où la vue bascule dans un scénario à changement de vue : la première de la nouvelle vue. Le
+// pilote bascule dans le pas qui franchit le milieu du mouvement (pilote.mjs, pas()) et l'image i est prise au temps
+// (i + 1) / cadence : c'est l'image de rang ceil(mouvement / 2) - 1 (59 sur 120 à 60 i/s, 29 sur 60 à 30 i/s ; le banc
+// vérifie que le pilote a basculé là : banc.mjs, controles). null pour les autres scénarios.
+export function imageBascule(scenario, images = []) {
+    if (scenario?.camera !== 'changement') return null;
+    const mouvement = images.filter((im) => im.phase === 'mouvement').length;
+    return mouvement ? Math.ceil(mouvement / 2) - 1 : null;
+}
+
 // Résumé du segment de coût : médianes des temps GPU (ms) par passe et de l'image, i/s. gpuNuages : médiane, image par
 // image, de la somme des passes des nuages (gpu.nuages : marche, résolution, composition, nappe, bouffées ; sonde
 // seriesCout), pas la somme des médianes ; relevé d'avant cette série (pas de gpu.nuages) : passe volumique seule
@@ -947,6 +957,11 @@ export function mesurer(releve, scenario = releve?.scenario ?? {}) {
     // Coupures légitimes (remises attendues : changement de vue, de préréglage…) : la paire de cette image et la
     // suivante ne se jugent pas
     const exclues = new Set(remises.attendues.flatMap((r) => [r.image, r.image + 1]));
+    // Bascule de vue du scénario : coupure légitime même quand aucune remise n'est relevée (en Bas, ni passe volumique
+    // ni lissage temporel : rien n'est remis à zéro, et l'image de la bascule comptait pour une saute de 6 à 126 niveaux
+    // dans 12 scénarios de la série « avant »)
+    const bascule = imageBascule(scenario, images);
+    if (bascule !== null) { exclues.add(bascule); exclues.add(bascule + 1); }
     const serie = new Float64Array(n).fill(NaN);
 
     // Phase mouvement (jusqu'à la première image fixe comprise : l'arrêt net est le dernier déplacement)
