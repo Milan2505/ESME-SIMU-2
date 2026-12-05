@@ -85,6 +85,19 @@ export function installWorldLoading(S) {
             nightQueue.push(object);
         });
     }
+    // Scène de la compilation de nuit : la scène elle-même (mêmes objets, lumières, brouillard, environnement : propriétés
+    // héritées) sous une autre identité, pour que three.js lui donne son propre état de rendu (WebGLRenderStates : un par
+    // objet scène). Compilée dans l'état de rendu de la scène, la variante de nuit y changeait la liste des lumières
+    // (version + 1, puis encore + 1 à l'image suivante, de jour) : chaque matière éclairée remise à son état d'avant
+    // (keepCurrentPrograms) gardait une version périmée et recalculait la clé de son programme à son dessin suivant
+    // (getParameters, getProgramCacheKey : ~250 matières par image au hangar pendant la compilation, et d'un coup au premier
+    // dessin du vol pour celles que le hangar ne montrait pas : docs/images-premier-vol.md, cause G). Ici, l'état de rendu
+    // du jeu ne voit jamais les lumières de nuit
+    let nightTarget = null;
+    function nightScene() {
+        if (!nightTarget || Object.getPrototypeOf(nightTarget) !== S.scene) nightTarget = Object.create(S.scene);
+        return nightTarget;
+    }
     // Une part de la file : maxPrograms nouveaux programmes ou maxMs au plus
     function nightStep(maxPrograms, maxMs) {
         const lights = [S.landingLight, S.taxiLight, ...S.aircraftLights.castLights];
@@ -99,7 +112,7 @@ export function installWorldLoading(S) {
                 const object = nightQueue.pop();
                 if (object.parent) {
                     keepCurrentPrograms([object.material].flat(),
-                        () => S.renderer.compile({ traverse: (visit) => visit(object), traverseVisible: () => {} }, S.camera, S.scene));
+                        () => S.renderer.compile({ traverse: (visit) => visit(object), traverseVisible: () => {} }, S.camera, nightScene()));
                 }
             }
         } catch (error) {
