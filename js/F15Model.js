@@ -700,15 +700,18 @@ function mirrorTexture() {
     return mirrorMap;
 }
 
-// Flamme : dégradé le long du cône (vive à la sortie, s'éteint au bout), bords adoucis, diamants de choc
+// Flamme : dégradé le long du cône (vive à la sortie, s'éteint au bout), bords adoucis, diamants de choc. Longueur du cône
+// en uniforme (uLength), pas dans le texte du shader : les trois couches partagent un seul programme (trois avant, dessinés
+// pour la première fois en vol à l'allumage de la postcombustion, +3,6 s : docs/images-premier-vol.md, cause H)
 function flameMaterial(color, alpha, length) {
     const material = new ShaderMaterial({
         uniforms: { uColor: { value: color }, uAlpha: { value: alpha }, uLevel: { value: 0 }, uTime: { value: 0 }, uLength: { value: length } },
         vertexShader: /* glsl */`
+            uniform float uLength;
             varying float vAlong;
             varying float vEdge;
             void main() {
-                vAlong = position.z / ${length.toFixed(2)};
+                vAlong = position.z / uLength;
                 vec3 n = normalize(normalMatrix * normal);
                 vec4 mv = modelViewMatrix * vec4(position, 1.0);
                 vEdge = abs(dot(n, normalize(-mv.xyz)));
