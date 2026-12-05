@@ -25,6 +25,8 @@
 // métrique corrigée plus tard se réapplique par --remesurer à une série déjà jouée (la série « avant » ne se rejoue pas).
 // --repetitions=N : N passages de la liste, chacun dans son propre lancement du navigateur (le bruit d'un lancement à
 // l'autre est celui qui sépare deux séries) ; valeurs = médiane, `essais` et `dispersion` gardés.
+// Verrou commun de la carte graphique (tools/verrou-gpu.mjs) : pris avant le premier navigateur (séries, coût), gardé jusqu'à
+// la sortie ; un autre banc qui le tient fait attendre (ESME_VERROU_GPU_ATTENTE minutes au plus) : voir verrouGpu().
 // Code de sortie : 0 tout valable, 1 un scénario au moins en échec (non valable deux fois, ou page bloquée), 2 usage.
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { deserialize, serialize } from 'node:v8';
@@ -34,6 +36,7 @@ import { execFileSync } from 'node:child_process';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ROOT, LAUNCH, chromium, serve, gamePage } from '../mesure-commun.mjs';
+import { prendreVerrouGpu } from '../verrou-gpu.mjs';
 import { startFlight } from '../captures.mjs';
 import { png, gifGris, encoderSequence, versJpeg } from './media.mjs';
 import { imageBascule } from './metriques.mjs';
@@ -63,9 +66,26 @@ export const PROFILS = {
 // (marque de nos navigateurs dans la liste des processus : le relevé de coût reconnaît les AUTRES Chromium de mesure)
 const MARQUE = `--nzd-banc=${process.pid}`;
 
+// Verrou commun de la carte graphique (tools/verrou-gpu.mjs, 05/12/2026) : un seul banc de mesure sur la carte graphique à
+// la fois, toutes copies du dépôt confondues. Le relevé de coût de la cause 1 a tourné pendant un test Playwright d'un autre
+// chantier sur la même carte (image 7,4-7,9 ms au lieu de 5,9-6,0 ms sur la RTX, nuages 2,13 ms des deux côtés) sans que
+// attendreCalme() le voie. Pris avant le premier navigateur : ouvrir() (séries des lots de la matrice, lot e2e compris ;
+// tools/nuages/defauts.mjs) et cout() avant sa première attente de machine calme ; une fois par processus, gardé jusqu'à sa
+// sortie (pas de trou entre deux passages où un autre banc s'intercale) ; jamais sans navigateur (--simulation,
+// --remesurer, --planchers). ESME_VERROU_GPU_ATTENTE : attente au plus, en minutes (60 par défaut), puis erreur qui nomme le
+// tenant. attendreCalme() reste le second filet (bancs qui ne prennent pas le verrou).
+let verrou = null;
+export function verrouGpu() {
+    verrou ??= prendreVerrouGpu({ nom: 'tools/nuages/banc.mjs', attenteMax: Number(process.env.ESME_VERROU_GPU_ATTENTE ?? 60) * 60_000 })
+        .catch((e) => { verrou = null; throw e; });
+    return verrou;
+}
+
 // Navigateur d'un profil sur une copie : { profil, serveur, navigateur, contexte, atelier(), fermer() }. LAUNCH et CONTEXT
 // de mesure-commun.mjs ne sont pas modifiés (d'autres outils les règlent à l'import) : options copiées
 export async function ouvrir(profil, { copie = ROOT, serveur = null } = {}) {
+    // (verrou en premier : rien ne se lance avant lui)
+    await verrouGpu();
     const p = PROFILS[profil];
     if (!p) throw new Error(`profil inconnu : ${profil} (${Object.keys(PROFILS).join(', ')})`);
     const contexteOptions = { ...p.contexte, serviceWorkers: 'block' };
@@ -863,6 +883,9 @@ export async function attendreCalme({ seuil = 0.15, maxMs = 600_000 } = {}) {
 
 export async function cout(opt, api = null) {
     if (!opt.copies || opt.copies.length !== 2) throw Object.assign(new Error('--copies=<A>,<B> attendu'), { usage: true });
+    // (verrou de la carte graphique avant la première attente de machine calme : sinon le calme se juge pendant qu'un autre
+    // banc tient encore la carte)
+    await verrouGpu();
     const lot = opt.lot ?? 'cout', tours = Math.max(1, opt.tours);
     api ??= await modules();
     let liste = api.matrice.lot(lot);

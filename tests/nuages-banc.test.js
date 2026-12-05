@@ -6,9 +6,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { inflateSync } from 'node:zlib';
 import { resolve } from 'node:path';
-import { existsSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { png, gifGris, webm } from '../tools/nuages/media.mjs';
-import { valable, releveSynthese, resumeCout, dossierSerie, CAPTURES, RELEVES, dossierReleves, fichierReleve, ecrireReleve, lireReleve, serie, remesurer, planchers } from '../tools/nuages/banc.mjs';
+import { valable, releveSynthese, resumeCout, dossierSerie, CAPTURES, RELEVES, dossierReleves, fichierReleve, ecrireReleve, lireReleve, serie, remesurer, planchers, cout, ouvrir } from '../tools/nuages/banc.mjs';
 import { comparaisonMd, indexHtml, statistiques } from '../tools/nuages/rapport.mjs';
 
 const SCENARIO = { id: 'essai-001', profil: 'rtx', prereglage: 'ultra', cadence: 60, images: { stabilisation: 12, mouvement: 12, fixe: 9 } };
@@ -335,4 +335,32 @@ test('contrôles d’un relevé : avions distants vraiment visibles, événement
     // (sans changement de vue annoncé, rien n'est contrôlé ; sans état du pilote non plus : relevé remesuré)
     assert.equal(controles(releve, SCENARIO, fait, repere).bascule, undefined);
     assert.deepEqual(valable(releve, chg), { ok: true });
+});
+
+// Verrou commun de la carte graphique (tools/verrou-gpu.mjs, 05/12/2026) : tenu par un banc d'un autre poste (jamais jugé
+// mort d'ici), attente nulle. Le coût et l'ouverture d'un navigateur le prennent avant toute copie lue et tout navigateur
+// lancé ; une série en simulation (aucun navigateur) ne l'attend pas.
+test('verrou de la carte graphique : coût et navigateur refusés tant qu’un autre banc le tient, simulation sans verrou', async (t) => {
+    const base = resolve(RELEVES, '..', `essai-verrou-${process.pid}`), fichier = resolve(base, 'verrou.json');
+    mkdirSync(base, { recursive: true });
+    const tenant = { pid: 1, nom: 'banc voisin nzd', copie: 'autre copie', commande: 'essai', heure: new Date().toISOString(), machine: 'poste-voisin-nzd', jeton: 'essai-nzd' };
+    writeFileSync(fichier, JSON.stringify(tenant));
+    const avant = { f: process.env.ESME_VERROU_GPU_FICHIER, a: process.env.ESME_VERROU_GPU_ATTENTE };
+    process.env.ESME_VERROU_GPU_FICHIER = fichier;
+    process.env.ESME_VERROU_GPU_ATTENTE = '0';
+    const silence = console.log; console.log = () => {};
+    t.after(() => {
+        console.log = silence;
+        for (const [nom, v] of [['ESME_VERROU_GPU_FICHIER', avant.f], ['ESME_VERROU_GPU_ATTENTE', avant.a]]) {
+            if (v === undefined) delete process.env[nom]; else process.env[nom] = v;
+        }
+        rmSync(base, { recursive: true, force: true });
+    });
+    // (lot vide et profil inconnu : sans le verrou, le coût rend 0 et ouvrir() refuse le profil, sans navigateur ni attente)
+    await assert.rejects(cout({ copies: ['copie-a-absente', 'copie-b-absente'], tours: 1, sortie: resolve(base, 'cout') }, { ...apiEssai(), matrice: { lot: () => [] } }), /carte graphique occupée.*banc voisin nzd/s);
+    await assert.rejects(ouvrir('profil-essai-inconnu'), /carte graphique occupée.*banc voisin nzd/s);
+    const opt = { lot: 'essai', serie: 'verrou', simulation: true, sortie: resolve(base, 'serie'), captures: false, repetitions: 1, arretApres: null, reprise: false, scenarios: null, profil: null };
+    assert.equal(await serie(opt, apiEssai()), 0);
+    // (verrou du tenant laissé tel quel)
+    assert.deepEqual(JSON.parse(readFileSync(fichier, 'utf8')), tenant);
 });
