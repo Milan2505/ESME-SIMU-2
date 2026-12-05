@@ -33,7 +33,9 @@
 // joueurs arrivent l'un après l'autre (C172 à +5 s, F-15 à +12 s, R44 à +20 s, en vue extérieure), volent devant le joueur
 // de 40 à 200 m (startRemotePlayer : feux, étiquette, F-15 complet et fusionné), et restent jusqu'à la fin. Avions
 // distants du même type que le joueur et d'un autre type (le premier appareil change d'une carte à l'autre), R44 chargé
-// en vol quand le joueur ne l'a pas encore pris. Même critère que le vol seul. ESME_IMAGES_MULTI=0 : sans ce test.
+// en vol quand le joueur ne l'a pas encore pris. Même critère que le vol seul, plus aucun programme dessiné pour la
+// première fois en vol dans tous les projets (durée de ce premier dessin selon la carte graphique : voir measuredFlight).
+// ESME_IMAGES_MULTI=0 : sans ce test.
 import { test, expect } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { IPHONE_CONTEXT, analyse, describeLong, flyFromHangar, openMap, openMultiMap, playerPreset, probePage, startRemotePlayer } from './images-commun.js';
@@ -71,9 +73,12 @@ async function measuredFlight({ page, testInfo, profile, map, aircraft, since, c
     expect.soft(m.postePartage, `${label} : poste partagé avec un autre banc, mesure non valable (à refaire poste libre)`).toEqual([]);
     expect.soft(m.etatFin.crashed, `${label} : pas d'accident pendant la mesure`).toBe(false);
     if (multi) expect.soft(Object.values(m.arrivees ?? {}).filter((a) => a.pret !== null).length, `${label} : autres joueurs montrés`).toBe(ARRIVALS.length);
-    if (!durations) {
+    // (multijoueur : programmes dessinés pour la première fois en vol jugés aussi ici. Même mécanisme, durée selon la carte
+    // graphique : 50 à 70 ms sur la RTX du banc, 203 ms dans le rapport v590 sur une Radeon RX 6900 XT ; voir
+    // docs/images-premier-vol.md, cause K)
+    if (!durations || multi) {
         expect.soft(m.programmesEnVol, `${label} : programmes dessinés pour la première fois pendant la minute de vol`).toEqual([]);
-        return m;
+        if (!durations) return m;
     }
     expect.soft(m.longues.filter((l) => l.ms > LIMIT).map(describeLong), `${label} : images de plus de ${LIMIT} ms dans la première minute de vol`).toEqual([]);
     expect.soft(m.anomalies.filter((a) => a.type === 'pas-manques').map((a) => JSON.stringify(a.valeurs)), `${label} : diagnostic « pas-manques »`).toEqual([]);
