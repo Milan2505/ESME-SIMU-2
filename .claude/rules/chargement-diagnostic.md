@@ -1,0 +1,69 @@
+---
+paths:
+  - "js/Net*.js"
+  - "js/Loading.js"
+  - "js/AssetHashes.js"
+  - "sw.js"
+  - "js/Anomaly*.js"
+  - "js/OutputProbe.js"
+  - "js/Diagnostic.js"
+  - "js/Journal.js"
+  - "js/Memory*.js"
+  - "js/CanvasMemory.js"
+  - "js/Device.js"
+  - "js/ReportSender.js"
+  - "js/Relays.js"
+  - "tools/diagnostic*"
+  - "tools/rapports.mjs"
+  - "tools/asset-hashes.mjs"
+  - "docs/diagnostics/**"
+  - ".claude/skills/**"
+  - ".claude/agents/**"
+---
+
+# Carte : chargement, réseau, service worker, diagnostic, mémoire
+
+(Déplacé tel quel de CLAUDE.md le 05/12/2026 ; chargé automatiquement quand un fichier de cette partie est lu ou modifié.)
+- Chargement (02/12/2026, chargement robuste) : `Net.js` (tous les fichiers de `asset/` et `data/`, quel que soit le chargeur : `fetch` enveloppé et `ImageLoader` de three.js par `NetInstall.js`, importé juste après MemoryWatch ; file d'attente de 4, 3 essais à délai croissant, essai abandonné seulement après 20 s sans octet, reprise `Range` / `If-Range` (jamais sur un corps encodé), corps encodé (gzip de GitHub Pages : `Content-Length` = taille compressée) jugé par l'empreinte du contenu (SHA-1, `checkBody`, `contentHash`) et non par sa taille, empreinte du contenu dans l'adresse `?h=` d'après `AssetHashes.js`, généré par `tools/asset-hashes.mjs` depuis `tools/version.sh` ; journal de chaque échec : adresse, code HTTP, durée, essais, version ; `window.esmeNet`) ; `Loading.js` : lot relancé seul 3 fois (`LOT_ATTEMPTS`, `LOT_DELAYS`) avant « Réessayer », message qui nomme le fichier, blocage jugé sans octet reçu. Réseau simulé du serveur de test (`tests/e2e/server.js`, `ESME_NET_*`, `/__net/deploy` ; `.bin` servis en gzip comme par GitHub Pages, `ESME_NET_GZIP=0` : coupé). Page, modules et `lib/` : réessayés par le service worker (`robust`, réponse lue en entière), enregistré dès un démarrage raté (index.html) ; feuille de style ratée rechargée seule (`esmeRetryCss`, index.html et manuel.html).
+- Diagnostic en temps réel (03/12/2026) : `AnomalyMonitor.js` (pur : détecteurs, une entrée par type et par minute,
+  répétitions comptées), seuils dans `AnomalyThresholds.js` seulement (non relus), `OutputProbe.js` (passe avant la
+  passe finale : vignette 32 × 18 de l'image linéaire, texelFetch, NaN et infini lus sur les bits, 4 images par
+  relecture asynchrone ; scintillement = dérivée seconde de la luminance à caméra stable, rotation et défilement du sol sous 0,6° par image). Branchements dans simulator.js
+  (« Diagnostic en temps réel ») : physique dans beforeTick / afterTick, images et secondes dans drawFrame / updatePerf,
+  mémoire avec le journal (en vol), Net.js (`reseau-fini` : durée), Multiplayer (`rejected`, `stateCounts`),
+  RemotePlayers (`onStep`), VolumetricClouds (`onHistoryReset`, raison), Graphics (`onPixelRatio`, `temporalResetAt`),
+  CDN (`signalCdnFailure` : Scenery, RadioVoices). Performance jugée seulement en vol, page visible, temps réel (×1).
+  Anomalie : `Journal.anomaly` (persistant), voyant `#anomalies-voyant` (réglage `anomalyIndicator`), liste du panneau P,
+  grave : instantané (`Diagnostic.instantSnapshot`, un par minute) ; « Envoyer le rapport » (fichier) ; envoi automatique
+  anonyme (réglage `anomalyReports`, désactivé, proposé une fois : localStorage `esme-rapports-propose`) par
+  `ReportSender.js` (`AnomalyReport.js` : champs techniques en liste fermée, sujet MQTT retenu non annoncé) ; relais dans
+  `Relays.js` ; `tools/rapports.mjs` les récupère et les regroupe (anomalie, appareil, version).
+- Relevé de diagnostic (F9, `Diagnostic.js`) : 8 s de données (poste, carte graphique, réglages, état du rendu dont la cible des nuages, images une par une, captures du jeu et des cibles brutes de la passe des nuages, journaux), enregistrées dans `esme-diagnostic-<version>-<date>.json` (dossier Téléchargements, rien sur le réseau) ; `tools/diagnostic.mjs lire` (dernier relevé du dossier Téléchargements : résumé et images dans `test-results/diagnostic/`) ou `essai` (relevé fait ici sur la vraie carte graphique) ; test `tests/e2e/diagnostic.spec.js`.
+  Erreurs WebGL relevées par le diagnostic continu (gl.getError toutes les 5 s) même quand le soleil change souvent en
+  Ultra : `tests/e2e/webgl-soleil.spec.js` (mer et campagne, INVALID_VALUE provoquée relevée, aucune due au jeu).
+- Équipe `/diagnostic` (03/12/2026, `.claude/skills/diagnostic/SKILL.md`, agents `.claude/agents/diagnostic-enqueteur.md`
+  et `diagnostic-verificateur.md`) : relevés (rapports des joueurs, `test:anomalies`, relevé F9, points ouverts de la
+  feuille de route), au plus 4 anomalies enquêtées en parallèle dans des worktrees, chaque correction relue par un
+  vérificateur indépendant, compte rendu dans `docs/diagnostics/<date>.md`, fusion par `npm run fusion` seulement.
+  De nuit (03/12/2026) : `tools/diagnostic-nuit.ps1` -> `tools/diagnostic-nuit.mjs` : rien sur batterie ; copie
+  `../ESME-SIMU-2-chantiers/diagnostic-<date>` depuis origin/main ; relevé (rapports des joueurs, campagne
+  `test:anomalies`, relevés F9) comparé aux anomalies connues `docs/diagnostics/connues.json` (clé sans la version ;
+  « corrigee » revenue = nouvelle) ; agents (`/diagnostic nuit`, relevé dans `test-results/diagnostic-nuit/releve.json`)
+  seulement s'il y a des anomalies nouvelles ; sinon, ou si les agents ne fusionnent pas de rapport, rapport
+  `docs/diagnostics/<date>.md` écrit, check:full, `npm run fusion`. Journal : `test-results/diagnostic-nuit/<date>.log` de
+  la copie de main. Tâche planifiée « ESME diagnostic de nuit » posée par `tools/diagnostic-nuit-installer.ps1` (3 h,
+  poste réveillé, jamais sur batterie ; `-Heure`, `-Retirer`). Tests : `tests/diagnostic-nuit.test.js`.
+- Mémoire (iPhone : WebKit tue sans erreur l'onglet trop gourmand) : `MemoryInventory.js` (pur : octets calculés par
+  allocation WebGL, canvas 2D, son décodé ; `IPHONE_BUDGET`), `MemoryWatch.js` (crochets sur le navigateur, importé en
+  premier par simulator.js), `Journal.js` (pur : journal persistant localStorage `esme-journal`, étape, mémoire, pertes
+  de contexte, arrêt brutal détecté au démarrage suivant ; panneau P et `esmeFreezes()`), `CanvasMemory.js` (canvas rendus
+  après envoi, `shrinkCanvas` ; retour du contexte WebGL : sur ordinateur, chaque texture libérée se redessine (`redraw`,
+  `restoreReleased` ; sans redraw, elle garde son canvas) et le vol continue (`restoreContext` dans simulator.js :
+  restauration vérifiée, rechargement vers le menu seulement si elle échoue) ; sur `memoryLimited()`, rechargement
+  propre vers le menu, comme avant). Sur `memoryLimited()`
+  seulement : voix de l'ordinateur par défaut et un seul modèle neuronal à la demande (`RadioVoices.setLowMemory`), sons à
+  24 kHz (`AudioUnlock.js`), sons de la météo à la demande (`SoundEffects` `lazy`), ciel étoilé la nuit seulement, MSAA 2x,
+  ombres 1024, cube du ciel 256, résolution automatique avec hystérésis (`resolutionHysteresis`, `RESOLUTION_RULES` : baisse après 3 s d'i/s bas, remontée après 10 s, au plus un changement toutes les 5 s), lissage temporel coupé (`Graphics` options ; nuages volumiques alors à un point par pixel CSS quelle que soit la résolution automatique, `_updateCloudResolution` : ni taille ni coût changés par un cran de résolution, historique gardé), vidéo du menu retirée ; iPhone (`memoryLimitedPhone`) : planches du tableau à
+  mi-résolution (`Panel172.js`), sol des parkings, textures des bâtiments et du F-15 réduites. Pour tous (sans effet visible) : livrée du Cessna jamais plus fine que l'image
+  d'origine et textures peintes libérées quand plus rien ne les porte (`C172Model.js`), MSAA et demi-flottants selon les
+  capacités réelles (`Graphics.js`). Perte du contexte WebGL : `tests/e2e/contexte-perdu.spec.js`.

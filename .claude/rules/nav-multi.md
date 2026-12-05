@@ -1,0 +1,60 @@
+---
+paths:
+  - "js/ILS.js"
+  - "js/VOR.js"
+  - "js/Avionics.js"
+  - "js/NavAudio.js"
+  - "js/KAP140.js"
+  - "js/ATC.js"
+  - "js/RadioVoices.js"
+  - "js/VoiceWorker.js"
+  - "js/Radio.js"
+  - "js/MapView.js"
+  - "js/FlightHud.js"
+  - "js/Multiplayer.js"
+  - "js/RemotePlayers.js"
+  - "js/SnapshotBuffer.js"
+  - "js/HitCheck.js"
+  - "js/LinkQuality.js"
+  - "js/Chat.js"
+  - "js/Gamepad*.js"
+  - "js/DevicesWindow.js"
+  - "js/FlightRecorder.js"
+  - "js/FlightStore.js"
+  - "js/Replay.js"
+  - "js/FlightReview.js"
+  - "js/Charts.js"
+  - "js/Debriefing.js"
+  - "js/lessons/**"
+  - "js/LessonGrade.js"
+  - "js/InstructorPilot.js"
+  - "js/Initiation.js"
+---
+
+# Carte : navigation, radio, ATC, voix, multijoueur, périphériques, carnet de vols, leçons
+
+(Déplacé tel quel de CLAUDE.md le 05/12/2026 ; chargé automatiquement quand un fichier de cette partie est lu ou modifié.)
+- Navigation et radio : `ILS.js` (et radiobornes OM / MM, `markerAt`), `VOR.js`, `Avionics.js` (radios du tableau, calage
+  altimétrique, ADF KR 87, `adfBearing`), `NavAudio.js` (sons des radiobornes, morse des NDB, alarmes du pilote
+  automatique), `KAP140.js` (pilote automatique pur : modes, boucles, trim ; servos par `PlaneControls.setAutopilotOutput`),
+  `ATC.js`
+  (contrôleur à règles, bilingue), `RadioVoices.js` + `VoiceWorker.js` (voix Piper dans un worker, modèles téléchargés),
+  `Radio.js` (voix entre joueurs), `MapView.js` (carte vue de dessus), `FlightHud.js` (infos de vol en vue extérieure).
+- Multijoueur : `Multiplayer.js` (relais MQTT publics, `offline` en mode test ; instant d'envoi `sent` de chaque message), `RemotePlayers.js` (avions distants montrés dans le passé par `SnapshotBuffer.js` : retard adaptatif de 0,2 à 0,4 s selon la gigue mesurée de chaque joueur, horloge commune, Hermite, prédiction limitée à taux de virage constant), `HitCheck.js` (pur : coups au but vérifiés par la victime, trajectoire `TrackHistory`, refusés comptés dans `multiplayer.suspects`), `LinkQuality.js` (pur : qualité de la liaison par joueur, pastille de la liste « En ligne », `multiplayer.linkQuality(id)`), `Chat.js`.
+- Périphériques (Gamepad API : manches, yokes, palonniers, manettes) : `GamepadMapping.js` (pur : fonctions,
+  préréglages Saitek / Thrustmaster / Xbox reconnus par l'identifiant, traitement des axes, profils localStorage
+  `esme-peripheriques`, export / import JSON), `Gamepads.js` (lecture par image dans `drawFrame`, branchement à chaud),
+  `DevicesWindow.js` (fenêtre Commandes > Périphériques). `window.__sim.gamepads` en mode test.
+- Carnet de vols (lot 5) : `FlightRecorder.js` (pur : 10 échantillons/s, événements, interpolation, CSV),
+  `FlightStore.js` (20 derniers vols dans IndexedDB ; mémoire en mode test), `Replay.js` (pur : lecture, ×1 à ×8),
+  `FlightReview.js` (pur : écarts relevés, seuils sourcés), `Charts.js` (courbes canvas), `Debriefing.js` (fenêtre Mes
+  vols / débriefing) ; enregistrement, fin du vol et rejeu 3D dans simulator.js (« Carnet de vols », fin du fichier).
+  `FlightReview.js` : seuils sourcés (ACS, FSF, 14 CFR ; « non relu » sinon), finale repérée par la géométrie
+  (`finalSegments`).
+- Leçons (lot 6) : registre `js/lessons/index.js` (format d'une leçon décrit en tête : `setup`, `criteria` sourcés,
+  `reviewKinds`, `build(lang, tools)` ; étapes au format de `buildSteps` plus `measure` et `demo`) ; leçons
+  `decrochages.js`, `virages45.js`, `panne-decollage.js`, `panne-campagne.js`, `vor.js`, `ils.js`, `vent-travers.js`,
+  `vrille.js` (pures, jouées aussi au banc Node). `LessonGrade.js` (pur : note, mention, progression localStorage
+  `esme-progression`), `InstructorPilot.js` (pur : le moniteur vole l'étape, bouton Montrer). Départ de la leçon :
+  `startLessonSetup` / `endLessonSetup` dans simulator.js (modèle réaliste imposé, vent, masse, NAV 1, panne moteur) ;
+  note rangée dans le vol (`meta.lesson`, `grade`, `criteria`). `window.__sim.lessons`, `progress`, `engineFailed`.

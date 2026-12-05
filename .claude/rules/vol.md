@@ -1,0 +1,76 @@
+---
+paths:
+  - "js/FlightModel.js"
+  - "js/RigidBodyModel.js"
+  - "js/HeliModel.js"
+  - "js/PlaneControls.js"
+  - "js/InputRamp.js"
+  - "js/Atmosphere.js"
+  - "js/Propulsion.js"
+  - "js/Cessna172.js"
+  - "js/F15*.js"
+  - "js/data/**"
+  - "js/Random.js"
+  - "js/Systems.js"
+  - "js/JetSystems.js"
+  - "js/R44*.js"
+  - "js/CarbIcing.js"
+  - "js/Damage.js"
+  - "js/Shield.js"
+  - "js/Weapon*.js"
+  - "js/C172Model.js"
+  - "js/Cockpit.js"
+  - "js/Panel172.js"
+  - "js/InstrumentArt.js"
+  - "js/PanelControls.js"
+  - "js/Controls3D.js"
+  - "js/ControlSurfaces.js"
+  - "js/AircraftLights.js"
+  - "js/LightFlare.js"
+  - "js/Liveries.js"
+  - "js/FGAnimator.js"
+  - "js/Utils3d.js"
+  - "js/Obj*.js"
+  - "js/MergeStatic.js"
+  - "js/Normals.js"
+  - "js/AudioUnlock.js"
+  - "js/*Sound*.js"
+  - "js/*Warning*.js"
+  - "js/AlarmGate.js"
+  - "asset/**"
+---
+
+# Carte : appareils, modèles de vol, systèmes, armes, modèles 3D, cabines, sons, alarmes
+
+(Déplacé tel quel de CLAUDE.md le 05/12/2026 ; chargé automatiquement quand un fichier de cette partie est lu ou modifié.)
+- `FlightModel.js` : modèle de vol des avions (portance par demi-aile, traînée, poussée, effet de sol, décrochage,
+  roulage, toucher, obstacles, dégâts) ; commandes et événements `liftoff` / `touchdown` / `crash`. `random` : tirage
+  remplaçable (rafales, aile qui tombe). Propriétés de l'instance : `mass`, `cgOffset`, `mixture`, `temperatureOffset`
+  (l'objet des caractéristiques n'est jamais modifié) ; vitesses `airspeed` (TAS), `calibratedSpeed` (CAS),
+  `indicatedSpeed` (IAS), `mach`, régime `rpm`. `data/C172pSpeeds.js` : repères du badin et vitesses limites du 172P (VNE 158, VNO 127, VA 99, VFE 110 / 85), seule source des badins (tableau, HUD) et du débriefing. `Cessna172.js`, `F15.js` : caractéristiques (le Cessna : blocs `engine`,
+  `propeller`, `airspeedCalibration` du POH 172P). `Atmosphere.js` : atmosphère type OACI avec écart de température, et
+  conversions TAS / CAS / IAS. `Propulsion.js` : moteur à pistons (puissance selon régime, densité, mixture) et hélice à
+  pas fixe (Ct, Cp selon le paramètre d'avancement J), régime par équilibre des couples, moulinet moteur coupé.
+  `RigidBodyModel.js` : modèle « réaliste » du Cessna (hérite de FlightModel, même interface) : corps rigide à 6 axes par
+  forces et moments, train ressort-amortisseur, décrochage et vrille (décrochage : constantes `STALL`, part décollée de
+  chaque demi-aile à hystérésis `separation`, avertisseur `stallWarning` / `warningAlpha`, vibrations `buffet` de 0 à 1,
+  sans aile qui tombe au hasard) ; données sous GPL-2.0 dans `data/C172pAero.js` (UIUC,
+  JSBSim c172p). Choisi par le réglage « Modèle de vol (Cessna) » (`flightModel`, réaliste par défaut depuis le 21/11/2026, simplifié au choix), au départ
+  (`syncPlaneModel` dans simulator.js), jamais sur la carte Mer. `InputRamp.js` : montée progressive des commandes
+  clavier et tactiles du modèle réaliste (réglage `controlRamp`, « Vive » par défaut ; palonnier automatique : aide `autoRudder`). `HeliModel.js` : hélicoptère R44
+  (élément de pale, patins), même interface. `PlaneControls.js` : clavier, tactile et axes des périphériques
+  (`setAxisInput`, sans montée progressive) -> commandes du modèle, valeurs des instruments ; tout au pas fixe de 1/120 s
+  (`update(delta)` rend le nombre de pas ; affichage interpolé entre les deux derniers pas, `interpolate`, activé par simulator.js : mouvement régulier à toute cadence d'images, état du calcul remis en place avant les pas, ce que le jeu écrit entre deux images gardé axe par axe ; `physicsScope(fn)` : contrôles d'une image sur l'état du calcul (collisions, eau, porte-avions : `physicsChecks` ; état réseau : `sendNetworkState` ; l'enregistreur échantillonne dans `afterTick`) ; crochets `beforeTick` : vent, masse d'air, état de l'ILS, poignée et frein rotor du R44, pilote automatique et moniteur ;
+  `afterTick` : systèmes, poussée et masse du F-15, charge, enregistrement, leçon (`Initiation.tick`, un pas sur 4 ; `Initiation.update` par image : cibles, balises, cadres)), d'où la même trajectoire à toute cadence d'images
+  (`tests/frame-rate.test.js`). `Random.js` : tirage à graine (mulberry32).
+- Systèmes : `Systems.js` (C172 : électricité, moteur, carburant par gravité et amorceur PRIMER, pas de pompe électrique, dépression, feux ; réchauffe et givrage du carburateur,
+  `CarbIcing.js` pur : abaque CAA SSL 14, chute de régime du POH), `JetSystems.js` (F-15 : JFS,
+  réacteurs, postcombustion), `R44Systems.js` (R44 : embrayage, régulateur). `Damage.js`, `Shield.js`, `Weapons.js`,
+  `WeaponHud.js` (calque d'écran des armes en vue extérieure ; en cabine du F-15, symboles des armes et état de l'arme choisie dessinés sur le verre du HUD par F15Cockpit, `hudSymbols` ; ligne d'aide masquable par F1, masquée après 5 vols : `WeaponHelp.js`, localStorage `esme-aide-armes`), `F15Stores.js`, `F15Warnings.js` : combat (F-15, multijoueur).
+- Modèles 3D et cabines : `C172Model.js`, `Cockpit.js`, `Panel172.js`, `InstrumentArt.js`, `PanelControls.js`,
+  `Controls3D.js`, `ControlSurfaces.js`, `AircraftLights.js`, `LightFlare.js`, `Liveries.js` (Cessna) ; `F15Model.js`,
+  `F15Cockpit.js`, `F15Displays.js` (F-15) ; `R44Model.js`, `FGAnimator.js` (R44, animations FlightGear).
+  `Utils3d.js` (OBJ lus dans un worker : `ObjWorker.js`, `ObjData.js`), `MergeStatic.js`, `CanvasMemory.js`, `Normals.js` (normales nulles réparées au chargement des modèles : sinon points NaN) : chargement
+  et optimisations.
+- Sons : `AudioUnlock.js` (contexte audio unique), `EngineSound.js`, `JetSound.js`, `R44Sound.js`, `SoundEffects.js`,
+  `StallWarning.js` (avertisseur continu du 172 et bruit du buffet, synthétisés), `BankAngleWarning.js`, `TerrainWarning.js`. `AlarmGate.js` (pur : bandeaux DÉCROCHAGE, BANK ANGLE, SINK RATE / PULL UP et alarmes de vol du F-15 seulement en vol, jamais au sol, aux menus ni en rejeu ; hystérésis 0,3 s / 1 s ; `STALL_ALARMS` : seuil et vitesse minimale par appareil, bandeau du Cessna, tonalité d'incidence du F-15, rien sur le R44).
