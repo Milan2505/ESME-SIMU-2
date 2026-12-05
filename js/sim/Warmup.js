@@ -15,11 +15,19 @@ export function installWarmup(S) {
     // Avant, ils étaient comptés : en combat, leur nombre changeait sans cesse, et pendant les 30 s qui suivent chaque
     // apparition (départ, touche R, retour après avoir été abattu) toute la scène était recompilée chaque seconde, le
     // dessin suspendu pendant ce temps : le jeu se figeait par à-coups, plusieurs secondes d'affilée
-    function countSceneObjects() {
+    // Objets déjà comptés (donc compilés, ou retenus jusqu'à l'être dans le menu) : fresh reçoit ceux qui ne l'étaient pas
+    const knownObjects = new WeakSet();
+    function countSceneObjects(fresh = null) {
         let objects = 0;
         const visit = (o) => {
             if (o.userData.transient) return;
-            if (o.isMesh || o.isPoints || o.isLine || o.isSprite) objects++;
+            if (o.isMesh || o.isPoints || o.isLine || o.isSprite) {
+                objects++;
+                if (!knownObjects.has(o)) {
+                    knownObjects.add(o);
+                    fresh?.push(o);
+                }
+            }
             for (const child of o.children) visit(child);
         };
         visit(S.scene);
@@ -31,9 +39,11 @@ export function installWarmup(S) {
     function checkNewShaders(now) {
         if (S.shaderWarmup || now > S.warmCheckUntil || now < S.nextWarmCheck) return;
         S.nextWarmCheck = now + 1000;
-        const objects = countSceneObjects();
-        if (objects === S.sceneObjects) return;
+        const fresh = [];
+        const objects = countSceneObjects(fresh);
+        if (objects === S.sceneObjects && !fresh.length) return;
         S.sceneObjects = objects;
+        if (!fresh.length) return;   // (objets retirés seulement : rien à compiler)
         // (menu principal : ce qui arrive est retenu jusqu'à ce que ses shaders soient prêts, sans suspendre le dessin, voir
         // holdUncompiled)
         if (S.game.inMenu) return;
@@ -42,7 +52,12 @@ export function installWarmup(S) {
         // des shaders (espace de couleur, tone mapping), recompilée quand même à la première image
         const previous = S.renderer.getRenderTarget();
         S.renderer.setRenderTarget(S.graphics.composer.renderTarget1);
-        const compiling = S.renderer.compileAsync(S.scene, S.camera);
+        // Seulement les objets arrivés, avec les lumières de la scène. Avant : toute la scène (compile : paramètres et clé
+        // de programme de chaque matière, ~120 ms sur le fil principal au profil iPhone) à chaque arrivée d'objets, au
+        // départ par exemple : image de 117 à 200 ms à +0,1 s de vol (F-15 sur Provence, profil iPhone ;
+        // docs/images-premier-vol.md, cause J)
+        const batch = { traverse: (visit) => { for (const object of fresh) visit(object); }, traverseVisible: () => {} };
+        const compiling = S.renderer.compileAsync(batch, S.camera, S.scene);
         S.renderer.setRenderTarget(previous);
         shaderWarmupStart = now;
         S.shaderWarmup = Promise.race([compiling, timeout]).catch(() => {}).finally(() => { S.shaderWarmup = null; });
