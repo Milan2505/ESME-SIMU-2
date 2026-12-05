@@ -28,6 +28,7 @@ if (detail) {
         console.log(`\n### ${r.profil} (${r.projet}) ${r.carte} ${r.avion}${r.premier ? ' (premier vol)' : ''} : ${r.renderer}, parallel ${r.parallel}`);
         for (const l of r.longues) console.log(`- ${line(l)}`);
         for (const k of r.cles ?? []) console.log(`  - clé : ${k.objet ?? k.nom} : ${Array.isArray(k.differe) ? k.differe.join(' ; ') : k.differe}`);
+        for (const p of r.programmesEnVol ?? []) console.log(`- premier dessin en vol : ${p.n} à +${p.vol} s (${p.vue})${p.objets?.length ? ` : ${p.objets.join(' ; ')}` : ''}`);
         if (r.hangar) console.log(`- carte -> vol : ${line(r.hangar)}`);
         for (const l of r.hangarLongues ?? []) if (l !== r.hangar) console.log(`  - avant le vol : ${line(l)}`);
     }

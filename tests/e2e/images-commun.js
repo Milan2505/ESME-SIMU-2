@@ -253,7 +253,10 @@ export function analyse(raw) {
     const rafInFlight = firstFlight ? frames.filter((f) => f.t > firstFlight.t && f.t <= endAt) : [];
     // (programmes dessinés pour la première fois pendant la minute de vol : instant depuis le début du vol et nombre ;
     // compilés ou non avant, leur premier usage coûte : jugé sans la durée des images, d'où le critère du profil WebKit)
-    const newPrograms = rafInFlight.filter((f) => f.programmesNeufs).map((f) => ({ vol: at(f), n: f.programmesNeufs, vue: f.vue }));
+    const newPrograms = rafInFlight.filter((f) => f.programmesNeufs).map((f) => ({
+        vol: at(f), n: f.programmesNeufs, vue: f.vue,
+        objets: slowCallsIn(lents, f).filter((c) => c.cat === 'premier-dessin').map((c) => c.nom ?? c.info),
+    }));
     return {
         avion: frames.find((f) => f.phase === 'vol')?.avion ?? null,
         preset: raw.preset, renderer: raw.renderer, parallel: raw.parallel, programmes: raw.programs, etatFin: raw.state,
