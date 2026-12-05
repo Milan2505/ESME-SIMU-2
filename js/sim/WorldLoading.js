@@ -275,7 +275,9 @@ export function installWorldLoading(S) {
         const materials = [object.material].flat().map((material) => material?.uuid).join(',');
         return `${object.type}|${materials}|${attributes}|${geometry.index ? 'i' : ''}|${morph}|${object.castShadow ? 'o' : ''}${object.receiveShadow ? 'r' : ''}`;
     }
-    function drawOnce(roots, { hidden = false, extra = [], sampled = memoryLimited() && !hidden } = {}) {
+    // ancestors : parents cachés des racines montrés le temps du rendu (racines prises au milieu d'un objet caché : maillages
+    // d'un avion d'un autre joueur, voir prepareRemote)
+    function drawOnce(roots, { hidden = false, extra = [], ancestors = false, sampled = memoryLimited() && !hidden } = {}) {
         const source = S.graphics.composer.renderTarget1;
         if (!warmTarget || warmTarget.samples !== source.samples || warmTarget.texture.type !== source.texture.type
             || warmTarget.texture.colorSpace !== source.texture.colorSpace) {
@@ -338,6 +340,15 @@ export function installWorldLoading(S) {
         } else {
             for (const root of roots) root.traverse((object) => { if (!object.isLight) markDrawn(object); });
             for (const object of extra) mark(object, true);
+        }
+        if (ancestors) {
+            for (const root of roots) {
+                for (let parent = root.parent; parent && parent !== S.scene; parent = parent.parent) {
+                    if (parent.visible) continue;
+                    saved.push([parent, parent.layers.mask, parent.visible, parent.frustumCulled]);
+                    parent.visible = true;
+                }
+            }
         }
         S.scene.traverseVisible((object) => { if (object.isLight && object.layers.test(camera.layers)) mark(object, false); });
         const mask = camera.layers.mask, previous = S.renderer.getRenderTarget();
@@ -405,6 +416,89 @@ export function installWorldLoading(S) {
         await frameBudget.nextSlice();
         drawOnce([S.scene], { extra: hiddenByDistance() });
         await precompileNightLightsNow(Math.max(0, maxWait - (performance.now() - start)));
+    }
+
+    // Avion d'un autre joueur qui arrive en vol (05/12/2026, rapport v590 : image de 203 ms à l'apparition d'un second
+    // joueur ; docs/images-premier-vol.md, cause K), caché jusqu'à la fin (voir RemotePlayers._prepare) : comme
+    // l'appareil choisi au hangar (prepareAircraft), mais sans rien faire d'un coup, le jeu tourne. Peinture finie d'abord
+    // (Cessna : immatriculation et livrée peintes par tranches, voir C172Model.paintingDone ; F-15, R44 : image de la
+    // livrée chargée), sinon les textures peintes arrivaient après l'envoi et partaient à leur premier dessin ; puis
+    // shaders et textures (prepareForDisplay), passe d'ombre (compileShadows), fin de compilation attendue, premier usage
+    // par tranches, et premier dessin (drawOnce) d'un maillage par combinaison pas encore dessinée (programme,
+    // disposition des sommets, ombre), par petits lots entre les images. attach(fn) : fn appelée avec toutes les pièces
+    // de l'avion attachées (version complète et fusionnée du F-15, étiquette), le temps de l'appel. 8 s au plus
+    const drawnCombos = new Set();
+    function comboKey(mesh) {
+        const parts = [];
+        for (const material of [mesh.material].flat()) {
+            const program = material && S.renderer.properties.get(material).currentProgram;
+            parts.push(program?.id ?? '?');
+            if (mesh.castShadow && material) parts.push(material.side, material.shadowSide, Boolean(material.alphaMap || (material.alphaTest > 0 && material.map)));
+        }
+        const geometry = mesh.geometry;
+        for (const [name, attribute] of Object.entries(geometry?.attributes ?? {})) parts.push(name, attribute.itemSize, attribute.array?.constructor.name, attribute.normalized);
+        parts.push(geometry?.index?.array.constructor.name, mesh.isSkinnedMesh, mesh.isInstancedMesh, mesh.isSprite, Boolean(mesh.morphTargetInfluences));
+        return parts.join('|');
+    }
+    // (images des textures de l'objet chargées, jusqu'à until ; attach : voir prepareRemote)
+    async function texturesLoaded(object, until, attach) {
+        const pending = () => {
+            let waiting = false;
+            object.traverse((child) => {
+                for (const material of [child.material].flat()) {
+                    if (!material) continue;
+                    for (const value of Object.values(material)) {
+                        if (value?.isTexture && value.image && (value.image.complete === false || value.image.width === 0)) waiting = true;
+                    }
+                }
+            });
+            return waiting;
+        };
+        while (attach(pending) && performance.now() < until) await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    const DRAW_BATCH = 8;   // maillages par premier dessin (un rendu de 8 × 8 pixels), une tranche entre deux
+    async function prepareRemote(object, attach = (fn) => fn(), maxWait = 8000) {
+        const until = performance.now() + maxWait;
+        await Promise.race([S.paintingDone(), new Promise((resolve) => setTimeout(resolve, maxWait))]);
+        await texturesLoaded(object, until, attach);
+        await attach(() => prepareForDisplay(object)).catch(() => {});
+        const meshes = attach(() => {
+            const list = [];
+            object.traverse((o) => { if ((o.isMesh || o.isPoints || o.isLine || o.isSprite) && o.material) list.push(o); });
+            return list;
+        });
+        await frameBudget.nextSlice();
+        const programs = new Set();
+        for (const material of [...meshes.flatMap((m) => [m.material].flat()), ...S.warmup.compileShadows(meshes)]) {
+            const properties = material && S.renderer.properties.get(material);
+            for (const program of properties?.programs?.values() ?? []) if (!usedPrograms.has(program)) programs.add(program);
+        }
+        while ([...programs].some((program) => !program.isReady()) && performance.now() < until) {
+            await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+        await frameBudget.nextSlice();
+        for (const program of programs) {
+            if (frameBudget.overBudget()) await frameBudget.nextSlice();
+            try {
+                program.getUniforms();
+                program.getAttributes();
+            } catch (error) {
+                S.freezes.recordError('shaders', error);
+            }
+            usedPrograms.add(program);
+        }
+        // (un maillage par combinaison pas encore dessinée : les autres ne coûtent rien de plus à leur premier dessin)
+        const fresh = [];
+        for (const mesh of meshes) {
+            const key = comboKey(mesh);
+            if (drawnCombos.has(key)) continue;
+            drawnCombos.add(key);
+            fresh.push(mesh);
+        }
+        for (let i = 0; i < fresh.length; i += DRAW_BATCH) {
+            await frameBudget.nextSlice();
+            attach(() => drawOnce(fresh.slice(i, i + DRAW_BATCH), { hidden: true, ancestors: true }));
+        }
     }
 
     // Mise à jour de ce qui dépend de la caméra (sans physique, ni son, ni réseau), comme le fait chaque image du vol
@@ -588,6 +682,7 @@ export function installWorldLoading(S) {
         singlePassTransparents,
         prepareForDisplay,
         prepareAircraft,
+        prepareRemote,
         enterGame,
     };
 }

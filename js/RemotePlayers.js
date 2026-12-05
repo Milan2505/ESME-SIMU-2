@@ -606,15 +606,25 @@ class RemotePlayers extends EventTarget {
         if (!this.prepare) return;
         const { group, label } = plane;
         group.visible = false;
-        // (version non affichée — fusionnée ou complète — et étiquette attachées le temps de l'appel : prepare compile tout
-        // de suite ce qui est attaché. Sans l'étiquette, son shader se compilait à la première image où elle entrait dans
-        // la vue, en plein vol : à-coup mesuré en partie à deux, ~1 s en rendu logiciel)
-        const detached = [plane.model, plane.low].filter((o) => o && !o.parent);
-        for (const o of detached) group.add(o);
-        group.add(label.sprite);
-        const preparing = this.prepare(group);
-        for (const o of detached) group.remove(o);
-        this.scene.add(label.sprite);
+        // (version non affichée — fusionnée ou complète — et étiquette attachées le temps de chaque appel de attach : prepare
+        // compile et dessine une fois ce qui est attaché, par étapes entre les images (voir prepareRemote dans
+        // js/sim/WorldLoading.js). Sans l'étiquette, son shader se compilait à la première image où elle entrait dans la
+        // vue, en plein vol : à-coup mesuré en partie à deux, ~1 s en rendu logiciel. Joueur parti pendant la préparation :
+        // l'étiquette retourne là où elle était, hors de la scène)
+        const attach = (fn) => {
+            const detached = [plane.model, plane.low].filter((o) => o && !o.parent);
+            const labelParent = label.sprite.parent;
+            for (const o of detached) group.add(o);
+            group.add(label.sprite);
+            try {
+                return fn();
+            } finally {
+                for (const o of detached) group.remove(o);
+                if (labelParent) labelParent.add(label.sprite);
+                else group.remove(label.sprite);
+            }
+        };
+        const preparing = this.prepare(group, attach);
         preparing.catch(() => {}).finally(() => { plane.ready = true; });
     }
 }

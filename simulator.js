@@ -101,7 +101,7 @@ if (isTablet()) {
 }
 import { BankAngleWarning, alarmBank } from './js/BankAngleWarning.js';
 import { TerrainWarning } from './js/TerrainWarning.js';
-import { loadAircraft, loadCabinParts, buildCabinShell, setRegistration, setDaylight, GROUND_Y, CABIN_ORIGIN, AIRCRAFT_SCALE } from './js/C172Model.js';
+import { loadAircraft, loadCabinParts, buildCabinShell, setRegistration, setDaylight, paintingDone, GROUND_Y, CABIN_ORIGIN, AIRCRAFT_SCALE } from './js/C172Model.js';
 import { LIVERIES, DEFAULT_LIVERY, isLivery, paintAircraft } from './js/Liveries.js';
 import { CESSNA_172 } from './js/Cessna172.js';
 import { F15 } from './js/F15.js';
@@ -320,6 +320,7 @@ const S = {
     get openSettings() { return settingsUi.openSettings; },
     get openTeamHangar() { return openTeamHangar; },
     get orbit() { return views.orbit; },
+    get paintingDone() { return paintingDone; },
     get ORBIT_SPEED() { return ORBIT_SPEED; },
     get ownSmoke() { return ownSmoke; },
     get pendingSnapshot() { return pendingSnapshot; }, set pendingSnapshot(v) { pendingSnapshot = v; },
@@ -918,7 +919,7 @@ const remotePlayers = new RemotePlayers(scene, multiplayer, { engineSound, jetSo
     registrationFor: (id) => atcWindow.registrationFor(id) });
 remotePlayers.onJetNeeded = () => setupJet().catch(() => {});   // un autre joueur vole en F-15
 remotePlayers.onHeliNeeded = () => setupHeli().catch(() => {});   // … ou en R44
-remotePlayers.prepare = (object) => worldLoading.prepareForDisplay(object);
+remotePlayers.prepare = (object, attach) => worldLoading.prepareRemote(object, attach);   // (voir prepareRemote)
 // Wardog : étiquettes (et carte) à la couleur de l'équipe
 remotePlayers.colorFor = (id, state) => (multiplayer.mode === 'wardog' && state.team ? { bleu: '#3d8fd6', rouge: '#e0473c' }[state.team] : null);   // avions des autres : compilés avant d'apparaître
 // Tour de contrôle (contrôleur automatique) : immatriculation française réaliste du Cessna
@@ -1558,8 +1559,11 @@ function savedJetLivery() {
 // Changement d'avion (hangar) : modèle, cabine, systèmes, modèle de vol, sons, caméras, livrée. F-15 : chargé à la
 // première demande. L'avion repart du hangar, éteint (voir openHangar)
 // Appareil piloté (extérieur et cockpit) prêt pour le vol : voir prepareAircraft (js/sim/WorldLoading.js)
+// Bouclier de l'avion piloté (multijoueur, js/sim/Combat.js) compris : caché jusqu'au décollage, il était dessiné pour la
+// première fois en vol (+0,3 s, Provence en partie à plusieurs, 05/12/2026 ; docs/images-premier-vol.md, cause K)
 function prepareCurrentAircraft() {
-    return worldLoading.prepareAircraft([aircraftType === 'f15' ? jetFrame : aircraftType === 'r44' ? heliFrame : airframe, cockpit.group]);
+    return worldLoading.prepareAircraft([aircraftType === 'f15' ? jetFrame : aircraftType === 'r44' ? heliFrame : airframe, cockpit.group,
+        combat.shieldMesh]);
 }
 
 async function setAircraftType(type) {

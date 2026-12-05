@@ -648,6 +648,7 @@ function* recolorRows(ctx, color) {
 // tâche mais sans regarder le reste du chargement, plusieurs tâches d'affilée entre deux images du menu)
 const jobs = [];
 let jobsRunning = false;
+let paintWaiters = [];   // (paintingDone : en attente de la fin des travaux)
 function schedule(job) {
     jobs.push(job);
     if (!jobsRunning) runJobs();
@@ -670,6 +671,16 @@ async function runJobs() {
         } while (jobs.length && !frameBudget.overBudget());
     }
     jobsRunning = false;
+    const waiters = paintWaiters;
+    paintWaiters = [];
+    for (const resolve of waiters) resolve();
+}
+
+// Peintures en cours toutes finies (textures peintes portées par leurs matériaux) : avion d'un autre joueur préparé pour
+// l'affichage avec ses vraies textures (voir RemotePlayers, prepareRemote dans js/sim/WorldLoading.js), pas avec celles
+// d'origine, remplacées ensuite en vol (texture de 2048 × 2048 envoyée à la carte graphique à son premier dessin)
+function paintingDone() {
+    return jobsRunning || jobs.length ? new Promise((resolve) => paintWaiters.push(resolve)) : Promise.resolve();
 }
 
 // --- Intérieur -------------------------------------------------------------------------------------------------------
@@ -1327,4 +1338,4 @@ function seat(x, z, height, bench, backHeight = 1, width = bench ? 0.98 : 0.46) 
     return g;
 }
 
-export { loadAircraft, loadCabinParts, aircraftParts, buildCabin, buildCabinShell, setRegistration, setLiveryColor, setDaylight, releaseAircraft, ambient, GROUND_Y, CABIN_ORIGIN, AIRCRAFT_SCALE, SUN_VISOR_UP };
+export { loadAircraft, loadCabinParts, aircraftParts, buildCabin, buildCabinShell, setRegistration, setLiveryColor, setDaylight, releaseAircraft, paintingDone, ambient, GROUND_Y, CABIN_ORIGIN, AIRCRAFT_SCALE, SUN_VISOR_UP };

@@ -322,6 +322,7 @@ export function installCombat(S) {
         get pointerNdc() { return pointerNdc; },
         shieldLeft,
         updateShield,
+        shieldMesh: ownShield.mesh,   // (dessiné une fois au choix de l'appareil : voir prepareCurrentAircraft)
         combatAircraft,
         weaponsArmed,
         get mouseFiring() { return mouseFiring; }, set mouseFiring(v) { mouseFiring = v; },
