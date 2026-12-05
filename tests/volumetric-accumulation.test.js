@@ -10,7 +10,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AdditiveBlending, Matrix4, NormalBlending, OneFactor, PerspectiveCamera, SrcAlphaFactor, Vector3, Vector4, ZeroFactor } from 'three';
-import { VolumetricCloudsPass, cameraRelativeMatrices } from '../js/VolumetricClouds.js';
+import { CLOUD_HISTORY, VolumetricCloudsPass, cameraRelativeMatrices } from '../js/VolumetricClouds.js';
 import { TemporalAAPass, JITTER_COUNT } from '../js/TemporalAA.js';
 
 const WIDTH = 1920, HEIGHT = 1080;
@@ -115,8 +115,8 @@ test('caméra en mouvement : matrice précédente des nuages = projection sans d
 test('une seule accumulation : les nuages gardent leur historique avec le lissage temporel', async () => {
     const { seen } = await frames(3);
     assert.equal(seen[0].blend, 1, 'première image : pas encore d\'historique');
-    assert.equal(seen[1].blend, 0.1, 'historique des nuages mélangé à 1/10, lissage temporel actif');
-    assert.equal(seen[2].blend, 0.1);
+    assert.equal(seen[1].blend, CLOUD_HISTORY.blendStill, 'historique des nuages mélangé, lissage temporel actif');
+    assert.equal(seen[2].blend, CLOUD_HISTORY.blendStill);
 });
 
 test('composition des nuages : transmittance laissée dans l\'alpha de l\'image, remontée par les transparents', () => {

@@ -212,7 +212,8 @@ test('shaders : plus de position de la caméra ni de point du monde, uniformes r
         assert.match(shader, new RegExp(`texture\\(tNoise, uNoiseOrigin\\[${i}\\] \\+ ROT${read.rotation + 1} \\* ${v} / ${read.period.toFixed(1)}\\)\\.r`), read.name);
     });
     assert.equal(shader.match(/texture\(tNoise/g).length, NOISE_READS.length, 'toute lecture du bruit passe par la table');
-    assert.match(resolve.fragmentShader, /uPreviousViewProjection \* vec4\(dir \* min\(t, 9000\.0\), 1\.0\)/);
+    assert.match(resolve.fragmentShader, /uPreviousViewProjection \* vec4\(dir \* t, 1\.0\)/);
+    assert.match(resolve.fragmentShader, /vec2 puv = reproject\(dir, t, ok\);/);
 
     // Dessin à 100 km de l'origine (faux moteur de rendu) : aucune uniforme de la passe ne dépasse la portée des nuages
     const renderer = { autoClear: true, setRenderTarget() {}, render() {} };
