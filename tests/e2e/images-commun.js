@@ -97,6 +97,113 @@ export async function openMap(page, { map, preset, log = () => {} }) {
     return since;
 }
 
+// Comme openMap, mais en partie multijoueur créée par les vrais boutons (05/12/2026, rapport v590 : image de 203 ms à
+// l'apparition d'un second joueur) : Multijoueur, carte `map` (celle de la page : pas de rechargement), « Créer une partie
+// privée » sur le relais local `relay` (adresse donnée à la page par ?relais=, tests/e2e/relais-local.js), « Entrer »,
+// aérodrome, hangar. Entrée dans la partie au menu, comme un joueur : projecteurs des autres avions et F-15 préparés à
+// ce moment-là (événement 'status' dans simulator.js). Rend { since, code }
+export async function openMultiMap(page, { map, preset, relay, log = () => {} }) {
+    await page.goto(`/?test=1&carte=${map}${preset ? `&qualite=${preset}` : ''}&relais=${encodeURIComponent(relay)}`);
+    await waitStarted(page);
+    await page.waitForFunction(() => window.__sim.loadingDone, null, { timeout: LOADING, polling: 500 });
+    await mark(page, 'menu');
+    log(`${map} : menu prêt (${await page.evaluate(() => window.__sim.preset)}), partie multijoueur`);
+    await click(page, '#mp-multi');
+    await waitPhase(page, 'carte');
+    await click(page, `#carte-liste button[data-carte="${map}"]`);
+    const since = await page.evaluate(() => { window.__images.mark('carte'); return performance.now(); });
+    await click(page, '#carte-continuer');
+    await page.waitForFunction(() => document.getElementById('multi-dialog').open, null, { timeout: LOADING, polling: 250 });
+    await click(page, '#multi-creer');
+    await page.waitForFunction(() => window.esmeDebug.multiplayer.joined, null, { timeout: 60_000, polling: 250 });
+    const code = await page.evaluate(() => window.esmeDebug.multiplayer.code);
+    await click(page, '#multi-entrer');
+    await waitPhase(page, 'aerodrome');
+    await mark(page, 'aerodrome');
+    await click(page, '#aerodrome-liste button');
+    await waitPhase(page, 'hangar');
+    return { since, code };
+}
+
+// Second joueur qui arrive dans la partie (05/12/2026, rapport v590) : simulé dans la page, dans un worker (son propre
+// client mqtt, sa minuterie sur un fil à lui, comme un autre poste ; comme parcours-commun.js startSecondPlayer), sur
+// `aircraft` ('c172', 'f15', 'r44'). Il vole à côté du joueur, devant lui (positions du joueur lues sur le relais : ses
+// propres messages d'état), à une distance qui va de 40 à 200 m en 20 s : vu dès son arrivée, en vue extérieure comme en
+// cabine, de près et de loin (F-15 : version complète à moins de 80 m, version fusionnée au-delà, voir RemotePlayers),
+// feux allumés (navigation, anticollision, strobes), étiquette. Rend { stop() } : message de départ, worker arrêté.
+// Dans la page, window.__arrivees[id] : instants (performance.now) où son avion est créé et où il est prêt (montré).
+export async function startRemotePlayer(page, { url, code, id, aircraft, name = id }) {
+    const map = await page.evaluate(() => window.esmeDebug.multiplayer.map);
+    await page.evaluate(async ({ url, code, id, aircraft, name, map }) => {
+        // (instants de création et de mise en service de chaque avion distant, relevés à chaque image)
+        if (!window.__arrivees) {
+            window.__arrivees = {};
+            const r = window.esmeDebug.remotePlayers, update = r.update.bind(r);
+            r.update = (...args) => {
+                update(...args);
+                for (const [pid, plane] of r.planes) {
+                    const a = window.__arrivees[pid] ??= { cree: performance.now(), pret: null };
+                    if (plane.ready && a.pret === null) a.pret = performance.now();
+                }
+            };
+        }
+        const importMap = JSON.parse(document.querySelector('script[type="importmap"]').textContent);
+        const mqttUrl = new URL(importMap.imports.mqtt, location.href).href;
+        const source = `
+            import mqtt from '${mqttUrl}';
+            const [url, code, id, aircraft, name, map, observer] = ${JSON.stringify([url, code, id, aircraft, name, map, window.esmeDebug.multiplayer.id])};
+            const client = mqtt.connect(url);
+            const topic = (who) => 'esme-fs/v2/' + code + '/' + who;
+            const t0 = performance.now();
+            let seq = 1, obs = null;
+            const state = () => {
+                const s = (performance.now() - t0) / 1000;
+                const [vx, vy, vz] = obs.v, speed = Math.hypot(vx, vy, vz);
+                // (devant le joueur : le long de sa vitesse, sinon de son orientation ; 20 m à droite, 5 m au-dessus)
+                let fx = vx / speed, fy = vy / speed, fz = vz / speed;
+                if (!(speed > 5)) {
+                    const [x, y, z, w] = obs.q;
+                    fx = -2 * (x * z + w * y); fy = -2 * (y * z - w * x); fz = -(1 - 2 * (x * x + y * y));
+                }
+                const d = 120 - 80 * Math.cos(2 * Math.PI * s / 20);
+                const rx = -fz, rz = fx, rn = Math.hypot(rx, rz) || 1;
+                const p = [obs.p[0] + fx * d + 20 * rx / rn, obs.p[1] + fy * d + 5, obs.p[2] + fz * d + 20 * rz / rn];
+                const message = { n: seq++, sent: Math.round(performance.now()), name, o: 0, t: 0.7, a: aircraft, l: 14,
+                    p, v: obs.v, q: obs.q };
+                if (map !== 'campagne') message.cr = map;
+                if (aircraft === 'f15') message.j = [0, 0, 0, 0, 0];   // (train, aérofrein, volets, postcombustion, verrière)
+                return message;
+            };
+            const publish = () => { if (obs) client.publish(topic(id), JSON.stringify(state())); };
+            client.on('connect', () => {
+                client.subscribe('esme-fs/v2/' + code + '/+');
+                setInterval(publish, 150);
+                postMessage('connecte');
+            });
+            client.on('message', (t, payload) => {
+                if (t.endsWith('/' + id)) return;
+                try {
+                    const data = JSON.parse(payload.toString());
+                    if (t.endsWith('/' + observer) && Array.isArray(data.p) && Array.isArray(data.v) && Array.isArray(data.q)) obs = data;
+                    else if (data.hello) publish();
+                } catch { /* message illisible */ }
+            });
+            onmessage = () => {
+                client.publish(topic(id), JSON.stringify({ n: seq++, leave: true }), () => { client.end(); postMessage('parti'); });
+            };`;
+        const worker = new Worker(URL.createObjectURL(new Blob([source], { type: 'text/javascript' })), { type: 'module' });
+        await new Promise((done, fail) => { worker.onmessage = done; worker.onerror = (e) => fail(new Error(e.message)); });
+        (window.__joueursDistants ??= {})[id] = {
+            stop: () => new Promise((done) => {
+                worker.onmessage = () => { worker.terminate(); done(); };
+                worker.postMessage('quitter');
+                setTimeout(() => { worker.terminate(); done(); }, 2000);
+            }),
+        };
+    }, { url, code, id, aircraft, name, map });
+    return { stop: () => page.evaluate((pid) => window.__joueursDistants?.[pid]?.stop(), id) };
+}
+
 // Depuis le hangar : `aircraft` choisi, départ (premier de la liste), `seconds` s de vol en temps réel (moitié en vue
 // extérieure, un quart en cabine, le dernier quart de nouveau dehors), retour au hangar. Rend le relevé brut : images
 // depuis l'arrivée au hangar, repères, appels lents nommés, anomalies du diagnostic et à-coups notés par le jeu pendant
@@ -104,7 +211,7 @@ export async function openMap(page, { map, preset, log = () => {} }) {
 // première fois pendant ce vol, ses valeurs sont alors celles de ce vol), état de fin de vol. since : début du relevé (instant rendu par openMap ; sans : l'arrivée au hangar) ; cpu :
 // session CDP de Chromium (context.newCDPSession) : profil du processeur échantillonné toutes les 0,5 ms pendant le
 // relevé (fonctions qui ont rempli chaque image longue, ramasse-miettes compris : cpuByFunction)
-export async function flyFromHangar(page, { aircraft, seconds = 60, since = null, cpu = null, log = () => {} }) {
+export async function flyFromHangar(page, { aircraft, seconds = 60, since = null, cpu = null, events = [], log = () => {} }) {
     const hangarAt = await page.evaluate(() => { window.__images.mark('hangar'); return performance.now(); });
     const t0 = since ?? hangarAt;
     if (cpu) await startCpu(page, cpu);
@@ -121,13 +228,21 @@ export async function flyFromHangar(page, { aircraft, seconds = 60, since = null
     const flightStart = await page.evaluate(() => { window.__images.mark('vol'); return performance.now(); });
     log(`${aircraft} en vol`);
     await startPilot(page, aircraft);
-    // (temps simulé : en temps réel, il avance comme l'horloge, 0,1 s au plus par image ; voir sim-time.js)
-    await waitSimSeconds(page, seconds / 2);
-    await page.evaluate(() => { window.__images.mark('cabine'); window.esmeDebug.toggleView(); });
-    await waitSimSeconds(page, seconds / 4);
-    await page.evaluate(() => { window.__images.mark('exterieure'); window.esmeDebug.toggleView(); });
-    await waitSimSeconds(page, seconds / 4);
-    await mark(page, 'fin');
+    // (temps simulé : en temps réel, il avance comme l'horloge, 0,1 s au plus par image ; voir sim-time.js). events :
+    // [{ at (s de vol), name, run() }] faits à leur instant (arrivée d'un second joueur…), repère `name` posé avant
+    const steps = [
+        ...events,
+        { at: seconds / 2, run: () => page.evaluate(() => { window.__images.mark('cabine'); window.esmeDebug.toggleView(); }) },
+        { at: seconds * 3 / 4, run: () => page.evaluate(() => { window.__images.mark('exterieure'); window.esmeDebug.toggleView(); }) },
+        { at: seconds, run: () => mark(page, 'fin') },
+    ].sort((a, b) => a.at - b.at);
+    const simStart = await page.evaluate(() => window.__sim.simTime);
+    for (const step of steps) {
+        const elapsed = await page.evaluate(() => window.__sim.simTime) - simStart;
+        if (step.at > elapsed) await waitSimSeconds(page, step.at - elapsed);
+        if (step.name) await mark(page, step.name);
+        await step.run();
+    }
     const profile = cpu ? await stopCpu(cpu) : null;
     await stopPilot(page);
     const raw = await collectRaw(page, { t0, flightStart });
@@ -161,6 +276,8 @@ export function collectRaw(page, { t0, flightStart }) {
             preset: window.__sim.preset, parallel: Boolean(gl.getExtension('KHR_parallel_shader_compile')),
             renderer: String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? ''),
             programs: window.esmeDebug.renderer.info.programs.length,
+            // (avions des autres joueurs : instants de création et de mise en service, voir startRemotePlayer)
+            arrivees: window.__arrivees ? JSON.parse(JSON.stringify(window.__arrivees)) : null,
         };
     }, { t0, flightStart });
 }
@@ -280,6 +397,9 @@ export function analyse(raw) {
         hangarLongues: beforeFlight.filter((f) => f.ms > 100).map(describe),
         // (changements de taille de l'image rendue pendant le vol, résolution automatique : instant depuis le début du vol)
         tailles: inFlight.filter((f, i) => i > 0 && f.taille !== inFlight[i - 1].taille).map((f) => ({ vol: at(f), taille: f.taille })),
+        // (avions des autres joueurs : créé et prêt, en s depuis le début du vol)
+        arrivees: raw.arrivees && firstFlight ? Object.fromEntries(Object.entries(raw.arrivees).map(([id, a]) => [id,
+            { cree: Math.round((a.cree - firstFlight.t) / 100) / 10, pret: a.pret === null ? null : Math.round((a.pret - firstFlight.t) / 100) / 10 }])) : null,
         anomalies: raw.anomalies, cles: raw.cles ?? [],
         aCoups: raw.aCoups, tachesLongues: raw.tachesLongues,
     };
