@@ -6,7 +6,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as pilote from '../tools/nuages/pilote.mjs';
 import * as sonde from '../tools/nuages/sonde.mjs';
-import { VALEURS, MANOEUVRES, GRAINES } from '../tools/nuages/matrice.mjs';
+import { VALEURS, MANOEUVRES, GRAINES, MOUVEMENT_PROPRE } from '../tools/nuages/matrice.mjs';
+import { HALO } from '../tools/nuages/metriques.mjs';
 
 const { G, MANOEUVRES: VOLS, etatTrajectoire, planTrajectoire } = pilote;
 const DEG = Math.PI / 180;
@@ -61,11 +62,35 @@ test('virages : taux g tan(phi) / V, altitude constante, inclinaison de 30°, de
     }
 });
 
+test('palier puis virage (halo) : palier de 1,5 s, mise en virage à 20°/s, 30° tenus, trajectoire continue', () => {
+    const m = VOLS.c172['palier-virage'], T = 4, inclinaison = (q) => Math.asin(-tourner(q, [1, 0, 0])[1]);
+    assert.equal(MOUVEMENT_PROPRE['palier-virage'], T);
+    for (const cote of [-1, 1]) {
+        const plan = planTrajectoire(m, { x: 500, y: 1200, z: -800 }, 20 * DEG, T, cote);
+        const e = (t) => etatTrajectoire(plan, t);
+        // Palier : cap constant, ailes à plat, ligne droite à la vitesse de la manœuvre
+        assert.ok(Math.abs(e(1.5).cap - e(0).cap) < 1e-12 && Math.abs(inclinaison(e(1.2).q)) < 1e-9, 'palier');
+        assert.ok(Math.abs(Math.hypot(e(1.5).x - e(0).x, e(1.5).z - e(0).z) - 1.5 * m.V) < 1e-6, 'palier droit');
+        // Mise en virage : 10° après 0,5 s, 30° atteints à 3 s, puis tenus ; taux final g tan(30°) / V
+        assert.ok(Math.abs(inclinaison(e(2).q) - cote * 10 * DEG) < 0.02);
+        assert.ok(Math.abs(inclinaison(e(3.5).q) - cote * 30 * DEG) < 0.02);
+        assert.ok(Math.abs((e(4).cap - e(3.2).cap) / 0.8 - cote * G * Math.tan(30 * DEG) / m.V) < 1e-9, 'taux tenu');
+        // Cap continu et dérivée = g tan(phi) / V pendant la mise en virage ; position continue
+        const dt = 1e-4;
+        assert.ok(Math.abs((e(2.2 + dt).cap - e(2.2).cap) / dt - cote * G * Math.tan(0.7 * 20 * DEG) / m.V) < 1e-4);
+        for (const t of [1.5, 3]) assert.ok(Math.hypot(e(t + dt).x - e(t).x, e(t + dt).z - e(t).z) < m.V * dt * 1.01, `continu à ${t} s`);
+        assert.ok(Math.abs(e(4).y - e(0).y) < 1e-9, 'altitude constante');
+    }
+});
+
 test('sonde : constantes du relevé (§3.4) et fonctions du côté Node', () => {
     assert.equal(sonde.PLEIN_LARGEUR, 320);
     assert.deepEqual(sonde.DETAIL, [256, 144]);
     assert.equal(sonde.LOINTAIN, 8000);
     // (900 images : 300 de chaque sorte de mesure, image entière, passes du composeur, passes des nuages)
     assert.deepEqual(sonde.COUT, { chauffe: 2000, images: 900 });
+    // Silhouette (halo) : la marge du recadrage couvre la référence de la métrique (48 points) ; 15 relevés par seconde
+    assert.deepEqual({ ...sonde.SILHOUETTE }, { distance: 60, marge: 56, parSeconde: 15 });
+    assert.ok(sonde.SILHOUETTE.marge > HALO.reference[1]);
     for (const f of ['installer', 'armer', 'desarmer', 'attendreImages', 'demarrer', 'arreter', 'capture', 'etat']) assert.equal(typeof sonde[f], 'function', f);
 });

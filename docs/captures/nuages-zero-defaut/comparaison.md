@@ -4,7 +4,7 @@
 
 ## Séries
 
-- avant (docs/captures/nuages-zero-defaut/avant) : lots rtx, intel, iphone, multijoueur, 186 scénarios dont 0 en échec, commit d40d305, 2026-12-05 09:04, carte graphique rtx : ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Ti Laptop GPU (0x00002F58) Direct3D11 vs_5_0 ps_5_0, D3D11) ; intel : ANGLE (Intel, Intel(R) Graphics (0x00007D67) Direct3D11 vs_5_0 ps_5_0, D3D11) ; iphone : ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Ti Laptop GPU (0x00002F58) Direct3D11 vs_5_0 ps_5_0, D3D11)
+- avant (docs/captures/nuages-zero-defaut/avant) : lots rtx, intel, iphone, multijoueur, 190 scénarios dont 0 en échec, commit d40d305, 2026-12-05 17:56, carte graphique rtx : ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Ti Laptop GPU (0x00002F58) Direct3D11 vs_5_0 ps_5_0, D3D11) ; intel : ANGLE (Intel, Intel(R) Graphics (0x00007D67) Direct3D11 vs_5_0 ps_5_0, D3D11) ; iphone : ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Ti Laptop GPU (0x00002F58) Direct3D11 vs_5_0 ps_5_0, D3D11)
 - après : absente
 
 ## Par métrique
@@ -13,28 +13,30 @@
 
 | Métrique | Seuil | Médiane avant | Médiane après | 95e centile avant | 95e centile après | Pire avant | Pire après | Au-dessus avant | Au-dessus après |
 |---|---|---|---|---|---|---|---|---|---|
-| `scintillementFixe` | ≤ 0.5 niveaux | 0.110 | - | 1.013 | - | 4.458 | - | 14 | - |
-| `scintillementFixeP99` | ≤ 1 niveaux | 0.605 | - | 4.939 | - | 11.1 | - | 46 | - |
+| `scintillementFixe` | ≤ 0.5 niveaux | 0.113 | - | 1.013 | - | 4.458 | - | 14 | - |
+| `scintillementFixeP99` | ≤ 1 niveaux | 0.613 | - | 4.939 | - | 11.1 | - | 47 | - |
 | `scintillementMouvement` | ≤ 0.75 niveaux | 0.255 | - | 1.572 | - | 2.813 | - | 27 | - |
-| `scintillementMouvementP99` | ≤ 1.5 niveaux | 1.030 | - | 5.797 | - | 7.712 | - | 50 | - |
-| `grain` | ≤ 1.5 niveaux | 1.464 | - | 3.944 | - | 11.3 | - | 71 | - |
-| `grainFige` | ≤ 1.5 niveaux | 1.354 | - | 3.896 | - | 11.1 | - | 66 | - |
-| `bandes` | ≤ 0.05 part | 0.012 | - | 0.079 | - | 0.248 | - | 25 | - |
+| `scintillementMouvementP99` | ≤ 1.5 niveaux | 0.917 | - | 5.797 | - | 7.712 | - | 50 | - |
+| `grain` | ≤ 1.5 niveaux | 1.378 | - | 3.944 | - | 11.3 | - | 71 | - |
+| `grainFige` | ≤ 1.5 niveaux | 1.334 | - | 3.896 | - | 11.1 | - | 66 | - |
+| `bandes` | ≤ 0.05 part | 0.013 | - | 0.114 | - | 0.248 | - | 29 | - |
 | `lignesH` | ≤ 0.7 niveaux | 0 | - | 3.403 | - | 19.5 | - | 24 | - |
 | `lignesV` | ≤ 0.7 niveaux | 0 | - | 0.139 | - | 1.529 | - | 1 | - |
-| `sautes` | ≤ 1 niveaux | 0.264 | - | 8.798 | - | 83.5 | - | 49 | - |
+| `sautes` | ≤ 1 niveaux | 0.256 | - | 8.798 | - | 83.5 | - | 49 | - |
 | `sautesNombre` | ≤ 0 sautes | 0 | - | 10 | - | 24 | - | 49 | - |
-| `trainees` | ≤ 1 niveaux × images | 9.385 | - | 64.9 | - | 123 | - | 122 | - |
-| `traineesImages` | ≤ 6 images | 6 | - | 39 | - | 48 | - | 76 | - |
+| `trainees` | ≤ 1 niveaux × images | 9.605 | - | 64.9 | - | 123 | - | 126 | - |
+| `traineesImages` | ≤ 6 images | 6 | - | 39 | - | 48 | - | 77 | - |
 | `clignotementLointain` | ≤ 1 bascules par 1 000 cellules et par s | 0 | - | 299 | - | 560 | - | 34 | - |
-| `monteeIrregularite` | ≤ 0.5 points | 0.172 | - | 1.480 | - | 3.884 | - | 15 | - |
+| `monteeIrregularite` | ≤ 0.5 points | 0.175 | - | 1.480 | - | 3.884 | - | 15 | - |
 | `pompage` | ≤ 0.05 part par s | 0.003 | - | 0.068 | - | 0.348 | - | 22 | - |
 | `remisesInattendues` | ≤ 0 remises | 0 | - | 0 | - | 2 | - | 3 | - |
+| `halo` | ≤ 2 points | 19.9 | - | 20.8 | - | 20.8 | - | 4 | - |
+| `haloEcart` | ≤ 1 niveaux | 5.799 | - | 6.230 | - | 6.230 | - | 4 | - |
 | `gpuNuages` | ≤ 1.1 × avant | - | - | - | - | - | - | 0 | - |
 | `gpuImage` | ≤ 1.1 × avant | - | - | - | - | - | - | 0 | - |
 | `ips` | ≥ 30 i/s | - | - | - | - | - | - | 0 | - |
 
-## Scénarios en dépassement (avant) : 156 sur 186
+## Scénarios en dépassement (avant) : 160 sur 190
 
 - rtx-023-c172-virage30-sous-tempete-aube-campagne-bas-chg : `bandes` 0.145 (seuil 0.050)
 - rtx-026-c172-virage30-dans-jour60-nuit-campagne-bas-cab : `grain` 2.167 (seuil 1.500), `grainFige` 2.167 (seuil 1.500)
@@ -192,3 +194,7 @@
 - mj-003-rtx-f15-rapide-dessus-nuageux-midi-campagne-ultra-cab-j3 : `bandes` 0.058 (seuil 0.050), `trainees` 6.516 (seuil 1), `traineesImages` 10 (seuil 6)
 - mj-002-rtx-c172-virage30-flanc-jour100-soir-provence-haut-cab-j3 : `trainees` 9.054 (seuil 1), `traineesImages` 8 (seuil 6)
 - mj-005-iphone-c172-palier-flanc-jour60-midi-campagne-ultra-ext-j3 : `scintillementFixeP99` 1.351 (seuil 1), `scintillementMouvementP99` 1.981 (seuil 1.500), `grain` 10.2 (seuil 1.500), `grainFige` 10.1 (seuil 1.500), `lignesH` 19.5 (seuil 0.700), `trainees` 9.228 (seuil 1), `traineesImages` 7 (seuil 6)
+- halo-002-rtx-c172-palier-virage-dans-jour100-midi-campagne-haut-ext : `bandes` 0.158 (seuil 0.050), `trainees` 12.1 (seuil 1), `halo` 19.9 (seuil 2), `haloEcart` 6.230 (seuil 1)
+- halo-001-rtx-c172-palier-virage-dans-jour100-midi-campagne-ultra-ext : `bandes` 0.158 (seuil 0.050), `trainees` 12.1 (seuil 1), `halo` 20.2 (seuil 2), `haloEcart` 6.173 (seuil 1)
+- halo-003-intel-c172-palier-virage-dans-jour100-midi-campagne-ultra-ext : `bandes` 0.164 (seuil 0.050), `trainees` 9.199 (seuil 1), `halo` 20.8 (seuil 2), `haloEcart` 5.799 (seuil 1)
+- halo-004-iphone-c172-palier-virage-dans-jour100-midi-campagne-ultra-ext : `scintillementFixeP99` 1.192 (seuil 1), `bandes` 0.071 (seuil 0.050), `trainees` 9.928 (seuil 1), `traineesImages` 8 (seuil 6), `halo` 19.6 (seuil 2), `haloEcart` 3.900 (seuil 1)

@@ -69,6 +69,9 @@ export const MANOEUVRES = {
         virage30: { V: 90 * KT, phi: 30 * DEG, alpha: 4 * DEG },
         virage45: { V: 95 * KT, phi: 45 * DEG, alpha: 6 * DEG },
         descente: { V: 90 * KT, vz: -500 * FT_MIN, alpha: 2 * DEG },
+        // Halo autour de l'avion (05/12/2026) : palier de 1,5 s (avion fixe à l'écran, nuage qui défile), mise en virage
+        // à 20°/s jusqu'à 30° (1,5 s), virage tenu ; mouvement de 4 s (MOUVEMENT_PROPRE de matrice.mjs)
+        'palier-virage': { V: 95 * KT, phi: 30 * DEG, alpha: 3 * DEG, palier: 1.5, roulis: 20 * DEG },
     },
     f15: {
         rapide: { V: 250, alpha: 2 * DEG },
@@ -91,10 +94,25 @@ export const EVENEMENTS = ['meteo', 'couverture', 'graine', 'prereglage', 'eclai
 // -> { t, x, y, z, q: [x, y, z, w], cap, vx, vy, vz }
 export function etatTrajectoire(plan, t) {
     const s = Math.min(Math.max(t, 0), plan.T);
-    const cap = plan.cap0 + plan.omega * s;
     const vh = plan.V * Math.cos(plan.gamma), vy = plan.V * Math.sin(plan.gamma);
-    let x, z;
-    if (Math.abs(plan.omega) > 1e-9) {
+    let cap = plan.cap0 + plan.omega * s, phi = plan.phi, x, z;
+    if (plan.roulis) {
+        // Palier puis mise en virage (plan.palier s, plan.roulis rad/s : inclinaison nulle, puis qui monte jusqu'à
+        // plan.phi, puis tenue). Virage coordonné à chaque instant (taux g tan(phi) / V) : cap intégré exactement
+        // (-ln cos de l'inclinaison pendant la mise en virage), position par la règle du point milieu au pas de 1/480 s au
+        // plus (fonction pure du temps : les mêmes points à chaque appel)
+        const sens = Math.sign(plan.phi), P = Math.abs(plan.phi), r = plan.roulis, u1 = plan.palier, u2 = u1 + P / r, k = G / plan.V;
+        const capA = (u) => (u <= u1 ? plan.cap0
+            : u <= u2 ? plan.cap0 - sens * k * Math.log(Math.cos(r * (u - u1))) / r
+                : plan.cap0 - sens * k * Math.log(Math.cos(P)) / r + plan.omega * (u - u2));
+        phi = s <= u1 ? 0 : sens * Math.min(P, r * (s - u1));
+        cap = capA(s);
+        const n = Math.ceil(s * 480), h = n ? s / n : 0;
+        let ax = 0, az = 0;
+        for (let i = 0; i < n; i++) { const c = capA((i + 0.5) * h); ax += Math.sin(c); az -= Math.cos(c); }
+        x = plan.x0 + vh * ax * h;
+        z = plan.z0 + vh * az * h;
+    } else if (Math.abs(plan.omega) > 1e-9) {
         x = plan.x0 - vh / plan.omega * (Math.cos(cap) - Math.cos(plan.cap0));
         z = plan.z0 - vh / plan.omega * (Math.sin(cap) - Math.sin(plan.cap0));
     } else {
@@ -110,7 +128,7 @@ export function etatTrajectoire(plan, t) {
         a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
         a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
     ];
-    const q = fois(fois(fois(axe(1, -cap), axe(0, plan.gamma)), axe(2, -plan.phi)), axe(0, plan.alpha));
+    const q = fois(fois(fois(axe(1, -cap), axe(0, plan.gamma)), axe(2, -phi)), axe(0, plan.alpha));
     return { t: s, x, y: plan.y0 + vy * s, z, q, cap, vx: vh * Math.sin(cap), vy, vz: -vh * Math.cos(cap) };
 }
 
@@ -121,6 +139,11 @@ export function planTrajectoire(m, milieu, capMilieu, T, cote = -1) {
     const phi = cote * Math.abs(m.phi ?? 0);
     const omega = m.V > 0 ? G * Math.tan(phi) / m.V : 0;
     const plan = { x0: 0, y0: 0, z0: 0, cap0: capMilieu - omega * T / 2, V: m.V, gamma, phi, alpha: m.alpha ?? 0, omega, T };
+    // (palier puis virage : cap du milieu pris sur la trajectoire elle-même)
+    if (m.roulis) {
+        Object.assign(plan, { cap0: 0, palier: m.palier, roulis: m.roulis });
+        plan.cap0 = capMilieu - etatTrajectoire(plan, T / 2).cap;
+    }
     const e = etatTrajectoire(plan, T / 2);
     plan.x0 = milieu.x - e.x;
     plan.y0 = milieu.y - e.y;

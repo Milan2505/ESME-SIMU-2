@@ -21,7 +21,9 @@
 
 /** Manœuvres de chaque appareil (§3.2). Les noms sont uniques : la manœuvre désigne l'appareil. */
 export const MANOEUVRES = gele({
-    c172: ['montee', 'palier', 'virage30', 'virage45', 'descente'],   // montée 700 ft/min, virages à 30° et 45°
+    // montée 700 ft/min, virages à 30° et 45° ; palier-virage : palier puis mise en virage à 30° (halo autour de l'avion,
+    // 05/12/2026 : avion fixe à l'écran pendant que le nuage défile, puis qui tourne), lots écrits seulement
+    c172: ['montee', 'palier', 'virage30', 'virage45', 'descente', 'palier-virage'],
     f15: ['rapide', 'montee5000', 'pique25', 'virage-serre'],         // 250 m/s en palier, montée 5 000 ft/min, piqué 25°
     r44: ['stationnaire'],
 });
@@ -46,6 +48,20 @@ export const CADENCES = gele({ rtx: 60, intel: 30, iphone: 30 });
 
 /** Durée de chaque phase en secondes de jeu (§3.2) ; `images` les convertit à la cadence du scénario. */
 export const SECONDES = gele({ stabilisation: 2, mouvement: 2, fixe: 1.5 });
+
+/**
+ * Manœuvres jouées seulement dans les lots écrits à la main : la construction gloutonne (lots rtx, intel, iphone) ne les
+ * choisit jamais, sinon ajouter l'une d'elles changerait tous les scénarios de ces lots (et la série « avant »). Les lots
+ * rtx, intel et iphone les reçoivent par les lignes écrites qui les nomment (lot halo).
+ */
+export const MANOEUVRES_ECRITES = gele(['palier-virage']);
+
+/**
+ * Mouvement d'une autre durée que SECONDES.mouvement (s). palier-virage : 1,5 s de palier, mise en virage de 1,5 s
+ * (20°/s jusqu'à 30°), 1 s de virage tenu (même découpage que MANOEUVRES.c172['palier-virage'] de pilote.mjs) : deux
+ * secondes ne tenaient pas une mise en virage plausible pour un 172.
+ */
+export const MOUVEMENT_PROPRE = gele({ 'palier-virage': 4 });
 
 /**
  * Graines : `base` pour tous les scénarios (mêmes nuages partout, positions retrouvées dans le même champ) ;
@@ -93,6 +109,12 @@ export const EXCLUSIONS = gele([
         si: { manoeuvre: VALEURS.manoeuvre.filter((m) => !VERTICALES.includes(m)), position: ['travers'] },
         raison: 'traverser la couche pendant le mouvement demande une vitesse verticale : montée, descente, montée '
             + '5 000 ft/min ou piqué ; un palier ou un virage à altitude constante reste d\'un côté',
+    },
+    {
+        nom: 'palier-virage-hors-couche',
+        si: { manoeuvre: ['palier-virage'], position: VALEURS.position.filter((p) => p !== 'dans') },
+        raison: 'palier puis virage : mesure du halo autour de l\'avion vu de l\'extérieur dans la couche, où le nuage '
+            + 'remplit le champ autour de lui ; hors du nuage, il n\'y a pas de nuage contre la silhouette',
     },
     {
         nom: 'eclair-hors-tempete',
@@ -149,10 +171,10 @@ function remisesAttendues(profil, camera, evenement) {
     return r;
 }
 
-function images(cadence) {
+function images(cadence, manoeuvre = null) {
     return {
         stabilisation: Math.round(SECONDES.stabilisation * cadence),
-        mouvement: Math.round(SECONDES.mouvement * cadence),
+        mouvement: Math.round((MOUVEMENT_PROPRE[manoeuvre] ?? SECONDES.mouvement) * cadence),
         fixe: Math.round(SECONDES.fixe * cadence),
     };
 }
@@ -184,7 +206,7 @@ function fabriquer(d, { prefixe, numero, lots, lotDeProfil }) {
         evenement,
         cadence,
         graine: GRAINES.base,
-        images: images(cadence),
+        images: images(cadence, d.manoeuvre),
         remisesAttendues: remisesAttendues(d.profil, d.camera, evenement),
     };
 }
@@ -210,7 +232,7 @@ export function verifier(s) {
     }
     if (s.cadence !== CADENCES[s.profil]) e.push(`cadence : ${s.cadence}`);
     if (!Number.isInteger(s.graine)) e.push(`graine : ${s.graine}`);
-    if (JSON.stringify(s.images) !== JSON.stringify(images(CADENCES[s.profil] ?? 0))) e.push('images');
+    if (JSON.stringify(s.images) !== JSON.stringify(images(CADENCES[s.profil] ?? 0, s.manoeuvre))) e.push('images');
     if (!Array.isArray(s.remisesAttendues)
         || s.remisesAttendues.some((r) => !['nuages', 'taa'].includes(r.cible) || typeof r.raison !== 'string' || !r.raison)) {
         e.push('remisesAttendues');
@@ -241,6 +263,8 @@ export const LOTS = gele({
         taille: [6, 6], dureeMax: null, dossier: null, passages: 3 },
     cout: { description: 'relevé du coût GPU (§3.8), trois profils', taille: [6, 8], dureeMax: null, dossier: null, passages: 1 },
     e2e: { description: 'test de bout en bout nuages-zero-defaut', taille: [5, 6], dureeMax: 240, dossier: null, passages: 1 },
+    halo: { description: 'halo autour de l\'avion vu de l\'extérieur dans la couche (05/12/2026)', taille: [4, 4], dureeMax: 300,
+        dossier: 'causes/halo', passages: 1 },
     ...Object.fromEntries(NOMS_CAUSES.map((n, i) => [n, {
         description: `cause ${i + 1} de la consigne`, taille: [3, 6], dureeMax: 300,
         dossier: `causes/cause-${String(i + 1).padStart(2, '0')}`, passages: 1,
@@ -379,7 +403,22 @@ const ECRITS = {
         ['rapide alt12km jour60 midi provence ultra exterieure'],
         ['stationnaire flanc jour60 midi provence ultra exterieure', { profil: 'iphone' }],
     ] },
+    // Halo autour de l'avion (signalé le 05/12/2026, capture sur la puce Intel d'un portable) : C172 en vue extérieure
+    // dans la couche, palier (avion fixe à l'écran, nuage qui défile) puis virage à 30°, puis phase fixe (rien ne défile).
+    // Profils : RTX en Ultra et en Haut, Intel en Ultra, iPhone (sans TAA : seul l'historique des nuages). Aussi dans les
+    // lots de la matrice complète de leur profil.
+    halo: { prefixe: 'halo', profil: 'rtx', lignes: [
+        ['palier-virage dans jour100 midi campagne ultra exterieure', { lots: ['rtx'] }],
+        ['palier-virage dans jour100 midi campagne haut exterieure', { lots: ['rtx'] }],
+        ['palier-virage dans jour100 midi campagne ultra exterieure', { profil: 'intel', lots: ['intel'] }],
+        ['palier-virage dans jour100 midi campagne ultra exterieure', { profil: 'iphone', lots: ['iphone'] }],
+    ] },
 };
+
+/** Vrai si la sonde relève la silhouette de l'appareil piloté (pleine résolution) et que la métrique du halo se mesure. */
+export function avecSilhouette(s) {
+    return s?.manoeuvre === 'palier-virage';
+}
 
 const CHAMPS_LIGNE = ['manoeuvre', 'position', 'meteo', 'heure', 'carte', 'prereglage', 'camera'];
 
@@ -449,7 +488,10 @@ function glouton(bases) {
                 if (v < meilleurScore) { meilleurScore = v; meilleur = s; }
                 return;
             }
-            for (const v of VALEURS[libres[k]]) { essai[libres[k]] = v; parcourir(k + 1); }
+            for (const v of VALEURS[libres[k]]) {
+                if (MANOEUVRES_ECRITES.includes(v)) continue;
+                essai[libres[k]] = v; parcourir(k + 1);
+            }
         };
         parcourir(0);
         if (!meilleur) throw new Error(`aucune combinaison jouable pour ${JSON.stringify(base)}`);
@@ -462,6 +504,7 @@ function glouton(bases) {
 function basesRtx() {
     const bases = [];
     for (const manoeuvre of VALEURS.manoeuvre) {
+        if (MANOEUVRES_ECRITES.includes(manoeuvre)) continue;
         for (const position of VALEURS.position) {
             if (exclusion({ manoeuvre, position })) continue;
             for (let passage = 0; passage < 2; passage++) bases.push({ manoeuvre, position });

@@ -119,6 +119,17 @@ gagne) ; 261 scénarios en tout :
   Trois scénarios sont partagés entre `multijoueur` et `cause-9` (préfixe `mj-`).
 - `cout` (8) : scénarios du relevé de coût GPU (§3.8), les trois profils, F-15 rapide et C172 dans un nuage compris.
 - `e2e` (5, mesuré : 1,5 min) : montée F-15 à travers la couche, flanc en C172, iPhone, changement de météo, coucher.
+- `halo` (4, ajouté le 05/12/2026, dossier `causes/halo/`) : halo autour de l'avion signalé par un joueur. C172 en vue
+  extérieure dans la couche (`dans`, météo `jour100`, midi, Campagne), manœuvre `palier-virage` : 1,5 s de palier (avion
+  fixe à l'écran, nuage qui défile), mise en virage à 20°/s jusqu'à 30° (1,5 s), 1 s de virage tenu, puis la phase fixe
+  (rien ne défile). Profils : `halo-001` RTX Ultra, `halo-002` RTX Haut, `halo-003` Intel Ultra (la capture du joueur
+  vient d'une puce Intel), `halo-004` iPhone Ultra (sans TAA : l'historique des nuages seul). Les quatre sont aussi dans
+  les lots `rtx` (001, 002), `intel` (003) et `iphone` (004) de la matrice complète : 265 scénarios en tout (rtx 131,
+  intel 27, iphone 27 ; série « avant » 190). `palier-virage` est une manœuvre « écrite » (`MANOEUVRES_ECRITES`) : la
+  construction gloutonne ne la choisit jamais, aucun autre scénario n'a changé (identifiants et combinaisons des 261
+  d'avant identiques) ; exclusion `palier-virage-hors-couche` (seulement `dans`) ; mouvement de 4 s
+  (`MOUVEMENT_PROPRE` : deux secondes ne tiennent pas une mise en virage plausible pour un 172). `avecSilhouette(s)` :
+  scénarios où la sonde relève la silhouette (§3.4).
 
 Combinaisons écartées, chacune avec sa raison dans le module (`EXCLUSIONS`) : C172 et R44 à 6 et 12 km (plafonds),
 R44 hors « sous », « dans », « flanc », « dessus ». « Très bas » n'a pas de nuages : hors matrice. Écart, trois
@@ -199,6 +210,19 @@ mesurée.
 }
 ```
 
+Silhouette de l'appareil piloté (05/12/2026, halo autour de l'avion ; `demarrer({ silhouette: true })`, demandée par le
+banc pour les scénarios où `avecSilhouette(s)`, jamais dans le segment de coût) : `silhouettes: [{ image, x, y, largeur,
+hauteur, luminance, silhouette }]` et `silhouetteReglages`. Masque exact en pleine résolution, lu sur la profondeur de la
+scène de la même image : points à moins de 60 m de la caméra (`SILHOUETTE.distance` ; vue extérieure dans la couche,
+l'appareil piloté est le seul objet si proche), un point par texel, sans prise multiple ; dessinée avec le décalage du
+TAA (± 0,25 point). Recadrée sur la boîte de la silhouette élargie de 56 points (`marge`), avec la luminance Rec. 709 de
+l'image finale du même recadrage ; 15 relevés par seconde de jeu (`parSeconde` : une image sur 4 à 60 i/s, une sur 2 à
+30 i/s, la dernière comprise ; chaque relevé porte la silhouette de SON image). Écart : pas à chaque image, la taille
+d'un relevé gardé passait de ~12 à ~50 Mo ; avec 15 par seconde, 18,7 Mo pour `halo-001` (4 s de mouvement). Sans
+profondeur de la scène lisible : note dans `etat.notes`, halo sans objet. Gardée par `--garder`, relue par
+`--remesurer` ; `--masques` écrit aussi `<id>.silhouette-<phase>.png` (dernier relevé de chaque phase, bord de la
+silhouette en noir).
+
 Segment de coût : les images tournent par trois sortes (rang de l'image modulo 3 ; une requête
 `EXT_disjoint_timer_query_webgl2` ne s'imbrique pas dans une autre) : 0, l'image entière (`graphics.render`) ; 1, chaque
 passe du composeur (`rendu`, `ao`, `nuages` = passe volumique entière, `transparents`, `taa`, `halo`, `exposition`,
@@ -264,6 +288,31 @@ luminance sur 255 sauf mention. Formule exacte de chacune : en tête de sa fonct
 | `pompage` | exposition : plus grande variation relative par seconde de la luminance moyenne hors nuages, phase fixe |
 | `remisesInattendues` | remises à zéro de l'historique (nuages et TAA) en plus de `remisesAttendues`, appariées par cible |
 | `gpuNuages`, `gpuImage`, `ips` | segment de coût : médiane, image par image, de la somme des passes des nuages (marche, résolution, composition, nappe, bouffées) et médiane de l'image entière (ms), i/s |
+| `halo`, `haloEcart` | (05/12/2026) halo autour de l'avion, sur les relevés `silhouettes` : largeur en points de l'image pleine résolution de la bande autour de la silhouette où le nuage s'écarte d'au moins 1 niveau du nuage voisin plus loin ; plus grand écart du profil (valeur absolue ; signé dans `details.halo`) ; pire du palier et du virage |
+
+Halo (`halo`, `HALO` de `metriques.mjs`) : de chaque point du bord extérieur de la silhouette (distance euclidienne
+exacte de 1 à 1,5 point, `distanceSilhouette`), un rayon le long de la normale (gradient de la distance) ; luminance lue
+(bilinéaire) tous les points jusqu'à 48. Rayon écarté s'il sort du recadrage ou se rapproche d'une autre partie de
+l'appareil (hauban, train, dérive : distance à la silhouette < distance parcourue − 1,5), et, quand un masque des nuages
+est relevé, si son bout (48 points) n'est pas dans le nuage (opacité < 0,2 sur la prise la plus proche) : points de
+nuage seulement. Référence du « nuage voisin plus loin » : droite des moindres carrés sur 32 à 48 points (un fond en
+dégradé n'est pas un halo) ; rayon écarté si cette droite monte ou descend de plus de 0,3 niveau par point (`penteMax` :
+bord d'un nuage ou lueur du soleil au bout du rayon, où une droite ne vaut rien ; ajouté après l'essai sans historique,
+où la lueur près du saumon droit donnait un faux liseré clair de 27 points) ; écart signé à cette droite de 1 à 31 points. Moyenne par secteur de la normale (haut, bas,
+gauche, droite : un liseré d'un seul côté n'est pas noyé dans les autres ; 200 rayons au moins sur la phase) et par
+phase (temps de l'image : palier 0,5 à 1,5 s, virage 2 à 4 s, fixe 4,5 à 5,5 s). Largeur d'un secteur : dernière
+distance, à partir de 3 points (bord anticrénelé : 1 point, plus le décalage du TAA), jusqu'où l'écart garde son signe et
+au moins 1 niveau sans interruption, fin interpolée entre deux points (en points entiers, la largeur sautait d'un point
+d'un passage à l'autre sur la même image : 19 / 20 / 20). `halo` et `haloEcart` : pire secteur du palier et du virage ; la phase fixe (rien ne
+défile) est dans les détails, pour le diagnostic. Tests (`tests/nuages-metriques.test.js`) : liseré sombre de 12 points
+d'un seul côté (sous l'avion), liseré clair de 6 et 18 points tout autour, mesurés à ± 1 point ; sans liseré : 0 malgré
+le bord anticrénelé (couverture de 16 prises), le dégradé oblique du nuage et un bruit de ± 2 niveaux ; sans silhouette,
+ou silhouettes hors des phases : sans objet ; référence hors du nuage : rayons écartés ; lueur de +40 niveaux au bout
+des rayons sous le stabilisateur : 0 (26 points sans `penteMax`), et un vrai liseré à côté garde sa largeur. Limites : une
+structure claire large et douce (tache de 25 points de rayon sous l'aile, essai à la main) fausse encore la droite de
+référence ; la valeur se lit avec le profil par secteur (`details.halo`). Limite : la phase fixe vue après
+le virage peut montrer une structure du nuage figée (bord de nuage) que rien ne moyenne : elle ne compte pas dans la
+valeur.
 
 Chaque métrique a deux tests Node : un cas sain (séquence de synthèse lisse, translatée, tramée à ± 0,5 niveau) sous le
 seuil et un défaut injecté (bruit par image, palier, ligne, image isolée, fantôme qui décroît, cellule qui clignote,
@@ -348,6 +397,13 @@ plancher) et rend trois métriques à revoir, `lignesH` (0,7 contre 0,31), `trai
 §5) ; le test `tests/nuages-seuils.test.js` écrit cette liste, une quatrième métrique bruyante ou un seuil déplacé le
 fait échouer.
 
+Seuils ajoutés le 05/12/2026 avec leur métrique (aucun seuil existant touché), écrits d'après la perception avant de
+voir les mesures de la copie de référence : `halo` ≤ 2 points (base (a) : un niveau d'écart le long d'un bord net se
+voit ; une bande qui ne dépasse pas de 2 points le bord anticrénelé se confond avec lui, base (d)) ; `haloEcart` ≤ 1
+niveau (base (a) : un niveau est le plus petit écart affichable, un liseré d'un niveau le long de toute une aile se voit
+déjà). Planchers mesurés ensuite (lot `halo` joué 3 fois sur la copie de référence, §3.9, « Halo autour de l'avion ») :
+`halo` 0,09 point, `haloEcart` 0,036 niveau ; seuils à 22 et 28 fois leur plancher, aucun ne bouge.
+
 ### 3.7 Pilote (`pilote.mjs`)
 
 `avantChargement(page)` avant `page.goto` ; `preparer(page, scenario, options)` après le début du vol (`startFlight` de
@@ -357,7 +413,11 @@ placé par rapport à un nuage connu du champ (positions lues dans le champ de l
 La trajectoire est une fonction pure du temps simulé écoulé depuis le départ (`etatTrajectoire`, `planTrajectoire`,
 testées par Node), appliquée après la physique (`controls.afterTick`, comme `tools/stabilite.mjs`) ; à la fin du
 mouvement l'avion est figé net sur place (phase fixe). Manœuvres : vitesses et taux du §3.2, assiette et inclinaison
-cohérentes avec la trajectoire (pas d'attitude impossible : le diagnostic continu juge aussi le vol). Positions : sous la
+cohérentes avec la trajectoire (pas d'attitude impossible : le diagnostic continu juge aussi le vol). `palier-virage`
+(05/12/2026, 95 kt) : palier de 1,5 s, inclinaison qui monte de 20°/s jusqu'à 30°, puis tenue ; virage coordonné à chaque
+instant (taux g tan(phi) / V), cap intégré exactement, position par la règle du point milieu au pas de 1/480 s au plus
+(`etatTrajectoire`, champs `palier` et `roulis` du plan ; test « palier puis virage » de `tests/nuages-pilote.test.js`).
+Positions : sous la
 base, dans le nuage, à travers la couche pendant le mouvement, juste au-dessus des sommets, le long d'un flanc à moins de
 300 m, 1 500 m au-dessus des sommets, 6 km et 12 km d'altitude. Sur Provence, l'appareil est à 30 km de l'origine
 (cause 13). Un placement imparfait ne jette pas : `repere.placementTenu`, `repere.densite`, `repere.garde`.
@@ -820,6 +880,71 @@ référence (mêmes graines) ; le reste de la série n'a pas changé. La série 
   de 25 à 5 km, relief le plus bas d'abord), seulement quand aucune ancre préférée ne tient le sol à 20 m : le placement
   des autres scénarios ne change pas. `rtx-086` est mesuré à 26,2 km de l'origine, à 221 m du sol au plus bas
   (`repere.ancreDeRepli` dans `metriques.json`) : 7 dépassements, dont traînées 57 et 9 sautes.
+
+#### Halo autour de l'avion (05/12/2026)
+
+Signalé par un joueur (capture sur une puce Intel) : en vue extérieure, C172 dans la couche, un liseré sombre et flou de
+10 à 20 points suit la silhouette, sous les ailes, autour de la dérive, des haubans et du stabilisateur, surtout vers le
+bas ; le reste du nuage est propre. Lot `halo` (§3.2), métrique `halo` / `haloEcart` (§3.5), seuils ≤ 2 points et
+≤ 1 niveau (§3.6). Aucune ligne du moteur changée par cette mission : la correction revient à la cause 2.
+
+Mesures (relevés gardés, une passe ; largeur en points, écart en niveaux, signé : négatif = plus sombre que le nuage
+voisin ; pire du palier et du virage) :
+
+| Scénario | Référence (`avant`, copie de référence d40d305, moteur d'origine) | Juste avant (fcaca60 : causes 13 et 1 faites) |
+|---|---|---|
+| `halo-001` RTX Ultra | 20,19 / −6,17 (palier gauche, virage gauche ; fixe 19 / −5,3) | 19,54 / −6,18 (palier gauche, virage gauche) |
+| `halo-002` RTX Haut | 19,98 / −6,25 (fixe 19 / −5,3) | 19,09 / −6,18 (même image qu'en Ultra) |
+| `halo-003` Intel Ultra | 20,76 / −5,86 (fixe 19 / −7,4) | 20,46 / −5,80 (palier gauche, virage gauche) |
+| `halo-004` iPhone Ultra (sans TAA) | 19,56 / −3,90 (palier bas, virage bas) | 19,50 / −3,89 (palier bas, virage bas) |
+
+Le liseré est le même avant et après les causes 13 et 1 en palier et en virage. Seule différence : dans la référence, la
+phase fixe (rien ne défile, après le virage) en montrait encore un (19 points, −5 à −7 niveaux) ; juste avant, la phase
+fixe n'a plus de liseré (écart de +1,5 à +1,8 niveau sur tout le profil : la structure du nuage vu après le virage).
+
+Images à contraste renforcé (moyenne des relevés de silhouette du palier, nuage − médiane, × 8 ;
+`causes/halo/essais/` : référence, juste avant, essais, iPhone juste avant) : des traînées sombres partent du
+stabilisateur, des saumons et du train, en éventail, dans le sens où le nuage défile par rapport à l'avion (vers le bas
+et vers l'extérieur en palier), longues de 15 à 30 points ; au-dessus de l'aile presque rien. Les traînées sont là sur
+les trois profils, iPhone compris (sans TAA).
+
+Essais sur la copie de travail, un mécanisme coupé à la fois depuis la page (`.nzd/causes/halo/essai.mjs`, aucune ligne
+du moteur changée), `halo-001` sauf mention ; relevés gardés, relus avec la métrique finale (`.nzd/causes/halo/refaire.mjs`) :
+
+| Essai | Ce qui change | Halo (points / niveaux) | Lecture |
+|---|---|---|---|
+| base (juste avant) | — | 19,54 / −6,18 | traînées sombres |
+| sans AO | `uAO = 0` dans le TAA et la passe finale | 19,62 / −6,18 | identique : l'occlusion ambiante n'y est pour rien |
+| sans TAA | réglage `taa` coupé (marche alors à un point par pixel) | 19,98 / −6,49 | identique : ni le TAA ni l'agrandissement de la demi-résolution |
+| sans TAA, demi-résolution | TAA coupé, marche gardée à 0,5 | 19,92 / −6,14 | identique |
+| nuages pleins | TAA gardé, marche à pleine résolution (`setScale(1)`) | 20,17 / −6,63 | identique : pas l'agrandissement |
+| composition sans profondeur | agrandissement en tente seul (`uHasDepth = 0`) | 20,18 / −6,09 ; Intel 20,20 / −5,77 ; iPhone 19,52 / −3,89 | traînées identiques, plus un bord clair de +8 à +15 niveaux à 2 points (l'avion bave sur le nuage) : la composition attentive à la profondeur fait déjà son travail |
+| sans historique | historique des nuages remis à zéro à chaque image (`_historyValid = false`) | 3,88 / +3,9 ; Intel 3,69 / +3,0 ; iPhone 6,47 / −1,3 | traînées disparues sur les trois profils ; restent le grain brut de la marche et, avec le TAA, un bord clair de +3 à +4 niveaux à 3 points du bord (haut et bas) |
+
+Mécanisme : l'historique des nuages (passe de résolution de `VolumetricClouds.js`, `RESOLVE_SHADER`). L'avion reste fixe
+à l'écran pendant que le nuage défile ; un point de nuage qui sort de derrière l'avion est reprojeté (distance de la
+marche ou plan à mi-altitude) vers une place de l'image précédente qui était sur l'avion. L'historique y contient la
+marche arrêtée à la profondeur de l'avion (60 m : presque pas de nuage, peu de lumière, transmittance haute). Le
+voisinage de l'image courante ne limite cet historique que par une boîte par composante (minimum et maximum des voisins
+de même profondeur) : le coin « peu de lumière, transmittance haute » de la boîte reste admis, plus sombre qu'aucun
+voisin. Mêlé à 1/10 image après image, il s'efface sur ~10 images × le défilement en points par image : 15 à 30 points
+en traînée, dans le sens du défilement (le côté de l'avion d'où sort le nuage). Rien ne vérifie que l'historique relu a
+été calculé à la même profondeur de scène que le point courant (la boîte filtre les voisins courants par `tHit.g`, pas
+l'historique). Ce détail du mécanisme est lu dans le shader, pas mesuré séparément : les essais prouvent l'historique
+des nuages, pas lequel de ses deux défauts (reprojection sur l'avion, boîte trop large) pèse le plus. Pour la cause 2
+(reprojection : profondeur, rejet, boîte YCoCg, mélange adaptatif) : rejeter ou désaccentuer l'historique dont la
+profondeur de scène diffère du point courant (désocclusion), boîte dans un espace qui ne fabrique pas un coin sombre et
+transparent, et regarder le bord clair laissé par le TAA à 3 points (sans historique des nuages, 3,88 points / +3,9
+niveaux : il dépasse seul les deux seuils). Mesure après : `node tools/nuages/banc.mjs --lot=halo --serie=apres
+--sortie=<dossier>` (sans `--copie` : copie de travail), à comparer à la colonne « juste avant ».
+
+Planchers (lot `halo` joué 3 fois sur la copie de référence, `--repetitions=3`, puis `--planchers`) : `halo` 0,09 point (`halo-001` : 20,9 / 20,8 / 20,8 ; le seuil de 2 points vaut 22 planchers), `haloEcart` 0,036 niveau (pire de deux séries de 3 passages ; seuil = 28 planchers) ; les autres métriques du lot restent au niveau du lot `repetabilite` (traînées 0,0024, sautes 0,011). Première série en largeur entière : plancher 1 point (19 / 20 / 20), plus que le tiers du seuil : d'où la fin de bande interpolée (§3.5).
+
+Ce qui a changé dans le banc : manœuvre `palier-virage` (C172, palier 1,5 s, mise en virage à 20°/s jusqu'à 30°, 1 s
+tenue ; 4 s de mouvement, puis 1,5 s fixe), jouée seulement dans les lots écrits (aucun scénario d'avant n'a changé
+d'identifiant : 261 + 4) ; silhouette relevée par la sonde (§3.4), hors du segment de coût ; métrique et seuils ;
+`--masques` écrit `<id>.silhouette-<phase>.png`. Le lot `halo` ajoute ~19 Mo de relevé gardé par scénario RTX
+(12,5 Mo Intel, 9,1 Mo iPhone).
 
 ## 4. Causes : ordre de correction
 

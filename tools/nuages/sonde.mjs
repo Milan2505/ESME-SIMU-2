@@ -33,6 +33,13 @@ export const COUT = { chauffe: 2000, images: 900 };
 // ni le même vent. Valeur quelconque, la même pour toutes les séries
 export const DATE_MESURE = Date.UTC(2026, 5, 21, 12, 0, 0);
 export const TEMPS_JEU = 600;             // s : THREE.Clock.elapsedTime du jeu à la même image (eau, arbres, feux à éclats)
+// Silhouette de l'appareil piloté (halo autour de l'avion, 05/12/2026 ; demarrer({ silhouette: true })) : points de la
+// profondeur de la scène à moins de `distance` m de la caméra (vue extérieure dans la couche : l'appareil est le seul objet
+// à quelques dizaines de mètres ; ni relief ni décor à moins de 60 m en vol), en pleine résolution ; recadrée sur sa boîte
+// élargie de `marge` points, avec la luminance de l'image finale du même recadrage ; `parSeconde` relevés par seconde de
+// jeu (une image sur 4 à 60 i/s, une sur 2 à 30 i/s : chaque relevé porte la silhouette de SON image ; toutes les images,
+// c'était 4 fois la taille d'un relevé ordinaire)
+export const SILHOUETTE = Object.freeze({ distance: 60, marge: 56, parSeconde: 15 });
 
 // Code de la page (sérialisé par addInitScript : aucune variable de ce module n'y est visible, tout passe par opt)
 function pageSonde(opt) {
@@ -260,6 +267,14 @@ function pageSonde(opt) {
                 }
                 gl_FragColor = vec4(proche / 16.0);
             }`, { tDepth: { value: null }, uPlans: { value: new T.Vector2(1, 1000) }, uPas: { value: new T.Vector2() }, uSeuil: { value: 150 } });
+        // Silhouette de l'appareil piloté : 1 où la profondeur de la scène est à moins de uSeuil m (un point, sans prises :
+        // la cible a la taille de l'image, chaque point lit son propre texel de profondeur)
+        o.silhouette = quad(`uniform sampler2D tDepth; uniform vec2 uPlans; uniform float uSeuil; varying vec2 vUv;
+            void main() {
+                float d = texture2D(tDepth, vUv).r;
+                float z = uPlans.x * uPlans.y / (uPlans.y - d * (uPlans.y - uPlans.x));
+                gl_FragColor = vec4(d < 1.0 && z < uSeuil ? 1.0 : 0.0);
+            }`, { tDepth: { value: null }, uPlans: { value: new T.Vector2(1, 1000) }, uSeuil: { value: opt.silhouette?.distance ?? 60 } });
         o.cible = (cle, l, h, profondeur = false) => {
             let c = o.cibles.get(cle);
             if (!c || c.width !== l || c.height !== h) {
@@ -401,6 +416,42 @@ function pageSonde(opt) {
         const opacite = relire(m, cible), part = relire(m, cible, 1), totale = relire(m, cible, 2), presence = new Uint8Array(opacite.length), seuil = 0.05 * 255;
         for (let i = 0; i < opacite.length; i++) presence[i] = opacite[i] > seuil ? 1 : 0;
         return { presence, opacite, part, totale };
+    }
+
+    // Silhouette de l'appareil piloté (SILHOUETTE) : { image, x, y, largeur, hauteur, luminance, silhouette } en points
+    // natifs de l'image finale, lignes de haut en bas (silhouette : 0 ou 255), ou null (aucun point proche). Lue sur la
+    // profondeur de la scène de l'image (dessinée avec le décalage du TAA : ±0,25 point, sous la tolérance de la mesure)
+    function silhouette(m, i) {
+        const profondeur = m.profondeurScene();
+        if (!profondeur) { s.noter('silhouette : aucune profondeur de la scène lisible, halo non mesurable'); return null; }
+        const [L, H] = s.rendu, o = outils, r = m.renderer, u = o.silhouette.material.uniforms, cible = o.cible('silhouette', L, H), avant = r.getRenderTarget();
+        u.tDepth.value = profondeur;
+        u.uPlans.value.set(m.camera.near, m.camera.far);
+        r.setRenderTarget(cible);
+        o.silhouette.render(r);
+        r.setRenderTarget(avant);
+        u.tDepth.value = null;
+        if (!s.brutSilhouette || s.brutSilhouette.length !== L * H * 4) s.brutSilhouette = new Uint8Array(L * H * 4);
+        const brut = s.brutSilhouette;
+        r.readRenderTargetPixels(cible, 0, 0, L, H, brut);
+        let x0 = L, y0 = H, x1 = -1, y1 = -1;
+        for (let y = 0; y < H; y++) {
+            const k = (H - 1 - y) * L;
+            for (let x = 0; x < L; x++) if (brut[(k + x) * 4] > 127) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+        }
+        if (x1 < 0) { s.noter('silhouette : aucun point à moins de la distance de la silhouette dans une image (appareil hors de l\'image ?)'); return null; }
+        const marge = opt.silhouette.marge;
+        const x = Math.max(0, x0 - marge), y = Math.max(0, y0 - marge), l = Math.min(L - 1, x1 + marge) - x + 1, ht = Math.min(H - 1, y1 + marge) - y + 1;
+        const luminance = new Uint8Array(l * ht), forme = new Uint8Array(l * ht), src = s.tampon;
+        for (let j = 0; j < ht; j++) {
+            const k = (H - 1 - (y + j)) * L + x;
+            for (let a = 0; a < l; a++) {
+                const p = (k + a) * 4;
+                luminance[j * l + a] = Math.round((2126 * src[p] + 7152 * src[p + 1] + 722 * src[p + 2]) / 10000);
+                forme[j * l + a] = brut[p] > 127 ? 255 : 0;
+            }
+        }
+        return { image: i, x, y, largeur: l, hauteur: ht, luminance, silhouette: forme };
     }
 
     // Image finale du jeu : tampon du canvas (valeurs sRGB 8 bits, après exposition, tone mapping et tramage)
@@ -643,7 +694,8 @@ function pageSonde(opt) {
             s.moteur = m;
             accrocher();
             envelopper(m);
-            Object.assign(s, { notes: [...m.notes], remises: [], images: [], masques: [], presence: [], opaciteLointaine: [], partLointaine: [], opaciteTotale: [], phases: new Set(), sautees: 0,
+            Object.assign(s, { silhouette: Boolean(o.silhouette) && !o.cout, silhouettes: [], silhouetteTousLes: Math.max(1, Math.round(o.cadence / (opt.silhouette?.parSeconde ?? 15))),
+                notes: [...m.notes], remises: [], images: [], masques: [], presence: [], opaciteLointaine: [], partLointaine: [], opaciteTotale: [], phases: new Set(), sautees: 0,
                 nuagesDessines: 0, taaDessine: 0, redessinees: 0, releveDansImage: false, binaire: null, cadre: null, mouvement: o.mouvement, fixe: o.fixe, total: o.mouvement + o.fixe,
                 reste: o.stabilisation, stabilisation: o.stabilisation, calee: false, expositionCalee: false, masqueTousLes: o.masqueTousLes, cadreImpose: o.cadre ?? null, scenario: o.scenario, estCout: Boolean(o.cout), lointainNul: false, cout: null,
                 erreursDebut: nzd.erreurs.length, bouclesDebut: m.erreursBoucle(), simDebut: null, simFin: null, anomaliesDebut: null, anomalies: [], reelDebut: null, reelFin: null });
@@ -740,6 +792,7 @@ function pageSonde(opt) {
             if (i < 0) return;
             s.images.pop();
             if (s.masques.length && s.masques[s.masques.length - 1].image === i) s.masques.pop();
+            if (s.silhouettes.length && s.silhouettes[s.silhouettes.length - 1].image === i) s.silhouettes.pop();
             if (s.presence.length > i) { s.presence.pop(); s.opaciteLointaine.pop(); s.partLointaine.pop(); s.opaciteTotale.pop(); }
             s.redessinees++;
             s.releveDansImage = false;
@@ -759,6 +812,7 @@ function pageSonde(opt) {
             if (i === 0) choisirCadre(m, masquePlein);
             const image = { phase: i < s.mouvement ? 'mouvement' : 'fixe', t: (i + 1) / h.cadence, plein: reduire(), detail: decouper() };
             if (avecMasque) s.masques.push({ image: i, plein: masquePlein, detail: masque(m, 'detail', s.cadre.l, s.cadre.h, s.cadre) });
+            if (s.silhouette && (i % s.silhouetteTousLes === 0 || derniere)) { const forme = silhouette(m, i); if (forme) s.silhouettes.push(forme); }
             if (!s.lointainNul) {
                 const loin = lointain(m);
                 if (loin) { s.presence.push(loin.presence); s.opaciteLointaine.push(loin.opacite); s.partLointaine.push(loin.part); s.opaciteTotale.push(loin.totale); } else s.lointainNul = true;
@@ -816,6 +870,9 @@ function pageSonde(opt) {
                 detail: s.estCout || !s.cadre ? null : { largeur: s.cadre.l, hauteur: s.cadre.h, x: s.cadre.x, y: s.cadre.y, partNuage: s.cadre.partNuage, impose: Boolean(s.cadre.impose) },
                 images: s.images.map((im) => ({ phase: im.phase, t: im.t, plein: ranger(im.plein), detail: ranger(im.detail), camera: im.camera, exposition: im.exposition })),
                 masques: s.masques.map((x) => ({ image: x.image, plein: ranger(x.plein), detail: ranger(x.detail) })),
+                // (halo autour de l'avion : absent du relevé quand la silhouette n'est pas demandée)
+                ...(s.silhouette ? { silhouettes: s.silhouettes.map((x) => ({ image: x.image, x: x.x, y: x.y, largeur: x.largeur, hauteur: x.hauteur, luminance: ranger(x.luminance), silhouette: ranger(x.silhouette) })),
+                    silhouetteReglages: { ...opt.silhouette, tousLes: s.silhouetteTousLes } } : {}),
                 lointain: s.estCout || s.lointainNul || !s.presence.length ? null : { colonnes: s.cellules[0], lignes: s.cellules[1], seuil: opt.lointain,
                     presence: s.presence.map(ranger), opacite: s.opaciteLointaine.map(ranger), part: s.partLointaine.map(ranger), totale: s.opaciteTotale.map(ranger) },
                 remises: s.remises, anomalies: s.anomalies,
@@ -860,7 +917,7 @@ export async function installer(page, { cadence = 60 } = {}) {
         erreursDePage.set(page, liste);
         page.on('pageerror', (e) => liste.push(e.message));
     }
-    await page.addInitScript(pageSonde, { cadence, plein: PLEIN_LARGEUR, detail: DETAIL, cellule: CELLULE, lointain: LOINTAIN, version: VERSION, date: DATE_MESURE, tempsJeu: TEMPS_JEU });
+    await page.addInitScript(pageSonde, { cadence, plein: PLEIN_LARGEUR, detail: DETAIL, cellule: CELLULE, lointain: LOINTAIN, version: VERSION, date: DATE_MESURE, tempsJeu: TEMPS_JEU, silhouette: SILHOUETTE });
 }
 
 // Horloge imposée hors mesure (placement, attente d'une image convergée). Rend quand l'image qui arme est commencée.
@@ -879,11 +936,12 @@ export function attendreImages(page, n) {
 // window.__nzd.depart?.() avant la physique de la première image mesurée, `mouvement` images puis `fixe` images.
 // Segment de coût (cout: true) : temps réel, aucune lecture d'image, COUT.images images après COUT.chauffe ms.
 // cadre : { x, y } impose le cadrage detail (points natifs, coin haut gauche) au lieu de le choisir sur un bord de nuage.
-export async function demarrer(page, { stabilisation = 0, mouvement = 0, fixe = 0, cout = false, scenario = null, cadence = null, cadre = null, masqueTousLes = MASQUE_TOUS_LES, imagesCout = COUT.images, chauffe = COUT.chauffe } = {}) {
+// silhouette : relève la silhouette de l'appareil piloté et la luminance autour d'elle (SILHOUETTE ; halo autour de l'avion).
+export async function demarrer(page, { stabilisation = 0, mouvement = 0, fixe = 0, cout = false, scenario = null, cadence = null, cadre = null, masqueTousLes = MASQUE_TOUS_LES, imagesCout = COUT.images, chauffe = COUT.chauffe, silhouette = false } = {}) {
     const r = await page.evaluate((o) => {
         if (!window.__nzd?.sonde) return { erreur: 'sonde non installée (installer(page) avant le chargement)' };
         return window.__nzd.sonde.demarrer({ ...o, cadence: o.cadence ?? window.__nzd.horloge.cadence });
-    }, { stabilisation, mouvement, fixe, cout, scenario, cadence, cadre, masqueTousLes, imagesCout, chauffe });
+    }, { stabilisation, mouvement, fixe, cout, scenario, cadence, cadre, masqueTousLes, imagesCout, chauffe, silhouette });
     if (!r?.ok) throw new Error(`sonde : ${r?.erreur ?? 'démarrage refusé'}`);
 }
 
@@ -909,6 +967,7 @@ export async function arreter(page, { delai = 180_000, garderHorloge = false } =
     const vue = ([debut, longueur]) => octets.subarray(debut, debut + longueur);
     for (const image of meta.images) { image.plein = vue(image.plein); image.detail = vue(image.detail); }
     for (const masque of meta.masques) { masque.plein = vue(masque.plein); masque.detail = vue(masque.detail); }
+    for (const forme of meta.silhouettes ?? []) { forme.luminance = vue(forme.luminance); forme.silhouette = vue(forme.silhouette); }
     if (meta.lointain) for (const cle of ['presence', 'opacite', 'part', 'totale']) meta.lointain[cle] = meta.lointain[cle].map(vue);
     meta.etat.erreurs = [...new Set([...meta.etat.erreurs, ...(erreursDePage.get(page) ?? []).splice(0)])];
     return meta;

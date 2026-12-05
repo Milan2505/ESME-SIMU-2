@@ -145,9 +145,9 @@ function mesurerDefaut(options) {
 
 // --- Liste et cas sains ----------------------------------------------------------------------------------------------
 
-test('la liste des métriques est fermée : 20 noms, chacun avec unité, sens et description', () => {
+test('la liste des métriques est fermée : 22 noms, chacun avec unité, sens et description', () => {
     const noms = Object.keys(M.METRIQUES);
-    assert.equal(noms.length, 20);
+    assert.equal(noms.length, 22);
     for (const nom of noms) {
         const m = M.METRIQUES[nom];
         assert.ok(m.unite && m.description.length > 20 && ['bas', 'haut'].includes(m.sens), nom);
@@ -162,8 +162,8 @@ test('cas sain à 60 i/s (210 images de 256 × 144 et 320 × 180) : mesuré en m
     t.diagnostic(`${Math.round(duree)} ms ; ${resume(m.valeurs)}`);
     assert.ok(duree < 5000, `mesure en ${Math.round(duree)} ms`);
     assert.deepEqual(Object.keys(m.valeurs).sort(), Object.keys(M.METRIQUES).sort());
-    // Tout est mesuré, sauf le coût (pas de segment de coût dans ce relevé)
-    assert.deepEqual(Object.keys(m.sansObjet).sort(), ['gpuImage', 'gpuNuages', 'ips']);
+    // Tout est mesuré, sauf le coût (pas de segment de coût dans ce relevé) et le halo (pas de silhouette relevée)
+    assert.deepEqual(Object.keys(m.sansObjet).sort(), ['gpuImage', 'gpuNuages', 'halo', 'haloEcart', 'ips']);
     seuls(m.valeurs, r.scenario, []);
     // Marge : le cas sain est loin des seuils, pas au bord
     for (const nom of ['scintillementFixe', 'scintillementMouvement', 'bandes', 'lignesH', 'lignesV', 'sautes', 'trainees', 'monteeIrregularite', 'pompage']) {
@@ -219,7 +219,7 @@ test('relevé incomplet : pas de phase fixe, pas d\'image, pas de présence loin
     assert.match(m.sansObjet.clignotementLointain, /non relevée/);
     assert.ok(m.valeurs.scintillementMouvement !== null);
     const vide = M.mesurer({ images: [], masques: [], remises: [] }, r.scenario);
-    assert.equal(Object.keys(vide.valeurs).length, 20);
+    assert.equal(Object.keys(vide.valeurs).length, 22);
     assert.equal(vide.valeurs.grain, null);
     assert.equal(vide.valeurs.remisesInattendues, 0);
 });
@@ -688,4 +688,123 @@ test('irrégularité de la montée, pompage, remises : cas limites', () => {
     assert.equal(r.nombre, 2);
     assert.deepEqual(r.attendues.map((x) => x.image), [3]);
     assert.equal(M.remisesInattendues(undefined, undefined).nombre, 0);
+});
+
+// --- Halo autour de l'avion (05/12/2026) ------------------------------------------------------------------------------
+//
+// Relevé de synthèse : silhouette d'un avion vu de derrière (aile, fuselage, stabilisateur, hauban), recadrée avec sa
+// marge comme par la sonde ; bord anticrénelé (couverture de 16 prises par point, avion clair à 235), nuage en dégradé
+// oblique (0,12 et 0,08 niveau par point), bruit de ± 2 niveaux tiré à chaque image. Halo posé à la main : `largeur`
+// points, `ecart` niveaux, sur les seuls points dont la normale va vers `cote` (ou tout autour).
+function formeAvion(x, y) {
+    const aile = Math.abs(y - 70) <= 6 && x >= 40 && x <= 360;
+    const fuselage = ((x - 200) / 18) ** 2 + ((y - 95) / 45) ** 2 <= 1;
+    const stab = Math.abs(y - 150) <= 5 && x >= 140 && x <= 260;
+    const hauban = Math.abs((y - 76) - (x - 130) * 0.25) <= 1.2 && x >= 130 && x <= 180;
+    return aile || fuselage || stab || hauban;
+}
+function releveHalo({ largeur = 0, ecart = 0, cote = null, images = [40, 60, 80, 150, 180, 210, 240], graine = 5, silhouettes = true, lueur = null } = {}) {
+    const l = 400, h = 220, rnd = mulberry32(graine);
+    const couverture = new Float64Array(l * h), forme = new Uint8Array(l * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < l; x++) {
+        let c = 0;
+        for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) c += formeAvion(x - 0.375 + i * 0.25, y - 0.375 + j * 0.25) ? 1 : 0;
+        couverture[y * l + x] = c / 16;
+        forme[y * l + x] = c >= 8 ? 255 : 0;
+    }
+    const dist = M.distanceSilhouette(forme, l, h);
+    // Côté d'un point du halo : direction vers le point de silhouette le plus proche (recherche locale)
+    const versSilhouette = (x, y) => {
+        let best = null;
+        for (let dy = -largeur - 2; dy <= largeur + 2; dy++) for (let dx = -largeur - 2; dx <= largeur + 2; dx++) {
+            const xx = x + dx, yy = y + dy;
+            if (xx < 0 || yy < 0 || xx >= l || yy >= h || !forme[yy * l + xx]) continue;
+            const d = dx * dx + dy * dy;
+            if (!best || d < best.d) best = { d, dx, dy };
+        }
+        if (!best) return null;
+        // normale sortante : du point de silhouette vers le point
+        const nx = -best.dx, ny = -best.dy;
+        return Math.abs(ny) >= Math.abs(nx) ? (ny > 0 ? 'bas' : 'haut') : (nx > 0 ? 'droite' : 'gauche');
+    };
+    const halo = new Float64Array(l * h);
+    if (largeur) for (let y = 0; y < h; y++) for (let x = 0; x < l; x++) {
+        const d = dist[y * l + x];
+        if (d > 0 && d <= largeur + 0.5 && (!cote || versSilhouette(x, y) === cote)) halo[y * l + x] = ecart;
+    }
+    const silhouettesListe = images.map((image) => {
+        const luminance = new Uint8Array(l * h);
+        for (let y = 0; y < h; y++) for (let x = 0; x < l; x++) {
+            const i = y * l + x, fond = 150 + 0.12 * x + 0.08 * y + halo[i] + (rnd() - 0.5) * 4
+                + (lueur ? lueur.niveaux * Math.exp(-((x - lueur.x) ** 2 + (y - lueur.y) ** 2) / (2 * lueur.rayon ** 2)) : 0);
+            luminance[i] = Math.max(0, Math.min(255, Math.round(fond * (1 - couverture[i]) + 235 * couverture[i])));
+        }
+        return { image, x: 400, y: 200, largeur: l, hauteur: h, luminance, silhouette: forme };
+    });
+    return { cadence: 60, images: [], masques: [], remises: [], ...(silhouettes ? { silhouettes: silhouettesListe } : {}) };
+}
+
+test('halo : liseré sombre de 12 points sous l\'avion seulement, mesuré à ±1 point, secteur bas, écart signé', () => {
+    const r = M.halo(releveHalo({ largeur: 12, ecart: -8, cote: 'bas' }));
+    assert.ok(Math.abs(r.largeur - 12) <= 1, `largeur ${r.largeur}`);
+    assert.ok(Math.abs(r.ecart + 8) <= 1, `écart ${r.ecart}`);
+    for (const p of ['palier', 'virage']) assert.equal(r.phases[p].secteur, 'bas', p);
+    assert.ok(r.phases.fixe === null, 'aucune image dans la phase fixe');
+    const m = M.mesurer(releveHalo({ largeur: 12, ecart: -8, cote: 'bas' }), {});
+    assert.ok(Math.abs(m.valeurs.halo - 12) <= 1 && Math.abs(m.valeurs.haloEcart - 8) <= 1);
+    assert.ok(juger(m.valeurs, {}).depassements.some((d) => d.nom === 'halo'));
+});
+
+test('halo : liseré clair de 6 et de 18 points tout autour, mesuré à ±1 point', () => {
+    for (const largeur of [6, 18]) {
+        const r = M.halo(releveHalo({ largeur, ecart: 5 }));
+        assert.ok(Math.abs(r.largeur - largeur) <= 1, `largeur ${r.largeur} pour ${largeur}`);
+        assert.ok(r.ecart > 4 && r.ecart < 6, `écart ${r.ecart}`);
+    }
+});
+
+test('halo : sans liseré, 0 malgré le bord anticrénelé, le dégradé du nuage et le bruit ; sans silhouette, sans objet', () => {
+    const r = M.halo(releveHalo());
+    assert.equal(r.largeur, 0);
+    assert.ok(Math.abs(r.ecart) < 0.5, `écart ${r.ecart}`);
+    const m = M.mesurer(releveHalo(), {});
+    assert.equal(m.valeurs.halo, 0);
+    assert.ok(!juger(m.valeurs, {}).depassements.some((d) => d.nom.startsWith('halo')));
+    const sans = M.mesurer(releveHalo({ silhouettes: false }), {});
+    assert.equal(sans.valeurs.halo, null);
+    assert.match(sans.sansObjet.halo, /silhouette/);
+    // Silhouettes hors des phases jugées (stabilisation) : sans objet, avec sa raison
+    const horsPhase = M.mesurer(releveHalo({ images: [5, 10] }), {});
+    assert.equal(horsPhase.valeurs.halo, null);
+    assert.match(horsPhase.sansObjet.halo, /aucune phase/);
+});
+
+test('halo : lueur claire au bout des rayons (soleil derrière la couche), pas prise pour un halo', () => {
+    // (tache de +40 niveaux, rayon 15 points, à 45 points sous le stabilisateur : la référence des rayons qui la traversent
+    // est trop pentue pour une droite, ils sont écartés ; sans ce filtre, le secteur bas voyait un liseré de 26 points.
+    // Relevé du 05/12/2026 : même cas au saumon droit, sans historique des nuages, 27 points sans le filtre)
+    const lueur = { x: 200, y: 200, rayon: 15, niveaux: 40 };
+    const r = M.halo(releveHalo({ lueur }));
+    assert.equal(r.largeur, 0);
+    assert.ok(M.halo(releveHalo({ lueur }), { reglages: { ...M.HALO, penteMax: Infinity } }).largeur > 2, 'sans le filtre, la lueur compte');
+    // (un vrai liseré garde sa largeur à côté de la lueur)
+    assert.ok(Math.abs(M.halo(releveHalo({ lueur, largeur: 12, ecart: -8, cote: 'bas' })).largeur - 12) <= 1);
+});
+
+test('halo : fin de la bande interpolée entre deux points, rien avant 3 points, signe gardé', () => {
+    // (−3 à 5 points, −0,5 à 6 : l'écart passe sous 1 niveau aux 4/5 du pas -> 5,8)
+    assert.deepEqual(M.largeurHalo([0, 9, 9, -5, -5, -3, -0.5, 0, 0]), { largeur: 5.8, ecart: -5 });
+    // (bord anticrénelé seul : 0 ; un écart de signe contraire arrête la bande ; bande jusqu'au bout du profil : entière)
+    assert.equal(M.largeurHalo([0, 9, 9, 0.5, 0.2, 0]).largeur, 0);
+    assert.equal(M.largeurHalo([0, 0, 0, 2, 2, -2, -2]).largeur, 4.25);
+    assert.equal(M.largeurHalo([0, 0, 0, 2, 2, 2]).largeur, 5);
+});
+
+test('halo : points de nuage seulement (référence hors du nuage d\'après le masque : rayon écarté)', () => {
+    const r = releveHalo({ largeur: 10, ecart: -6 });
+    // Masque de l'image entière réduite : aucun nuage nulle part
+    Object.assign(r, { plein: { largeur: 320, hauteur: 170 }, etat: { rendu: [1280, 680] }, masques: [{ image: 40, plein: new Uint8Array(320 * 170) }] });
+    assert.equal(M.halo(r).largeur, null);
+    r.masques[0].plein.fill(255);
+    assert.ok(Math.abs(M.halo(r).largeur - 10) <= 1);
 });

@@ -43,7 +43,7 @@ import { imageBascule } from './metriques.mjs';
 
 export const CAPTURES = resolve(ROOT, 'docs/captures/nuages-zero-defaut');
 export const BUDGET_SERIE = 45e6;              // octets par série (consigne)
-export const SCENARIOS_SERIE = 261;            // scénarios d'une série complète (consigne du budget)
+export const SCENARIOS_SERIE = 265;            // scénarios d'une série complète (consigne du budget ; 261 avant le lot halo)
 export const RELEVES = resolve(ROOT, '.nzd/releves');   // relevés bruts gardés (--garder), hors dépôt
 // Séquence visée : 45 Mo pour 261 scénarios font 172 Ko chacun, metriques.json compris (~10 Ko par scénario) ; l'image
 // JPEG (960 de large, qualité QUALITE_JPEG de media.mjs) en prend 10 à 35 Ko, la séquence le reste avec une marge (le
@@ -184,6 +184,7 @@ async function carteGraphique(page) {
 // Dossier d'une série : lots cause-N à part (§3.8)
 export function dossierSerie(lot, serie) {
     const m = /^cause-(\d+)$/.exec(lot ?? '');
+    if (lot === 'halo') return resolve(CAPTURES, 'causes', 'halo', serie);
     return m ? resolve(CAPTURES, 'causes', `cause-${m[1].padStart(2, '0')}`, serie) : resolve(CAPTURES, serie);
 }
 
@@ -193,6 +194,7 @@ export function dossierSerie(lot, serie) {
 // relevé par lot : chaque metriques.json se refait sur ce qu'il a lui-même mesuré)
 export function dossierReleves(lot, serie) {
     const m = /^cause-(\d+)$/.exec(lot ?? '');
+    if (lot === 'halo') return resolve(RELEVES, serie, 'halo');
     return m ? resolve(RELEVES, serie, `cause-${m[1].padStart(2, '0')}`) : resolve(RELEVES, serie);
 }
 // Nom du relevé d'un passage (compté de 1) : le premier sans suffixe
@@ -363,14 +365,17 @@ export async function exploiter(releve, scenario, { api, reference = null }) {
     const { valeurs, sansObjet, details } = normaliserMesure(await api.metriques.mesurer(releve, scenario));
     const verdict = api.seuils.juger(valeurs, scenario, reference);
     // (détails des métriques gardés s'ils sont courts : metriques.json reste lisible)
-    const court = details && JSON.stringify(details).length <= 4000 ? details : undefined;
+    // (profils du halo gardés à part : la preuve d'un liseré se lit dans leur forme, et les autres détails sont souvent longs)
+    const court = details && JSON.stringify(details).length <= 4000 ? details : details?.halo ? { halo: details.halo } : undefined;
     return { valeurs, sansObjet, verdict, details: court };
 }
 
 // Options de la sonde pour un scénario (sonde.mjs : demarrer) ; segment de coût : temps réel, 300 images après 2 s
 // Options du pilote : la graine de l'événement « graine » vient de la matrice (le pilote en garde une copie par défaut)
 const optionsPilote = (api) => ({ graineEvenement: api.matrice.GRAINES?.evenement });
-const optionsSonde = (s, cout) => ({ stabilisation: s.images.stabilisation, mouvement: s.images.mouvement, fixe: s.images.fixe, cout, scenario: s.id, cadence: s.cadence ?? PROFILS[s.profil]?.cadence });
+// (silhouette de l'appareil piloté : scénarios du halo autour de l'avion seulement, hors segment de coût)
+const optionsSonde = (s, cout, api = null) => ({ stabilisation: s.images.stabilisation, mouvement: s.images.mouvement, fixe: s.images.fixe, cout, scenario: s.id, cadence: s.cadence ?? PROFILS[s.profil]?.cadence,
+    silhouette: !cout && Boolean(api?.matrice?.avecSilhouette?.(s)) });
 
 // --- Un scénario dans une page -----------------------------------------------------------------------------------------
 
@@ -387,7 +392,7 @@ export async function jouer(page, scenario, options = {}) {
     const prepare = await api.pilote.preparer(page, scenario, optionsPilote(api));
     const extra = prepare && typeof prepare === 'object' ? { pilote: prepare, ...(prepare.compose !== undefined ? { compose: prepare.compose } : {}) } : {};
     // (stabilisation comptée par la sonde, horloge imposée déjà armée : mêmes images d'un passage à l'autre)
-    await api.sonde.demarrer(page, optionsSonde(scenario, false));
+    await api.sonde.demarrer(page, optionsSonde(scenario, false, api));
     const releve = await api.sonde.arreter(page, { delai: DELAI_SCENARIO - 15_000 });
     // (événements faits par le pilote pendant la mesure : vue, météo, résolution…)
     // (état du pilote illisible : les contrôles du départ, des avions distants et de l'événement ne se feraient pas, et
@@ -427,6 +432,15 @@ export async function jouer(page, scenario, options = {}) {
             for (let k = 1; k < fixes.length; k++) for (let i = 0; i < n; i++) ecart[i] += Math.abs(fixes[k][i] - fixes[k - 1][i]);
             writeFileSync(resolve(dossier, `${scenario.id}.detail.png`), png(releve.detail.largeur, releve.detail.hauteur, fixes[fixes.length - 1], 1));
             writeFileSync(resolve(dossier, `${scenario.id}.ecart-fixe.png`), png(releve.detail.largeur, releve.detail.hauteur, Uint8Array.from(ecart, (v) => Math.min(255, Math.round(v / (fixes.length - 1) * 16))), 1));
+        }
+        // (halo : dernier relevé de la silhouette de chaque phase, luminance du recadrage et bord de la silhouette en noir)
+        for (const [nom, forme] of Object.entries(api.metriques.silhouettesParPhase?.(releve) ?? {})) {
+            const { largeur: l, hauteur: ht } = forme, vue = Uint8Array.from(forme.luminance);
+            for (let y = 0; y < ht; y++) for (let x = 0; x < l; x++) {
+                const i = y * l + x;
+                if (forme.silhouette[i] && ((x > 0 && !forme.silhouette[i - 1]) || (x < l - 1 && !forme.silhouette[i + 1]) || (y > 0 && !forme.silhouette[i - l]) || (y < ht - 1 && !forme.silhouette[i + l]))) vue[i] = 0;
+            }
+            writeFileSync(resolve(dossier, `${scenario.id}.silhouette-${nom}.png`), png(l, ht, vue, 1));
         }
     }
     return { valable: true, valeurs, sansObjet, verdict, details, etat: resumeEtat(releve, extra), fichiers, duree: (Date.now() - t0) / 1000 };

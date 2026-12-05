@@ -3,8 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    VALEURS, MANOEUVRES, EXCLUSIONS, LOTS, CADENCES, PAIRES, JOUEURS_MULTI, DUREES,
-    lot, scenario, tous, couverture, duree, construire, exclusion, verifier,
+    VALEURS, MANOEUVRES, EXCLUSIONS, LOTS, CADENCES, PAIRES, JOUEURS_MULTI, DUREES, MANOEUVRES_ECRITES, MOUVEMENT_PROPRE,
+    lot, scenario, tous, couverture, duree, construire, exclusion, verifier, avecSilhouette,
 } from '../tools/nuages/matrice.mjs';
 
 // Une construction partagée (≈ 0,2 s chacune) ; le test de déterminisme en refait une.
@@ -40,9 +40,14 @@ test('identifiants uniques, lisibles et stables ; le numéro est le rang de cons
         'e2e-004-rtx-c172-palier-sous-jour60-midi-campagne-ultra-ext-ev-meteo',
         'e2e-005-rtx-c172-palier-flanc-jour60-coucher-campagne-ultra-ext',
     ]);
+    // (lots de profil : construits d'abord, numérotés par leur rang ; les lignes écrites qui les rejoignent, lot halo,
+    // gardent l'identifiant de leur lot écrit, à la fin)
     for (const nom of ['rtx', 'intel', 'iphone']) {
-        c.lots[nom].forEach((s, i) => assert.ok(s.id.startsWith(`${nom}-${String(i + 1).padStart(3, '0')}-`), s.id));
+        const construits = c.lots[nom].filter((s) => !s.lots.includes('halo'));
+        construits.forEach((s, i) => assert.ok(s.id.startsWith(`${nom}-${String(i + 1).padStart(3, '0')}-`), s.id));
+        assert.deepEqual(c.lots[nom].slice(construits.length), c.lots[nom].filter((s) => s.lots.includes('halo')));
     }
+    assert.equal(c.lots.rtx.filter((s) => !s.lots.includes('halo')).length, 129);
     for (const id of ids) assert.equal(scenario(id).id, id);
     assert.throws(() => scenario('rtx-999-inconnu'), /inconnu/);
     assert.throws(() => lot('inconnu'), /inconnu/);
@@ -96,7 +101,7 @@ test('lot rtx : chaque valeur et chaque paire jouable présentes, cartes et cam�
             assert.ok(r.some((s) => s.manoeuvre === m && s.position === p), `${m} × ${p}`);
         }
     }
-    assert.equal(jouables, 61);
+    assert.equal(jouables, 62);   // (61 avant la manœuvre palier-virage, jouée seulement dans la couche)
     for (const m of VALEURS.meteo) for (const h of VALEURS.heure) assert.ok(r.some((s) => s.meteo === m && s.heure === h));
     for (const p of VALEURS.prereglage) {
         for (const cam of VALEURS.camera) assert.ok(r.some((s) => s.prereglage === p && s.camera === cam));
@@ -136,7 +141,7 @@ test('format du §3.2 : chaque scénario conforme', () => {
         assert.ok(Object.isFrozen(s) && Object.isFrozen(s.images) && Object.isFrozen(s.remisesAttendues));
         assert.ok(MANOEUVRES[s.appareil].includes(s.manoeuvre));
         const c = s.cadence;
-        assert.deepEqual({ ...s.images }, { stabilisation: 2 * c, mouvement: 2 * c, fixe: 1.5 * c });
+        assert.deepEqual({ ...s.images }, { stabilisation: 2 * c, mouvement: (MOUVEMENT_PROPRE[s.manoeuvre] ?? 2) * c, fixe: 1.5 * c });
     }
     // verifier relève un écart
     const s = lot('rtx')[0];
@@ -210,4 +215,27 @@ test('lots e2e, repetabilite, cout et cause-1 à cause-13 présents et ciblés',
     assert.ok(lot('cause-13').every((s) => s.carte === 'provence'));
     // Toute valeur d'événement est jouée quelque part
     for (const e of VALEURS.evenement) assert.ok(tous().some((s) => s.evenement === e), `événement ${e}`);
+});
+
+test('lot halo : 4 scénarios C172 palier puis virage dans la couche, vue extérieure, aussi dans les lots de leur profil', () => {
+    const h = lot('halo');
+    assert.deepEqual(h.map((s) => s.id).sort(), [
+        'halo-001-rtx-c172-palier-virage-dans-jour100-midi-campagne-ultra-ext',
+        'halo-002-rtx-c172-palier-virage-dans-jour100-midi-campagne-haut-ext',
+        'halo-003-intel-c172-palier-virage-dans-jour100-midi-campagne-ultra-ext',
+        'halo-004-iphone-c172-palier-virage-dans-jour100-midi-campagne-ultra-ext',
+    ]);
+    for (const s of h) {
+        assert.ok(s.lots.includes(s.profil) && lot(s.profil).includes(s), s.id);
+        assert.equal(s.images.mouvement, 4 * s.cadence);
+        assert.ok(avecSilhouette(s));
+    }
+    assert.equal(LOTS.halo.dossier, 'causes/halo');
+    // Les lots construits ne choisissent jamais une manœuvre écrite ; ailleurs, pas de silhouette relevée
+    for (const s of tous()) {
+        if (MANOEUVRES_ECRITES.includes(s.manoeuvre)) assert.ok(s.lots.includes('halo'), s.id);
+        else assert.equal(avecSilhouette(s), false, s.id);
+    }
+    assert.ok(exclusion({ manoeuvre: 'palier-virage', position: 'flanc' }));
+    assert.equal(exclusion({ manoeuvre: 'palier-virage', position: 'dans' }), null);
 });

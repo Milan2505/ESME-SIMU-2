@@ -78,6 +78,8 @@ export const METRIQUES = Object.freeze({
     monteeIrregularite: { unite: 'points', sens: 'bas', description: 'Déplacement vertical des nuages à l\'écran d\'une image à la suivante (composante verticale de la compensation, au centre du cadrage) : pire écart à sa tendance (médiane glissante ± 3 images).' },
     pompage: { unite: 'part par s', sens: 'bas', description: 'Caméra fixe : plus grande variation relative par seconde (sur 0,5 s) de la luminance moyenne des points hors nuages.' },
     remisesInattendues: { unite: 'remises', sens: 'bas', description: 'Remises à zéro de l\'historique (nuages, TAA) en plus de celles que le scénario attend pour la même cible.' },
+    halo: { unite: 'points', sens: 'bas', description: 'Halo autour de l\'avion (vue extérieure dans la couche) : largeur, en points de l\'image pleine résolution, de la bande autour de la silhouette où la luminance du nuage s\'écarte d\'au moins 1 niveau de celle du nuage voisin plus loin (droite ajustée de 32 à 48 points), signe constant, à partir de 3 points ; pire secteur (haut, bas, gauche, droite) du palier et du virage.' },
+    haloEcart: { unite: 'niveaux', sens: 'bas', description: 'Halo autour de l\'avion : plus grand écart (en valeur absolue ; signé dans les détails : négatif, liseré sombre) du profil moyen d\'un secteur à la référence, de 3 à 31 points de la silhouette, palier et virage.' },
     gpuNuages: { unite: 'ms', sens: 'bas', description: 'Segment de coût : médiane, image par image, du temps GPU des passes des nuages (marche, résolution de l\'historique, composition, nappe, bouffées).' },
     gpuImage: { unite: 'ms', sens: 'bas', description: 'Segment de coût : médiane du temps GPU de l\'image entière.' },
     ips: { unite: 'i/s', sens: 'haut', description: 'Segment de coût : images par seconde en temps réel.' },
@@ -906,6 +908,203 @@ export function coherenceCout(passes, image) {
     return r;
 }
 
+// --- Halo autour de l'avion (05/12/2026) ---------------------------------------------------------------------------------
+//
+// Liseré qui suit la silhouette de l'appareil piloté vu de l'extérieur dans la couche (capture d'un joueur : bande
+// sombre et floue de 10 à 20 points sous les ailes et le stabilisateur). Lu sur les relevés `silhouettes` de la sonde
+// (pleine résolution, recadrés autour de l'appareil : luminance de l'image finale et silhouette d'après la profondeur).
+//
+// Rayons : de chaque point du bord extérieur de la silhouette (distance 1 à 1,5 point de la silhouette), le long de la
+// normale (gradient de la distance à la silhouette), luminance lue tous les points jusqu'à `reference[1]`. Un rayon qui
+// se rapproche d'une autre partie de l'appareil (hauban, train, dérive) ou sort du recadrage est écarté. Référence du
+// nuage voisin plus loin : droite ajustée sur les distances `reference[0]` à `reference[1]` (un fond en dégradé n'est
+// pas un halo ; une référence plus pentue que `penteMax`, au bord d'un nuage ou dans la lueur du soleil, où la droite
+// ne vaut rien, écarte le rayon). Écart signé de chaque distance à cette droite (un liseré sombre comme un liseré clair), moyenné par
+// secteur de la normale (haut, bas, gauche, droite : un liseré d'un seul côté n'est pas noyé dans les trois autres) et par
+// phase. Largeur d'un secteur : dernière distance, à partir de `debut` points (le bord anticrénelé de l'appareil, 1 point
+// plus le décalage du TAA, est écarté), jusqu'où l'écart garde son signe et au moins `ecart` niveaux sans interruption.
+// Points de nuage seulement : avec un masque relevé, un rayon dont la référence n'est pas dans le nuage (opacité < 0,2)
+// est écarté.
+export const HALO = Object.freeze({
+    debut: 3,                // points : premier écart jugé (bord anticrénelé écarté)
+    reference: [32, 48],     // points : nuage voisin plus loin (le liseré signalé fait au plus 20 points)
+    ecart: 1,                // niveaux : écart qui compte dans la largeur (1 niveau : seuil de perception d'un dégradé, §3.6)
+    minRayons: 200,          // rayons d'un secteur sur la phase : en dessous, secteur non jugé
+    penteMax: 0.3,           // niveaux par point : référence plus pentue écartée (bord de nuage, lueur du soleil)
+    // Phases, en secondes depuis le début de la mesure (t de l'image) : palier (avion fixe à l'écran, nuage qui défile),
+    // virage (inclinaison de 10° à 30°, puis tenue), fixe (rien ne défile ; la première demi-seconde converge). Même
+    // découpage que la manœuvre palier-virage (pilote.mjs : palier 1,5 s, mise en virage de 1,5 s, 1 s tenue)
+    phases: Object.freeze({ palier: [0.5, 1.5], virage: [2, 4], fixe: [4.5, 5.5] }),
+});
+const SECTEURS = ['haut', 'bas', 'gauche', 'droite'];
+
+// Distance euclidienne exacte de chaque point au point de silhouette le plus proche (0 dedans ; Felzenszwalb et
+// Huttenlocher, deux passes de distances au carré)
+export function distanceSilhouette(forme, l, h) {
+    const INF = 1e20, d2 = new Float64Array(l * h), n = Math.max(l, h);
+    const f = new Float64Array(n), sortie = new Float64Array(n), v = new Int32Array(n), z = new Float64Array(n + 1);
+    const passe = (lire, ecrire, longueur) => {
+        let k = 0;
+        v[0] = 0; z[0] = -INF; z[1] = INF;
+        for (let q = 0; q < longueur; q++) f[q] = lire(q);
+        for (let q = 1; q < longueur; q++) {
+            let s = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]);
+            while (s <= z[k]) { k--; s = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]); }
+            k++; v[k] = q; z[k] = s; z[k + 1] = INF;
+        }
+        k = 0;
+        for (let q = 0; q < longueur; q++) {
+            while (z[k + 1] < q) k++;
+            sortie[q] = (q - v[k]) * (q - v[k]) + f[v[k]];
+        }
+        for (let q = 0; q < longueur; q++) ecrire(q, sortie[q]);
+    };
+    for (let i = 0; i < l * h; i++) d2[i] = forme[i] ? 0 : INF;
+    for (let x = 0; x < l; x++) passe((y) => d2[y * l + x], (y, val) => { d2[y * l + x] = val; }, h);
+    for (let y = 0; y < h; y++) passe((x) => d2[y * l + x], (x, val) => { d2[y * l + x] = val; }, l);
+    return Float64Array.from(d2, (x) => (x >= INF / 2 ? Infinity : Math.sqrt(x)));
+}
+
+function bilineaire(a, l, h, x, y) {
+    const x0 = Math.min(l - 2, Math.floor(x)), y0 = Math.min(h - 2, Math.floor(y)), fx = x - x0, fy = y - y0, i = y0 * l + x0;
+    return (a[i] * (1 - fx) + a[i + 1] * fx) * (1 - fy) + (a[i + l] * (1 - fx) + a[i + l + 1] * fx) * fy;
+}
+
+// Rayons d'un relevé de silhouette, ajoutés aux cumuls par secteur { haut: { somme, rayons }, … } (somme[k] : écarts à la
+// référence à k points de la silhouette). nuage(x, y) : opacité des nuages (0-1) en points du recadrage, ou null
+export function rayonsHalo(forme, cumuls = null, { nuage = null, reglages = HALO } = {}) {
+    const { largeur: l, hauteur: h, luminance, silhouette } = forme, [ra, rb] = reglages.reference;
+    cumuls ??= Object.fromEntries(SECTEURS.map((s) => [s, { somme: new Float64Array(ra), rayons: 0 }]));
+    if (l < 3 || h < 3) return cumuls;
+    const dist = distanceSilhouette(silhouette, l, h), L = new Float64Array(rb + 1);
+    const nRef = rb - ra + 1;
+    let mk = 0, mk2 = 0;
+    for (let k = ra; k <= rb; k++) { mk += k; mk2 += k * k; }
+    mk /= nRef; mk2 /= nRef;
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < l - 1; x++) {
+        const i = y * l + x, d0 = dist[i];
+        if (!(d0 >= 1 && d0 < 1.5)) continue;
+        // (normale : gradient de la distance ; un voisin dans la silhouette compte pour 0)
+        const g = (j) => (Number.isFinite(dist[j]) ? dist[j] : 0);
+        let nx = (g(i + 1) - g(i - 1)) / 2, ny = (g(i + l) - g(i - l)) / 2;
+        const norme = Math.hypot(nx, ny);
+        if (norme < 0.5) continue;
+        nx /= norme; ny /= norme;
+        let bon = true;
+        for (let k = 1; k <= rb && bon; k++) {
+            const px = x + (k - d0) * nx, py = y + (k - d0) * ny;
+            if (px < 0 || py < 0 || px > l - 1 || py > h - 1) { bon = false; break; }
+            // (un rayon qui se rapproche d'une autre partie de l'appareil ne mesure plus le nuage voisin de ce bord)
+            if (bilineaire(dist, l, h, px, py) < k - 1.5) { bon = false; break; }
+            L[k] = bilineaire(luminance, l, h, px, py);
+        }
+        if (!bon) continue;
+        if (nuage) {
+            const v = nuage(x + (rb - d0) * nx, y + (rb - d0) * ny);
+            if (v !== null && v < OPACITE_MASQUE) continue;
+        }
+        // Référence : droite des moindres carrés sur [ra, rb]
+        let mL = 0, mkL = 0;
+        for (let k = ra; k <= rb; k++) { mL += L[k]; mkL += k * L[k]; }
+        mL /= nRef; mkL /= nRef;
+        const pente = (mkL - mk * mL) / (mk2 - mk * mk), base = mL - pente * mk;
+        // (fond en pente forte au bout du rayon : bord d'un nuage ou de la lueur du soleil, la droite n'y vaut rien)
+        if (Math.abs(pente) > reglages.penteMax) continue;
+        const secteur = Math.abs(ny) >= Math.abs(nx) ? (ny > 0 ? 'bas' : 'haut') : (nx > 0 ? 'droite' : 'gauche');
+        const c = cumuls[secteur];
+        for (let k = 1; k < ra; k++) c.somme[k] += L[k] - (base + pente * k);
+        c.rayons++;
+    }
+    return cumuls;
+}
+
+// Largeur et écart d'un profil moyen (profil[k] : écart moyen à k points de la silhouette)
+export function largeurHalo(profil, { debut = HALO.debut, ecart = HALO.ecart } = {}) {
+    let pire = 0;
+    for (let k = debut; k < profil.length; k++) if (Math.abs(profil[k]) > Math.abs(pire)) pire = profil[k];
+    const signe = Math.sign(profil[debut] ?? 0);
+    let largeur = 0;
+    if (signe && Math.abs(profil[debut]) >= ecart) {
+        largeur = debut;
+        while (largeur + 1 < profil.length && signe * profil[largeur + 1] >= ecart) largeur++;
+        // (fin de la bande entre deux points : là où l'écart passe sous `ecart`, interpolé ; une largeur en points entiers
+        // sautait d'un point d'un passage à l'autre sur la même image, 19 / 20 / 20 sur la copie de référence)
+        if (largeur + 1 < profil.length) {
+            const a = signe * profil[largeur], b = signe * profil[largeur + 1];
+            if (a > b) largeur += Math.min(1, (a - ecart) / (a - b));
+        }
+        largeur = Math.round(largeur * 100) / 100;
+    }
+    return { largeur, ecart: pire };
+}
+
+// Phase d'un relevé de silhouette d'après le temps de son image (HALO.phases), ou null
+function phaseHalo(t, phases) {
+    for (const [nom, [a, b]] of Object.entries(phases)) if (t > a - 1e-9 && t <= b + 1e-9) return nom;
+    return null;
+}
+
+// Halo d'un relevé : { largeur, ecart, phases: { palier, virage, fixe : { largeur, ecart, secteur, rayons, images, profils } } }
+// largeur et écart : pire de palier et virage (la phase fixe, sans défilement, sert au diagnostic) ; null si rien ne se juge
+export function halo(releve, { reglages = HALO } = {}) {
+    const formes = releve?.silhouettes ?? [], cadence = releve?.cadence || 60;
+    const pl = releve?.plein, rendu = releve?.etat?.rendu;
+    const masques = (releve?.masques ?? []).filter((m) => m.plein).sort((a, b) => a.image - b.image);
+    const parPhase = {};
+    for (const nom of Object.keys(reglages.phases)) parPhase[nom] = { cumuls: null, images: 0 };
+    for (const f of formes) {
+        const nom = phaseHalo((f.image + 1) / cadence, reglages.phases);
+        if (!nom) continue;
+        // (opacité des nuages : prise du masque la plus proche, image entière réduite)
+        let nuage = null;
+        if (masques.length && pl && rendu) {
+            let m = masques[0];
+            for (const x of masques) if (Math.abs(x.image - f.image) < Math.abs(m.image - f.image)) m = x;
+            const sx = pl.largeur / rendu[0], sy = pl.hauteur / rendu[1];
+            nuage = (x, y) => {
+                const i = Math.min(pl.largeur - 1, Math.floor((f.x + x) * sx)), j = Math.min(pl.hauteur - 1, Math.floor((f.y + y) * sy));
+                return m.plein[j * pl.largeur + i] / 255;
+            };
+        }
+        const p = parPhase[nom];
+        p.cumuls = rayonsHalo(f, p.cumuls, { nuage, reglages });
+        p.images++;
+    }
+    const resultat = { largeur: null, ecart: null, phases: {} };
+    for (const [nom, p] of Object.entries(parPhase)) {
+        if (!p.cumuls) { resultat.phases[nom] = null; continue; }
+        let meilleur = null;
+        const profils = {};
+        for (const [secteur, c] of Object.entries(p.cumuls)) {
+            if (c.rayons < reglages.minRayons) continue;
+            const profil = Float64Array.from(c.somme, (v) => v / c.rayons);
+            const r = largeurHalo(profil, reglages);
+            profils[secteur] = Array.from(profil.subarray(1), (v) => Math.round(v * 100) / 100);
+            if (!meilleur || r.largeur > meilleur.largeur || (r.largeur === meilleur.largeur && Math.abs(r.ecart) > Math.abs(meilleur.ecart))) {
+                meilleur = { ...r, secteur, rayons: c.rayons };
+            }
+        }
+        resultat.phases[nom] = meilleur ? { ...meilleur, ecart: Math.round(meilleur.ecart * 1000) / 1000, images: p.images, profils } : null;
+    }
+    for (const nom of ['palier', 'virage']) {
+        const r = resultat.phases[nom];
+        if (!r) continue;
+        if (resultat.largeur === null || r.largeur > resultat.largeur) resultat.largeur = r.largeur;
+        if (resultat.ecart === null || Math.abs(r.ecart) > Math.abs(resultat.ecart)) resultat.ecart = r.ecart;
+    }
+    return resultat;
+}
+
+// Dernier relevé de silhouette de chaque phase du halo (images pour --masques)
+export function silhouettesParPhase(releve, { reglages = HALO } = {}) {
+    const cadence = releve?.cadence || 60, r = {};
+    for (const f of releve?.silhouettes ?? []) {
+        const nom = phaseHalo((f.image + 1) / cadence, reglages.phases);
+        if (nom) r[nom] = f;
+    }
+    return r;
+}
+
 // --- Relevé entier -----------------------------------------------------------------------------------------------------
 
 // Mesure un relevé de la sonde. Rend { valeurs: { nom: nombre | null }, sansObjet: { nom: raison }, details } ; toutes
@@ -942,6 +1141,17 @@ export function mesurer(releve, scenario = releve?.scenario ?? {}) {
         const c = clignotementLointain(presence, cadence, rapides);
         poser('clignotementLointain', c.taux, c.raison);
         details.lointain = { bascules: c.bascules ?? null, cellules: c.cellules ?? null, images: c.images ?? null };
+    }
+
+    // Halo autour de l'avion : relevés de la silhouette (scénarios du halo seulement)
+    if (!releve?.silhouettes) {
+        for (const nom of ['halo', 'haloEcart']) poser(nom, null, 'silhouette de l\'appareil non relevée (scénario sans mesure du halo)');
+    } else {
+        const r = halo(releve);
+        const raison = `aucune phase du halo jugée (palier ou virage : moins de ${HALO.minRayons} rayons libres dans le nuage par secteur ; ${releve.silhouettes.length} relevés de silhouette)`;
+        poser('halo', r.largeur, raison);
+        poser('haloEcart', r.ecart === null ? null : Math.abs(r.ecart), raison);
+        details.halo = r.phases;
     }
 
     const sansImage = 'relevé sans image ni cadrage';

@@ -112,6 +112,19 @@ export const SEUILS = Object.freeze({
         max: 0, unite: 'remises', plancher: 0,
         justification: 'Une remise à zéro de l\'historique rend une image brute (grain entier, puis reconvergence sur une dizaine d\'images) : toujours visible. Seules celles que le scénario attend sont admises (coupure de vue, préréglage, cran de résolution sur ordinateur).',
     },
+    // Halo autour de l'avion (ajoutés le 05/12/2026 avec leur métrique, avant toute correction du halo). Ne se mesurent que
+    // sur les scénarios du lot halo (silhouette relevée). Planchers : lot halo joué 3 fois sur la copie de référence (deux
+    // séries de 3 passages, `.nzd/causes/halo/plancher-ref*`) : halo 0,09 point (halo-001 : 20,9 / 20,8 / 20,8 ; seuil = 22
+    // fois le plancher), haloEcart 0,036 niveau (pire des deux séries ; 28 fois). Largeur en points entiers d'abord :
+    // plancher 1 (19 / 20 / 20), d'où la fin de bande interpolée (metriques.mjs, largeurHalo).
+    halo: {
+        max: 2, unite: 'points', plancher: 0.09,
+        justification: 'Base (a) : un écart d\'un niveau le long d\'un bord net se voit ; la largeur compte les points, à partir de 3 points de la silhouette, où le nuage s\'écarte d\'au moins un niveau du nuage voisin plus loin. Les 2 premiers points sont le bord anticrénelé de l\'appareil (un point, plus le décalage du TAA et le flou de sa reprojection) : une bande qui ne dépasse pas 2 points de plus se confond avec ce bord et ne se voit pas comme un liseré séparé (base (d) : un point d\'écran est le plus petit écart de position affichable). Au-delà, c\'est le liseré signalé (10 à 20 points sur la capture du joueur).',
+    },
+    haloEcart: {
+        max: 1, unite: 'niveaux', plancher: 0.036,
+        justification: 'Base (a) : un niveau sur 255 est le plus petit écart affichable et une marche d\'un niveau se voit dans un dégradé lisse ; un liseré d\'un niveau de plus que le nuage voisin, le long de toute la silhouette d\'un côté, se voit donc déjà. Moyenne sur des centaines de rayons et sur la phase : le bruit du nuage et le tramage s\'y moyennent (cas sain de synthèse : moins de 0,5).',
+    },
     gpuNuages: {
         // Plancher 0,022 sur cout-004 (Provence, Haut, cabine : 0,63 ms), 5 tours ; ailleurs 0,0017 à 0,0096. Rapport
         // médian des deux jets : 0,994 à 1,008. 10 % = 4,5 fois le plancher : jugeable.
