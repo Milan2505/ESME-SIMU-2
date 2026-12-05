@@ -276,7 +276,7 @@ export function installWorldLoading(S) {
         return `${object.type}|${materials}|${attributes}|${geometry.index ? 'i' : ''}|${morph}|${object.castShadow ? 'o' : ''}${object.receiveShadow ? 'r' : ''}`;
     }
     // ancestors : parents cachés des racines montrés le temps du rendu (racines prises au milieu d'un objet caché : maillages
-    // d'un avion d'un autre joueur, voir prepareRemote)
+    // d'un avion d'un autre joueur, voir prepareHidden)
     function drawOnce(roots, { hidden = false, extra = [], ancestors = false, sampled = memoryLimited() && !hidden } = {}) {
         const source = S.graphics.composer.renderTarget1;
         if (!warmTarget || warmTarget.samples !== source.samples || warmTarget.texture.type !== source.texture.type
@@ -418,15 +418,17 @@ export function installWorldLoading(S) {
         await precompileNightLightsNow(Math.max(0, maxWait - (performance.now() - start)));
     }
 
-    // Avion d'un autre joueur qui arrive en vol (05/12/2026, rapport v590 : image de 203 ms à l'apparition d'un second
-    // joueur ; docs/images-premier-vol.md, cause K), caché jusqu'à la fin (voir RemotePlayers._prepare) : comme
-    // l'appareil choisi au hangar (prepareAircraft), mais sans rien faire d'un coup, le jeu tourne. Peinture finie d'abord
-    // (Cessna : immatriculation et livrée peintes par tranches, voir C172Model.paintingDone ; F-15, R44 : image de la
-    // livrée chargée), sinon les textures peintes arrivaient après l'envoi et partaient à leur premier dessin ; puis
-    // shaders et textures (prepareForDisplay), passe d'ombre (compileShadows), fin de compilation attendue, premier usage
-    // par tranches, et premier dessin (drawOnce) d'un maillage par combinaison pas encore dessinée (programme,
-    // disposition des sommets, ombre), par petits lots entre les images. attach(fn) : fn appelée avec toutes les pièces
-    // de l'avion attachées (version complète et fusionnée du F-15, étiquette), le temps de l'appel. 8 s au plus
+    // Objet caché à préparer pour son affichage pendant que le jeu tourne : avion d'un autre joueur qui arrive en vol
+    // (05/12/2026, rapport v590 : image de 203 ms à l'apparition d'un second joueur ; docs/images-premier-vol.md, cause K),
+    // caché jusqu'à la fin (voir RemotePlayers._prepare) ; bouclier du joueur (prepareCurrentAircraft). Comme l'appareil
+    // choisi au hangar (prepareAircraft), mais sans rien faire d'un coup, le jeu tourne. painted : peinture finie d'abord
+    // (Cessna d'un autre joueur : immatriculation et livrée peintes par tranches, voir C172Model.paintingDone), sinon les
+    // textures peintes arrivaient après l'envoi et partaient à leur premier dessin ; images des textures chargées (F-15,
+    // R44 : livrée, R44 chargé en vol) ; puis shaders et textures (prepareForDisplay), passe d'ombre (compileShadows), fin
+    // de compilation attendue, premier usage par tranches, et premier dessin (drawOnce) d'un maillage par combinaison pas
+    // encore dessinée (programme, disposition des sommets, ombre), un par image, parents cachés montrés le temps du
+    // dessin. attach(fn) : fn appelée avec toutes les pièces de l'avion attachées (version complète et fusionnée du F-15,
+    // étiquette), le temps de l'appel. 8 s au plus pour la peinture, les images et la compilation
     const drawnCombos = new Set();
     function comboKey(mesh) {
         const parts = [];
@@ -440,7 +442,7 @@ export function installWorldLoading(S) {
         parts.push(geometry?.index?.array.constructor.name, mesh.isSkinnedMesh, mesh.isInstancedMesh, mesh.isSprite, Boolean(mesh.morphTargetInfluences));
         return parts.join('|');
     }
-    // (images des textures de l'objet chargées, jusqu'à until ; attach : voir prepareRemote)
+    // (images des textures de l'objet chargées, jusqu'à until ; attach : voir prepareHidden)
     async function texturesLoaded(object, until, attach) {
         const pending = () => {
             let waiting = false;
@@ -456,10 +458,9 @@ export function installWorldLoading(S) {
         };
         while (attach(pending) && performance.now() < until) await new Promise((resolve) => setTimeout(resolve, 50));
     }
-    const DRAW_BATCH = 8;   // maillages par premier dessin (un rendu de 8 × 8 pixels), une tranche entre deux
-    async function prepareRemote(object, attach = (fn) => fn(), maxWait = 8000) {
+    async function prepareHidden(object, attach = (fn) => fn(), { painted = false, maxWait = 8000 } = {}) {
         const until = performance.now() + maxWait;
-        await Promise.race([S.paintingDone(), new Promise((resolve) => setTimeout(resolve, maxWait))]);
+        if (painted) await Promise.race([S.paintingDone(), new Promise((resolve) => setTimeout(resolve, maxWait))]);
         await texturesLoaded(object, until, attach);
         await attach(() => prepareForDisplay(object)).catch(() => {});
         const meshes = attach(() => {
@@ -495,9 +496,12 @@ export function installWorldLoading(S) {
             drawnCombos.add(key);
             fresh.push(mesh);
         }
-        for (let i = 0; i < fresh.length; i += DRAW_BATCH) {
-            await frameBudget.nextSlice();
-            attach(() => drawOnce(fresh.slice(i, i + DRAW_BATCH), { hidden: true, ancestors: true }));
+        // (un maillage par image : son premier dessin fait compiler au processus graphique de Chromium la variante Direct3D
+        // de ses programmes pour sa disposition des sommets, et tout ce qui suit l'attend, relecture du diagnostic comprise.
+        // Par lots de 8 entre deux tranches : 117 ms d'image à l'arrivée d'un F-15, getBufferSubData 88 ms ; voir cause K)
+        for (const mesh of fresh) {
+            await frameBudget.afterFrame();
+            attach(() => drawOnce([mesh], { hidden: true, ancestors: true }));
         }
     }
 
@@ -682,7 +686,7 @@ export function installWorldLoading(S) {
         singlePassTransparents,
         prepareForDisplay,
         prepareAircraft,
-        prepareRemote,
+        prepareHidden,
         enterGame,
     };
 }

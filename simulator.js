@@ -919,7 +919,7 @@ const remotePlayers = new RemotePlayers(scene, multiplayer, { engineSound, jetSo
     registrationFor: (id) => atcWindow.registrationFor(id) });
 remotePlayers.onJetNeeded = () => setupJet().catch(() => {});   // un autre joueur vole en F-15
 remotePlayers.onHeliNeeded = () => setupHeli().catch(() => {});   // … ou en R44
-remotePlayers.prepare = (object, attach) => worldLoading.prepareRemote(object, attach);   // (voir prepareRemote)
+remotePlayers.prepare = (object, attach) => worldLoading.prepareHidden(object, attach, { painted: true });   // (voir prepareHidden)
 // Wardog : étiquettes (et carte) à la couleur de l'équipe
 remotePlayers.colorFor = (id, state) => (multiplayer.mode === 'wardog' && state.team ? { bleu: '#3d8fd6', rouge: '#e0473c' }[state.team] : null);   // avions des autres : compilés avant d'apparaître
 // Tour de contrôle (contrôleur automatique) : immatriculation française réaliste du Cessna
@@ -1559,11 +1559,13 @@ function savedJetLivery() {
 // Changement d'avion (hangar) : modèle, cabine, systèmes, modèle de vol, sons, caméras, livrée. F-15 : chargé à la
 // première demande. L'avion repart du hangar, éteint (voir openHangar)
 // Appareil piloté (extérieur et cockpit) prêt pour le vol : voir prepareAircraft (js/sim/WorldLoading.js)
-// Bouclier de l'avion piloté (multijoueur, js/sim/Combat.js) compris : caché jusqu'au décollage, il était dessiné pour la
-// première fois en vol (+0,3 s, Provence en partie à plusieurs, 05/12/2026 ; docs/images-premier-vol.md, cause K)
-function prepareCurrentAircraft() {
-    return worldLoading.prepareAircraft([aircraftType === 'f15' ? jetFrame : aircraftType === 'r44' ? heliFrame : airframe, cockpit.group,
-        combat.shieldMesh]);
+// Puis le bouclier de l'avion piloté (multijoueur, js/sim/Combat.js) : caché jusqu'au décollage, il était dessiné pour la
+// première fois en vol (+0,3 à +15,8 s en partie à plusieurs, 05/12/2026 ; docs/images-premier-vol.md, cause K). Préparé
+// comme un objet caché (prepareHidden), parents montrés le temps du premier dessin : parmi les racines de prepareAircraft,
+// il restait dessiné pour la première fois en vol avec le Cessna du départ sur Campagne (avion caché à ce moment : supposé)
+async function prepareCurrentAircraft() {
+    await worldLoading.prepareAircraft([aircraftType === 'f15' ? jetFrame : aircraftType === 'r44' ? heliFrame : airframe, cockpit.group]);
+    await worldLoading.prepareHidden(combat.shieldMesh);
 }
 
 async function setAircraftType(type) {

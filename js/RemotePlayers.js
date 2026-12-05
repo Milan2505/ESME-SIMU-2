@@ -607,7 +607,7 @@ class RemotePlayers extends EventTarget {
         const { group, label } = plane;
         group.visible = false;
         // (version non affichée — fusionnée ou complète — et étiquette attachées le temps de chaque appel de attach : prepare
-        // compile et dessine une fois ce qui est attaché, par étapes entre les images (voir prepareRemote dans
+        // compile et dessine une fois ce qui est attaché, par étapes entre les images (voir prepareHidden dans
         // js/sim/WorldLoading.js). Sans l'étiquette, son shader se compilait à la première image où elle entrait dans la
         // vue, en plein vol : à-coup mesuré en partie à deux, ~1 s en rendu logiciel. Joueur parti pendant la préparation :
         // l'étiquette retourne là où elle était, hors de la scène)
