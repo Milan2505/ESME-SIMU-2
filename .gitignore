@@ -3,6 +3,9 @@ node_modules/
 test-results/
 playwright-report/
 .playwright/
+# Dossier de travail du banc des nuages (tools/nuages/ : relevés bruts gardés, essais, notes de reprise) : pas dans
+# test-results/, que Playwright vide à chaque lancement
+.nzd/
 # Essais et sondes temporaires (tests/_tmp*, tests/e2e/_tmp*) : jamais suivis, jamais commités
 tests/_tmp*
 tests/e2e/_tmp*

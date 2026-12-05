@@ -20,7 +20,7 @@
 // Sorties d'une série : docs/captures/nuages-zero-defaut/<série>/ (lots cause-N : causes/cause-NN/<série>/) : par scénario
 // <id>.jpg (960 × 540) et <id>.webm (cadrage detail de la sonde, VP9 ; repli <id>.gif sans perte), metriques.json écrit
 // après chaque scénario (--reprise saute ce qui est fait). Budget : 45 Mo par série, annoncé en fin de série.
-// --garder : relevé brut de chaque scénario valable dans test-results/nzd/releves/<série>/ (lots cause-N : sous-dossier
+// --garder : relevé brut de chaque scénario valable dans .nzd/releves/<série>/ (lots cause-N : sous-dossier
 // cause-NN) : <id>.releve.gz, passages suivants <id>.passage-N.releve.gz (v8.serialize puis gzip, ~12 Mo, hors dépôt). Une
 // métrique corrigée plus tard se réapplique par --remesurer à une série déjà jouée (la série « avant » ne se rejoue pas).
 // --repetitions=N : N passages de la liste, chacun dans son propre lancement du navigateur (le bruit d'un lancement à
@@ -40,7 +40,7 @@ import { png, gifGris, encoderSequence, versJpeg } from './media.mjs';
 export const CAPTURES = resolve(ROOT, 'docs/captures/nuages-zero-defaut');
 export const BUDGET_SERIE = 45e6;              // octets par série (consigne)
 export const SCENARIOS_SERIE = 261;            // scénarios d'une série complète (consigne du budget)
-export const RELEVES = resolve(ROOT, 'test-results/nzd/releves');   // relevés bruts gardés (--garder), hors dépôt
+export const RELEVES = resolve(ROOT, '.nzd/releves');   // relevés bruts gardés (--garder), hors dépôt
 // Séquence visée : 45 Mo pour 261 scénarios font 172 Ko chacun, metriques.json compris (~10 Ko par scénario) ; l'image
 // JPEG (960 de large, qualité QUALITE_JPEG de media.mjs) en prend 10 à 35 Ko, la séquence le reste avec une marge (le
 // débit constant de VP9 déborde sur une séquence de 3,5 s ; il reste souvent sous la cible). Mesures : §3.8

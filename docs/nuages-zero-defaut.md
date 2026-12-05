@@ -429,7 +429,7 @@ node tools/nuages/rapport.mjs [--avant=<dossier>] [--apres=<dossier>] [--sortie=
   lisible (gris du cadrage, bords des nuages nets) ; qu'un grain d'un ou deux niveaux survive à VP9 à ce débit n'est
   pas vérifié : les métriques se lisent sur les relevés, la séquence sert à voir. Les séries des lots `cause-N` vont dans
   `docs/captures/nuages-zero-defaut/causes/cause-NN/<avant|apres>/`.
-- `--garder` : le relevé brut de chaque scénario valable est écrit dans `test-results/nzd/releves/<série>/` (lots
+- `--garder` : le relevé brut de chaque scénario valable est écrit dans `.nzd/releves/<série>/` (lots
   `cause-N` : sous-dossier `cause-NN` ; `--releves` : autre dossier) : `<id>.releve.gz`, passages suivants
   `<id>.passage-N.releve.gz` (`v8.serialize` puis gzip, comme `defauts.mjs --garder` ; 4 à 12 Mo chacun, hors dépôt). Le
   dossier est noté dans `metriques.json` (`releves`). `--remesurer` refait valeurs, passages, dispersion et verdicts d'une
@@ -467,8 +467,8 @@ node tools/nuages/rapport.mjs [--avant=<dossier>] [--apres=<dossier>] [--sortie=
   Durée : ~45 s par passage (lancement du navigateur, chargement, placement, 2 s de chauffe, 900 images), soit ~36 min
   pour le lot `cout` en 3 tours.
 - `rapport.mjs` : la page montre l'image entière (480 points de large) et la séquence du cadrage agrandie 2 fois
-  (512 × 288) ; `--verifier` (Chromium sans fenêtre) : `rapport.mjs --avant=test-results/nzd/essai-a
-  --apres=test-results/nzd/essai-b --sortie=test-results/nzd/essai-rapport-ab --verifier` le 04/12/2026 : 5 scénarios,
+  (512 × 288) ; `--verifier` (Chromium sans fenêtre) : `rapport.mjs --avant=.nzd/essai-a
+  --apres=.nzd/essai-b --sortie=.nzd/essai-rapport-ab --verifier` le 04/12/2026 : 5 scénarios,
   10 images et 10 WebM lus (256 × 144, 3,50 s).
 
 #### Série « avant » : les commandes, dans l'ordre (écrites le 04/12/2026, pas encore lancées)
@@ -495,7 +495,7 @@ guillemets autour de chaque option qui le porte). Durées : estimation de `matri
 
 Total : ~2 h 20. Lot `repetabilite` : pas rejoué (planchers déjà mesurés sur le même moteur, §3.9 ; il mélangerait 3
 passages par scénario dans la série « avant »). Lot `e2e` : test de bout en bout, hors série. Relevés gardés dans
-`test-results/nzd/releves/avant/` (et `…/avant/cause-NN/`) : 4 à 12 Mo chacun, ~2 Go pour la série, hors dépôt.
+`.nzd/releves/avant/` (et `…/avant/cause-NN/`) : 4 à 12 Mo chacun, ~2 Go pour la série, hors dépôt.
 Taille attendue des sorties dans `docs/captures/` : ~140 Ko par scénario, ~26 Mo pour les 186 scénarios de
 `avant/` et ~8 Mo pour les 59 des causes. Puis vérifier : `metriques.json` de `avant/` porte `lots` = rtx, intel,
 iphone, multijoueur et 186 scénarios, 0 échec ; `cout-avant/cout.json` sans passage perturbé ni incohérent.
@@ -695,8 +695,8 @@ l'aile), cause10-001 (bouffées après le passage en Bas), cause13-001 (Provence
 #### Répétabilité et planchers (04/12/2026, lot `repetabilite`, un lancement du navigateur par passage)
 
 ```
-node tools/nuages/banc.mjs --lot=repetabilite --serie=repetabilite --repetitions=3 --garder --sortie=test-results/nzd/repetabilite
-node tools/nuages/banc.mjs --planchers --lot=repetabilite --serie=repetabilite --sortie=test-results/nzd/repetabilite
+node tools/nuages/banc.mjs --lot=repetabilite --serie=repetabilite --repetitions=3 --garder --sortie=.nzd/repetabilite
+node tools/nuages/banc.mjs --planchers --lot=repetabilite --serie=repetabilite --sortie=.nzd/repetabilite
 ```
 
 Trois jets :
@@ -829,3 +829,9 @@ nouvelle mesure). Les références de `tests/e2e/nuages-rendu.spec.js` se refont
 - Les outils qui règlent l'heure par `graphics.setAtmosphere` sans `mie` changent les aérosols (soleil à 4° 1,7 fois
   plus fort) : le pilote garde ceux de la météo.
 - Éclairs tirés par `Math.random` : reproductibles seulement avec la graine du banc.
+- `test-results/` est le dossier de sortie de Playwright, qui le vide au début de chaque lancement (`npx playwright test`,
+  `npm run test:e2e`, `check:full`) : rien de durable n'y vit. Le dossier de travail du banc est `.nzd/` (ignoré par git :
+  relevés bruts gardés, essais, notes de reprise des agents). Le 05/12/2026, un test de bout en bout lancé dans la copie
+  du chantier a ainsi effacé `test-results/nzd/` : notes, journaux des essais du §3.9 et relevés bruts de la série
+  « avant » (les captures et `metriques.json` de `docs/captures/` sont intacts ; les relevés bruts se refont en rejouant
+  la série sur la copie de référence avec `--garder`).

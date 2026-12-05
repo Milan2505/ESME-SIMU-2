@@ -14,7 +14,7 @@
 //   --garder : relevés bruts gardés (<scénario>.<passage>.releve.gz, v8.serialize puis gzip, ~10 Mo chacun) pour refaire les
 //   métriques hors navigateur (v8.deserialize(gunzipSync(...)) puis metriques.mesurer)
 //
-// Sorties (test-results/nzd/defauts/ par défaut, hors dépôt) : defauts.json ou masques.json, tableau à l'écran.
+// Sorties (.nzd/defauts/ par défaut, hors dépôt) : defauts.json ou masques.json, tableau à l'écran.
 // Les scénarios par défaut sont ceux du lot e2e : flanc en C172 Ultra et montée du F-15 à travers la couche.
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -327,7 +327,7 @@ function options(argv) {
     return {
         scenarios: o('scenario')?.split(',').filter(Boolean) ?? ['e2e-002-rtx-c172-virage30-flanc-jour60-midi-campagne-ultra-ext', 'e2e-001-rtx-f15-montee5000-travers-jour60-midi-campagne-ultra-ext'],
         defauts: o('defauts')?.split(',').filter(Boolean) ?? Object.keys(DEFAUTS),
-        garder: argv.includes('--garder'), temoins: Number(o('temoins') ?? 2), sortie: resolve(o('sortie') ?? resolve(ROOT, 'test-results/nzd/defauts')), masques: argv.includes('--masques'),
+        garder: argv.includes('--garder'), temoins: Number(o('temoins') ?? 2), sortie: resolve(o('sortie') ?? resolve(ROOT, '.nzd/defauts')), masques: argv.includes('--masques'),
         refaire: o('refaire') ? resolve(o('refaire')) : null, defautsDemandes: Boolean(o('defauts')),
         determinisme: argv.includes('--determinisme'), passages: Number(o('passages') ?? 3), lancements: Number(o('lancements') ?? 3),
     };
