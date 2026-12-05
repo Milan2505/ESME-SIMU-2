@@ -2,13 +2,17 @@
 // parties calculées sans navigateur. Fichiers d'images relus (PNG, GIF sans perte, WebM), validité d'un relevé (§3.4),
 // relevé de synthèse au format de la sonde, statistiques du coût (rapport B / A et son bruit), comparaison avant / après.
 // Le navigateur (séquences WebM, page index.html) est vérifié par `node tools/nuages/rapport.mjs --verifier`.
+// Verrou commun de la carte graphique : pris par le banc et par tools/nuages/sous-verrou.mjs (fichier de verrou d'essai).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { inflateSync } from 'node:zlib';
 import { resolve } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { existsSync, mkdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { png, gifGris, webm } from '../tools/nuages/media.mjs';
 import { valable, releveSynthese, resumeCout, dossierSerie, CAPTURES, RELEVES, dossierReleves, fichierReleve, ecrireReleve, lireReleve, serie, remesurer, planchers, cout, ouvrir } from '../tools/nuages/banc.mjs';
+import { ligneDeCommande } from '../tools/nuages/sous-verrou.mjs';
 import { comparaisonMd, indexHtml, statistiques } from '../tools/nuages/rapport.mjs';
 
 const SCENARIO = { id: 'essai-001', profil: 'rtx', prereglage: 'ultra', cadence: 60, images: { stabilisation: 12, mouvement: 12, fixe: 9 } };
@@ -363,4 +367,40 @@ test('verrou de la carte graphique : coût et navigateur refusés tant qu’un a
     assert.equal(await serie(opt, apiEssai()), 0);
     // (verrou du tenant laissé tel quel)
     assert.deepEqual(JSON.parse(readFileSync(fichier, 'utf8')), tenant);
+});
+
+// tools/nuages/sous-verrou.mjs : tests Playwright du chantier lancés sous le même verrou. Commande d'essai : un Node qui écrit
+// ce qu'il voit (verrou hérité, fichier du verrou présent) et sort avec le code 7 ; chemins à espace (guillemets).
+test('sous-verrou : commande lancée sous le verrou, qui en hérite, rendu à sa fin ; jamais lancée tant qu’un autre banc le tient', async (t) => {
+    const base = resolve(RELEVES, '..', `essai sous-verrou-${process.pid}`), fichier = resolve(base, 'verrou.json');
+    const script = resolve(base, 'enfant.mjs'), vu = resolve(base, 'vu par l enfant.json');
+    const outil = fileURLToPath(new URL('../tools/nuages/sous-verrou.mjs', import.meta.url));
+    mkdirSync(base, { recursive: true });
+    t.after(() => rmSync(base, { recursive: true, force: true }));
+    writeFileSync(script, [
+        "import { existsSync, writeFileSync } from 'node:fs';",
+        'writeFileSync(process.argv[2], JSON.stringify({ jeton: process.env.ESME_VERROU_GPU ?? null, tenu: existsSync(process.env.ESME_VERROU_GPU_FICHIER) }));',
+        'process.exit(7);',
+    ].join('\n'));
+    const env = { ...process.env, ESME_VERROU_GPU_FICHIER: fichier, ESME_VERROU_GPU_ATTENTE: '0' };
+    delete env.ESME_VERROU_GPU;
+    const lancer = () => spawnSync(process.execPath, [outil, '--', process.execPath, script, vu], { env, encoding: 'utf8' });
+    const r = lancer();
+    assert.equal(r.status, 7, r.stderr);
+    const enfant = JSON.parse(readFileSync(vu, 'utf8'));
+    assert.ok(enfant.jeton, 'verrou hérité par la commande (ESME_VERROU_GPU)');
+    assert.equal(enfant.tenu, true, 'verrou tenu pendant la commande');
+    assert.equal(existsSync(fichier), false, 'verrou rendu à la fin de la commande');
+    // Verrou tenu par un autre banc (autre poste : jamais jugé mort d'ici) : commande jamais lancée, tenant nommé
+    writeFileSync(fichier, JSON.stringify({ pid: 1, nom: 'banc voisin nzd', copie: 'autre copie', commande: 'essai', heure: 'x', machine: 'poste-voisin-nzd', jeton: 'essai-nzd' }));
+    unlinkSync(vu);
+    const refus = lancer();
+    assert.equal(refus.status, 1);
+    assert.match(refus.stderr, /carte graphique occupée.*banc voisin nzd/s);
+    assert.equal(existsSync(vu), false, 'commande non lancée');
+    // Sans commande : usage
+    assert.equal(spawnSync(process.execPath, [outil], { env, encoding: 'utf8' }).status, 2);
+    // Guillemets autour des arguments à espace, seulement eux
+    assert.equal(ligneDeCommande(['npx', 'playwright', 'test', 'tests/e2e/nuages-rendu.spec.js', 'C:/a b/c.js', '"déjà entre guillemets"']),
+        'npx playwright test tests/e2e/nuages-rendu.spec.js "C:/a b/c.js" "déjà entre guillemets"');
 });

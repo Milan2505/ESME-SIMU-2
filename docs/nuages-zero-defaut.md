@@ -461,7 +461,9 @@ node tools/nuages/rapport.mjs [--avant=<dossier>] [--apres=<dossier>] [--sortie=
   de mesure ; `--calme-max` secondes au plus) et marque `perturbe` sinon. Verrou commun de la carte graphique (05/12/2026,
   `tools/verrou-gpu.mjs`, fichier dans le dossier `.git` commun) : toute série et tout relevé de coût le prennent avant
   leur premier navigateur et le gardent jusqu'à leur sortie ; un autre banc qui le tient (n'importe quelle copie du dépôt)
-  les fait attendre (`ESME_VERROU_GPU_ATTENTE` minutes au plus, 60 par défaut). Raison : le premier relevé de coût de la
+  les fait attendre (`ESME_VERROU_GPU_ATTENTE` minutes au plus, 60 par défaut). Les tests Playwright du chantier sur la
+  carte graphique passent par le même verrou : `node tools/nuages/sous-verrou.mjs -- npx playwright test <spec>
+  --project=chromium` (verrou pris avant la commande, hérité par elle, rendu à sa fin). Raison : le premier relevé de coût de la
   cause 1 a tourné pendant un test Playwright d'un autre chantier sur la même carte (image 7,4 à 7,9 ms au lieu de 5,9 à
   6,0 ms sur la RTX), que l'attente d'une machine calme n'avait pas vu. Résultat par scénario et par passe (passes
   du composeur, passes des nuages, `gpuNuages`, `image`, `ips`) : médiane des tours de chaque copie, rapport B / A
