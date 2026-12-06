@@ -2,13 +2,15 @@
 // check:full enregistré est vert et porte exactement sur lui. Dépôt jetable (dossier système temporaire, effacé) avec un
 // « origin » nu, main extraite dans une copie, le chantier dans une autre (git worktree, comme le vrai dépôt). check:full
 // officiel (npm run check puis npm run test:e2e) sur des scripts du dépôt jetable, rouges ou verts selon ROUGE.
+// Verrou de la carte graphique (tools/verrou-gpu.mjs, 06/12/2026) : tenu pendant test:e2e seulement, rendu même en échec ;
+// ici un verrou factice qui compte les prises (et un vrai, sur un fichier temporaire, pour la prise effective).
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { runCheckFull } from '../tools/check-full.mjs';
+import { runCheckFull, needsGpu } from '../tools/check-full.mjs';
 import { runFusion } from '../tools/fusion.mjs';
 import { refusal, OFFICIAL_STEPS, readRecord } from '../tools/verrou.mjs';
 
@@ -37,10 +39,12 @@ function repository() {
     return { root, origin, main, work, commit, cleanup: () => rmSync(root, { recursive: true, force: true }) };
 }
 
+// (environnement propre à chaque lancement : les tests du dépôt jetable tournent en parallèle ; verrou GPU factice)
+const fakeGpuLock = () => () => {};
 function checkFull(cwd, rouge = null, options = {}) {
-    const before = process.env.ROUGE;
-    if (rouge) process.env.ROUGE = rouge; else delete process.env.ROUGE;
-    try { return runCheckFull({ cwd, ...quiet, ...options }); } finally { if (before === undefined) delete process.env.ROUGE; else process.env.ROUGE = before; }
+    const env = { ...process.env };
+    if (rouge) env.ROUGE = rouge; else delete env.ROUGE;
+    return runCheckFull({ cwd, ...quiet, gpuLock: fakeGpuLock, env, ...options });
 }
 
 const RECORD = { commit: 'a'.repeat(40), steps: [...OFFICIAL_STEPS], args: [], clean: true, ok: true, reason: null };
@@ -58,12 +62,12 @@ test('verdict : vert sur ce commit seulement, check complet, copie propre', () =
 });
 
 describe('dépôt jetable', { concurrency: true }, () => {
-    test('check rouge : fusion refusée, main et origin inchangées ; repassé au vert : fusionné, poussé ; commit suivant refusé', () => {
+    test('check rouge : fusion refusée, main et origin inchangées ; repassé au vert : fusionné, poussé ; commit suivant refusé', async () => {
         const r = repository();
         try {
             const start = run(r.origin, 'rev-parse', 'main');
             const sha = r.commit('2\n');
-            const red = checkFull(r.work, 'e2e');
+            const red = await checkFull(r.work, 'e2e');
             assert.equal(red.ok, false);
             assert.equal(red.reason, 'npm run test:e2e : code 1');
             const refused = runFusion({ cwd: r.work, log: () => {} });
@@ -71,7 +75,7 @@ describe('dépôt jetable', { concurrency: true }, () => {
             assert.match(refused.message, /ROUGE/);
             assert.equal(run(r.main, 'rev-parse', 'HEAD'), start, 'main locale inchangée');
             assert.equal(run(r.origin, 'rev-parse', 'main'), start, 'origin inchangé');
-            assert.equal(checkFull(r.work).ok, true);
+            assert.equal((await checkFull(r.work)).ok, true);
             const merged = runFusion({ cwd: r.work, log: () => {} });
             assert.equal(merged.ok, true, merged.message);
             assert.equal(run(r.main, 'rev-parse', 'HEAD'), sha);
@@ -83,19 +87,19 @@ describe('dépôt jetable', { concurrency: true }, () => {
         } finally { r.cleanup(); }
     });
 
-    test('dernier relevé gagnant (vert puis rouge) ; copie modifiée relevée ; origin/main avancée : refusée', () => {
+    test('dernier relevé gagnant (vert puis rouge) ; copie modifiée relevée ; origin/main avancée : refusée', async () => {
         const r = repository();
         try {
             const sha = r.commit('2\n');
             // (étapes rapides : seuls le relevé écrasé et la propreté sont regardés ici)
             const fast = { steps: ['node -e 0'] };
-            assert.equal(checkFull(r.work, null, fast).ok, true);
-            assert.equal(checkFull(r.work, null, { steps: ['node -e "process.exit(1)"'] }).ok, false);
+            assert.equal((await checkFull(r.work, null, fast)).ok, true);
+            assert.equal((await checkFull(r.work, null, { steps: ['node -e "process.exit(1)"'] })).ok, false);
             assert.equal(readRecord(r.work, sha).ok, false, 'relevé écrasé par le dernier lancement');
             writeFileSync(join(r.work, 'a.txt'), 'modifié\n');
-            assert.equal(checkFull(r.work, null, fast).clean, false);
+            assert.equal((await checkFull(r.work, null, fast)).clean, false);
             run(r.work, 'checkout', '-q', '--', 'a.txt');
-            assert.equal(checkFull(r.work).ok, true);
+            assert.equal((await checkFull(r.work)).ok, true);
             // un autre poste pousse sur main entre le check et la fusion
             const other = join(r.root, 'autre');
             execFileSync('git', ['clone', '-q', r.origin, other], { stdio: 'ignore' });
@@ -108,6 +112,48 @@ describe('dépôt jetable', { concurrency: true }, () => {
             assert.match(refused.message, /origin.main a avancé/);
             assert.equal(readFileSync(join(r.main, 'a.txt'), 'utf8'), '1\n', 'main locale inchangée');
         } finally { r.cleanup(); }
+    });
+
+    test('verrou GPU : pris pour test:e2e seulement, rendu après, même en échec ; non obtenu : relevé rouge, rien lancé', async () => {
+        const r = repository();
+        try {
+            r.commit('2\n');
+            assert.ok(needsGpu('npm run test:e2e') && !needsGpu('npm run check') && !needsGpu('npm run test:e2e2'));
+            const events = [];
+            const gpuLock = (log) => { log('prise'); events.push('pris'); return () => events.push('rendu'); };
+            const log = (t) => { if (/\[check:full\] npm run/.test(t)) events.push(t.replace('[check:full] ', '')); };
+            assert.equal((await checkFull(r.work, null, { gpuLock, log })).ok, true);
+            assert.deepEqual(events, ['npm run check', 'npm run test:e2e', 'pris', 'rendu']);
+            events.length = 0;
+            const red = await checkFull(r.work, 'e2e', { gpuLock, log });
+            assert.equal(red.ok, false);
+            assert.deepEqual(events.slice(-2), ['pris', 'rendu'], 'rendu même quand test:e2e échoue');
+            // Verrou non obtenu (attente dépassée) : rouge, test:e2e jamais lancé
+            const refused = await checkFull(r.work, null, { gpuLock: async () => { throw new Error('attente dépassée'); }, steps: ['node -e 0', 'node -e "require(\'fs\').writeFileSync(\'lance.txt\', \'x\')" test:e2e'] });
+            assert.equal(refused.ok, false);
+            assert.match(refused.reason, /verrou GPU non obtenu \(attente dépassée\)/);
+            assert.equal(existsSync(join(r.work, 'lance.txt')), false);
+        } finally { r.cleanup(); }
+    });
+
+    test('verrou GPU réel (fichier temporaire) : tenu pendant l\'étape test:e2e, hérité par elle, libre ensuite', async () => {
+        const r = repository();
+        const fichier = join(r.root, 'verrou-gpu.json');
+        const before = process.env.ESME_VERROU_GPU_FICHIER;
+        process.env.ESME_VERROU_GPU_FICHIER = fichier;
+        try {
+            r.commit('2\n');
+            // (l'étape relève si le fichier du verrou existe et si elle porte le jeton du tenant)
+            const probe = 'node -e "const f=process.env.ESME_VERROU_GPU_FICHIER;require(\'fs\').writeFileSync(\'sonde.json\',JSON.stringify({tenu:require(\'fs\').existsSync(f),jeton:process.env.ESME_VERROU_GPU||null}))" test:e2e';
+            await runCheckFull({ cwd: r.work, ...quiet, steps: ['node -e 0', probe], env: process.env });
+            const seen = JSON.parse(readFileSync(join(r.work, 'sonde.json'), 'utf8'));
+            assert.equal(seen.tenu, true, 'verrou tenu pendant test:e2e');
+            assert.ok(seen.jeton, 'jeton hérité par l\'étape (les workers de Playwright ne l\'attendent pas)');
+            assert.equal(existsSync(fichier), false, 'verrou rendu à la fin');
+        } finally {
+            if (before === undefined) delete process.env.ESME_VERROU_GPU_FICHIER; else process.env.ESME_VERROU_GPU_FICHIER = before;
+            r.cleanup();
+        }
     });
 });
 
