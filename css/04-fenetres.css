@@ -56,6 +56,15 @@
   border: 1px solid rgba(61, 143, 214, 0.6);
   border-radius: 4px;
 }
+/* Ultra refusé sur iPhone (Settings.js, maxPreset) : un mot sous le préréglage */
+#reglages-dialog .reglage-avis {
+  flex-basis: 100%;
+  color: #ffd27a;
+  font-size: 13px;
+}
+#reglages-dialog .reglage-avis:empty {
+  display: none;
+}
 #reglages-dialog .reglages-groupe {
   break-after: avoid;
   margin: 18px 0 4px;

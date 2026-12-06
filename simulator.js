@@ -3396,7 +3396,9 @@ const gpuName = (() => {
         return String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? '');
     } catch { return ''; }
 })();
-const settings = new Settings({ defaultPreset: pickPreset({ renderer: gpuName, phone: isPhone(), tablet: isTablet(), memoryGB: navigator.deviceMemory }) });
+// (iPhone : jamais au-delà de Haut, mémoire ; voir Settings.js, maxPreset)
+const settings = new Settings({ defaultPreset: pickPreset({ renderer: gpuName, phone: isPhone(), tablet: isTablet(), memoryGB: navigator.deviceMemory }),
+    maxPreset: memoryLimitedPhone() ? 'haut' : null });
 if (TEST_MODE) {   // (mode test : qualité « Bas », rapide sans carte graphique ; les réglages du joueur ne sont pas touchés)
     settings.persist = false;
     // ?qualite=nom : autre préréglage (test de visibilité : mêmes résultats en Bas et en Ultra, tests/e2e/visibilite.spec.js)

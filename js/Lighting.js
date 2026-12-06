@@ -160,16 +160,20 @@ const LUMINANCE_SHADER = {
         uniform vec2 uTexel;
         varying vec2 vUv;
         bool badFloat(float v) { return (floatBitsToUint(v) & 0x7f800000u) == 0x7f800000u; }
-        float lum(vec2 uv) {
-            float l = dot(texture2D(tDiffuse, uv).rgb, vec3(0.2126, 0.7152, 0.0722));
-            if (badFloat(l)) l = 0.15;
-            return log(clamp(l, 1e-4, 64.0));
+        // Point NaN ou infini (06/12/2026) : écarté de la moyenne (poids nul), au lieu d'y compter pour une luminance
+        // inventée ; un point aberrant ne fausse plus la luminosité moyenne. Rend (log de la luminance, 1) ou (0, 0)
+        vec2 lum(vec2 uv) {
+            vec3 c = texture2D(tDiffuse, uv).rgb;
+            float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+            if (badFloat(c.r) || badFloat(c.g) || badFloat(c.b) || badFloat(l)) return vec2(0.0);
+            return vec2(log(clamp(l, 1e-4, 64.0)), 1.0);
         }
         void main() {
             // (bords de l'écran moins comptés : l'oeil regarde le centre)
             vec2 d = uTexel * 0.25;
-            float l = 0.25 * (lum(vUv + vec2(-d.x, -d.y)) + lum(vUv + vec2(d.x, -d.y)) + lum(vUv + vec2(-d.x, d.y)) + lum(vUv + d));
-            float w = 1.0 - 0.6 * smoothstep(0.25, 0.7, length(vUv - 0.5));
+            vec2 s = lum(vUv + vec2(-d.x, -d.y)) + lum(vUv + vec2(d.x, -d.y)) + lum(vUv + vec2(-d.x, d.y)) + lum(vUv + d);
+            float l = s.y > 0.0 ? s.x / s.y : 0.0;
+            float w = (1.0 - 0.6 * smoothstep(0.25, 0.7, length(vUv - 0.5))) * s.y * 0.25;
             gl_FragColor = vec4(l * w, w, 0.0, 1.0);
         }`,
 };
@@ -187,11 +191,12 @@ const ADAPT_SHADER = {
             for (int y = 0; y < 16; y++) {
                 for (int x = 0; x < 16; x++) {
                     vec2 s = texture2D(tLum, (vec2(float(x), float(y)) + 0.5) / 16.0).rg;
+                    if (badFloat(s.r) || badFloat(s.g)) continue;   // (texel aberrant : écarté)
                     sum += s.r;
                     weight += s.g;
                 }
             }
-            float current = sum / max(weight, 1e-3);
+            float current = weight > 1e-3 ? sum / weight : log(0.15);
             float previous = texture2D(tPrevious, vec2(0.5)).r;
             if (badFloat(current)) current = log(0.15);
             if (badFloat(previous)) previous = current;

@@ -703,18 +703,28 @@ function mirrorTexture() {
 // Flamme : dégradé le long du cône (vive à la sortie, s'éteint au bout), bords adoucis, diamants de choc. Longueur du cône
 // en uniforme (uLength), pas dans le texte du shader : les trois couches partagent un seul programme (trois avant, dessinés
 // pour la première fois en vol à l'allumage de la postcombustion, +3,6 s : docs/images-premier-vol.md, cause H)
-function flameMaterial(color, alpha, length) {
+// Shader sûr (06/12/2026, rapports v640 : iPhone, Ultra, 45 « sortie-nan » sur les tuyères et les flammes) : ni NaN ni
+// infini possible quelles que soient les entrées. Normale et direction de vue jamais normalisées à longueur nulle (pointe
+// du cône, caméra sur la flamme), niveau et alpha bornés, NaN reconnu sur les bits du nombre (le compilateur des GPU Apple
+// retire isnan et x != x, et clamp n'y ramène pas un NaN dans les bornes : voir Graphics.js, SANITIZE_GLSL). Cause exacte
+// non reproduite hors d'un vrai iPhone (Chromium et WebKit du PC : aucun NaN) ; en Bas, cibles 8 bits : un NaN y devient 0,
+// invisible au diagnostic, d'où « seulement en Ultra » (cibles en demi-flottants)
+export function flameMaterial(color, alpha, length) {
     const material = new ShaderMaterial({
         uniforms: { uColor: { value: color }, uAlpha: { value: alpha }, uLevel: { value: 0 }, uTime: { value: 0 }, uLength: { value: length } },
         vertexShader: /* glsl */`
             uniform float uLength;
             varying float vAlong;
             varying float vEdge;
+            vec3 safeNormalize(vec3 v, vec3 fallback) {
+                float l = length(v);
+                return l > 1e-6 ? v / l : fallback;
+            }
             void main() {
-                vAlong = position.z / uLength;
-                vec3 n = normalize(normalMatrix * normal);
+                vAlong = clamp(position.z / max(uLength, 1e-3), 0.0, 1.0);
+                vec3 n = safeNormalize(normalMatrix * normal, vec3(0.0, 0.0, 1.0));
                 vec4 mv = modelViewMatrix * vec4(position, 1.0);
-                vEdge = abs(dot(n, normalize(-mv.xyz)));
+                vEdge = clamp(abs(dot(n, safeNormalize(-mv.xyz, vec3(0.0, 0.0, 1.0)))), 0.0, 1.0);
                 gl_Position = projectionMatrix * mv;
             }`,
         fragmentShader: /* glsl */`
@@ -724,13 +734,18 @@ function flameMaterial(color, alpha, length) {
             uniform float uTime;
             varying float vAlong;
             varying float vEdge;
+            bool badFloat(float v) { return (floatBitsToUint(v) & 0x7f800000u) == 0x7f800000u; }
+            float safe01(float v) { return badFloat(v) ? 0.0 : clamp(v, 0.0, 1.0); }
             void main() {
-                float reach = mix(0.35, 1.0, uLevel);
-                float fade = 1.0 - smoothstep(0.0, reach, vAlong);
-                float diamonds = 0.75 + 0.25 * cos(vAlong * 40.0 - uTime * 3.0);
-                float flicker = 0.9 + 0.1 * sin(uTime * 37.0 + vAlong * 9.0);
-                float a = uAlpha * uLevel * fade * diamonds * flicker * pow(mix(0.45, 1.0, vEdge), 1.5);   // (vue dans l'axe : encore visible)
-                gl_FragColor = vec4(uColor * 2.2 * a, a);
+                float level = safe01(uLevel), along = safe01(vAlong), edge = safe01(vEdge);
+                float reach = mix(0.35, 1.0, level);
+                // (temps ramené sur une période commune des deux ondes, 2π : sinus exacts même après des heures de vol)
+                float t = mod(uTime, 6.2831853);
+                float fade = 1.0 - smoothstep(0.0, reach, along);
+                float diamonds = 0.75 + 0.25 * cos(along * 40.0 - t * 3.0);
+                float flicker = 0.9 + 0.1 * sin(t * 37.0 + along * 9.0);
+                float a = safe01(uAlpha * level * fade * diamonds * flicker * pow(mix(0.45, 1.0, edge), 1.5));   // (vue dans l'axe : encore visible)
+                gl_FragColor = vec4(clamp(uColor, 0.0, 1.0) * 2.2 * a, a);
             }`,
         transparent: true,
         depthWrite: false,
@@ -896,16 +911,24 @@ function animateF15(model, state, delta) {
             set(petal.innerBack, -9 * open);
         }
     });
+    setAfterburners(P, state.ab, state.time);
+}
+
+// Flammes et intérieur des tuyères selon la postcombustion (0 -> 1 par réacteur). Valeur non finie (réacteur absent,
+// état réseau incomplet) : éteint ; jamais de NaN dans un uniforme ni dans l'émission d'un matériau (06/12/2026)
+const afterburnerLevel = (v) => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0);
+export function setAfterburners(P, ab = [], time = 0) {
+    const t = Number.isFinite(time) ? time : 0;
     P.flames.forEach((flame, i) => {
-        const level = state.ab[i];
+        const level = afterburnerLevel(ab[i]);
         flame.visible = level > 0.02;
         for (const mesh of flame.children) {
             mesh.material.uniforms.uLevel.value = level;
-            mesh.material.uniforms.uTime.value = state.time;
+            mesh.material.uniforms.uTime.value = t;
         }
         flame.scale.set(1, 1, 0.6 + 0.4 * level);
     });
-    P.burners.forEach((material, i) => { material.emissiveIntensity = 2.5 * state.ab[i < P.burners.length / 2 ? 0 : 1]; });
+    P.burners.forEach((material, i) => { material.emissiveIntensity = 2.5 * afterburnerLevel(ab[i < P.burners.length / 2 ? 0 : 1]); });
 }
 
 export {
