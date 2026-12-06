@@ -2,7 +2,7 @@
 // soit la cadence d'images, y compris au-dessus de 120 i/s (images sans pas de physique)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FlapMotion, FROZEN_SECONDS } from '../js/FlapMotion.js';
+import { FlapMotion, FROZEN_SECONDS, FROZEN_FRAMES } from '../js/FlapMotion.js';
 
 const TICK = 1 / 120, RATE = 0.3;   // pas de PlaneControls, vitesse des volets du F-15 (F15.js, flapRate)
 
@@ -56,6 +56,18 @@ test('jeu figé (aucun pas) volets en mouvement : arrêt jugé après FROZEN_SEC
         if (motion.update(0.49, 0, 1 / 60).stopped) stoppedAt = t;
     }
     assert.ok(stoppedAt >= FROZEN_SECONDS - 1e-9 && stoppedAt <= FROZEN_SECONDS + 1 / 60, `arrêt à ${stoppedAt} s`);
+});
+
+test('images sans pas très longues mais isolées (machine chargée) : moteur jamais coupé', () => {
+    const motion = new FlapMotion();
+    let flaps = 1;
+    motion.update(flaps, 1, 0.01);
+    for (let i = 0; i < 100; i++) {
+        flaps -= 0.0025;
+        assert.equal(motion.update(flaps, 1, 0.4).moving, true);
+        assert.equal(motion.update(flaps, 0, 0.4).moving, true);   // 0,4 s sans pas, une seule image
+    }
+    assert.ok(FROZEN_FRAMES > 1);
 });
 
 test('volets immobiles : ni moteur ni clac ; volets inaudibles (choix du départ) : moteur coupé', () => {
