@@ -27,6 +27,13 @@
 //    nuages sans décalage) : traînées 9,0 -> 6,7 niveaux × image, images de traînée 18 -> 9 ; l'autre voie (plus
 //    d'historique des nuages, ce lissage seul avec la profondeur des nuages) : traînées 1,9, mais scintillement à
 //    caméra fixe 0,05 -> 0,27 (99e centile 0,22 -> 1,9) et sautes de 5 niveaux en traversant la couche.
+//    Exception (06/12/2026, reprise de la cause 1) : là où cette reprojection, faite à la profondeur de la scène, tombe
+//    au même endroit que les nuages revus à leur propre distance (caméra immobile, rotation seule, nuages à la
+//    distance du décor : cloudsTaaPart), le pixel entier est accumulé, comme avant la cause 1. Le retard doublé ne
+//    venait que de l'écart entre ces deux reprojections ; sans lui, le second filtre lissait le bruit de la marche et le
+//    crénelage des bords de la scène devant les nuages (profondeur prise avec le décalage de la caméra, qui change de
+//    côté à chaque image). Mesure (lot cause-1 du banc) : scintillement à caméra fixe P99 1,19 -> 0,33 (0,32 avant la
+//    cause 1), traînées 2,75 -> 6,50 (8,08 avant la cause 1).
 //  - Occlusion ambiante appliquée ici à l'image courante, avant le mélange (calculée sur l'image décalée, elle était
 //    posée sur l'image lissée par la passe finale : bords d'occlusion qui scintillaient au rythme du décalage).
 // Passe placée après les nuages volumiques et les effets transparents, avant le halo et la passe finale, qui lisent
@@ -41,6 +48,7 @@ import {
     UnsignedByteType,
     Vector2,
     Vector3,
+    Vector4,
     WebGLRenderTarget,
 } from 'three';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
@@ -78,6 +86,31 @@ export function jitterOffset(frame, out = { x: 0, y: 0 }) {
 // compense l'adoucissement de l'historique relu et ramené à sa place à chaque image (02/12/2026 ; avec le demi-décalage :
 // netteté à l'arrêt +41 %, en vol +63 %, au niveau de l'image sans TAA ; scintillement inchangé, caméra fixe)
 export const SHARPEN = 0.5;
+
+// Nuages volumiques accumulés aussi par ce lissage là où la reprojection, faite à la profondeur de la scène, vaut pour
+// eux (écart des deux reprojections, en pixels : en entier sous CLOUDS_TAA[0], plus du tout au-delà de CLOUDS_TAA[1])
+export const CLOUDS_TAA = [0.05, 0.25];
+
+const _p = new Vector4();
+function projectTo(matrix, x, y, z) {
+    _p.set(x, y, z, 1).applyMatrix4(matrix);
+    return _p.w > 0 ? [_p.x / _p.w * 0.5 + 0.5, _p.y / _p.w * 0.5 + 0.5] : null;
+}
+// Part des nuages volumiques accumulée par ce lissage au pixel uv ([u, v]) de taille texel ([du, dv]) : world, point de la
+// scène relatif à la caméra (sa profondeur) ; cloudDistance, distance des nuages (m, distance de reprojection de leur
+// historique ; 0 ou moins : aucune) ; prev, où la scène est relue dans l'image précédente ; matrices de
+// reprojectionMatrices. Copie JavaScript de cloudsAccumulated (shader), pour les tests
+export function cloudsTaaPart({ now, previous }, uv, texel, world, cloudDistance, prev) {
+    if (!(cloudDistance > 0)) return 0;
+    const length = Math.hypot(world[0], world[1], world[2]), k = cloudDistance / length;
+    const p = [world[0] * k, world[1] * k, world[2] * k];
+    const a = projectTo(now, ...p), b = projectTo(previous, ...p);
+    if (!a || !b) return 0;
+    const before = [b[0] + uv[0] - a[0], b[1] + uv[1] - a[1]];
+    const gap = Math.hypot((before[0] - prev[0]) / texel[0], (before[1] - prev[1]) / texel[1]);
+    const t = Math.min(Math.max((gap - CLOUDS_TAA[0]) / (CLOUDS_TAA[1] - CLOUDS_TAA[0]), 0), 1);
+    return 1 - t * t * (3 - 2 * t);
+}
 
 // Décale une matrice de projection (perspective ou orthographique) de (dx, dy) pixels sur une image de width × height :
 // translation dans l'espace de l'écran, ajoutée après la projection (perspective : colonne de z, multipliée par -z ;
@@ -136,6 +169,7 @@ const TAA_SHADER = {
         ${AO_APPLY_GLSL}
         uniform vec2 uTexel;
         uniform float uBlend;                   // part de l'image courante (1 : sans historique)
+        uniform sampler2D tCloudsHit;           // historique des nuages volumiques : r distance de reprojection (m ; -1 : aucune)
         varying vec2 vUv;
         bool badFloat(float v) { return (floatBitsToUint(v) & 0x7f800000u) == 0x7f800000u; }
         vec3 toYCoCg(vec3 c) { return vec3(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b); }
@@ -175,6 +209,25 @@ const TAA_SHADER = {
             return c.xy / c.w * 0.5 + 0.5;
         }
         bool inside(vec2 uv) { return uv.x >= 0.0 && uv.y >= 0.0 && uv.x <= 1.0 && uv.y <= 1.0; }
+        // Part des nuages volumiques que ce lissage accumule aussi (CLOUDS_TAA ; copie JavaScript : cloudsTaaPart) : 1 là où leur point, revu par la caméra
+        // de l'image précédente à leur propre distance (distance de reprojection de leur historique), tombe au même
+        // endroit que la scène reprojetée à sa profondeur (prev) ; 0 dès qu'ils s'en écartent. Caméra immobile, rotation
+        // seule, nuages à la distance de la scène : la reprojection vaut pour eux aussi, et ce second filtre y lisse le
+        // bruit de leur marche et le crénelage des bords de la scène devant eux (profondeur prise avec le décalage de la
+        // caméra) sans traînée. Caméra qui avance : leur parallaxe n'est pas celle du décor, rien n'est accumulé une
+        // seconde fois (cause 1 : retard doublé, taches après l'arrêt).
+        float cloudsAccumulated(vec3 world, vec2 prev) {
+            if (uCloudsT <= 0.0) return 0.0;
+            ivec2 size = textureSize(tCloudsHit, 0);
+            float tc = texelFetch(tCloudsHit, clamp(ivec2(vUv * vec2(size)), ivec2(0), size - 1), 0).r;
+            if (!(tc > 0.0)) return 0.0;
+            vec3 p = normalize(world) * tc;
+            bool okNow, okPrev;
+            vec2 now = project(uViewProjection, p, okNow);
+            vec2 before = project(uPreviousViewProjection, p, okPrev) + (vUv - now);
+            if (!(okNow && okPrev)) return 0.0;
+            return 1.0 - smoothstep(${CLOUDS_TAA[0].toFixed(3)}, ${CLOUDS_TAA[1].toFixed(3)}, length((before - prev) / uTexel));
+        }
         void main() {
             // Voisinage 3 × 3 de l'image courante : moyenne et écart type (YCoCg, compressé)
             vec3 linear = linearColor(vUv);
@@ -223,8 +276,9 @@ const TAA_SHADER = {
                     // Image qui bouge vite (en pixels) : historique moins gardé, moins de flou de mouvement
                     float speed = length((vUv - prev) / uTexel);
                     float blend = clamp(uBlend + speed * 0.01, uBlend, 0.35);
-                    // (nuages volumiques : image courante, déjà accumulée par leur propre historique)
-                    result = mix(history, current, mix(1.0, blend, seen));
+                    // (nuages volumiques : image courante, déjà accumulée par leur propre historique, sauf là où cette
+                    // reprojection vaut aussi pour eux : cloudsAccumulated)
+                    result = mix(history, current, mix(1.0, blend, max(seen, cloudsAccumulated(world, prev))));
                 }
             }
             vec3 rgb = expand(toRGB(result));
@@ -268,6 +322,7 @@ export class TemporalAAPass extends Pass {
                 uViewProjection: { value: new Matrix4() }, uAnchorDelta: { value: new Matrix4() },
                 uTexel: { value: new Vector2(1, 1) }, uBlend: { value: 1 },
                 tAO: { value: null }, uAO: { value: 0 }, uAOTexel: { value: new Vector2(1, 1) }, tCloudsT: { value: null }, uCloudsT: { value: 0 },
+                tCloudsHit: { value: null },
             },
             depthTest: false, depthWrite: false,
         }));

@@ -564,6 +564,9 @@ class Graphics {
                 u.tCloudsT.value = texture;
                 u.uCloudsT.value = texture ? 1 : 0;
             }
+            // (distance de reprojection de leur historique : le lissage temporel les accumule aussi là où sa propre
+            // reprojection vaut pour eux, voir TemporalAA.js)
+            this.taa.quad.material.uniforms.tCloudsHit.value = texture ? this.clouds3d.outputHit : null;
         };
         // Sonde de l'image (diagnostic en temps réel, OutputProbe.js) : vignette de l'image en lumière linéaire, juste
         // avant la passe finale ; ne dessine rien à l'écran, inactive tant que personne ne lit ses vignettes (onFrame)

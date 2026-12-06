@@ -182,19 +182,21 @@ export function cameraRelativeMatrices(cameraPosition, viewProjection, previousV
 //   blendFar     : écart de l'historique à la moyenne du voisinage (en écarts types) où le mélange commence à
 //                  s'accélérer, et où il atteint blendMoving (après l'arrêt : le flou et le retard du mouvement
 //                  s'effacent en quelques images au lieu de ~16)
-//   scene        : écart relatif de la distance de la scène (km) où l'historique commence à être rejeté, et où il l'est
-//                  en entier (désocclusion : bord de l'avion, d'une crête)
+//   sigmaFloor   : écart type plancher de la boîte (06/12/2026) : part de la lumière moyenne (Y, Co, Cg) et
+//                  transmittance. Dans un nuage uniforme, l'écart type de la chrominance est presque nul : la boîte
+//                  ramenait l'historique sur la moyenne du voisinage à chaque image (bruit de la marche gardé, P99 en
+//                  mouvement du lot cause-2 1,05 -> 0,68 avec le plancher)
 //   velocity     : écart de déplacement (texels) entre l'historique relu à sa propre profondeur et à celle du point
 //                  courant : gardé en entier en dessous, rejeté au-delà (nuage proche passé devant un nuage lointain)
 export const CLOUD_HISTORY = {
     box: [1.5, 1.25],
     boxMotion: 2,
     blendStill: 0.08,
-    blendMoving: 0.15,
+    blendMoving: 0.1,
     blendPerTexel: 0.025,
     blendFar: [1.5, 3.5],
     spatial: [0.25, 0.5],
-    scene: [0.05, 0.15],
+    sigmaFloor: [0.05, 0.02],
     velocity: [1.5, 4.0],
 };
 
@@ -222,13 +224,6 @@ export function boxScale(motion) {
     return box[0] + (box[1] - box[0]) * smoothstep(0, boxMotion, motion);
 }
 
-// Accord de la distance de la scène (km, seconde sortie de la marche) entre l'historique relu et le point courant :
-// 1 même surface, 0 autre surface (l'historique a été calculé sur l'avion ou une crête, ou sur le ciel derrière eux)
-export function sceneAgreement(previous, current) {
-    const rel = Math.abs(previous - current) / Math.max(Math.min(previous, current), 0.05);
-    return 1 - smoothstep(CLOUD_HISTORY.scene[0], CLOUD_HISTORY.scene[1], rel);
-}
-
 // Accord des déplacements (texels) : 1 même mouvement à l'écran, 0 mouvement différent
 export function velocityAgreement(difference) {
     return 1 - smoothstep(CLOUD_HISTORY.velocity[0], CLOUD_HISTORY.velocity[1], difference);
@@ -247,11 +242,19 @@ export function reprojectionDistance(hits, plane, scene) {
 export const toYCoCg = ([r, g, b]) => [0.25 * r + 0.5 * g + 0.25 * b, 0.5 * r - 0.5 * b, -0.25 * r + 0.5 * g - 0.25 * b];
 export const fromYCoCg = ([y, co, cg]) => [y + co - cg, y + cg, y - co - cg];
 
-// Historique ramené dans la boîte moyenne ± k écart type (4 composantes : Y, Co, Cg, transmittance), vers la moyenne
-// (pas au coin de la boîte : le coin « peu de lumière, transparent » d'une boîte par composante faisait le halo sombre)
+// Écart type de la boîte, plancher compris (sigmaFloor)
+export function boxSigma(mean, sigma) {
+    const [light, transmittance] = CLOUD_HISTORY.sigmaFloor;
+    return sigma.map((s, i) => Math.max(s, i < 3 ? light * Math.max(mean[0], 0) + 1e-4 : transmittance));
+}
+
+// Historique ramené dans la boîte moyenne ± k écart type (4 composantes : Y, Co, Cg, transmittance ; écart type plancher
+// compris), vers la moyenne (pas au coin de la boîte : le coin « peu de lumière, transparent » d'une boîte par composante
+// faisait le halo sombre)
 export function clipToBox(history, mean, sigma, k = boxScale(0)) {
+    const e = boxSigma(mean, sigma);
     let ratio = 0;
-    for (let i = 0; i < 4; i++) ratio = Math.max(ratio, Math.abs(history[i] - mean[i]) / Math.max(k * sigma[i], 1e-5));
+    for (let i = 0; i < 4; i++) ratio = Math.max(ratio, Math.abs(history[i] - mean[i]) / (k * e[i]));
     return ratio > 1 ? history.map((h, i) => mean[i] + (h - mean[i]) / ratio) : history.slice();
 }
 
@@ -504,7 +507,7 @@ const RESOLVE_SHADER = {
         uniform sampler2D tCurrent;     // marche : lumière, transmittance
         uniform sampler2D tHit;         // marche : r profondeur des nuages vus (m ; -1 : aucun), g distance de la scène (km)
         uniform sampler2D tHistory;     // historique : lumière, transmittance
-        uniform sampler2D tHistoryHit;  // image précédente : r distance de reprojection (m ; -1 : plan moyen), g distance de la scène (km)
+        uniform sampler2D tHistoryHit;  // image précédente : r distance de reprojection (m ; -1 : plan moyen)
         uniform mat4 uInverseViewProjection;    // écran -> point relatif à la caméra
         uniform mat4 uPreviousViewProjection;   // point relatif à la caméra de cette image -> écran de l'image précédente
         uniform float uAltitude;    // altitude de la caméra (m)
@@ -512,54 +515,26 @@ const RESOLVE_SHADER = {
         uniform float uMidAltitude;
         uniform float uBlend;       // part de l'image courante image stable (1 : sans historique)
         varying vec2 vUv;
-        // Seconde sortie : ce que l'image suivante compare (distance de reprojection, distance de la scène)
+        // Seconde sortie : distance de reprojection (lue par l'image suivante et par le lissage temporel), distance de la
+        // scène marquée au bord d'une autre surface (lue par la composition)
         layout(location = 1) out highp vec4 gHistoryHit;
         ${SAFE}
         vec3 toYCoCg(vec3 c) { return vec3(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b); }
         vec3 toRGB(vec3 c) { return vec3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z); }
         vec4 toBox(vec4 c) { return vec4(toYCoCg(c.rgb), c.a); }
-        // Écart relatif de deux distances de la scène (km) et accord qui en suit (sceneAgreement)
-        float sceneGap(float a, float b) { return abs(a - b) / max(min(a, b), 0.05); }
-        float agreement(float a, float b) { return 1.0 - smoothstep(${glslFloat(CLOUD_HISTORY.scene[0])}, ${glslFloat(CLOUD_HISTORY.scene[1])}, sceneGap(a, b)); }
-        // Historique au point uv pour un texel à la distance de scène dist ; agree : part de l'historique à garder (accord
-        // des distances de la scène). Catmull-Rom, 5 lectures bilinéaires (coins négligés), comme le lissage temporel, quand
-        // toute son empreinte est sur la même surface (une lecture bilinéaire adoucit l'historique à chaque image qui bouge
-        // d'une fraction de texel, flou qui s'accumule en mouvement et se résorbe après l'arrêt : traînée) ; sinon (bord de
-        // l'avion ou d'une crête), bilinéaire limité aux texels à la distance du texel. Avant (05/12/2026, lot halo du
-        // banc) : l'empreinte de 4 × 4 texels d'un point de nuage voisin de l'avion prenait l'historique calculé sur
-        // l'avion (presque transparent) ; la boîte en laissait passer une part, reprise à chaque image : liseré clair de
-        // 2 à 3 points tout autour de l'avion (+3 à +4 niveaux), à demi-résolution seulement.
-        vec4 readHistory(vec2 uv, float dist, out float agree) {
+        // Historique au point uv : Catmull-Rom, 5 lectures bilinéaires (coins négligés), comme le lissage temporel (une
+        // lecture bilinéaire adoucit l'historique à chaque image qui bouge d'une fraction de texel, flou qui s'accumule en
+        // mouvement et se résorbe après l'arrêt : traînée)
+        vec4 readHistory(vec2 uv) {
             vec2 p = uv / uTexel, c1 = floor(p - 0.5) + 0.5, f = p - c1;
             vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
             vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f);
             vec2 w12 = w1 + w2, t12 = (c1 + w2 / w12) * uTexel, t0 = (c1 - 1.0) * uTexel, t3 = (c1 + 2.0) * uTexel;
             vec2 q0 = vec2(t12.x, t0.y), q1 = vec2(t0.x, t12.y), q3 = vec2(t3.x, t12.y), q4 = vec2(t12.x, t3.y);
-            // (distances lues aux cinq points du Catmull-Rom, filtrées comme la couleur : un texel d'une autre surface dans
-            // l'empreinte les écarte de dist)
-            float g = texture2D(tHistoryHit, t12).g;
-            float worst = max(max(sceneGap(g, dist), sceneGap(texture2D(tHistoryHit, q0).g, dist)),
-                max(max(sceneGap(texture2D(tHistoryHit, q1).g, dist), sceneGap(texture2D(tHistoryHit, q3).g, dist)),
-                    sceneGap(texture2D(tHistoryHit, q4).g, dist)));
-            if (worst < ${glslFloat(CLOUD_HISTORY.scene[0])}) {
-                agree = 1.0;
-                float a = w12.x * w0.y, b = w0.x * w12.y, c = w12.x * w12.y, d = w3.x * w12.y, e = w12.x * w3.y;
-                vec4 s = texture2D(tHistory, q0) * a + texture2D(tHistory, q1) * b + texture2D(tHistory, t12) * c
-                    + texture2D(tHistory, q3) * d + texture2D(tHistory, q4) * e;
-                return s / max(a + b + c + d + e, 1e-4);
-            }
-            vec2 base = floor(p - 0.5), fr = p - 0.5 - base;
-            vec4 sum = vec4(0.0);
-            float total = 0.0;
-            for (int i = 0; i < 4; i++) {
-                vec2 o = vec2(float(i - (i / 2) * 2), float(i / 2)), uvk = (base + o + 0.5) * uTexel;
-                vec2 wo = mix(1.0 - fr, fr, o);
-                float wk = wo.x * wo.y * agreement(texture2D(tHistoryHit, uvk).g, dist);
-                sum += texture2D(tHistory, uvk) * wk;
-                total += wk;
-            }
-            agree = total;
-            return sum / max(total, 1e-4);
+            float a = w12.x * w0.y, b = w0.x * w12.y, c = w12.x * w12.y, d = w3.x * w12.y, e = w12.x * w3.y;
+            vec4 s = texture2D(tHistory, q0) * a + texture2D(tHistory, q1) * b + texture2D(tHistory, t12) * c
+                + texture2D(tHistory, q3) * d + texture2D(tHistory, q4) * e;
+            return s / max(a + b + c + d + e, 1e-4);
         }
         vec2 reproject(vec3 dir, float t, out bool ok) {
             vec4 p = uPreviousViewProjection * vec4(dir * t, 1.0);
@@ -595,7 +570,10 @@ const RESOLVE_SHADER = {
             float t = near < 1e8 ? near : (plane > 0.0 ? plane : 4000.0);
             if (dist < 60.0) t = min(t, dist * 1000.0);
             t = min(t, ${MAX_DISTANCE.toFixed(1)});
-            gHistoryHit = vec4(near < 1e8 ? t : -1.0, dist, 0.0, 1.0);
+            // Seconde sortie : distance de reprojection ; distance de la scène, négative quand un texel du voisinage 3 × 3
+            // est sur une autre surface (bord de l'avion, d'une crête : la composition y limite son filtre aux texels à la
+            // distance du pixel, sans relire l'empreinte de sa tente)
+            gHistoryHit = vec4(near < 1e8 ? t : -1.0, count < 8.5 ? -max(dist, 1e-4) : dist, 0.0, 1.0);
             // Part de l'historique gardée (0 : rejeté)
             float keep = 0.0, blend = 1.0;
             vec4 history = current;
@@ -603,16 +581,16 @@ const RESOLVE_SHADER = {
                 bool ok;
                 vec2 puv = reproject(dir, t, ok);
                 if (ok && puv.x > 0.0 && puv.y > 0.0 && puv.x < 1.0 && puv.y < 1.0) {
-                    float agree;
-                    vec4 h = readHistory(puv, dist, agree);
-                    vec2 previous = texture2D(tHistoryHit, puv).rg;
-                    if (!(badFloat(h.r) || badFloat(h.g) || badFloat(h.b) || badFloat(h.a) || badFloat(previous.r) || badFloat(previous.g))) {
-                        // Même surface que dans l'image précédente (sceneAgreement, texels de l'empreinte : readHistory)
-                        keep = agree;
+                    vec4 h = readHistory(puv);
+                    // (au texel le plus proche : lue en bilinéaire, la distance mêlait au bord d'un nuage la marque -1 et
+                    // des distances réelles, ou deux nuages à des distances différentes)
+                    float previous = texelFetch(tHistoryHit, clamp(ivec2(puv / uTexel), ivec2(0), textureSize(tHistoryHit, 0) - 1), 0).r;
+                    if (!(badFloat(h.r) || badFloat(h.g) || badFloat(h.b) || badFloat(h.a) || badFloat(previous))) {
+                        keep = 1.0;
                         // Même mouvement à l'écran que l'historique relu à sa propre profondeur (velocityAgreement)
-                        if (previous.r > 0.0 && near < 1e8) {
+                        if (previous > 0.0 && near < 1e8) {
                             bool okOwn;
-                            vec2 own = reproject(dir, min(previous.r, ${MAX_DISTANCE.toFixed(1)}), okOwn);
+                            vec2 own = reproject(dir, min(previous, ${MAX_DISTANCE.toFixed(1)}), okOwn);
                             float dv = okOwn ? length((own - puv) / uTexel) : 1e3;
                             keep *= 1.0 - smoothstep(${glslFloat(CLOUD_HISTORY.velocity[0])}, ${glslFloat(CLOUD_HISTORY.velocity[1])}, dv);
                         }
@@ -620,7 +598,8 @@ const RESOLVE_SHADER = {
                         // la moyenne (clipToBox)
                         float motion = length((vUv - puv) / uTexel);
                         history = toBox(max(h, 0.0));
-                        vec4 d = history - m1, e = max(sigma, 1e-5);
+                        // (écart type plancher, sigmaFloor : voir CLOUD_HISTORY)
+                        vec4 d = history - m1, e = max(sigma, vec4(vec3(${glslFloat(CLOUD_HISTORY.sigmaFloor[0])} * max(m1.x, 0.0) + 1e-4), ${glslFloat(CLOUD_HISTORY.sigmaFloor[1])}));
                         vec4 r = abs(d / e);
                         float gap = max(max(r.x, r.y), max(r.z, r.w));
                         float k = mix(${glslFloat(CLOUD_HISTORY.box[0])}, ${glslFloat(CLOUD_HISTORY.box[1])}, smoothstep(0.0, ${glslFloat(CLOUD_HISTORY.boxMotion)}, motion));
@@ -644,7 +623,8 @@ const COMPOSITE_SHADER = {
     vertexShader: VERTEX,
     fragmentShader: /* glsl */`
         uniform sampler2D tClouds;
-        uniform sampler2D tHit;     // seconde sortie de la marche : g = distance de la scène (km) au centre du texel
+        uniform sampler2D tHit;     // seconde sortie de la résolution : g = distance de la scène (km) au centre du texel,
+                                    // négative au bord d'une autre surface (voisinage 3 × 3)
         uniform mat4 uInverseViewProjection;    // écran -> point relatif à la caméra
         uniform sampler2D tDepth;
         uniform float uHasDepth;
@@ -653,37 +633,39 @@ const COMPOSITE_SHADER = {
         varying vec2 vUv;
         ${SAFE}
         // Accord de la distance de scène d d'un texel avec celle du pixel (d0) : 1 à la même distance, ~0 à 10 % d'écart
-        float agree(float d, float d0) { return exp(-abs(d - d0) / max(d0, max(d, 0.05)) * 30.0); }
+        float agree(float d, float d0) { d = abs(d); return exp(-abs(d - d0) / max(d0, max(d, 0.05)) * 30.0); }
         void main() {
             // Image des nuages à demi-résolution, agrandie. Quatre texels voisins et la distance de la scène en leur centre
-            // (seconde sortie de la marche) ; distance du pixel lue dans la profondeur pleine résolution.
+            // (seconde sortie de la résolution) ; distance du pixel lue dans la profondeur pleine résolution.
             vec2 cell = vUv / uTexel - 0.5;
             vec2 base = floor(cell), fr = cell - base;
             vec2 uv00 = (base + 0.5) * uTexel, uv10 = uv00 + vec2(uTexel.x, 0.0), uv01 = uv00 + vec2(0.0, uTexel.y), uv11 = uv00 + uTexel;
-            vec4 dist = vec4(texture2D(tHit, uv00).g, texture2D(tHit, uv10).g, texture2D(tHit, uv01).g, texture2D(tHit, uv11).g);
+            vec2 o = uTexel * 0.5;
+            vec4 c;
+            bool edge = false;
+            vec4 rel = vec4(0.0);
             float d0 = 60.0;
+            // (sans profondeur, rien à comparer : ni distance ni marque lues)
             if (uHasDepth > 0.5) {
+                vec4 marked = vec4(texture2D(tHit, uv00).g, texture2D(tHit, uv10).g, texture2D(tHit, uv01).g, texture2D(tHit, uv11).g);
+                vec4 dist = abs(marked);
                 float z = texture2D(tDepth, vUv).r;
                 vec4 w = uInverseViewProjection * vec4(vUv * 2.0 - 1.0, z * 2.0 - 1.0, 1.0);
                 float dz = length(w.xyz / w.w);
                 if (z < 1.0 && dz < uSkyDistance) d0 = min(dz * 0.001, 60.0);   // (ciel : voir la marche)
+                rel = abs(dist - d0) / max(vec4(d0), max(dist, vec4(0.05)));
+                edge = max(max(rel.x, rel.y), max(rel.z, rel.w)) > 0.1 || min(min(marked.x, marked.y), min(marked.z, marked.w)) < 0.0;
             }
-            vec4 rel = abs(dist - d0) / max(vec4(d0), max(dist, vec4(0.05)));
-            // Empreinte du filtre en tente (lectures bilinéaires à ±0,5 texel : 3 × 3 texels, jusqu'à 3 points du pixel) :
-            // distance de la scène lue aux mêmes quatre points, filtrée comme les nuages ; un texel d'une autre surface dans
-            // l'empreinte l'écarte de d0 (de sa part dans la tente). Avant (05/12/2026, cause 2, lot halo du banc) : seuls
-            // les quatre texels voisins étaient comparés ; un pixel de ciel à 2 ou 3 points de l'avion, ses quatre voisins
-            // sur le ciel, prenait encore par la tente un texel calculé sur l'avion (presque transparent) : liseré clair de
-            // +3 à +4 niveaux tout autour de l'avion, nuages à demi-résolution seulement (rien à pleine résolution : la
-            // tente n'y dépasse le pixel que d'un point). 3 % : un reste de liseré sous le niveau ; plus bas, le relief
-            // vu en rasant (distance qui change de ~2 % par point) passerait sans raison au filtre bilinéaire.
-            vec2 o = uTexel * 0.5;
-            vec4 tent = vec4(texture2D(tHit, vUv + vec2(-o.x, -o.y)).g, texture2D(tHit, vUv + vec2(o.x, -o.y)).g,
-                texture2D(tHit, vUv + vec2(-o.x, o.y)).g, texture2D(tHit, vUv + vec2(o.x, o.y)).g);
-            vec4 relTent = abs(tent - d0) / max(vec4(d0), max(tent, vec4(0.05)));
-            vec4 c;
-            if (uHasDepth > 0.5 && (max(max(rel.x, rel.y), max(rel.z, rel.w)) > 0.1
-                || max(max(relTent.x, relTent.y), max(relTent.z, relTent.w)) > 0.03)) {
+            // Empreinte du filtre en tente (lectures bilinéaires à ±0,5 texel : 3 × 3 texels, jusqu'à 3 points du pixel) : un
+            // texel d'une autre surface y est signalé par la marque de ses voisins (distance négative, posée par la
+            // résolution sur son voisinage 3 × 3 ; les voisinages des quatre texels couvrent l'empreinte). Avant
+            // (05/12/2026, cause 2, lot halo du banc) : seuls les quatre texels voisins étaient comparés ; un pixel de ciel à
+            // 2 ou 3 points de l'avion, ses quatre voisins sur le ciel, prenait encore par la tente un texel calculé sur
+            // l'avion (presque transparent) : liseré clair de +3 à +4 niveaux tout autour de l'avion, nuages à
+            // demi-résolution seulement. (06/12/2026 : marque lue avec les distances, au lieu de relire la distance aux
+            // quatre points de la tente : composition revenue à 4 lectures de distance, son coût d'avant ; même écart de
+            // 10 % que le voisinage de la résolution, au-dessus du relief vu en rasant, ~2 % par point)
+            if (edge) {
                 // Bord d'un objet ou d'une crête devant les nuages : poids bilinéaires × accord de profondeur ; un texel
                 // calculé sur l'avion ou le relief ne déborde plus sur le ciel voisin (avant le 30/11/2026 : liseré clair
                 // autour de l'avion dans un nuage, halo laiteux le long des crêtes)
@@ -775,7 +757,7 @@ export class VolumetricCloudsPass extends Pass {
         }));
         this.composite = new FullScreenQuad(new ShaderMaterial({
             ...COMPOSITE_SHADER,
-            uniforms: { tClouds: { value: null }, tHit: { value: this.current.textures[1] }, tDepth: { value: null }, uHasDepth: { value: 0 }, uSkyDistance: { value: 1e9 }, uTexel: { value: new Vector2(1, 1) },
+            uniforms: { tClouds: { value: null }, tHit: { value: null }, tDepth: { value: null }, uHasDepth: { value: 0 }, uSkyDistance: { value: 1e9 }, uTexel: { value: new Vector2(1, 1) },
                 uInverseViewProjection: { value: new Matrix4() } },
             depthTest: false, depthWrite: false, transparent: true,
             // (couleur : nuages + scène × transmittance ; alpha : la transmittance seule, lue par le lissage temporel
@@ -784,6 +766,12 @@ export class VolumetricCloudsPass extends Pass {
             blending: CustomBlending, blendSrc: OneFactor, blendDst: SrcAlphaFactor,
             blendSrcAlpha: OneFactor, blendDstAlpha: ZeroFactor,
         }));
+    }
+
+    // Distances de l'historique de l'image (r : distance de reprojection, m ; -1 sans nuage proche), lues par le lissage
+    // temporel (TemporalAA.js : cloudsAccumulated)
+    get outputHit() {
+        return this.targets[this._index].textures[1];
     }
 
     // Bruit 3D et bruit bleu construits à l'activation du réglage (32 ko et 4 ko ; voir Graphics.setCloudLevel)
@@ -924,6 +912,7 @@ export class VolumetricCloudsPass extends Pass {
         this._historyValid = true;
         // Composition sur l'image de la scène
         this.composite.material.uniforms.tClouds.value = this.targets[this._index].texture;
+        this.composite.material.uniforms.tHit.value = this.outputHit;
         // (profondeur lue seulement quand la cible est multi-échantillonnée : on dessine alors dans ses tampons à part, la
         // texture de profondeur n'y est pas attachée ; sans multi-échantillonnage, la lire en y dessinant serait une boucle
         // refusée par WebGL : agrandissement en tente seul)

@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PerspectiveCamera } from 'three';
 import {
-    CLOUD_HISTORY, VolumetricCloudsPass, boxScale, clipToBox, cloudHistoryBlend, fromYCoCg, reprojectionDistance, sceneAgreement,
+    CLOUD_HISTORY, VolumetricCloudsPass, boxScale, boxSigma, clipToBox, cloudHistoryBlend, fromYCoCg, reprojectionDistance,
     spatialWeight, toYCoCg, velocityAgreement,
 } from '../js/VolumetricClouds.js';
 
@@ -24,16 +24,45 @@ test('reprojection : nuage le plus proche du voisinage, plan moyen sinon, jamais
     assert.equal(reprojectionDistance([-1], 900, 0.015), 15);
 });
 
-test('rejet : autre surface de la scène, autre mouvement à l\'écran', () => {
-    assert.equal(sceneAgreement(60, 60), 1);
-    assert.ok(sceneAgreement(2.0, 2.04) > 0.99, 'relief qui s\'approche : même surface');
-    assert.equal(sceneAgreement(0.015, 60), 0, 'historique calculé sur l\'avion, point du ciel : rejeté');
-    assert.equal(sceneAgreement(60, 0.015), 0);
-    assert.equal(sceneAgreement(1.0, 2.0), 0, 'crête devant une vallée');
+test('rejet : autre mouvement à l\'écran ; jamais selon la distance de la scène', () => {
     assert.equal(velocityAgreement(0.2), 1);
     assert.equal(velocityAgreement(5), 0);
     const between = (CLOUD_HISTORY.velocity[0] + CLOUD_HISTORY.velocity[1]) / 2;
     assert.ok(velocityAgreement(between) > 0 && velocityAgreement(between) < 1);
+    // (06/12/2026) Plus de rejet par la distance de la scène : rejeté le long d'une crête vue à travers le nuage,
+    // l'historique laissait des traits fins figés (lignesFixes du banc 0,14 à 0,21 %, 0 sur la référence d40d305) ;
+    // restreint aux surfaces proches (avion), il laissait une bande de 3,5 points autour de l'avion (lot halo, carte
+    // graphique RTX : halo 3,51 et 3,81 points ; sans aucun rejet par la scène : 0 et 0). Le point de nuage qui sort de
+    // derrière l'avion est ramené par la boîte du voisinage (modèle halo plus bas).
+    assert.ok(!('scene' in CLOUD_HISTORY) && !('sceneNear' in CLOUD_HISTORY));
+    const pass = new VolumetricCloudsPass(new PerspectiveCamera());
+    const resolve = pass.resolve.material.fragmentShader;
+    assert.doesNotMatch(resolve, /sceneGap|agreement\(/, 'aucune distance de la scène comparée à l\'historique');
+    assert.doesNotMatch(resolve, /texture2D\(tHistoryHit/, 'distance de l\'historique lue au texel le plus proche seulement');
+    pass.dispose();
+});
+
+test('boîte : écart type plancher, la chrominance presque nulle d\'un nuage gris ne ramène pas l\'historique sur la moyenne', () => {
+    // Même formule que le shader (e = max(sigma, ...))
+    const mean = [0.7, 0, 0, 0.3];
+    assert.deepEqual(boxSigma(mean, [0.1, 0, 0, 0.1]).map((v) => +v.toFixed(6)), [0.1, 0.0351, 0.0351, 0.1]);
+    assert.deepEqual(boxSigma(mean, [0, 0, 0, 0]).map((v) => +v.toFixed(6)), [0.0351, 0.0351, 0.0351, 0.02]);
+    // Nuage uniforme (gris : chrominance égale sur les 9 texels, écart type nul) : l'historique qui ne s'en écarte que
+    // d'un millième (reste du bruit de la marche, demi-flottants) sortait de la boîte de plus de 100 écarts types. Sans
+    // plancher, il était ramené sur la moyenne du voisinage et le mélange accéléré à chaque image (bruit de la marche
+    // moins moyenné ; lot cause-2 du banc, piqué du F-15 cause02-004 : scintillement en mouvement P99 1,05 -> 0,68 avec le
+    // plancher, cible b882a1d 0,49) ; avec, il est gardé tel quel, au mélange lent.
+    const flat = [0.7, 0, 0, 0.3], none = [0, 0, 0, 0], history = [0.701, 0.001, -0.001, 0.301];
+    const gapOf = (e) => Math.max(...history.map((v, i) => Math.abs(v - flat[i]) / e[i]));
+    const without = gapOf(none.map(() => 1e-5)), withFloor = gapOf(boxSigma(flat, none));
+    assert.ok(without > 100 && cloudHistoryBlend(0, without) === CLOUD_HISTORY.blendMoving, `sans plancher : écart ${without.toFixed(0)}`);
+    assert.ok(withFloor < boxScale(0) && cloudHistoryBlend(0, withFloor) === CLOUD_HISTORY.blendStill, `avec : écart ${withFloor.toFixed(2)}`);
+    assert.deepEqual(clipToBox(history, flat, none), history, 'avec plancher : historique gardé');
+    const pass = new VolumetricCloudsPass(new PerspectiveCamera());
+    const n = (v) => v.toFixed(4).replace('.', '\\.');
+    assert.match(pass.resolve.material.fragmentShader,
+        new RegExp(`e = max\\(sigma, vec4\\(vec3\\(${n(CLOUD_HISTORY.sigmaFloor[0])} \\* max\\(m1\\.x, 0\\.0\\) \\+ 1e-4\\), ${n(CLOUD_HISTORY.sigmaFloor[1])}\\)\\);`));
+    pass.dispose();
 });
 
 test('boîte moyenne ± k écart type en YCoCg : historique ramené vers la moyenne, pas au coin', () => {
@@ -109,9 +138,9 @@ function simulateGrid({ old }) {
             const t = reprojectionDistance(hood.map((s) => s.hit), 900, self.scene);
             let keep = 0, blend = 1, kept = null;
             if (previous) {
-                keep = sceneAgreement(previous.scene, self.scene);
-                // (écart de vitesse : historique relu à sa propre profondeur ; même profondeur ici, même mouvement)
-                if (previous.t > 0) keep *= velocityAgreement(Math.abs(previous.t - t) < 1 ? 0 : 3);
+                // (pas de rejet par la distance de la scène ; écart de vitesse : historique relu à sa propre profondeur ;
+                // même profondeur ici, même mouvement)
+                keep = previous.t > 0 ? velocityAgreement(Math.abs(previous.t - t) < 1 ? 0 : 3) : 1;
                 kept = clipToBox(previous.box, mean, sigma);
                 blend = cloudHistoryBlend(1);
             }
@@ -245,9 +274,11 @@ test('liseré clair : l\'historique d\'un point de nuage voisin de l\'avion n\'e
 
 // Composition (COMPOSITE_SHADER, même calcul) sur une grille de texels à demi-résolution : distance de la scène 0,015 km
 // (avion : nuages de devant lui seulement, presque transparents, 0,97) ou 60 (nuage : 0,15). Pixel en coordonnées de
-// texel. `tent` : empreinte du filtre en tente comparée à la distance du pixel (sinon les quatre texels voisins
-// seulement, comme avant) ; `wide` : couronne de 4 × 4 texels quand aucun des quatre n'est à la distance du pixel.
-function compose(texels, x, y, d0, { tent, wide }) {
+// texel. `mark` : marque posée par la résolution sur chaque texel dont le voisinage 3 × 3 touche une autre surface
+// (écart de distance de plus de 10 %, comme son voisinage), lue sur les quatre texels voisins : elle couvre l'empreinte
+// du filtre en tente (sinon les quatre texels voisins seulement, comme avant le 05/12/2026) ; `wide` : couronne de 4 × 4
+// texels quand aucun des quatre n'est à la distance du pixel.
+function compose(texels, x, y, d0, { mark, wide }) {
     const agree = (d) => Math.exp(-Math.abs(d - d0) / Math.max(d0, Math.max(d, 0.05)) * 30);
     const relOf = (d) => Math.abs(d - d0) / Math.max(d0, Math.max(d, 0.05));
     const at = (i, j) => texels[Math.min(Math.max(j, 0), texels.length - 1)][Math.min(Math.max(i, 0), texels[0].length - 1)];
@@ -258,7 +289,16 @@ function compose(texels, x, y, d0, { tent, wide }) {
     const taps = [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]].map(([u, v]) => [x + u, y + v]);
     const cell = [x - 0.5, y - 0.5], base = cell.map(Math.floor), fr = [cell[0] - base[0], cell[1] - base[1]];
     const four = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([i, j]) => ({ t: at(base[0] + i, base[1] + j), wb: (i ? fr[0] : 1 - fr[0]) * (j ? fr[1] : 1 - fr[1]) }));
-    const edge = four.some((q) => relOf(q.t.d) > 0.1) || (tent && taps.some(([u, v]) => relOf(bilinear(u, v, 'd')) > 0.03));
+    const marked = (i, j) => {
+        const d = at(i, j).d;
+        for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
+            const e = at(i + a, j + b).d;
+            if (Math.abs(e - d) > 0.1 * Math.max(Math.min(e, d), 0.05)) return true;
+        }
+        return false;
+    };
+    const edge = four.some((q) => relOf(q.t.d) > 0.1)
+        || (mark && [[0, 0], [1, 0], [0, 1], [1, 1]].some(([i, j]) => marked(base[0] + i, base[1] + j)));
     if (!edge) return taps.reduce((s, [u, v]) => s + bilinear(u, v, 'c') / 4, 0);
     let c = four.reduce((s, q) => s + q.t.c * (q.wb * agree(q.t.d) + 1e-6), 0) / four.reduce((s, q) => s + q.wb * agree(q.t.d) + 1e-6, 0);
     if (wide && four.reduce((s, q) => s + q.wb * agree(q.t.d), 0) < 0.05) {
@@ -279,15 +319,19 @@ test('composition : pixel de ciel près de l\'avion, aucun texel de l\'avion dan
     // Bord droit : texels 0 à 2 sur l'avion, nuage au-delà ; pixel de ciel à 2 points du bord (3,6 texels : ses quatre
     // texels voisins, 3 et 4, sur le nuage ; la tente lit jusqu'au texel 2)
     const straight = Array.from({ length: 8 }, () => Array.from({ length: 8 }, (_, i) => (i <= 2 ? PLANE : CLOUD)));
-    const before = compose(straight, 3.6, 4, 60, { tent: false, wide: false }), now = compose(straight, 3.6, 4, 60, { tent: true, wide: true });
+    const before = compose(straight, 3.6, 4, 60, { mark: false, wide: false }), now = compose(straight, 3.6, 4, 60, { mark: true, wide: true });
     assert.ok(before > 0.25, `quatre texels comparés : la tente prend l'avion (${before.toFixed(3)})`);
-    assert.ok(Math.abs(now - CLOUD.c) < 1e-6, `empreinte comparée : nuage seul (${now.toFixed(3)})`);
+    assert.ok(Math.abs(now - CLOUD.c) < 1e-6, `voisin marqué : nuage seul (${now.toFixed(3)})`);
+    // Relief vu en rasant (distance qui change de 4 % par texel, ~2 % par point) : pas de marque, filtre en tente
+    const ramp = Array.from({ length: 8 }, () => Array.from({ length: 8 }, (_, i) => ({ c: 0.15 + 0.01 * i, d: 2 * 1.04 ** i })));
+    const d0 = 2 * 1.04 ** 3.1;
+    assert.equal(compose(ramp, 3.6, 4, d0, { mark: true, wide: true }), compose(ramp, 3.6, 4, d0, { mark: false, wide: false }));
     // Loin du bord : filtre en tente, comme avant
-    assert.equal(compose(straight, 6, 4, 60, { tent: true, wide: true }), compose(straight, 6, 4, 60, { tent: false, wide: false }));
+    assert.equal(compose(straight, 6, 4, 60, { mark: true, wide: true }), compose(straight, 6, 4, 60, { mark: false, wide: false }));
     // Trou de la silhouette plus fin qu'un texel (mât, hauban, entre l'aile et la dérive) : texels 2 et 3 sur l'avion,
     // pixel de ciel au milieu, ses quatre texels voisins sur l'avion : nuages pris dans la couronne
     const thin = Array.from({ length: 6 }, () => Array.from({ length: 6 }, (_, i) => (i === 2 || i === 3 ? PLANE : CLOUD)));
-    const fourOnly = compose(thin, 3, 3, 60, { tent: true, wide: false }), wide = compose(thin, 3, 3, 60, { tent: true, wide: true });
+    const fourOnly = compose(thin, 3, 3, 60, { mark: true, wide: false }), wide = compose(thin, 3, 3, 60, { mark: true, wide: true });
     assert.ok(fourOnly > 0.9, `quatre texels seulement : nuages de devant l'avion sur le ciel (${fourOnly.toFixed(3)})`);
     assert.ok(Math.abs(wide - CLOUD.c) < 0.01, `couronne : nuage autour (${wide.toFixed(3)})`);
 });

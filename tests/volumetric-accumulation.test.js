@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AdditiveBlending, Matrix4, NormalBlending, OneFactor, PerspectiveCamera, SrcAlphaFactor, Vector3, Vector4, ZeroFactor } from 'three';
 import { CLOUD_HISTORY, VolumetricCloudsPass, cameraRelativeMatrices } from '../js/VolumetricClouds.js';
-import { TemporalAAPass, JITTER_COUNT } from '../js/TemporalAA.js';
+import { TemporalAAPass, JITTER_COUNT, cloudsTaaPart, reprojectionMatrices } from '../js/TemporalAA.js';
 
 const WIDTH = 1920, HEIGHT = 1080;
 
@@ -138,16 +138,92 @@ test('composition des nuages : transmittance laissée dans l\'alpha de l\'image,
     pass.dispose();
 });
 
-test('lissage temporel : seule la part du pixel que les nuages laissent voir est accumulée et renforcée', () => {
+test('lissage temporel : seule la part du pixel que les nuages laissent voir est accumulée et renforcée, sauf où sa reprojection vaut pour eux', () => {
     const taa = new TemporalAAPass(new PerspectiveCamera(60, 16 / 9, 0.5, 20000));
     const shader = taa.quad.material.fragmentShader;
     // Part lue dans l'alpha de l'image, seulement quand les nuages volumiques sont dessinés (uCloudsT, Graphics)
     assert.match(shader, /float seen = uCloudsT > 0\.0 \? clamp\(texture2D\(tColor, vUv\)\.a, 0\.0, 1\.0\) : 1\.0;/);
-    // Mélange : image courante seule sous un nuage opaque (seen = 0), mélange habituel sans nuage (seen = 1)
-    assert.match(shader, /result = mix\(history, current, mix\(1\.0, blend, seen\)\);/);
-    assert.doesNotMatch(shader, /result = mix\(history, current, blend\);/, 'plus de seconde accumulation des nuages');
+    // Mélange : image courante seule sous un nuage opaque (seen = 0), sauf là où la reprojection de la scène vaut pour
+    // les nuages (cloudsAccumulated, copie de cloudsTaaPart) ; mélange habituel sans nuage (seen = 1)
+    assert.match(shader, /result = mix\(history, current, mix\(1\.0, blend, max\(seen, cloudsAccumulated\(world, prev\)\)\)\);/);
+    assert.match(shader, /float cloudsAccumulated\(vec3 world, vec2 prev\)/);
+    assert.match(shader, /smoothstep\(0\.050, 0\.250, length\(\(before - prev\) \/ uTexel\)\)/, 'seuils CLOUDS_TAA');
+    assert.doesNotMatch(shader, /result = mix\(history, current, blend\);/, 'pas de seconde accumulation des nuages partout');
     // Netteté : pas sur les nuages
     assert.match(shader, /current\.x = max\(current\.x \+ 0\.50 \* seen \* \(current\.x - m1\.x\), 0\.0\);/);
     assert.equal(taa.quad.material.uniforms.uCloudsT.value, 0, 'sans nuages volumiques : tout le pixel est lissé');
+    assert.ok('tCloudsHit' in taa.quad.material.uniforms, 'distance des nuages lue dans leur historique');
     taa.dispose();
+});
+
+// Matrices de reprojection du lissage temporel (reprojectionMatrices) entre deux poses de la caméra, sans décalage
+function poses(before, after) {
+    const vp = (c) => new Matrix4().multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse);
+    for (const c of [before, after]) c.updateMatrixWorld();
+    const out = { inverse: new Matrix4(), now: new Matrix4(), previous: new Matrix4(), anchor: new Matrix4() };
+    return reprojectionMatrices({ cameraPosition: after.position, jitteredViewProjection: vp(after), viewProjection: vp(after),
+        previousViewProjection: vp(before), anchor: new Matrix4(), previousAnchor: new Matrix4() }, out);
+}
+// Point de la scène relatif à la caméra au pixel uv, à la distance d (m), et où il est relu dans l'image précédente
+function scenePoint(m, uv, d) {
+    const far = new Vector4(uv[0] * 2 - 1, uv[1] * 2 - 1, 1, 1).applyMatrix4(m.inverse);
+    const dir = new Vector3(far.x, far.y, far.z).divideScalar(far.w).normalize().multiplyScalar(d);
+    const now = new Vector4(dir.x, dir.y, dir.z, 1).applyMatrix4(m.now), before = new Vector4(dir.x, dir.y, dir.z, 1).applyMatrix4(m.previous);
+    const prev = [before.x / before.w * 0.5 + 0.5 + uv[0] - (now.x / now.w * 0.5 + 0.5), before.y / before.w * 0.5 + 0.5 + uv[1] - (now.y / now.w * 0.5 + 0.5)];
+    return { world: [dir.x, dir.y, dir.z], prev };
+}
+
+test('nuages accumulés aussi par le lissage temporel là où sa reprojection vaut pour eux (cause 1, reprise du 06/12/2026)', () => {
+    const texel = [1 / WIDTH, 1 / HEIGHT];
+    const camera = () => {
+        const c = new PerspectiveCamera(60, WIDTH / HEIGHT, 0.5, 20000);
+        c.position.set(1830.4, 1412.6, -2211.9);
+        c.lookAt(new Vector3(4000, 900, -5200));
+        return c;
+    };
+    const part = (before, after, sceneDistance, cloudDistance) => {
+        const m = poses(before, after);
+        let worst = 1, best = 0;
+        for (const uv of [[0.5, 0.5], [0.15, 0.8], [0.9, 0.2]]) {
+            const { world, prev } = scenePoint(m, uv, sceneDistance);
+            const p = cloudsTaaPart(m, uv, texel, world, cloudDistance, prev);
+            worst = Math.min(worst, p);
+            best = Math.max(best, p);
+        }
+        return { worst, best };
+    };
+    const still = camera();
+    // Caméra immobile (phase fixe du banc, avion au parking) : reprojection juste pour tout ; le bruit de la marche et le
+    // crénelage des bords de la scène devant les nuages sont lissés une seconde fois, comme avant la cause 1
+    assert.equal(part(still, camera(), 19000, 2000).worst, 1, 'caméra immobile : nuages accumulés en entier');
+    // Rotation seule : le déplacement à l'écran ne dépend pas de la distance
+    const turned = camera();
+    turned.rotateY(0.01);
+    assert.ok(part(still, turned, 19000, 2000).worst > 0.99, 'rotation seule : nuages accumulés');
+    // Caméra qui avance de 4 m (F-15 à 240 m/s, 60 i/s) : nuages à 2 km devant le ciel, parallaxe différente : pas de seconde
+    // accumulation (cause 1 : retard doublé, taches après l'arrêt)
+    const moved = camera();
+    moved.translateZ(-4);
+    moved.translateX(1.5);
+    assert.ok(part(still, moved, 19000, 2000).best < 0.01, 'caméra qui avance, nuages devant le ciel : rien d\'accumulé');
+    // Même déplacement, nuages à la distance du relief derrière eux : même reprojection, accumulés
+    assert.ok(part(still, moved, 2000, 2000).worst > 0.99, 'nuages à la distance de la scène : accumulés');
+    // Pas de distance des nuages (aucun nuage proche) : rien de plus que leur transmittance
+    assert.equal(cloudsTaaPart(poses(still, camera()), [0.5, 0.5], texel, [0, 0, -100], -1, [0.5, 0.5]), 0);
+    // Modèle du bruit de la marche à caméra immobile, pixel sous un nuage presque opaque (T = 0,05) : écart type de la
+    // sortie du lissage temporel (mélange 0,1) pour un bruit d'écart type 1 de l'image des nuages, part accumulée = T
+    // (cause 1 telle quelle) contre part accumulée = 1 (reprise)
+    const noise = (accumulated) => {
+        let h = 0, s = 0, s2 = 0, seed = 7;
+        const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 - 0.5; };
+        for (let i = 0; i < 4000; i++) {
+            const x = rand() * Math.sqrt(12);
+            h = h + (x - h) * (1 + (0.1 - 1) * accumulated);
+            if (i > 200) { s += h; s2 += h * h; }
+        }
+        const n = 4000 - 201;
+        return Math.sqrt(s2 / n - (s / n) ** 2);
+    };
+    const before = noise(0.05), after = noise(Math.max(0.05, part(still, camera(), 19000, 2000).worst));
+    assert.ok(after < before / 2.5, `bruit à caméra fixe ${before.toFixed(2)} -> ${after.toFixed(2)}`);
 });
