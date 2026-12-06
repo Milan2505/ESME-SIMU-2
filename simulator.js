@@ -1353,8 +1353,12 @@ function setupJet() {
         jetCockpit.setExterior(chaseView);
         // Shaders et textures du F-15 et de son cockpit préparés tout de suite, en arrière-plan (au hangar, ou au menu en
         // multijoueur) : l'écran de chargement n'avait préparé que le Cessna, et la première image en F-15 figeait
-        // ~0,7 s, puis ~8 s de petits à-coups (textures du cockpit envoyées à la carte graphique au fil des vues)
-        worldLoading.prepareForDisplay(jetFrame).catch(() => {});
+        // ~0,7 s, puis ~8 s de petits à-coups (textures du cockpit envoyées à la carte graphique au fil des vues).
+        // Extérieur dessiné une fois en plus (prepareHidden, 05/12/2026, cause K de docs/images-premier-vol.md) : le premier
+        // dessin des pétales des tuyères (maillage à os) occupe ~90 ms le processus graphique de Chromium (variante
+        // Direct3D) ; les F-15 des autres joueurs, copies de ce modèle, le faisaient en vol à leur arrivée (image de 100 à
+        // 117 ms, Campagne, RTX 5070 Ti). Fait ici, au menu en multijoueur ou au hangar
+        worldLoading.prepareHidden(jetFrame).catch(() => {});
         worldLoading.prepareForDisplay(jetCockpit.group).catch(() => {});
     }).catch((error) => {
         jetLoading = null;
@@ -1377,7 +1381,7 @@ function setupHeli() {
         heliLights.setNight(weather?.night ?? 0);
         remotePlayers.setHeliTemplate(heliCockpit.model, (group) => cloneR44(group));
         r44Sound.unlock().catch(() => {});
-        worldLoading.prepareForDisplay(heliFrame).catch(() => {});
+        worldLoading.prepareHidden(heliFrame).catch(() => {});   // (dessiné une fois aussi : voir setupJet)
         worldLoading.prepareForDisplay(heliCockpit.group).catch(() => {});
     }).catch((error) => {
         heliLoading = null;
