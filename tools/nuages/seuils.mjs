@@ -125,6 +125,16 @@ export const SEUILS = Object.freeze({
         max: 1, unite: 'niveaux', plancher: 0.036,
         justification: 'Base (a) : un niveau sur 255 est le plus petit écart affichable et une marche d\'un niveau se voit dans un dégradé lisse ; un liseré d\'un niveau de plus que le nuage voisin, le long de toute la silhouette d\'un côté, se voit donc déjà. Moyenne sur des centaines de rayons et sur la phase : le bruit du nuage et le tramage s\'y moyennent (cas sain de synthèse : moins de 0,5).',
     },
+    // Lignes fixes (ajouté le 06/12/2026 avec sa métrique, aucun seuil existant touché). Consigne de l'utilisateur du
+    // 05/12/2026 : « lignes claires à 0 % (> 2 niveaux) ». Plancher : lot halo joué 3 fois sur la copie de référence d40d305
+    // (`.nzd/mesure-c2/plancher-ref`, puis `--planchers`) : 0,000 % aux 12 passages (et à la série « avant » du lot halo),
+    // aucun groupe compté ; points à plus de 2 niveaux de la médiane : 0,00 à 0,002 % ; 99,9e centile de l'écart 1,13 à
+    // 1,25 niveau. Seuil 0 : aucune ligne admise, comme sautesNombre (la plus petite ligne comptée, 6 points, fait déjà
+    // 0,006 % des ~100 000 points de nuage d'un palier en RTX).
+    lignesFixes: {
+        max: 0, unite: '%', plancher: 0,
+        justification: 'Consigne de l\'utilisateur (05/12/2026) : aucune ligne claire de plus de 2 niveaux à travers le nuage (0 %). Base (a) : un trait de 2 niveaux, long et figé, se voit dans un nuage lisse (l\'œil détecte une ligne fine mieux qu\'un point de même contraste, non relu). La copie de référence n\'en a aucune (plancher 0 sur 12 passages) : toute ligne comptée vient du moteur.',
+    },
     gpuNuages: {
         // Plancher 0,022 sur cout-004 (Provence, Haut, cabine : 0,63 ms), 5 tours ; ailleurs 0,0017 à 0,0096. Rapport
         // médian des deux jets : 0,994 à 1,008. 10 % = 4,5 fois le plancher : jugeable.

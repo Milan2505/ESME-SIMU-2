@@ -145,9 +145,9 @@ function mesurerDefaut(options) {
 
 // --- Liste et cas sains ----------------------------------------------------------------------------------------------
 
-test('la liste des métriques est fermée : 22 noms, chacun avec unité, sens et description', () => {
+test('la liste des métriques est fermée : 23 noms, chacun avec unité, sens et description', () => {
     const noms = Object.keys(M.METRIQUES);
-    assert.equal(noms.length, 22);
+    assert.equal(noms.length, 23);
     for (const nom of noms) {
         const m = M.METRIQUES[nom];
         assert.ok(m.unite && m.description.length > 20 && ['bas', 'haut'].includes(m.sens), nom);
@@ -162,8 +162,9 @@ test('cas sain à 60 i/s (210 images de 256 × 144 et 320 × 180) : mesuré en m
     t.diagnostic(`${Math.round(duree)} ms ; ${resume(m.valeurs)}`);
     assert.ok(duree < 5000, `mesure en ${Math.round(duree)} ms`);
     assert.deepEqual(Object.keys(m.valeurs).sort(), Object.keys(M.METRIQUES).sort());
-    // Tout est mesuré, sauf le coût (pas de segment de coût dans ce relevé) et le halo (pas de silhouette relevée)
-    assert.deepEqual(Object.keys(m.sansObjet).sort(), ['gpuImage', 'gpuNuages', 'halo', 'haloEcart', 'ips']);
+    // Tout est mesuré, sauf le coût (pas de segment de coût dans ce relevé), le halo et les lignes fixes (pas de silhouette
+    // relevée)
+    assert.deepEqual(Object.keys(m.sansObjet).sort(), ['gpuImage', 'gpuNuages', 'halo', 'haloEcart', 'ips', 'lignesFixes']);
     seuls(m.valeurs, r.scenario, []);
     // Marge : le cas sain est loin des seuils, pas au bord
     for (const nom of ['scintillementFixe', 'scintillementMouvement', 'bandes', 'lignesH', 'lignesV', 'sautes', 'trainees', 'monteeIrregularite', 'pompage']) {
@@ -219,7 +220,7 @@ test('relevé incomplet : pas de phase fixe, pas d\'image, pas de présence loin
     assert.match(m.sansObjet.clignotementLointain, /non relevée/);
     assert.ok(m.valeurs.scintillementMouvement !== null);
     const vide = M.mesurer({ images: [], masques: [], remises: [] }, r.scenario);
-    assert.equal(Object.keys(vide.valeurs).length, 22);
+    assert.equal(Object.keys(vide.valeurs).length, 23);
     assert.equal(vide.valeurs.grain, null);
     assert.equal(vide.valeurs.remisesInattendues, 0);
 });
@@ -703,7 +704,9 @@ function formeAvion(x, y) {
     const hauban = Math.abs((y - 76) - (x - 130) * 0.25) <= 1.2 && x >= 130 && x <= 180;
     return aile || fuselage || stab || hauban;
 }
-function releveHalo({ largeur = 0, ecart = 0, cote = null, images = [40, 60, 80, 150, 180, 210, 240], graine = 5, silhouettes = true, lueur = null } = {}) {
+// `trait` (lignes fixes) : points à moins de `epaisseur` / 2 de la droite y = y0 + pente x, plus clairs de `niveaux`, partout
+// sous l'avion (y > 165)
+function releveHalo({ largeur = 0, ecart = 0, cote = null, images = [40, 60, 80, 150, 180, 210, 240], graine = 5, silhouettes = true, lueur = null, trait = null } = {}) {
     const l = 400, h = 220, rnd = mulberry32(graine);
     const couverture = new Float64Array(l * h), forme = new Uint8Array(l * h);
     for (let y = 0; y < h; y++) for (let x = 0; x < l; x++) {
@@ -736,7 +739,8 @@ function releveHalo({ largeur = 0, ecart = 0, cote = null, images = [40, 60, 80,
         const luminance = new Uint8Array(l * h);
         for (let y = 0; y < h; y++) for (let x = 0; x < l; x++) {
             const i = y * l + x, fond = 150 + 0.12 * x + 0.08 * y + halo[i] + (rnd() - 0.5) * 4
-                + (lueur ? lueur.niveaux * Math.exp(-((x - lueur.x) ** 2 + (y - lueur.y) ** 2) / (2 * lueur.rayon ** 2)) : 0);
+                + (lueur ? lueur.niveaux * Math.exp(-((x - lueur.x) ** 2 + (y - lueur.y) ** 2) / (2 * lueur.rayon ** 2)) : 0)
+                + (trait && y > 165 && Math.abs(y - trait.y0 - trait.pente * x) < trait.epaisseur / 2 ? trait.niveaux : 0);
             luminance[i] = Math.max(0, Math.min(255, Math.round(fond * (1 - couverture[i]) + 235 * couverture[i])));
         }
         return { image, x: 400, y: 200, largeur: l, hauteur: h, luminance, silhouette: forme };
@@ -807,4 +811,66 @@ test('halo : points de nuage seulement (référence hors du nuage d\'après le m
     assert.equal(M.halo(r).largeur, null);
     r.masques[0].plein.fill(255);
     assert.ok(Math.abs(M.halo(r).largeur - 10) <= 1);
+});
+
+// --- Lignes fixes (06/12/2026, cause 2) --------------------------------------------------------------------------------
+
+// Part attendue d'un trait de synthèse : ses points à plus de 8 points de l'avion, sur les points retenus (même domaine)
+function partTrait(trait) {
+    const r = releveHalo({ trait }), f = r.silhouettes[0], l = f.largeur, h = f.hauteur, d = M.distanceSilhouette(f.silhouette, l, h), R = M.LIGNES_FIXES.rayon;
+    let dans = 0, retenus = 0;
+    for (let y = R; y < h - R; y++) for (let x = R; x < l - R; x++) {
+        if (!(d[y * l + x] > M.LIGNES_FIXES.avion)) continue;
+        retenus++;
+        if (y > 165 && Math.abs(y - trait.y0 - trait.pente * x) < trait.epaisseur / 2) dans++;
+    }
+    return 100 * dans / retenus;
+}
+
+test('lignes fixes : trait fin de 4 niveaux sous l\'avion (palier), mesuré à 20 % près, seuil dépassé, et le seul', () => {
+    for (const epaisseur of [1, 2]) {
+        const trait = { y0: 206, pente: 0.02, epaisseur, niveaux: 4 };
+        const m = M.mesurer(releveHalo({ trait }), {});
+        proche(m.valeurs.lignesFixes, partTrait(trait), `lignesFixes (épaisseur ${epaisseur})`);
+        assert.ok(m.details.lignesFixes.palier.lignes >= 1 && m.details.lignesFixes.palier.p999 > 3, JSON.stringify(m.details.lignesFixes.palier));
+        assert.deepEqual(juger(m.valeurs, {}).depassements.map((d) => d.nom), ['lignesFixes']);
+    }
+    // (sombre aussi : un trait de −4 niveaux compte de même)
+    const sombre = { y0: 206, pente: 0.02, epaisseur: 2, niveaux: -4 };
+    proche(M.mesurer(releveHalo({ trait: sombre }), {}).valeurs.lignesFixes, partTrait(sombre), 'trait sombre');
+});
+
+test('lignes fixes : sans trait, 0 malgré le bruit, le dégradé du nuage et le bord de l\'avion ; trait de 1,5 niveau : 0', () => {
+    const m = M.mesurer(releveHalo(), {});
+    assert.equal(m.valeurs.lignesFixes, 0);
+    assert.equal(m.details.lignesFixes.palier.lignes, 0);
+    assert.equal(M.mesurer(releveHalo({ trait: { y0: 206, pente: 0.02, epaisseur: 2, niveaux: 1.5 } }), {}).valeurs.lignesFixes, 0);
+    // (sans silhouette : sans objet, avec sa raison ; silhouettes hors du palier : sans objet)
+    const sans = M.mesurer(releveHalo({ silhouettes: false }), {});
+    assert.equal(sans.valeurs.lignesFixes, null);
+    assert.match(sans.sansObjet.lignesFixes, /silhouette/);
+    assert.equal(M.mesurer(releveHalo({ images: [150, 180] }), {}).valeurs.lignesFixes, null);
+});
+
+test('lignes fixes : bords de nuage naturels (net, doux, courbe) et grain figé sous son seuil ne sont pas des lignes', () => {
+    const l = 256, h = 144, tous = new Uint8Array(l * h).fill(1), rnd = mulberry32(3);
+    const champ = (f) => Float32Array.from({ length: l * h }, (_, i) => f(i % l, Math.floor(i / l)));
+    // bord droit net de 40 niveaux, bord doux (rampe sur 6 points), grand nuage rond net (rayon 50), dégradé oblique
+    const cas = {
+        net: champ((x) => (x < 128 ? 140 : 180)),
+        doux: champ((x) => 140 + 40 * Math.min(1, Math.max(0, (x - 125) / 6))),
+        rond: champ((x, y) => ((x - 128) ** 2 + (y - 72) ** 2 < 50 * 50 ? 190 : 150)),
+        oblique: champ((x, y) => 120 + 0.4 * x + 0.3 * y),
+    };
+    for (const [nom, moyenne] of Object.entries(cas)) {
+        const r = M.lignesFixes(moyenne, tous, l, h);
+        assert.ok(r.part === 0, `${nom} : ${JSON.stringify(r)}`);
+    }
+    // Grain figé sous le seuil de grainFige (écart type 1,25) : 11 % des points à plus de 2 niveaux, aucune ligne. (Limite :
+    // au-delà du seuil de grainFige, des alignements de hasard comptent : 1,1 % à 2 niveaux d'écart type, 2,9 % à 2,5)
+    const grain = champ(() => 160 + 1.25 * gauss(rnd)), r = M.lignesFixes(grain, tous, l, h);
+    assert.ok(r.brute > 8 && r.part === 0, JSON.stringify(r));
+    // Le même trait d'un point posé sur le bord net : vu
+    const trait = champ((x, y) => (x < 128 ? 140 : 180) + (Math.abs(y - 30 - 0.5 * x) < 0.75 && x > 20 && x < 220 ? 5 : 0));
+    assert.ok(M.lignesFixes(trait, tous, l, h).part > 0.3);
 });

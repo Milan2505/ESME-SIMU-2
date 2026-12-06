@@ -269,7 +269,7 @@ arrondi au compte rendu.
 ### 3.5 Métriques (`metriques.mjs`, pur)
 
 `mesurer(releve, scenario)` → `{ valeurs: { nom: valeur | null }, sansObjet: { nom: raison }, details }`. `METRIQUES`
-décrit la liste fermée (20 noms : unité, sens, description) ; `seuils.mjs` couvre exactement ces noms. Toutes se
+décrit la liste fermée (23 noms depuis le 06/12/2026 : unité, sens, description) ; `seuils.mjs` couvre exactement ces noms. Toutes se
 calculent sur les points du masque (opacité ≥ 0,2), bords exclus quand la définition le dit. Unités : niveaux de
 luminance sur 255 sauf mention. Formule exacte de chacune : en tête de sa fonction dans le module.
 
@@ -289,6 +289,7 @@ luminance sur 255 sauf mention. Formule exacte de chacune : en tête de sa fonct
 | `remisesInattendues` | remises à zéro de l'historique (nuages et TAA) en plus de `remisesAttendues`, appariées par cible |
 | `gpuNuages`, `gpuImage`, `ips` | segment de coût : médiane, image par image, de la somme des passes des nuages (marche, résolution, composition, nappe, bouffées) et médiane de l'image entière (ms), i/s |
 | `halo`, `haloEcart` | (05/12/2026) halo autour de l'avion, sur les relevés `silhouettes` : largeur en points de l'image pleine résolution de la bande autour de la silhouette où le nuage s'écarte d'au moins 1 niveau du nuage voisin plus loin ; plus grand écart du profil (valeur absolue ; signé dans `details.halo`) ; pire du palier et du virage |
+| `lignesFixes` | (06/12/2026) traits fins figés à l'écran à travers le nuage, scénarios du halo : sur la moyenne du palier (relevés `silhouettes`, avion fixe à l'écran), nuage à plus de 8 points de l'avion, part (%) des points dans un groupe fin et allongé de points à plus de 2 niveaux de la médiane 7 × 7 |
 
 Halo (`halo`, `HALO` de `metriques.mjs`) : de chaque point du bord extérieur de la silhouette (distance euclidienne
 exacte de 1 à 1,5 point, `distanceSilhouette`), un rayon le long de la normale (gradient de la distance) ; luminance lue
@@ -313,6 +314,30 @@ structure claire large et douce (tache de 25 points de rayon sous l'aile, essai 
 référence ; la valeur se lit avec le profil par secteur (`details.halo`). Limite : la phase fixe vue après
 le virage peut montrer une structure du nuage figée (bord de nuage) que rien ne moyenne : elle ne compte pas dans la
 valeur.
+
+Lignes fixes (`lignesFixes`, `LIGNES_FIXES` de `metriques.mjs`, 06/12/2026) : traits fins clairs ou sombres à travers le
+nuage, le long des crêtes du relief vu sous la couche, que la relecture de la cause 2 a vus sur les images à contraste
+×8 et mesurés à la main (`.nzd/verif/lignes.mjs`) ; `lignesH` ne les voit pas (ni horizontaux ni longs de 96 points).
+Moyenne des relevés de silhouette du palier (0,5 à 1,5 s, même recadrage), points de nuage (opacité ≥ 0,2 sur la prise
+du masque la plus proche) à plus de 8 points de la silhouette ; écart e de chaque point à la médiane de son voisinage
+7 × 7 (une médiane garde un dégradé et un bord droit, net ou doux, et retire un trait de 1 à 3 points) ; points à plus
+de 2 niveaux (consigne de l'utilisateur) groupés par 8 voisins de même signe ; un groupe est une ligne s'il s'étend sur
+6 points au moins, garde une épaisseur moyenne ≤ 2,5 points et s'allonge (moments principaux λ1 ≥ 9 λ2). Valeur : part
+des points retenus dans une ligne ; `details.lignesFixes` : `palier` (`brute` : part de tous les points à plus de
+2 niveaux, la mesure de la relecture ; `p999` : 99,9e centile de |e| ; `lignes` : nombre de groupes), `fixe` (même
+mesure sur la phase fixe) et `cadrage` (cadrage `detail`, phase fixe), ces deux-là non jugés. Choix mesurés sur les
+relevés gardés : la phase fixe (15 relevés de silhouette) ne sépare pas le moteur de la référence (halo-001 : 0,02 % sur
+d40d305, 0,03 % à 8b16d7d ; iPhone : 0,42 % sur la référence, bruit) ; le cadrage `detail` des lots cause-N contient la
+texture fine du sol et des sommets vue à travers un nuage mince (10 à 28 % des points à plus de 2 niveaux, p99,9 de 9 à
+27 niveaux), qui se compare d'une copie à l'autre et non à un seuil ; au palier, référence 0,000 % sur les 4 profils,
+8b16d7d 0,16 / 0,14 / 0,23 / 0 % (`brute` 1,09 / 1,06 / 1,89 / 0,38 %, les chiffres de la relecture), variante sans
+rejet par la distance de la scène 0 / 0,01 %. Séries du lot `halo` remesurées sur leurs relevés gardés (06/12/2026) :
+`avant` (d40d305) 0 / 0 / 0 / 0 % ; `apres` (8b16d7d) 0,157 / 0,128 / 0,226 / 0 % (3 dépassements de plus) ; état
+après la cause 13 (b882a1d, copie `nzd-cible-b882a1d`, mission de mesure du 06/12/2026) 0 / 0 / 0 / 0 %. Tests (`tests/nuages-metriques.test.js`) : trait de 4 niveaux d'un et
+de deux points (clair et sombre) sous l'avion mesuré à 20 % près et seul dépassé ; sans trait, trait de 1,5 niveau : 0 ;
+bords de nuage net, doux, rond, dégradé oblique : 0 ; grain figé de 1,25 niveau d'écart type (11 % des points à plus
+de 2 niveaux) : 0 ; un trait d'un point posé sur un bord net : vu. Limite : au-delà du seuil de `grainFige`, des
+alignements de hasard comptent (1,1 % pour un grain figé de 2 niveaux d'écart type, 2,9 % à 2,5).
 
 Chaque métrique a deux tests Node : un cas sain (séquence de synthèse lisse, translatée, tramée à ± 0,5 niveau) sous le
 seuil et un défaut injecté (bruit par image, palier, ligne, image isolée, fantôme qui décroît, cellule qui clignote,
@@ -403,6 +428,13 @@ voit ; une bande qui ne dépasse pas de 2 points le bord anticrénelé se confon
 niveau (base (a) : un niveau est le plus petit écart affichable, un liseré d'un niveau le long de toute une aile se voit
 déjà). Planchers mesurés ensuite (lot `halo` joué 3 fois sur la copie de référence, §3.9, « Halo autour de l'avion ») :
 `halo` 0,09 point, `haloEcart` 0,036 niveau ; seuils à 22 et 28 fois leur plancher, aucun ne bouge.
+
+Seuil ajouté le 06/12/2026 avec sa métrique (aucun seuil existant touché) : `lignesFixes` = 0 % (consigne de
+l'utilisateur du 05/12/2026 : « lignes claires à 0 % (> 2 niveaux) » ; aucune ligne admise, comme `sautesNombre`).
+Plancher 0 : lot halo joué 3 fois sur la copie de référence d40d305 (`.nzd/mesure-c2/plancher-ref`, relevés gardés
+`.nzd/releves/plancher-lignes/halo`, `--planchers`) : 0,000 % aux 12 passages, comme la série « avant » du lot halo
+(remesurée par `--remesurer` sur ses relevés gardés, seule `lignesFixes` change) ; points à plus de 2 niveaux 0 à
+0,002 %, 99,9e centile de l'écart 1,13 à 1,25 niveau.
 
 ### 3.7 Pilote (`pilote.mjs`)
 

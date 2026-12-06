@@ -38,6 +38,7 @@
     "clignotementLointain": null,
     "halo": 3.72,
     "haloEcart": 1.077,
+    "lignesFixes": 0.12842423464095548,
     "scintillementMouvement": 0.43399380432532336,
     "scintillementMouvementP99": 0.9727290471394857,
     "monteeIrregularite": null,
@@ -481,6 +482,12 @@
       "valeur": 1.077,
       "limite": 1,
       "seuil": 1
+     },
+     {
+      "nom": "lignesFixes",
+      "valeur": 0.12842423464095548,
+      "limite": 0,
+      "seuil": 0
      }
     ],
     "nonJuges": []
@@ -683,6 +690,7 @@
     "clignotementLointain": null,
     "halo": 4.32,
     "haloEcart": 1.129,
+    "lignesFixes": 0.1570727177531686,
     "scintillementMouvement": 0.4340516553068683,
     "scintillementMouvementP99": 0.9724784061826509,
     "monteeIrregularite": null,
@@ -1126,6 +1134,12 @@
       "valeur": 1.129,
       "limite": 1,
       "seuil": 1
+     },
+     {
+      "nom": "lignesFixes",
+      "valeur": 0.1570727177531686,
+      "limite": 0,
+      "seuil": 0
      }
     ],
     "nonJuges": []
@@ -1324,6 +1338,7 @@
     "clignotementLointain": null,
     "halo": 0,
     "haloEcart": 0.656,
+    "lignesFixes": 0.2262242287136831,
     "scintillementMouvement": 0.6305964653074712,
     "scintillementMouvementP99": 1.5326448407089501,
     "monteeIrregularite": null,
@@ -1761,6 +1776,12 @@
       "valeur": 9.714716487387067,
       "limite": 1,
       "seuil": 1
+     },
+     {
+      "nom": "lignesFixes",
+      "valeur": 0.2262242287136831,
+      "limite": 0,
+      "seuil": 0
      }
     ],
     "nonJuges": []
@@ -2009,6 +2030,7 @@
     "clignotementLointain": null,
     "halo": 3.4,
     "haloEcart": 1.043,
+    "lignesFixes": 0,
     "scintillementMouvement": 0.5532797626930448,
     "scintillementMouvementP99": 1.3422053019205729,
     "monteeIrregularite": null,
@@ -2330,6 +2352,31 @@
         -0.54
        ]
       }
+     }
+    },
+    "lignesFixes": {
+     "palier": {
+      "part": 0,
+      "brute": 0.386,
+      "p999": 2.688,
+      "points": 52653,
+      "lignes": 0,
+      "images": 16
+     },
+     "fixe": {
+      "part": 0.068,
+      "brute": 2.13,
+      "p999": 4.313,
+      "points": 74542,
+      "lignes": 5,
+      "images": 16
+     },
+     "cadrage": {
+      "part": 0.386,
+      "brute": 2.788,
+      "p999": 6,
+      "points": 34500,
+      "lignes": 8
      }
     },
     "mouvement": {
@@ -2855,5 +2902,40 @@
   "budget": 45000000,
   "scenariosSerie": 265,
   "pourSerie": 35002525
+ },
+ "remesure": {
+  "date": "2026-12-05T23:22:57.599Z",
+  "commit": {
+   "id": "8b16d7df2316087d4fe1414e4e5e03ca50f63831",
+   "modifie": true
+  },
+  "refaits": 4,
+  "manquants": [],
+  "changes": [
+   {
+    "id": "halo-002-rtx-c172-palier-virage-dans-jour100-midi-campagne-haut-ext",
+    "metriques": [
+     "lignesFixes"
+    ]
+   },
+   {
+    "id": "halo-001-rtx-c172-palier-virage-dans-jour100-midi-campagne-ultra-ext",
+    "metriques": [
+     "lignesFixes"
+    ]
+   },
+   {
+    "id": "halo-003-intel-c172-palier-virage-dans-jour100-midi-campagne-ultra-ext",
+    "metriques": [
+     "lignesFixes"
+    ]
+   },
+   {
+    "id": "halo-004-iphone-c172-palier-virage-dans-jour100-midi-campagne-ultra-ext",
+    "metriques": [
+     "lignesFixes"
+    ]
+   }
+  ]
  }
 }

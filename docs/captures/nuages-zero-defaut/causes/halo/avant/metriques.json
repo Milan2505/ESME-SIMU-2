@@ -38,6 +38,7 @@
     "clignotementLointain": null,
     "halo": 19.98,
     "haloEcart": 6.245,
+    "lignesFixes": 0,
     "scintillementMouvement": 0.2364029904698109,
     "scintillementMouvementP99": 0.4179419043229863,
     "monteeIrregularite": null,
@@ -683,6 +684,7 @@
     "clignotementLointain": null,
     "halo": 20.19,
     "haloEcart": 6.166,
+    "lignesFixes": 0,
     "scintillementMouvement": 0.23660254410212278,
     "scintillementMouvementP99": 0.41747042338053386,
     "monteeIrregularite": null,
@@ -1327,6 +1329,7 @@
     "clignotementLointain": null,
     "halo": 20.76,
     "haloEcart": 5.856,
+    "lignesFixes": 0,
     "scintillementMouvement": 0.30825654284596576,
     "scintillementMouvementP99": 0.5092306137084961,
     "monteeIrregularite": null,
@@ -2024,6 +2027,7 @@
     "clignotementLointain": null,
     "halo": 19.56,
     "haloEcart": 3.897,
+    "lignesFixes": 0,
     "scintillementMouvement": 0.3111246983490118,
     "scintillementMouvementP99": 0.6111235125311489,
     "monteeIrregularite": 0.3036813457212411,
@@ -2344,6 +2348,31 @@
         -0.51
        ]
       }
+     }
+    },
+    "lignesFixes": {
+     "palier": {
+      "part": 0,
+      "brute": 0.002,
+      "p999": 1.25,
+      "points": 52653,
+      "lignes": 0,
+      "images": 16
+     },
+     "fixe": {
+      "part": 0.137,
+      "brute": 2.696,
+      "p999": 4.688,
+      "points": 74542,
+      "lignes": 9,
+      "images": 16
+     },
+     "cadrage": {
+      "part": 0.472,
+      "brute": 4.304,
+      "p999": 10.533,
+      "points": 34500,
+      "lignes": 11
      }
     },
     "mouvement": {
@@ -2881,9 +2910,9 @@
   "pourSerie": 33726020
  },
  "remesure": {
-  "date": "2026-12-05T17:46:36.384Z",
+  "date": "2026-12-05T22:39:28.640Z",
   "commit": {
-   "id": "fcaca6010f15fc033a363894a81a728f700b5c08",
+   "id": "8b16d7df2316087d4fe1414e4e5e03ca50f63831",
    "modifie": true
   },
   "refaits": 4,
@@ -2892,25 +2921,25 @@
    {
     "id": "halo-002-rtx-c172-palier-virage-dans-jour100-midi-campagne-haut-ext",
     "metriques": [
-     "halo"
+     "lignesFixes"
     ]
    },
    {
     "id": "halo-001-rtx-c172-palier-virage-dans-jour100-midi-campagne-ultra-ext",
     "metriques": [
-     "halo"
+     "lignesFixes"
     ]
    },
    {
     "id": "halo-003-intel-c172-palier-virage-dans-jour100-midi-campagne-ultra-ext",
     "metriques": [
-     "halo"
+     "lignesFixes"
     ]
    },
    {
     "id": "halo-004-iphone-c172-palier-virage-dans-jour100-midi-campagne-ultra-ext",
     "metriques": [
-     "halo"
+     "lignesFixes"
     ]
    }
   ]

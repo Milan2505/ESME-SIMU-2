@@ -78,6 +78,7 @@ export const METRIQUES = Object.freeze({
     monteeIrregularite: { unite: 'points', sens: 'bas', description: 'Déplacement vertical des nuages à l\'écran d\'une image à la suivante (composante verticale de la compensation, au centre du cadrage) : pire écart à sa tendance (médiane glissante ± 3 images).' },
     pompage: { unite: 'part par s', sens: 'bas', description: 'Caméra fixe : plus grande variation relative par seconde (sur 0,5 s) de la luminance moyenne des points hors nuages.' },
     remisesInattendues: { unite: 'remises', sens: 'bas', description: 'Remises à zéro de l\'historique (nuages, TAA) en plus de celles que le scénario attend pour la même cible.' },
+    lignesFixes: { unite: '%', sens: 'bas', description: 'Traits fins figés à l\'écran à travers le nuage (scénarios du halo) : sur la moyenne du palier (avion fixe à l\'écran), nuage à plus de 8 points de l\'avion, part des points (%) dans un groupe fin et long (étendue ≥ 6 points, épaisseur moyenne ≤ 2,5) de points à plus de 2 niveaux de la médiane 7 × 7.' },
     halo: { unite: 'points', sens: 'bas', description: 'Halo autour de l\'avion (vue extérieure dans la couche) : largeur, en points de l\'image pleine résolution, de la bande autour de la silhouette où la luminance du nuage s\'écarte d\'au moins 1 niveau de celle du nuage voisin plus loin (droite ajustée de 32 à 48 points), signe constant, à partir de 3 points ; pire secteur (haut, bas, gauche, droite) du palier et du virage.' },
     haloEcart: { unite: 'niveaux', sens: 'bas', description: 'Halo autour de l\'avion : plus grand écart (en valeur absolue ; signé dans les détails : négatif, liseré sombre) du profil moyen d\'un secteur à la référence, de 3 à 31 points de la silhouette, palier et virage.' },
     gpuNuages: { unite: 'ms', sens: 'bas', description: 'Segment de coût : médiane, image par image, du temps GPU des passes des nuages (marche, résolution de l\'historique, composition, nappe, bouffées).' },
@@ -688,6 +689,97 @@ export function lignes(moyenne, interieur, l, h) {
     return { h: pire(l, h, (x, y) => y * l + x), v: pire(h, l, (y, x) => y * l + x) };
 }
 
+// Lignes fixes (06/12/2026, cause 2) : traits fins et figés à travers le nuage (le long des crêtes du relief vu sous la
+// couche, relevés à la main par la relecture de la cause 2 : 0 % des points sur la référence, 1,1 à 1,9 % à 8b16d7d), que
+// `lignes` ne voit pas (elles ne sont ni horizontales ni verticales, ni longues de 96 points). Sur une moyenne temporelle
+// (palier du halo, voir mesurer) : écart e de chaque point retenu à la médiane de son voisinage (2 rayon + 1)² ; une médiane garde un
+// dégradé et un bord droit (bord de nuage net ou doux : e ~ 0) mais retire un trait plus fin que le rayon. Points à plus
+// de `ecart` niveaux, regroupés par voisinage (8 voisins, même signe) : un groupe compte comme une ligne s'il s'étend sur
+// `longueur` points au moins (plus grand côté de sa boîte), reste fin (points ≤ `epaisseur` × étendue) et allongé (moments
+// principaux λ1 ≥ `allongement` λ2). Un grain figé
+// fort (motif sans structure, jugé par grainFige) forme des amas épais, pas des lignes. Rend { part, brute, p999, points,
+// lignes } : part en % des points retenus dans une ligne, brute en % de tous les points à plus de `ecart` niveaux (même
+// mesure que la relecture), p999 = 99,9e centile de |e| (niveaux) ; null sous MIN_POINTS points retenus. `retenus` :
+// points dont tout le voisinage est jugé utilisable (intérieur du masque, ou nuage loin de l'avion).
+export const LIGNES_FIXES = Object.freeze({
+    rayon: 3,          // points : voisinage 7 × 7 de la médiane (un trait de 1 à 3 points disparaît de la médiane)
+    ecart: 2,          // niveaux : consigne de l'utilisateur (05/12/2026) : « lignes claires à 0 % (> 2 niveaux) »
+    longueur: 6,       // points : étendue minimale d'une ligne (un point isolé, un petit amas de bruit ne comptent pas)
+    epaisseur: 2.5,    // points : épaisseur moyenne maximale (points du groupe / étendue)
+    allongement: 9,    // rapport des moments principaux du groupe (λ1 / λ2) : longueur ≥ 3 fois la largeur (un amas de grain
+                       // ramifié peut être fin en moyenne sans être allongé)
+    avion: 8,          // points : voisinage de l'avion écarté (silhouette : bord anticrénelé, décalage du TAA, halo jugé à part)
+});
+export function lignesFixes(moyenne, retenus, l, h, { reglages = LIGNES_FIXES } = {}) {
+    const R = reglages.rayon, n = l * h, e = new Float32Array(n), fort = new Int8Array(n), fenetre = new Float64Array((2 * R + 1) ** 2);
+    const ecarts = [];
+    for (let y = R; y < h - R; y++) for (let x = R; x < l - R; x++) {
+        const i = y * l + x;
+        if (!retenus[i]) continue;
+        let k = 0;
+        for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) fenetre[k++] = moyenne[i + dy * l + dx];
+        fenetre.sort();
+        e[i] = moyenne[i] - fenetre[fenetre.length >> 1];
+        ecarts.push(Math.abs(e[i]));
+        if (e[i] > reglages.ecart) fort[i] = 1;
+        else if (e[i] < -reglages.ecart) fort[i] = -1;
+    }
+    if (ecarts.length < MIN_POINTS) return null;
+    let brute = 0, dansLignes = 0, nombre = 0;
+    const pile = new Int32Array(n), vu = new Uint8Array(n);
+    for (let i = 0; i < n; i++) {
+        if (!fort[i] || vu[i]) continue;
+        const signe = fort[i];
+        let haut = 0, compte = 0, x0 = l, x1 = -1, y0 = h, y1 = -1, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
+        pile[haut++] = i; vu[i] = 1;
+        while (haut) {
+            const j = pile[--haut], x = j % l, y = (j - x) / l;
+            compte++; sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y;
+            x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+            for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+                const xx = x + dx, yy = y + dy, k = yy * l + xx;
+                if (xx < 0 || yy < 0 || xx >= l || yy >= h || vu[k] || fort[k] !== signe) continue;
+                vu[k] = 1; pile[haut++] = k;
+            }
+        }
+        brute += compte;
+        const etendue = Math.max(x1 - x0 + 1, y1 - y0 + 1);
+        const cxx = sxx / compte - (sx / compte) ** 2, cyy = syy / compte - (sy / compte) ** 2, cxy = sxy / compte - (sx / compte) * (sy / compte);
+        const demi = (cxx + cyy) / 2, ecartL = Math.sqrt(((cxx - cyy) / 2) ** 2 + cxy * cxy), l1 = demi + ecartL, l2 = Math.max(0, demi - ecartL);
+        if (etendue >= reglages.longueur && compte <= reglages.epaisseur * etendue && l1 >= reglages.allongement * l2) { dansLignes += compte; nombre++; }
+    }
+    return { part: 100 * dansLignes / ecarts.length, brute: 100 * brute / ecarts.length, p999: centile(ecarts, 0.999), points: ecarts.length, lignes: nombre };
+}
+
+// Lignes fixes sur le recadrage de la silhouette (scénarios du halo) : moyenne des relevés de la phase `phase` (HALO.phases)
+// au même recadrage que le dernier ; points de nuage (opacité ≥ OPACITE_MASQUE sur la prise du masque la plus proche)
+// à plus de LIGNES_FIXES.avion points de la silhouette. null sans relevé de silhouette dans la phase
+export function lignesFixesSilhouette(releve, phase = 'fixe', { reglages = LIGNES_FIXES } = {}) {
+    const cadence = releve?.cadence || 60, [a, b] = HALO.phases[phase];
+    const formes = (releve?.silhouettes ?? []).filter((f) => (f.image + 1) / cadence > a - 1e-9 && (f.image + 1) / cadence <= b + 1e-9);
+    if (!formes.length) return null;
+    const ref = formes[formes.length - 1], l = ref.largeur, h = ref.hauteur;
+    const memes = formes.filter((f) => f.largeur === l && f.hauteur === h && f.x === ref.x && f.y === ref.y);
+    const moyenne = new Float32Array(l * h);
+    for (const f of memes) for (let i = 0; i < l * h; i++) moyenne[i] += f.luminance[i] / memes.length;
+    const dist = distanceSilhouette(ref.silhouette, l, h), retenus = new Uint8Array(l * h);
+    const pl = releve.plein, rendu = releve.etat?.rendu;
+    let m = null;
+    for (const x of releve.masques ?? []) if (x.plein && (!m || Math.abs(x.image - ref.image) < Math.abs(m.image - ref.image))) m = x;
+    for (let y = 0; y < h; y++) for (let x = 0; x < l; x++) {
+        const i = y * l + x;
+        if (!(dist[i] > reglages.avion)) continue;
+        if (m && pl && rendu) {
+            const u = Math.min(pl.largeur - 1, Math.floor((ref.x + x) * pl.largeur / rendu[0])), v = Math.min(pl.hauteur - 1, Math.floor((ref.y + y) * pl.hauteur / rendu[1]));
+            if (m.plein[v * pl.largeur + u] < SEUIL_MASQUE) continue;
+        }
+        retenus[i] = 1;
+    }
+    const r = lignesFixes(moyenne, retenus, l, h, { reglages });
+    return r && { ...r, images: memes.length };
+}
+const arrondiLignes = (r) => r && Object.fromEntries(Object.entries(r).map(([k, v]) => [k, Math.round(v * 1000) / 1000]));
+
 // --- Défauts dans le temps ---------------------------------------------------------------------------------------------
 
 // Sautes d'une série d'écarts (NaN : paire non mesurée) : excès de chaque écart au-dessus de la médiane locale, prise
@@ -1153,6 +1245,16 @@ export function mesurer(releve, scenario = releve?.scenario ?? {}) {
         poser('haloEcart', r.ecart === null ? null : Math.abs(r.ecart), raison);
         details.halo = r.phases;
     }
+    // Lignes fixes (06/12/2026) : moyenne du palier autour de l'avion (avion fixe à l'écran, nuage qui défile), nuage à plus
+    // de 8 points de lui. C'est là que la relecture de la cause 2 les a vues ; la moyenne de la phase fixe (15 relevés)
+    // ne les distingue pas du bruit (halo-001 : 0,02 % sur la référence, 0,03 % à 8b16d7d ; iPhone 0,42 % sur la
+    // référence) : elle reste dans les détails
+    if (!releve?.silhouettes) poser('lignesFixes', null, 'silhouette de l\'appareil non relevée (scénario sans mesure du halo)');
+    else {
+        const palier = lignesFixesSilhouette(releve, 'palier');
+        poser('lignesFixes', palier?.part, `palier : aucun relevé de silhouette, ou moins de ${MIN_POINTS} points de nuage à plus de ${LIGNES_FIXES.avion} points de l'avion`);
+        details.lignesFixes = { palier: arrondiLignes(palier), fixe: arrondiLignes(lignesFixesSilhouette(releve, 'fixe')) };
+    }
 
     const sansImage = 'relevé sans image ni cadrage';
     const temporelles = ['scintillementFixe', 'scintillementFixeP99', 'scintillementMouvement', 'scintillementMouvementP99', 'grain', 'grainFige', 'bandes', 'lignesH', 'lignesV', 'sautes', 'sautesNombre', 'trainees', 'traineesImages', 'monteeIrregularite', 'pompage'];
@@ -1191,6 +1293,7 @@ export function mesurer(releve, scenario = releve?.scenario ?? {}) {
     }
 
     // Phase fixe
+    let lignesDetail = null;
     const fixes = images.slice(debutFixe).map((im) => im.detail), nf = fixes.length;
     const fixesNoms = ['scintillementFixe', 'scintillementFixeP99', 'grain', 'grainFige', 'bandes', 'lignesH', 'lignesV', 'trainees', 'traineesImages'];
     const prisesFixes = masques.filter((m) => m.image >= debutFixe);
@@ -1239,6 +1342,7 @@ export function mesurer(releve, scenario = releve?.scenario ?? {}) {
                 const li = lignes(moyenne, interieur, l, h), etroit = `intérieur des nuages trop étroit : aucune ligne de ${MIN_LIGNE} points`;
                 poser('lignesH', li.h, etroit);
                 poser('lignesV', li.v, etroit.replace('ligne', 'colonne'));
+                lignesDetail = lignesFixes(moyenne, interieur, l, h);
             }
         }
     }
@@ -1252,6 +1356,11 @@ export function mesurer(releve, scenario = releve?.scenario ?? {}) {
         poser('sautesNombre', s.nombre, 'aucune paire d\'images mesurable (nuages trop rares dans le cadrage)');
         details.sautes = s.images;
     }
+
+    // Lignes fixes dans le cadrage detail, phase fixe : diagnostic seulement, non jugé (la texture fine du sol et des
+    // sommets vue à travers un nuage mince y dépasse 2 niveaux sur 10 à 28 % des points des lots cause-N : il se compare
+    // d'une copie à l'autre, pas à un seuil)
+    details.lignesFixes = { ...(details.lignesFixes ?? {}), cadrage: arrondiLignes(lignesDetail) };
 
     // Pompage : luminance moyenne hors nuages de l'image entière, caméra fixe
     const pl = releve.plein, prisesPlein = (releve.masques ?? []).filter((m) => m.plein && m.image >= debutFixe);
