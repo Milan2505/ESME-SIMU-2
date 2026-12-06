@@ -22,7 +22,27 @@ const WARM_TIME = 600;                 // s : moteur encore chaud après l'arrê
 const LOW_FUEL_FEED = 1.5;             // réservoir presque vide (gal) : alimentation par gravité irrégulière
 const STARTER_HOLD = 1.6;              // durée d'un appui sur START (s) : la clé revient seule sur BOTH
 const FUEL_STARVE_TIME = 4;            // sans alimentation, le moteur s'arrête après ~4 s (carburant dans les tuyaux)
-const BATTERY_LIFE = 1800;             // batterie seule : ~30 min (s)
+// Réseau électrique (lot 11, 06/12/2026) : 28 V continu, alternateur et batterie de 24 V (POH 172P p. 7-24, OCR
+// ManualsLib, scan non relu). Avant le lot 11 : 14,1 V / ~12 V (réseau de 14 V, faux pour le 172P). Tensions : non relu
+// (courbe de charge et de décharge, fin de décharge ~20 V).
+const ALTERNATOR_VOLTS = 28.2;         // alternateur en charge, batterie pleine (non relu) ; +0,4 V batterie vide
+const BATTERY_VOLTS_FULL = 24;         // batterie seule, pleine (non relu)
+const BATTERY_VOLTS_EMPTY = 20;        // batterie seule, vide (non relu)
+// Batterie seule (alternateur en panne) : autonomie selon la charge électrique, au lieu de 30 min fixes (BATTERY_LIFE
+// avant le lot 11). Ordres de grandeur relus : « A 40-amp load might discharge the battery fully in about 10 or 15
+// minutes » (AFH p. 18-13), « sufficient power available for 45 minutes of flight--or for only a matter of minutes »
+// (IFH p. 11-6). Capacité utile et courants du 172P absents du POH lu : non relu, réglés pour tomber dans ces ordres de
+// grandeur (tout allumé ~11 min, délesté ~41 min ; tests/failures-c172.test.js)
+const BATTERY_AH = 4.8;                // capacité utile de la batterie (Ah, non relu)
+const AMPS = {                         // courants (A, non relu sauf la réchauffe Pitot)
+    base: 4,                           // MASTER : contacteur, instruments électriques, voyants, coordonnateur de virage
+    beacon: 1, nav: 1.5, strobe: 1.5, land: 3.6, taxi: 3.6,
+    avionics: 3, avionics2: 2,         // barres avionique 1 (audio, NAV/COM 1, transpondeur) et 2
+    pitotHeat: 6,                      // POH p. 7-32 (OCR, disjoncteur de la réchauffe)
+    starter: 100,                      // démarreur entraîné (non relu)
+};
+const BATTERY_CHARGE = 1 / 600;        // recharge par l'alternateur (part de la capacité par s, non relu ; inchangée)
+const AMMETER_RANGE = 60;              // ampèremètre : ±60 A à fond d'échelle (non relu)
 
 // Disjoncteurs (rangée du haut du sous-panneau), dans l'ordre d'affichage : { id, label, ampères }
 const BREAKERS = [
@@ -76,6 +96,7 @@ class Systems extends EventTarget {
             elt: false, altStatic: false, cabinAir1: false, cabinHeat: false,
             carbHeat: false,             // réchauffe carburateur (tirette tirée = true ; POH : repoussée au sol, au décollage)
         };
+        this.failures ??= null;         // pannes (Failures.js), posées par simulator.js ; null : aucune panne
         this.carbIce ??= new CarbIce();
         this.carbIce.reset();
         this.outsideTemp ??= 15;        // °C et point de rosée de la météo (setWeather) : givrage du carburateur
@@ -212,7 +233,37 @@ class Systems extends EventTarget {
 
     get alternatorOn() {
         return this.switches.masterAlt && this.switches.masterBat && this.breakers.altFld && this.breakers.altFeed
-            && this.running && this.rpm > 1000;
+            && this.running && this.rpm > 1000 && !this._failed('alternator');
+    }
+
+    // Panne active (Failures.js) ; sans module de pannes : aucune
+    _failed(id) {
+        return this.failures?.failed(id) ?? false;
+    }
+
+    // Courant consommé par le réseau (A) : ce qui est allumé et alimenté
+    get loadAmps() {
+        if (!this.busPowered) return 0;
+        const sw = this.switches;
+        let amps = AMPS.base;
+        for (const id of ['beacon', 'nav', 'strobe', 'land', 'taxi', 'pitotHeat']) if (sw[id]) amps += AMPS[id];
+        if (this.avionicsPowered) amps += AMPS.avionics;
+        if (this.avionics2Powered) amps += AMPS.avionics2;
+        if (this.cranking) amps += AMPS.starter;
+        return amps;
+    }
+
+    // Ampèremètre (A, + = charge de la batterie) : alternateur en marche, charge de la batterie, plus forte batterie à
+    // moitié vide ; sans alternateur, décharge égale à la charge du réseau (POH p. 7-26, OCR) ; batterie en panne : 0
+    get amps() {
+        if (!this.busPowered || this._failed('battery')) return 0;
+        // (charge : même aiguille qu'avant le lot 11, 0,56 + 0,3 × (1 − batterie) du cadran, en ampères)
+        return this.alternatorOn ? AMMETER_RANGE * 2 * (0.06 + 0.3 * (1 - this.battery)) : -this.loadAmps;
+    }
+
+    // Aiguille de l'ampèremètre (0 -> 1, 0,5 = zéro), lue par la cabine
+    get ammeterNeedle() {
+        return 0.5 + Math.max(-0.5, Math.min(0.5, this.amps / (2 * AMMETER_RANGE)));
     }
 
     // Barres avionique (interrupteur AVIONICS en deux moitiés) : BUS 1 = audio, NAV/COM 1, transpondeur ;
@@ -225,10 +276,11 @@ class Systems extends EventTarget {
         return this.busPowered && this.switches.avionics2 && this.breakers.avn2;
     }
 
-    // Tension du réseau (V) : ~14 V alternateur en charge, ~12 V sur batterie seule
+    // Tension du réseau (V) : ~28 V alternateur en charge, 24 V sur batterie seule pleine, ~20 V vide (voir ALTERNATOR_VOLTS)
     get volts() {
         if (!this.busPowered) return 0;
-        return this.alternatorOn ? 14.1 + Math.min(0.2, (1 - this.battery) * 2) : 11.6 + this.battery * 0.9;
+        return this.alternatorOn ? ALTERNATOR_VOLTS + Math.min(0.4, (1 - this.battery) * 4)
+            : BATTERY_VOLTS_EMPTY + (BATTERY_VOLTS_FULL - BATTERY_VOLTS_EMPTY) * this.battery;
     }
 
     get flapsPowered() {
@@ -378,13 +430,12 @@ class Systems extends EventTarget {
             const sides = this.fuelSelector === 1 ? [0, 1].filter((i) => this.fuel[i] > 0) : [this.fuelSelector === 0 ? 0 : 1];
             for (const i of sides) this.fuel[i] = Math.max(0, this.fuel[i] - burn / sides.length);
         }
-        // Batterie : se décharge sans alternateur, se recharge avec
-        if (this.switches.masterBat) {
-            const load = 0.4 + (this.switches.avionics ? 0.15 : 0) + (this.switches.avionics2 ? 0.15 : 0)
-                + (this.switches.land || this.switches.taxi ? 0.2 : 0)
-                + (this.switches.pitotHeat ? 0.3 : 0)
-                + (starting ? 4 : 0);
-            this.battery = Math.max(0, Math.min(1, this.battery + (this.alternatorOn ? 1 / 600 : -load / BATTERY_LIFE) * delta));
+        // Batterie : se décharge sans alternateur selon le courant du réseau, se recharge avec ; en panne : vide, plus de
+        // recharge (le réseau tient tant que l'alternateur débite : décision, POH muet)
+        if (this._failed('battery')) this.battery = 0;
+        else if (this.switches.masterBat) {
+            const rate = this.alternatorOn ? BATTERY_CHARGE : -this.loadAmps / (BATTERY_AH * 3600);
+            this.battery = Math.max(0, Math.min(1, this.battery + rate * delta));
         }
         // Compteurs horaires : Hobbs moteur en marche ; compte-tours au prorata du régime (heure pleine à 2 400 tr/min)
         if (this.running) {
