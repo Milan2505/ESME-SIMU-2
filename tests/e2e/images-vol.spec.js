@@ -128,6 +128,14 @@ for (const profile of ['ordinateur', 'iphone']) {
                             since = null;
                         }
                         await testInfo.attach(`images-vol-${profile}-${map}${multi ? '-multi' : ''}.json`, { body: JSON.stringify(results, null, 1), contentType: 'application/json' });
+                        // Mémoire de l'iPhone en multijoueur (06/12/2026) : F-15 chargé à l'entrée de la partie sur téléphone et
+                        // tablette (simulator.js, événement status), trois autres joueurs arrivés ; même budget que
+                        // tests/e2e/iphone.spec.js (window.__sim.overBudget, MemoryInventory.IPHONE_BUDGET)
+                        if (multi && profile === 'iphone') {
+                            const memory = await page.evaluate(() => ({ total: window.__sim.memory().total, over: window.__sim.overBudget() }));
+                            log(`mémoire après l'arrivée des autres joueurs : ${Math.round(memory.total / 1048576 * 10) / 10} Mo`);
+                            expect(memory.over.map((o) => `${o.poste} ${Math.round(o.octets / 1048576)} Mo > ${Math.round(o.max / 1048576)} Mo`), 'multijoueur : sous le budget iPhone').toEqual([]);
+                        }
                     } finally {
                         for (const remote of remotes) await remote.stop().catch(() => {});
                         await relay?.close();
