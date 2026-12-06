@@ -7,6 +7,7 @@ import { availableParallelism } from 'node:os';
 import { defineConfig } from '@playwright/test';
 import { iphoneUse } from './tests/e2e/webkit-iphone.js';
 import { chooseRendering, GPU_ARGS, SWIFTSHADER_ARGS } from './tests/e2e/gpu-detect.js';
+import { e2eWorkers } from './tests/e2e/workers.js';
 
 // Port du serveur de test : un port libre propre à chaque lancement (choisi par le système : port 0), pour que deux
 // lancements Playwright simultanés ne partagent plus un serveur (avant, port fixe 8765 et reuseExistingServer : la fin
@@ -40,7 +41,8 @@ export default defineConfig({
     // tests). Avant : un par cœur physique (moitié des cœurs logiques, 10 sur 20) : processeur saturé, poste inutilisable,
     // et chaque test si lent (WebGL logiciel à plusieurs fils par page) que check:full durait 35 à 56 min et que les
     // parcours iPhone dépassaient leur délai de chargement. Avant le 20/11/2026 : un par cœur logique, pire encore
-    workers: Math.min(3, Math.max(1, Math.floor(availableParallelism() / 4))),
+    // ESME_E2E_WORKERS=N (06/12/2026) : autre nombre, sans la limite du quart des cœurs (tests/e2e/workers.js)
+    workers: e2eWorkers(process.env, availableParallelism(), process.env.TEST_WORKER_INDEX ? () => {} : console.warn),
     retries: 0,
     reporter: [['list'], ['html', { open: 'never' }]],
     outputDir: 'test-results',
