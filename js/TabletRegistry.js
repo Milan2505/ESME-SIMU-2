@@ -43,6 +43,9 @@ function tabletRegistry(sim) {
                 {
                     id: 'avion', label: 'AVION', tiles: [
                         { id: 'masse', label: 'MASSE ET CENTRAGE', type: 'button', action: () => sim.click('masse-bouton') },
+                        // Check-list du Cessna (lot 12) : panneau en surimpression, défi chronométré (autres appareils : sans effet)
+                        { id: 'checklist', label: 'CHECK-LIST', type: 'toggle', action: () => sim.checklist().toggle(), value: () => sim.checklist().visible },
+                        { id: 'checklist-defi', label: 'DÉFI CHECK-LIST', type: 'button', action: () => sim.checklist().startChallenge() },
                     ],
                 },
                 { id: 'profil', label: 'LIVRÉE ET IMMAT.', element: () => sim.menuContent('profil') },

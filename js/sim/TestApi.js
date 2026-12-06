@@ -77,6 +77,8 @@ export function installTestApi(S) {
         lessons: LESSONS,
         get progress() { return S.lessonProgress(); },
         get engineFailed() { return S.lessonEngineFailed; },
+        // Check-list du Cessna (lot 12) : carnet des listes (book), panneau, défi
+        get checklist() { return S.checklist; },
         get errors() { return S.loopErrors; },
         // Sol (hauteur du terrain et de l'eau en (x, z) monde) ; Provence : données réelles chargées, monde <-> WGS 84
         // (js/Provence.js)

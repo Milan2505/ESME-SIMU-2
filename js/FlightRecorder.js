@@ -64,6 +64,11 @@ export class FlightRecorder {
         this.flight?.events.push({ t: round(t, 2), kind, text: String(text), ...extra });
     }
 
+    // Champs ajoutés au vol en cours (défi de la check-list, lot 12)
+    setMeta(meta) {
+        if (this.flight) Object.assign(this.flight.meta, meta);
+    }
+
     // Fin du vol : rend le vol (ou null s'il est trop court pour mériter un débriefing)
     stop({ minSeconds = 5, ...meta } = {}) {
         const f = this.flight;

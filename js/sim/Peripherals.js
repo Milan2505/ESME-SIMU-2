@@ -70,6 +70,7 @@ export function installPeripherals(S) {
         }
         if (edges.pressed.has('carbHeat')) S.pilotKeys.toggleCarbHeat();
         if (edges.pressed.has('apDisc')) S.kap.press('disc', S.autopilotSensors());
+        if (edges.pressed.has('checklist')) S.checklist.toggle();
         if (edges.pressed.has('view')) S.toggleView();
         if (edges.pressed.has('camera')) S.stepExteriorCamera(1);   // (lot 16 : comme la touche F2)
         S.aircraftLoop().pad?.({ edges, axes, lever, crashed });   // (poignée du R44 ; tir, armes, train, aérofrein du F-15)
