@@ -69,3 +69,9 @@ ManualsLib : à écrire « OCR ManualsLib, scan non relu » dans le code, comme 
   architecture PC-1 / PC-2 / UTILITY d'après R. S. Andrews (McDonnell), reproduit par f15sim.com.
 - R44 : forme de la panne du régulateur ; durée de tension des courroies (code : 20 s ; le POH dit seulement « pales
   qui tournent dans les 5 s ») et patinage ; seuil de décrochage du rotor (80 % + 1 % par 1 000 ft : copie tierce).
+
+## Reprise (arrêt du PC, 06/12/2026 14 h 35)
+
+Étude faite (carte, sources) ; workflow arrêté pendant le plan. Reprendre au plan (sections Décisions, Non relu, État),
+puis réalisation : noyau + pannes C172, F-15/R44, fenêtre Pannes/tablette/carnet/rejeu/e2e, leçon Pannes/manuel/feuille
+de route ; vérification ; check:full, rebase sur origin/main, version.sh, npm run fusion.
