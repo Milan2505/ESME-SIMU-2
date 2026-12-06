@@ -101,6 +101,8 @@ export function installTestApi(S) {
         // Périphériques branchés (Gamepad API) : liste, dernière lecture combinée, profils
         gamepads: S.gamepads, gamepadProfiles: S.gamepadProfiles, openDevices: () => S.openDevices(),
         setFlapLevel(level) { S.controls.setFlapLevel(level); },
+        // Bruitages (SoundEffects.js) : appels relevés par les tests (volets : tests/e2e/volets-sons.spec.js)
+        get sounds() { return S.sounds; },
         kap: S.kap, navAudio: S.navAudio,
         // Carnet de vols et rejeu (lot 5)
         recorder: S.recorder, flightStore: S.flightStore, get flightTime() { return S.flightClock; }, endFlight: (reason, options) => S.logbook.endFlight(reason, options),
