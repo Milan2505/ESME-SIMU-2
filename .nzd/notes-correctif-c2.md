@@ -90,3 +90,18 @@
   => le grain bas de la cible = flou de l'historique relu en bilinéaire à un point décalé par le TAA (marche décalée),
   flou cumulé ~1 texel à l'arrêt. v12s (spatial 0,5) 2,39. v16 (v15 + spatial repos 0,75), v16b (1,0) lancés.
   v17 = v15 + boîte par composante élargie du plancher (5 % Y, 0,02 T) hors objet proche : lancé.
+
+## Reprise 3 (06/12, agent 3)
+- Trouvé fini sur disque : vs2 5 lots (copie-f), v16/v16b/v17 sous-ensemble. juge vs2 : NON ATTEINT (cause-1 scFix 0,38 (0,48),
+  scMv 0,95 (1,30), 13 dép. ; cause-13 pire 1,05/0,92 ; halo 3,25/3,23/6,12/8,60 points, écart 1,17/1,14/1,86/1,72 ;
+  e2e pire 1,28/1,14). v16b : coucher 0,32/0,43, grain 2,16 ; 004 mv 0,56 ; e2e-001 mv 1,32 saute 0,53 ; 01-002 mv 1,16.
+- Mécanisme du halo de la famille v14 : le rejet par vitesse retiré (v14) était le seul détecteur de désocclusion de
+  l'avion (historique relu sur un texel de l'avion, distance de reprojection ~20 m). v18 = v16b + 4 texels de
+  l'historique autour de puv (texelFetch) : rejet si l'un d'eux était sur un objet proche (< 0,3 km) et pas le point
+  courant ; lecture bilinéaire (pas de lobes négatifs du Catmull-Rom) près d'un bord marqué d'objet proche.
+  v19 = v18 + CLOUDS_TAA [0,5, 2] (montée du F-15). Chaîne .nzd/correctif/chaine-v18.sh (copie-g, copie-h).
+- (18:40) v18 halo : RTX 13,9/2,31 et 13,7/2,21 (bande CLAIRE large à droite, +1,7 sur 13 points), Intel 3,40/1,04,
+  iPhone 3,75/1,35 ; scMv 0,62/0,62/0,73/0,76 ≈ v14. => rejeter l'historique de désocclusion fait une bande claire
+  (comme v2) : REJETÉ. v20 = v18 sans rejet (keep = 1) + boîte moyenne ± k σ (sans plancher, comme v10e qui avait
+  halo 0 sur PC) près d'un objet proche seulement (3×3 courant ou 4 texels de l'historique < 0,3 km) ; min/max ailleurs.
+  Lancé halo (copie-i, chaine-v20.sh).

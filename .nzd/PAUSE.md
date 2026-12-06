@@ -41,3 +41,9 @@ Depuis 14 h 23 : aucune mesure GPU (contention), en attente des 3 fusions (volet
 f15-telephone pas encore à 14 h 32). Essais coupés : v16, v16b, v17 (e2e partiel), vs2 (variante utilisateur, copie-f).
 REPRISE : quand les 3 fusions sont dans origin/main, relancer Workflow(scriptPath .nzd/orchestration/nzd-6.js,
 resumeFromRunId wf_31d212e0-9d0) avec une note « REPRISE 2 » dans le prompt du correctif (essais ci-dessus à relancer).
+
+## ARRÊT JUSQU'À JEUDI (06/12/2026, ~15 h)
+Workflow nzd-6 relancé à ~14 h 50 (note REPRISE 2 dans le prompt du correctif), arrêté sur demande de l'utilisateur
+(« arrête tout, ça consomme, on reprend jeudi matin ») ; aucun banc en cours, verrou libre. Le correctif a pu ajouter
+quelques lignes à notes-correctif-c2.md : les relire. REPRISE jeudi : Workflow(scriptPath .nzd/orchestration/nzd-6.js,
+resumeFromRunId wf_31d212e0-9d0), même ordre (correctif -> variante/tableaux -> HUD F-15 -> causes 3, 5, 6).
