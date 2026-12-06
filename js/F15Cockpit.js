@@ -22,7 +22,7 @@ import { mergeStatic } from './MergeStatic.js';
 import { JET_MIL } from './JetSystems.js';
 import { isTablet } from './Device.js';
 import { F15Displays } from './F15Displays.js';
-import { markOverlay } from './Overlay.js';   // (HUD et verre du collimateur dessinés après les nuages volumiques)
+import { markOverlay, markHud } from './Overlay.js';   // (HUD et verre du collimateur dessinés après les nuages volumiques ; HUD après le lissage temporel)
 
 // Cockpit du F-15C (FlightGear, cockpit photo de geneb : asset/f15/f15-cockpit.glb, voir F15Model.js), comme Cockpit.js
 // pour le Cessna : même interface pour le simulateur (group, eye, clickables, controlAt, update, setExterior…).
@@ -355,7 +355,7 @@ class F15Cockpit {
         // (après les nuages volumiques, voir Overlay.js : transparente et sans écriture de profondeur, la symbologie manquait
         // dans la profondeur de la scène ; face à un nuage ou dedans, la passe des nuages la recouvrait comme si elle était au
         // fond, et le HUD disparaissait, 02/12/2026)
-        this.group.add(markOverlay(this.hud.mesh));
+        this.group.add(markHud(this.hud.mesh));
     }
 
     async load() {

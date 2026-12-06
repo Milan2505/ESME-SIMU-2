@@ -37,8 +37,8 @@ import { SkyEnvironment, AutoExposurePass, AOPass, AO_APPLY_GLSL } from './Light
 import { blueNoise } from './BlueNoise.js';
 import { VolumetricCloudsPass } from './VolumetricClouds.js';
 import { TemporalAAPass } from './TemporalAA.js';
-import { Pass } from 'three/addons/postprocessing/Pass.js';
-import { OVERLAY_LAYER, overlayRoots } from './Overlay.js';
+import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { OVERLAY_LAYER, overlayRoots, isHud, HUD_UNIFORMS } from './Overlay.js';
 import { OutputProbePass } from './OutputProbe.js';
 
 // Objets dessinés après les nuages volumiques (voir Overlay.js) : un seul rendu par image, sur une racine factice dont
@@ -58,6 +58,7 @@ class OverlayPass extends Pass {
         this._root.layers.set(OVERLAY_LAYER);
         this._lights = [];
         this._lightsAge = Infinity;
+        this.skipHud = false;   // (HUD du F-15 dessiné par HudPass, après le lissage temporel : voir Overlay.js)
     }
 
     // Lumières de la scène comme la passe de la scène les voit (visibles, elles et leurs parents ; sur un calque de la
@@ -83,7 +84,8 @@ class OverlayPass extends Pass {
     }
 
     render(renderer, writeBuffer, readBuffer) {
-        const shown = overlayRoots(this.scene);
+        let shown = overlayRoots(this.scene);
+        if (this.skipHud) shown = shown.filter((object) => !isHud(object));
         if (!shown.length) return;
         const root = this._root, camera = this.camera;
         // (lumières posées sur la racine comme les objets marqués, sans changer de parent ; vues par la caméra, réglée sur le
@@ -108,6 +110,84 @@ class OverlayPass extends Pass {
             root.children = [];
             lights.forEach((light, i) => { light.layers.mask = lightMasks[i]; });
         }
+    }
+}
+
+// HUD du F-15 et symbologie des armes, quand le lissage temporel est actif (voir Overlay.js, markHud) : après la passe TAA,
+// le halo et la mesure de l'exposition, avant la sonde et la passe finale (qui leur applique exposition et tone mapping
+// comme avant : même luminosité, mélange en lumière linéaire). Caméra sans décalage (Graphics.render la remet avant),
+// hors de l'historique du TAA : l'image lissée (cible de la passe TAA, son historique de l'image suivante) est copiée dans
+// la seconde cible du composeur, libre (writeBuffer), le HUD dessiné dessus, et la suite lit cette cible. Montants de la
+// cabine : profondeur de la scène testée dans le shader du HUD. Coût : une copie plein écran et le HUD, en cabine du
+// F-15 seulement (rien à dessiner : rien de fait).
+const COPY_SHADER = {
+    uniforms: { tDiffuse: { value: null } },
+    vertexShader: /* glsl */`
+        varying vec2 vUv;
+        void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */`
+        uniform sampler2D tDiffuse;
+        varying vec2 vUv;
+        void main() { gl_FragColor = texture2D(tDiffuse, vUv); }`,
+};
+export class HudPass extends Pass {
+    constructor(scene, camera) {
+        super();
+        this.scene = scene;
+        this.camera = camera;
+        this.needsSwap = false;
+        this.active = false;          // (Graphics.render : lissage temporel actif)
+        this.depthTexture = null;
+        this.composer = null;
+        this.taa = null;
+        this._root = new Scene();
+        this._root.background = null;
+        this._root.matrixWorldAutoUpdate = false;
+        this._root.layers.set(OVERLAY_LAYER);
+        this._copy = new FullScreenQuad(new ShaderMaterial({ ...COPY_SHADER, uniforms: { tDiffuse: { value: null } }, depthTest: false, depthWrite: false }));
+        this._materials = [];
+    }
+
+    render(renderer, writeBuffer, readBuffer) {
+        if (!this.active || !this.depthTexture) return;
+        const shown = overlayRoots(this.scene).filter(isHud);
+        if (!shown.length) return;
+        renderer.setRenderTarget(writeBuffer);
+        this._copy.material.uniforms.tDiffuse.value = readBuffer.texture;
+        this._copy.render(renderer);
+        // (caméra sans le décalage d'une fraction de pixel du lissage temporel, remise ici : la passe TAA est passée)
+        this.taa?.restoreCamera();
+        const root = this._root, camera = this.camera;
+        root.children = shown;
+        HUD_UNIFORMS.uHudDepth.value = 1;
+        HUD_UNIFORMS.tHudDepth.value = this.depthTexture;
+        HUD_UNIFORMS.uHudSize.value = { x: writeBuffer.width, y: writeBuffer.height };
+        // (la cible du HUD n'a pas la profondeur de la scène : test fait dans le shader)
+        const materials = this._materials;
+        materials.length = 0;
+        for (const object of shown) object.traverse((child) => { if (child.material) materials.push([child.material, child.material.depthTest]); });
+        for (const [material] of materials) material.depthTest = false;
+        const mask = camera.layers.mask, autoClear = renderer.autoClear, shadows = renderer.shadowMap.autoUpdate;
+        camera.layers.set(OVERLAY_LAYER);
+        renderer.autoClear = false;
+        renderer.shadowMap.autoUpdate = false;
+        try {
+            renderer.render(root, camera);
+        } finally {
+            HUD_UNIFORMS.uHudDepth.value = 0;
+            for (const [material, test] of materials) material.depthTest = test;
+            camera.layers.mask = mask;
+            renderer.autoClear = autoClear;
+            renderer.shadowMap.autoUpdate = shadows;
+            root.children = [];
+        }
+        // (la suite, sonde et passe finale, lit l'image avec le HUD ; Graphics.render remet la cible de la scène ensuite)
+        if (this.composer) this.composer.readBuffer = writeBuffer;
+    }
+
+    dispose() {
+        this._copy.dispose();
+        this._copy.material.dispose();
     }
 }
 
@@ -594,6 +674,11 @@ class Graphics {
                 u.uCloudsT.value = texture ? 1 : 0;
             }
         };
+        // HUD du F-15 après le lissage temporel, le halo et la mesure de l'exposition (voir HudPass)
+        this.hud = new HudPass(scene, camera);
+        this.hud.composer = this.composer;
+        this.hud.taa = this.taa;
+        this.composer.addPass(this.hud);
         // Sonde de l'image (diagnostic en temps réel, OutputProbe.js) : vignette de l'image en lumière linéaire, juste
         // avant la passe finale ; ne dessine rien à l'écran, inactive tant que personne ne lit ses vignettes (onFrame)
         this.probe = new OutputProbePass();
@@ -1028,6 +1113,12 @@ class Graphics {
         // (caméra décalée d'une fraction de pixel pendant le dessin, lissage temporel ; la passe TAA fait lire son
         // résultat par la suite des passes : cible de la scène remise en place ensuite)
         const sceneTarget = this.composer.readBuffer;
+        // (HUD du F-15 après le lissage temporel quand il est actif, profondeur de la scène présente ; sinon dans
+        // OverlayPass, comme avant)
+        const depth = this.composer.renderTarget1.depthTexture;
+        this.hud.active = this.taa.enabled && Boolean(depth);
+        this.hud.depthTexture = depth ?? null;
+        this.overlay.skipHud = this.hud.active;
         this.taa.jitterCamera();
         try {
             this.composer.render();

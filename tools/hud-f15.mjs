@@ -4,7 +4,10 @@
 // légèrement cabré (--tangage °, 3) : vecteur vitesse (FPV) sous le repère de l'avion.
 //   node tools/hud-f15.mjs [--carte=campagne] [--preset=ultra] [--meteo=jour] [--f1] [arme...]
 // Cible factice 900 m devant (encadrée, verrouillée en aa-lock), sauf --sans-cible.
-// Sortie : test-results/hud-f15/<arme>.png (gun, aa, aa-lock, missile)
+// --fixe : avion immobile dans l'air (vitesse affichée gardée : pas d'alarme) ; --virage=°/s : virage en palier à ce taux
+// (inclinaison d'équilibre atan(v ω / g)) ; --sortie=nom : sous-dossier ; --zoom : en plus, gros plan du verre du HUD
+// (<arme>-zoom.png : HUD_CLIP, pixels de l'écran sans mise à l'échelle) ; --oeil=dx : œil décalé de dx m sur le côté
+// Sortie : test-results/hud-f15[/<nom>]/<arme>.png (gun, aa, aa-lock, missile)
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { serve, open, gamePage, ROOT, CONTEXT } from './mesure-commun.mjs';
@@ -17,7 +20,9 @@ const SPEED = Number(option('vitesse') ?? 200), HEIGHT = Number(option('hauteur'
 const chosen = args.filter((a) => !a.startsWith('--'));
 const WEAPONS = chosen.length ? chosen : ['gun', 'aa', 'aa-lock', 'missile'];
 Object.assign(CONTEXT, { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
-const OUT = resolve(ROOT, 'test-results/hud-f15');
+const HUD_CLIP = { x: 548, y: 175, width: 200, height: 225 };   // (verre du HUD en 1280 × 720, vue cabine par défaut)
+const TURN = Number(option('virage') ?? 0), FIXED = args.includes('--fixe');
+const OUT = resolve(ROOT, 'test-results/hud-f15', option('sortie') ?? '');
 mkdirSync(OUT, { recursive: true });
 
 const server = await serve(ROOT);
@@ -27,22 +32,25 @@ try {
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await startFlight(page, server, map, preset, {}, false, 35, 'f15');
-    await page.evaluate(({ speed, height, pitch, fake }) => {
+    await page.evaluate(({ speed, height, pitch, fake, turn, fixed }) => {
         const d = window.esmeDebug, controls = d.controls, rw = d.airport.runways[0];
         d.newWind?.(20261130);
         d.setWeather('jour');
-        // (vitesse nulle : alarme de décrochage, bords rouges ; vol rectiligne tenu à chaque pas)
-        const yaw = -rw.heading * Math.PI / 180, fx = Math.sin(rw.heading * Math.PI / 180), fz = -Math.cos(rw.heading * Math.PI / 180);
-        const st = { x: rw.threshold.x, z: rw.threshold.z, y: d.terrain.heightAt(rw.threshold.x, rw.threshold.z) + height };
+        // (vitesse nulle : alarme de décrochage, bords rouges ; vol tenu à chaque pas)
+        // (virage à droite : cap qui croît, inclinaison d'équilibre à droite)
+        const omega = turn * Math.PI / 180, bank = Math.atan(speed * omega / 9.81);
+        const st = { x: rw.threshold.x, z: rw.threshold.z, y: d.terrain.heightAt(rw.threshold.x, rw.threshold.z) + height, heading: rw.heading * Math.PI / 180 };
         const after = controls.afterTick;
         controls.afterTick = (dt) => {
             after?.(dt);
-            st.x += fx * speed * dt;
-            st.z += fz * speed * dt;
+            st.heading += omega * dt;
+            const fx = Math.sin(st.heading), fz = -Math.cos(st.heading), v = fixed ? 0 : speed;
+            st.x += fx * v * dt;
+            st.z += fz * v * dt;
             const m = controls.model;
             m.object.position.set(st.x, st.y, st.z);
-            m.object.rotation.set(pitch * Math.PI / 180, yaw, 0, 'YXZ');
-            m.velocity.set(fx * speed, 0, fz * speed);
+            m.object.rotation.set(pitch * Math.PI / 180, -st.heading, -bank, 'YXZ');
+            m.velocity.set(fx * v, 0, fz * v);
             m.airspeed = speed;
             m.onGround = false;
         };
@@ -71,8 +79,11 @@ try {
                 return out;
             };
         }
-    }, { speed: SPEED, height: HEIGHT, pitch: PITCH, fake: !args.includes('--sans-cible') });
+    }, { speed: SPEED, height: HEIGHT, pitch: PITCH, fake: !args.includes('--sans-cible'), turn: TURN, fixed: FIXED });
     await page.waitForTimeout(4000);
+    // --oeil=dx : œil du pilote décalé de dx m sur le côté (+ : à droite) : un montant de la cabine passe devant le HUD
+    // (occlusion du HUD par la profondeur de la scène, Overlay.js markHud)
+    if (option('oeil')) await page.evaluate((dx) => { window.esmeDebug.jetCockpit.eye.x += dx; }, Number(option('oeil')));
     // --f1 : touche F1 (ligne d'aide des armes masquée ou remise, WeaponHelp.js) avant les captures
     if (args.includes('--f1')) {
         await page.keyboard.press('F1');
@@ -84,6 +95,7 @@ try {
         await page.waitForTimeout(1500);
         const file = resolve(OUT, `${weapon}.png`);
         await page.screenshot({ path: file });
+        if (args.includes('--zoom')) await page.screenshot({ path: resolve(OUT, `${weapon}-zoom.png`), clip: HUD_CLIP });
         const state = await page.evaluate(() => {
             const d = window.esmeDebug;
             return { selected: d.weapons.selected, speedKt: Math.round(d.controls.getSpeed?.() * 1.944 || 0), alpha: d.controls.model.alpha };

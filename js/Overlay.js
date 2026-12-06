@@ -62,3 +62,41 @@ export function overlayRoots(scene) {
     }
     return shown;
 }
+
+// HUD du F-15 et symbologie des armes (06/12/2026) : marqués comme les autres objets dessinés après les nuages, et en
+// plus comme HUD. Avec le lissage temporel, OverlayPass les dessinait avant la passe TAA : décalés de ±0,25 px, mélangés à
+// l'historique et reprojetés à la profondeur du décor derrière eux (aucune profondeur écrite), ils étaient flous et
+// traînaient sur l'horizon en virage. Graphics (HudPass) les dessine alors après la passe TAA, le halo et la mesure de
+// l'exposition, caméra sans décalage, hors de l'historique ; la profondeur de la scène (montants de la cabine) les cache
+// comme avant, testée dans leur shader (HUD_UNIFORMS). Sans lissage temporel : dessinés par OverlayPass, comme avant.
+const huds = new Set();
+export const HUD_UNIFORMS = {
+    uHudDepth: { value: 0 },           // 1 : test contre la profondeur de la scène (dessin par HudPass)
+    tHudDepth: { value: null },        // profondeur de la scène (cible du rendu, même taille que la cible du HUD)
+    uHudSize: { value: { x: 1, y: 1 } },
+};
+
+function patchHudMaterial(material) {
+    if (material.userData.hudPatched) return;
+    material.userData.hudPatched = true;
+    material.onBeforeCompile = (shader) => {
+        Object.assign(shader.uniforms, HUD_UNIFORMS);
+        shader.fragmentShader = shader.fragmentShader.replace('void main() {', /* glsl */`uniform float uHudDepth;
+            uniform sampler2D tHudDepth;
+            uniform vec2 uHudSize;
+            void main() {
+                // (caché par ce qui est devant lui dans la scène : montants de la cabine)
+                if (uHudDepth > 0.5 && gl_FragCoord.z > texture2D(tHudDepth, gl_FragCoord.xy / uHudSize).r + 1e-6) discard;`);
+    };
+    material.customProgramCacheKey = () => 'esme-hud';
+    material.needsUpdate = true;
+}
+
+// HUD (lui et ses enfants) : dessiné après les nuages, et après le lissage temporel quand il est actif (voir plus haut)
+export function markHud(object) {
+    markOverlay(object);
+    huds.add(object);
+    object.traverse((child) => { if (child.material) patchHudMaterial(child.material); });
+    return object;
+}
+export const isHud = (object) => huds.has(object);
