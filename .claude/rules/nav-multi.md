@@ -51,6 +51,10 @@ paths:
   vols / débriefing) ; enregistrement, fin du vol et rejeu 3D dans simulator.js (« Carnet de vols », fin du fichier).
   `FlightReview.js` : seuils sourcés (ACS, FSF, 14 CFR ; « non relu » sinon), finale repérée par la géométrie
   (`finalSegments`).
+- Check-list du Cessna (lot 12, 06/12/2026) : `Checklists.js` (pur : listes du POH 172P sections 3 et 4, cochage sur
+  l'état des systèmes, élément sauté, urgences ouvertes d'elles-mêmes, `openFor` pour les pannes du lot 11, défi
+  chronométré), `js/sim/ChecklistUi.js` (panneau F2, tablette, périphériques, voix `checklistVoice`, défi rangé dans
+  le vol : `meta.checklistChallenge`) ; `window.__sim.checklist`.
 - Leçons (lot 6) : registre `js/lessons/index.js` (format d'une leçon décrit en tête : `setup`, `criteria` sourcés,
   `reviewKinds`, `build(lang, tools)` ; étapes au format de `buildSteps` plus `measure` et `demo`) ; leçons
   `decrochages.js`, `virages45.js`, `panne-decollage.js`, `panne-campagne.js`, `vor.js`, `ils.js`, `vent-travers.js`,

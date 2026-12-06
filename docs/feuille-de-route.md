@@ -628,6 +628,23 @@ le nom de chaque joueur dans « En ligne », pertes et gigue en bulle d'aide (`j
 
 ---
 
+### Lot 12. Checklist interactive du C172 (06/12/2026, fait)
+
+Consigne : `docs/consignes/02-programme-des-lots.md`. Listes du POH 172P, normales (section 4) et d'urgence (section 3),
+dans `js/Checklists.js` (pur) : cochage automatique sur l'état des systèmes (`Systems.js`, même détection que
+l'initiation : mixture, robinet, amorceur, master, démarrage, essai des magnétos R / L / BOTH à 1 700 tr/min, essai de la
+réchauffe, trim, volets, vitesses), cochage manuel de ce qui ne se détecte pas, élément détectable laissé derrière un
+élément fait signalé « sauté » (liste jugée à partir de son ouverture). Panneau discret en surimpression
+(`js/sim/ChecklistUi.js` : F2, tuiles CHECK-LIST et DÉFI CHECK-LIST de la tablette, fonction « Check-list » des
+périphériques), voix du moniteur en option (réglage `checklistVoice`). Défi chronométré de la mise en route à
+l'envol, temps rangé dans le vol (`meta.checklistChallenge`, débriefing). Urgences ouvertes d'elles-mêmes : moteur
+arrêté sans action du pilote (au roulage, sous 1 000 ft, en vol), givrage du carburateur ; lien avec le lot 11 (pannes
+programmables, en cours à cette date) : `checklist.openFor(id)` ouvre la liste d'une panne, à appeler par le lot 11.
+Reste « non relu » : libellés et pages du POH (aucun scan sur le poste ; `relu: false` sur chaque liste). Tests :
+`checklists.test.js`, `e2e/checklist.spec.js`. Manuel : section « Check-list (Cessna) ».
+
+---
+
 ### Diagnostic en temps réel (03/12/2026, fait)
 
 Le jeu relève seul toute anomalie, chez chaque joueur : `js/AnomalyMonitor.js` (détecteurs, purs), seuils dans
@@ -658,7 +675,7 @@ raison est maintenant notée dans l'anomalie (`raison`). Coût mesuré : 0,04 à
 - Vue extérieure : caméras « tour de contrôle » et « spectateur au seuil ».
 - Interface en anglais (l'ATC est déjà bilingue).
 - Mode VR WebXR (lunettes autonomes type Quest dans le navigateur), une fois le lot 9 fait.
-- Checklist interactive du C172 qui coche seule les éléments faits (le moteur de l'initiation sait déjà les détecter).
+- Checklist interactive du C172 qui coche seule les éléments faits : lot 12, fait (06/12/2026).
 
 ## 5. Ce que je n'ai pas pu vérifier
 
