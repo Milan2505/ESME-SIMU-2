@@ -214,12 +214,14 @@ export async function prendreVerrouGpu({ nom = 'banc', attenteMax = 60 * 60_000,
             continue;
         }
         const attendu = Date.now() - debut;
-        if (attendu >= attenteMax) {
-            throw new Error(`[verrou GPU] carte graphique occupée depuis plus de ${Math.round(attenteMax / 1000)} s par un autre banc (${decrire(tenant)}) ; fichier ${fichier}`);
-        }
+        // (message d'attente écrit avant de renoncer : le premier tour peut dépasser à lui seul une attente courte, car
+        // tenantMort interroge PowerShell, lent sur un poste chargé ; check:full du 06/12/2026, tests/verrou-gpu.test.js)
         if (!dernierMessage || Date.now() - dernierMessage >= MESSAGE_MS) {
             dernierMessage = Date.now();
             log(`[verrou GPU] ${nom} attend la carte graphique, tenue par ${decrire(tenant)} (attente ${Math.round(attendu / 1000)} s / ${Math.round(attenteMax / 1000)} s ; fichier ${fichier})`);
+        }
+        if (attendu >= attenteMax) {
+            throw new Error(`[verrou GPU] carte graphique occupée depuis plus de ${Math.round(attenteMax / 1000)} s par un autre banc (${decrire(tenant)}) ; fichier ${fichier}`);
         }
         await attendre(Math.min(essaiMs, Math.max(0, attenteMax - attendu)));
     }
