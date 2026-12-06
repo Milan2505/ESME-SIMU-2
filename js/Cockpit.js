@@ -1000,7 +1000,8 @@ class Cockpit {
         // Gyroscopes entraînés par la dépression (pompe du moteur) : figés moteur arrêté
         if (sys.vacuum || !this._gyro) this._gyro = { roll: state.roll, pitch: state.pitchDeg + state.avionics.aiOffset * 0.8, heading: state.heading };
         const powered = sys.gaugesPowered;
-        const amp = !sys.busPowered ? 0.5 : sys.alternatorOn ? 0.56 + (1 - sys.battery) * 0.3 : 0.38;
+        // (ampèremètre : charge de la batterie, ou décharge égale à la charge du réseau, Systems.amps)
+        const amp = sys.ammeterNeedle ?? 0.5;
         this.panel.update(delta, {
             ...state,
             speedKt: state.speed * KT,

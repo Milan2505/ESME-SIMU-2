@@ -349,7 +349,10 @@ export function installAtcWindow(S) {
         if (!S.game.choosingSpawn) followTunedAirport(com.active);
         const station = stationOn(com.active);
         if (station && station !== S.atc.freq) S.atc.setFrequency(station);
-        S.atc.setRadio(Boolean(S.avionics.powered(S.systems)[micCom === 'com1' ? 'navcom1' : 'navcom2']), Boolean(station), (com.active / 1000).toFixed(3));
+        // (partie COM de la radio choisie au micro : une COM en panne se tait, l'autre au micro rétablit, lot 11)
+        S.atc.setRadio(Boolean(S.avionics.powered(S.systems)[micCom]), Boolean(station), (com.active / 1000).toFixed(3));
+        // (transpondeur en panne : plus de réponse, le contrôleur le signale une fois en zone)
+        S.atc.setTransponderReply(!(S.systems.failures?.failed('transponder') ?? false));
         S.radioSync.freq = S.atc.freq;
         S.radioSync.code = S.atc.transponder;
     }

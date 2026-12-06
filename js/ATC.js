@@ -17,6 +17,7 @@ const POINT_NM = 1;             // point VFR : « verticale » à moins de ce ra
 const POINT_CALL_NM = 5;        // retour par un point d'entrée : la Tour s'appelle ~3 min avant (VAC LFMA TXT 01), à 5 NM du point
 const READBACK_TIMEOUT = 20;    // s sans collationnement : le contrôleur le réclame
 const SQUAWK_GRACE = 30;        // s pour afficher le code transpondeur demandé avant le rappel
+const NO_REPLY_GRACE = 10;      // s sans réponse du transpondeur (panne) avant que le contrôleur le signale (non relu)
 const PHONETIC = {
     A: 'Alpha', B: 'Bravo', C: 'Charlie', D: 'Delta', E: 'Echo', F: 'Foxtrot', G: 'Golf', H: 'Hotel', I: 'India',
     J: 'Juliett', K: 'Kilo', L: 'Lima', M: 'Mike', N: 'November', O: 'Oscar', P: 'Papa', Q: 'Quebec', R: 'Romeo',
@@ -115,6 +116,8 @@ class ATC extends EventDispatcher {
         this.voice = true;
         this.persons = 2;
         this.transponder = VFR_SQUAWK;
+        this.transponderReply = true;   // réponse du transpondeur reçue (voir setTransponderReply)
+        this._noReplyTime = 0;
         this.radio = { powered: true, tuned: true, frequency: null };   // radio de bord (voir setRadio)
         this.log = [];
         this.busy = false;
@@ -298,6 +301,16 @@ class ATC extends EventDispatcher {
         if (code === this.squawk) this.warned.squawk = false;
         this._changed();
         return true;
+    }
+
+    // Réponse du transpondeur reçue par le contrôle (lot 11 : false sous la panne « transpondeur ») ; en contact, en vol
+    // et dans la zone, le contrôleur signale une fois qu'il ne la reçoit pas (décision ; 7600 / 7700 hors lot)
+    setTransponderReply(on) {
+        on = Boolean(on);
+        if (on === this.transponderReply) return;
+        this.transponderReply = on;
+        this._noReplyTime = 0;
+        if (on && this.warned) this.warned.noReply = false;
     }
 
     // Météo du panneau : vent (variable), visibilité, nuages ; une nouvelle lettre ATIS à chaque changement,
@@ -738,6 +751,18 @@ class ATC extends EventDispatcher {
                 this._say(this.freq, () => msg`${cs()}, vérifiez transpondeur, affichez ${code}.`,
                     () => msg`${cs()}, check transponder, squawk ${code}.`,
                     () => msg`Affiche ${code}, ${cs()}.`, () => msg`Squawk ${code}, ${cs()}.`);
+            }
+        }
+
+        // Transpondeur en panne (lot 11) : en contact, en vol, dans la zone, le contrôleur le signale une fois après
+        // NO_REPLY_GRACE s sans réponse (délai de jeu, non relu)
+        if (!this.transponderReply && this.contact && s.airborne && s.distance <= this.zoneNm && !this.pending && !this.busy) {
+            this._noReplyTime += delta;
+            if (this._noReplyTime > NO_REPLY_GRACE && !this.warned.noReply) {
+                this.warned.noReply = true;
+                this._say(this.freq, () => msg`${cs()}, je ne reçois pas votre transpondeur, vérifiez-le.`,
+                    () => msg`${cs()}, transponder not received, check transponder.`,
+                    () => msg`Vérifions, ${cs()}.`, () => msg`Checking, ${cs()}.`);
             }
         }
 

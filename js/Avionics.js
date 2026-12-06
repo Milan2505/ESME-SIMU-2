@@ -86,13 +86,18 @@ class Avionics extends EventTarget {
         this._changed();
     }
 
-    // Appareils alimentés (barres avionique, disjoncteurs, boutons marche) d'après les systèmes de l'avion
+    // Appareils alimentés (barres avionique, disjoncteurs, boutons marche) d'après les systèmes de l'avion ; com1 / com2 :
+    // partie COM de la NAV/COM, qui émet et reçoit (panne de COM, lot 11 : le récepteur NAV, le VOR, l'ILS et le mode NAV
+    // du KAP 140 restent ; décision, IFH p. 11-8 relu pour la procédure) ; xpdr : transpondeur (panne : lampe REPLY éteinte)
     powered(systems) {
         const bus1 = systems.avionicsPowered, bus2 = systems.avionics2Powered, b = systems.breakers;
+        const failed = (id) => systems.failures?.failed(id) ?? false;
+        const navcom1 = bus1 && b.navcom1 && this.units.navcom1, navcom2 = bus2 && b.navcom2 && this.units.navcom2;
         return {
-            navcom1: bus1 && b.navcom1 && this.units.navcom1,
-            navcom2: bus2 && b.navcom2 && this.units.navcom2,
-            xpdr: bus1 && b.xpdr && this.xpdr.mode !== 'OFF',
+            navcom1, navcom2,
+            com1: navcom1 && !failed('com1'),
+            com2: navcom2 && !failed('com2'),
+            xpdr: bus1 && b.xpdr && this.xpdr.mode !== 'OFF' && !failed('transponder'),
             dme: bus2 && b.dme && this.units.dme,
             adf: bus2 && b.adf && this.units.adf,
             autopilot: bus1 && b.autopilot,   // KAP 140 : barre avionique 1, disjoncteur AUTO PILOT
