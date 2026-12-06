@@ -177,6 +177,20 @@ des pétales s'y fait. Campagne (joueur en C172) : pétales dessinés pour la pr
 en R44) : vert, pire 100 ms à +12,6 s (seuil : plus de 100 ms). À décider : F-15 chargé à l'entrée dans la partie aussi
 sur téléphone (budget mémoire de l'iPhone, tests/e2e/iphone.spec.js) ou préparation plus lente.
 
+Décidé par Milan (06/12/2026) : F-15 chargé à l'entrée de chaque partie multijoueur, tablette et téléphone compris
+(simulator.js, événement `status` ; R44 toujours à la demande sur ces appareils ; rien en solo). Préparé caché à la
+demande seulement, l'à-coup restait : même caché, le premier dessin des pétales tombe en vol (mesure à la demande,
+Campagne : `petalesL` à +12,9 s, images de 100 et 83 ms). Mesure après (chantier/f15-telephone, profil iPhone dans
+Chromium, test:images « multijoueur ») : plus de pétales dessinés en vol ; Campagne pire 66,7 ms, Mer 66,7 ms, Provence
+50,1 ms ; mémoire de l'iPhone après l'arrivée des trois autres joueurs (contrôle ajouté au test) : Campagne 336,7 Mo, Mer
+262,4 Mo, Provence 383,3 Mo (budget 400 Mo).
+Restent rouges, déjà là sur main (dd54def, même test, même mesure) :
+- Ville (joueur en F-15) : textures 232 Mo > 200 Mo (total 381,8 Mo sur main, 381,9 Mo avec le préchargement : le
+  F-15 du joueur est déjà chargé) ; livrées des avions distants et R44 chargé en vol à examiner ;
+- Campagne : un programme (`Mesh InstancedBufferGeometry / ShaderMaterial`, créé au préchauffage) dessiné pour la
+  première fois au premier passage en cabine (+34,6 s ; +38,5 s sur main), image de 66,7 ms au plus : sans lien avec
+  l'arrivée des autres joueurs.
+
 ## Corrections (04/12/2026, un commit par cause)
 
 | Cause | Correction | Commit |
