@@ -2935,17 +2935,17 @@ document.getElementById('multi-fermer').addEventListener('click', () => multiDia
 // passe directement au choix de l'aérodrome (voir l'événement close). Le créateur garde la fenêtre (code à partager)
 // Entrée dans une partie (en général au menu) : ce qui figeait le jeu en vol est préparé tout de suite
 // - projecteurs des autres avions ajoutés à la scène (toute nouvelle lumière fait recompiler tous les shaders) ;
-// - F-15 chargé d'avance (sauf tablettes, mémoire limitée) : sinon, en Cessna, il se chargeait (11 Mo, préparation du
-//   modèle) en plein vol, quand un autre joueur prenait un F-15 ;
-// - R44 de même (05/12/2026, ~6 Mo) : chargé en vol à l'arrivée d'un joueur en R44, ses textures partaient pendant le vol
-//   (vitre, 35 ms d'envoi d'un coup, image de 50 ms à l'arrivée ; docs/images-premier-vol.md, cause K)
+// - F-15 chargé d'avance, tablettes et téléphones compris (06/12/2026) : sinon, en Cessna, il se chargeait (11 Mo,
+//   préparation du modèle) en plein vol, quand un autre joueur prenait un F-15, et le premier dessin des pétales de ses
+//   tuyères (maillage à os) faisait deux images de 100 ms sur téléphone (profil iPhone, Campagne ; docs/images-premier-vol.md,
+//   cause K). Multijoueur seulement : la mémoire du jeu en solo ne change pas ;
+// - R44 de même (05/12/2026, ~6 Mo ; sauf tablettes, mémoire limitée) : chargé en vol à l'arrivée d'un joueur en R44, ses
+//   textures partaient pendant le vol (vitre, 35 ms d'envoi d'un coup, image de 50 ms à l'arrivée ; cause K)
 multiplayer.addEventListener('status', () => {
     if (!multiplayer.code) return;
     if (remotePlayers.ensureSpots() && sceneObjects >= 0) worldLoading.compileScene().catch(() => {});
-    if (!isTablet()) {
-        preloadInBackground('f15');
-        preloadInBackground('r44');
-    }
+    preloadInBackground('f15');
+    if (!isTablet()) preloadInBackground('r44');
 });
 multiplayer.addEventListener('joined', ({ detail }) => {
     const early = teamChosenEarly;
