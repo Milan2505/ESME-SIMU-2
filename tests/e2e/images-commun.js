@@ -77,46 +77,6 @@ function stopPilot(page) {
     });
 }
 
-// F-15 à haute vitesse (rapport v590 : Radeon RX 6900 XT, Ultra, Provence, image de 193 ms en cabine à 583 kt) : départ
-// en vol, postcombustion à fond (allumée en vol), palier à `altitude` m, virage vers le centre de la carte (x, z) pour rester
-// sur le relief ; vue extérieure jusqu'à `speedKt` kt indiqués (ou `maxWait` s), puis cabine, dehors, cabine, dehors
-export function highSpeedScenario({ speedKt = 580, altitude = 1700, centre = { x: 5000, z: 0 }, maxWait = 150 } = {}) {
-    return async (page, { log }) => {
-        await page.evaluate(({ altitude, centre }) => {
-            const sim = window.__sim, controls = sim.controls, before = controls.beforeTick;
-            window.__piloteAvant = before;
-            const clamp = (v, m) => Math.max(-m, Math.min(m, v));
-            let integral = 0;
-            controls.beforeTick = (dt) => {
-                before?.(dt);
-                const st = sim.state, p = st.position;
-                sim.setThrottle(1);   // (postcombustion à fond)
-                // cap vers le centre de la carte (cap h : x = sin h, z = -cos h), inclinaison au plus 50°
-                const want = Math.atan2(centre.x - p.x, -(centre.z - p.z)) * 180 / Math.PI;
-                const error = ((want - st.heading + 540) % 360) - 180;
-                const bank = clamp(error * Math.PI / 180, 50 * Math.PI / 180);
-                const vs = clamp((altitude - st.altitude) * 0.1, 20);
-                integral = clamp(integral + (vs - st.verticalSpeed) * dt * 0.004, 0.3);
-                sim.setInput({ roll: clamp((bank - st.roll) * 2, 0.6), pitch: clamp((vs - st.verticalSpeed) * 0.02 + integral, 0.5) });
-            };
-        }, { altitude, centre });
-        const knots = () => page.evaluate(() => window.__sim.state.indicatedSpeed / 0.514444);
-        const start = await page.evaluate(() => window.__sim.simTime);
-        let kt = await knots();
-        while (kt < speedKt && await page.evaluate(() => window.__sim.simTime) - start < maxWait) {
-            await waitSimSeconds(page, 1);
-            kt = await knots();
-        }
-        const st = await page.evaluate(() => { const s = window.__sim.state; return { alt: Math.round(s.altitude), mach: s.mach.toFixed(2), ab: window.esmeDebug?.jetSystems?.afterburner }; });
-        log(`haute vitesse : ${Math.round(kt)} kt indiqués, Mach ${st.mach}, ${st.alt} m, postcombustion ${st.ab?.toFixed?.(2)}, après ${Math.round(await page.evaluate(() => window.__sim.simTime) - start)} s`);
-        for (const [name, seconds] of [['cabine', 15], ['exterieure', 8], ['cabine', 10], ['exterieure', 5]]) {
-            await page.evaluate((n) => { window.__images.mark(n); window.esmeDebug.toggleView(); }, name);
-            await waitSimSeconds(page, seconds);
-        }
-        log(`haute vitesse : fin à ${Math.round(await knots())} kt`);
-    };
-}
-
 // Page ouverte sur `map` (mode test, préréglage `preset`), menus jusqu'au hangar par les vrais boutons ; rend l'instant du
 // choix de la carte (début du relevé du premier vol : chargement de la carte et arrivée au hangar compris)
 export async function openMap(page, { map, preset, log = () => {} }) {
@@ -144,9 +104,7 @@ export async function openMap(page, { map, preset, log = () => {} }) {
 // première fois pendant ce vol, ses valeurs sont alors celles de ce vol), état de fin de vol. since : début du relevé (instant rendu par openMap ; sans : l'arrivée au hangar) ; cpu :
 // session CDP de Chromium (context.newCDPSession) : profil du processeur échantillonné toutes les 0,5 ms pendant le
 // relevé (fonctions qui ont rempli chaque image longue, ramasse-miettes compris : cpuByFunction)
-// spawn : bouton du départ (sélecteur ; le premier de la liste par défaut) ; scenario(page, { log }) : vol fait entre le
-// début et la fin du relevé, à la place du vol ci-dessus (highSpeedScenario : F-15 en postcombustion à haute vitesse)
-export async function flyFromHangar(page, { aircraft, seconds = 60, since = null, cpu = null, log = () => {}, spawn = '#depart-liste button', scenario = null }) {
+export async function flyFromHangar(page, { aircraft, seconds = 60, since = null, cpu = null, log = () => {} }) {
     const hangarAt = await page.evaluate(() => { window.__images.mark('hangar'); return performance.now(); });
     const t0 = since ?? hangarAt;
     if (cpu) await startCpu(page, cpu);
@@ -158,20 +116,17 @@ export async function flyFromHangar(page, { aircraft, seconds = 60, since = null
     await click(page, '#hangar-partir');
     await waitPhase(page, 'depart');
     await mark(page, 'depart');
-    await click(page, spawn);
+    await click(page, '#depart-liste button');
     await waitPhase(page, 'vol');
     const flightStart = await page.evaluate(() => { window.__images.mark('vol'); return performance.now(); });
     log(`${aircraft} en vol`);
-    if (scenario) await scenario(page, { log });
-    else {
-        await startPilot(page, aircraft);
-        // (temps simulé : en temps réel, il avance comme l'horloge, 0,1 s au plus par image ; voir sim-time.js)
-        await waitSimSeconds(page, seconds / 2);
-        await page.evaluate(() => { window.__images.mark('cabine'); window.esmeDebug.toggleView(); });
-        await waitSimSeconds(page, seconds / 4);
-        await page.evaluate(() => { window.__images.mark('exterieure'); window.esmeDebug.toggleView(); });
-        await waitSimSeconds(page, seconds / 4);
-    }
+    await startPilot(page, aircraft);
+    // (temps simulé : en temps réel, il avance comme l'horloge, 0,1 s au plus par image ; voir sim-time.js)
+    await waitSimSeconds(page, seconds / 2);
+    await page.evaluate(() => { window.__images.mark('cabine'); window.esmeDebug.toggleView(); });
+    await waitSimSeconds(page, seconds / 4);
+    await page.evaluate(() => { window.__images.mark('exterieure'); window.esmeDebug.toggleView(); });
+    await waitSimSeconds(page, seconds / 4);
     await mark(page, 'fin');
     const profile = cpu ? await stopCpu(cpu) : null;
     await stopPilot(page);
