@@ -4,7 +4,7 @@
 
 
 export function installPilotKeys(S) {
-    let lastTrim = S.controls.getTrim(), trimTravel = 0, lastFlaps = 0, flapsMoving = false;
+    let lastTrim = S.controls.getTrim(), trimTravel = 0;
     // Mixture au clavier : U enrichit (pousse), Y appauvrit (tire), tant que la touche est tenue (course entière en ~2,5 s)
     const MIXTURE_RATE = 0.4;
     const mixtureKeys = { KeyU: 0, KeyY: 0 };
@@ -76,8 +76,6 @@ export function installPilotKeys(S) {
     return {
         get lastTrim() { return lastTrim; }, set lastTrim(v) { lastTrim = v; },
         get trimTravel() { return trimTravel; }, set trimTravel(v) { trimTravel = v; },
-        get lastFlaps() { return lastFlaps; }, set lastFlaps(v) { lastFlaps = v; },
-        get flapsMoving() { return flapsMoving; }, set flapsMoving(v) { flapsMoving = v; },
         MIXTURE_RATE,
         mixtureKeys,
         toggleCarbHeat,

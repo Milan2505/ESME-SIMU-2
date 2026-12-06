@@ -14,6 +14,7 @@ import { StallWarning } from './js/StallWarning.js';
 import { AlarmGate, StallAlarm, kiasOf } from './js/AlarmGate.js';
 import { EngineSound } from './js/EngineSound.js';
 import { SoundEffects } from './js/SoundEffects.js';
+import { FlapMotion } from './js/FlapMotion.js';
 import { Graphics } from './js/Graphics.js';
 import { Multiplayer, TEAM_MAX } from './js/Multiplayer.js';
 import { Chat } from './js/Chat.js';
@@ -372,6 +373,7 @@ const S = {
     get simulatorElement() { return simulatorElement; },
     get soloCarrierRules() { return soloCarrierRules; }, set soloCarrierRules(v) { soloCarrierRules = v; },
     get sounds() { return sounds; },
+    get jetSound() { return jetSound; },
     get SPAWN_VIEWS() { return cameraRig.SPAWN_VIEWS; },
     get spawnAt() { return spawnUi.spawnAt; },
     get spawnCam() { return cameraRig.spawnCam; },
@@ -3293,6 +3295,8 @@ const nav = installNavRadios(S);
 // Commandes de la cabine sous le pointeur : clic, molette, R44 : ./js/sim/CabinPointer.js
 const cabinPointer = installCabinPointer(S);
 // Bruits de l'environnement : pluie (étouffée en cabine), roulement des pneus selon le revêtement
+const flapMotion = new FlapMotion();
+let flapSoundsTime = performance.now(), flapTicks = 0;
 function updateSounds() {
     // Pluie là où est l'avion : rien au-dessus des nuages ; gouttes sur le pare-brise et bruit en conséquence
     const rain = storm.rainAt(camera.position.y);
@@ -3309,12 +3313,13 @@ function updateSounds() {
     // Sur l'eau : le bruissement de l'herbe, plus grave et plus fort, fait le clapotis des roues qui fendent l'eau
     sounds.setLoop('rollGrass', grass ? rolling : water ? Math.min(1, rolling * 1.6) : 0, water ? rate * 0.55 : rate);
     // Moteur des volets : seulement pendant qu'ils bougent, clac de fin de course à l'arrêt ; plus fort en cabine
-    // (il est dans l'aile, au-dessus)
-    const flaps = controls.getFlaps();
-    const moving = Math.abs(flaps - pilotKeys.lastFlaps) > 1e-5 && !game.choosingSpawn;
-    if (pilotKeys.flapsMoving && !moving) sounds.play('flapsStop', { volume: chaseView ? 0.06 : 0.15 });
-    pilotKeys.flapsMoving = moving;
-    pilotKeys.lastFlaps = flaps;
+    // (il est dans l'aile, au-dessus). Mouvement jugé sur les images qui ont fait un pas de physique (FlapMotion.js :
+    // au-dessus de 120 i/s, des images sans pas faisaient claquer et couper le moteur pendant toute la course)
+    const soundsNow = performance.now();
+    const { moving, stopped } = flapMotion.update(controls.getFlaps(), flapTicks, (soundsNow - flapSoundsTime) / 1000, !game.choosingSpawn);
+    flapSoundsTime = soundsNow;
+    flapTicks = 0;
+    if (stopped) sounds.play('flapsStop', { volume: chaseView ? 0.06 : 0.15 });
     // (fichier enregistré bas, -25 dBFS ; volontairement discret)
     sounds.setLoop('flapMotor', moving ? (chaseView ? 0.08 : 0.2) : 0, 1);
     // Pompe à carburant électrique (pompe auxiliaire du c182s) : bourdonnement tant qu'elle tourne, bruit de
@@ -3724,7 +3729,7 @@ function lessonTick(dt, now = false) {
 // vent, pilote automatique et horloge du vol avancent quand même, une fois pour l'image
 function flightFrame(delta) {
     if (!replay && !game.choosingSpawn && controls.enabled !== false && !controls.isCrashed()) {
-        controls.update(delta);
+        flapTicks += controls.update(delta) ?? 0;   // (pas faits, lus par les sons des volets : updateSounds)
         return;
     }
     const dt = Math.min(delta, 0.1);

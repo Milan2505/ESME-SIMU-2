@@ -72,5 +72,5 @@ paths:
   `F15Cockpit.js`, `F15Displays.js` (F-15) ; `R44Model.js`, `FGAnimator.js` (R44, animations FlightGear).
   `Utils3d.js` (OBJ lus dans un worker : `ObjWorker.js`, `ObjData.js`), `MergeStatic.js`, `CanvasMemory.js`, `Normals.js` (normales nulles réparées au chargement des modèles : sinon points NaN) : chargement
   et optimisations.
-- Sons : `AudioUnlock.js` (contexte audio unique), `EngineSound.js`, `JetSound.js`, `R44Sound.js`, `SoundEffects.js`,
+- Sons : `AudioUnlock.js` (contexte audio unique), `EngineSound.js`, `JetSound.js`, `R44Sound.js`, `SoundEffects.js`, `FlapMotion.js` (pur : mouvement des volets vu par les sons, jugé sur les images qui ont fait un pas de physique),
   `StallWarning.js` (avertisseur continu du 172 et bruit du buffet, synthétisés), `BankAngleWarning.js`, `TerrainWarning.js`. `AlarmGate.js` (pur : bandeaux DÉCROCHAGE, BANK ANGLE, SINK RATE / PULL UP et alarmes de vol du F-15 seulement en vol, jamais au sol, aux menus ni en rejeu ; hystérésis 0,3 s / 1 s ; `STALL_ALARMS` : seuil et vitesse minimale par appareil, bandeau du Cessna, tonalité d'incidence du F-15, rien sur le R44).
