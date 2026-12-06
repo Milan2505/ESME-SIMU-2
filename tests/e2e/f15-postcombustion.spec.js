@@ -12,7 +12,12 @@ test('F-15 en Ultra, postcombustion allumée : aucun point NaN ni infini dans l\
     if (iphone) await context.addInitScript(iphoneInit);
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
-    await page.route('**/*', (route) => (new URL(route.request().url()).hostname === 'localhost' ? route.continue() : route.abort()));
+    // Aucun réseau : tout vient du serveur local (WebKit fait aussi passer ici les adresses blob: des textures des GLB :
+    // laissées passer, comme dans iphone.spec.js)
+    await page.route('**/*', (route) => {
+        const url = new URL(route.request().url());
+        return !url.protocol.startsWith('http') || url.hostname === 'localhost' ? route.continue() : route.abort();
+    });
     await page.goto('/?test=1&qualite=ultra');
     await waitStarted(page);
     // (iPhone : Ultra refusé, Haut appliqué)
