@@ -9,7 +9,9 @@ Règles pour toutes les étapes (rappel) :
   change, pourquoi, tests qui le couvrent), fin `Co-Authored-By: …` ; `npm run check` vert avant chaque commit ;
 - jamais `git merge`, `push`, `npm run fusion`, `check:full`, `tools/version.sh` (le chef de séance s'en charge) ;
 - jamais une tolérance assouplie ; `tests/perf-c172.test.js`, `tests/flight-regression.test.js` (et leurs variantes
-  `-realiste`) verts à chaque commit ; aucune panne active par défaut : sans panne, aucun calcul ne change ;
+  `-realiste`) verts à chaque commit ; aucune panne active par défaut : sans panne, aucun calcul ne change (sorties
+  identiques au bit près, exigé par les tests), sauf les deux changements annoncés ci-dessous (28 V, gyros qui
+  ralentissent), présentés et testés comme des changements de comportement ;
 - toute valeur de simulation citée dans le code avec sa source (figure, page) et son degré de lecture (« relu »,
   « OCR ManualsLib, scan non relu », « non relu ») ; toute valeur « non relu » ajoutée à la section « Non relu » ci-dessous ;
 - ne pas toucher `js/F15Model.js` ni les fichiers des nuages (`VolumetricClouds*`, `Cloud*`) ;
@@ -35,18 +37,25 @@ branchement) :
 ### Étape 1. Noyau des pannes et Cessna 172P
 
 But : toutes les pannes du C172 existent et agissent, déclenchables par code (pas encore d'interface), testées au banc
-Node contre leur source. Commits suggérés : (a) `Failures.js` + tests des déclencheurs ; (b) électricité (alternateur,
-batterie, 28 V) ; (c) dépression et gyros ; (d) moteur (magnétos, totale, partielle, huile, givrage forcé) et
-remplacement de la panne moteur des leçons ; (e) Pitot-statique et filtre des instruments ; (f) volets ; (g) radios et
-transpondeur.
+Node contre leur source. Trop grosse pour un agent seul (limite d'environ 2 M de jetons par agent) : quatre
+sous-étapes, chacune faite par un agent, commitée, avec ses notes de reprise dans « État » :
+
+- **1a. Noyau et électricité** : `Failures.js` + `tests/failures.test.js` ; branchement dans `systemsTick` ;
+  alternateur, batterie, passage à 28 V, `com1` / `com2` / `transponder` (Avionics, ATC).
+- **1b. Dépression, gyros, moteur** : `Gyros.js` (et `Cockpit.js` : gyros qui ralentissent) ; magnétos, totale (et
+  remplacement de la panne moteur des leçons, avec son test Node), partielle, huile, givrage forcé.
+- **1c. Pitot-statique et lectures** : `Atmosphere.js` (ajout seul), `PitotStatic.js`, `InstrumentReadings.js`,
+  instrument bloqué ; branchement des lecteurs (HudState, capteurs du KAP 140 choisis un par un, Initiation, carnet :
+  champs « lus » ajoutés, voir plus bas).
+- **1d. Volets** : `flapsJam`, `flapsSplit` dans les deux modèles de vol (décrochage par demi-aile compris).
 
 **Fichiers touchés** : nouveaux `js/Failures.js`, `js/PitotStatic.js`, `js/Gyros.js`, `js/InstrumentReadings.js` ;
 modifiés `js/Systems.js`, `js/CarbIcing.js`, `js/Atmosphere.js` (ajout seul), `js/Cockpit.js` (gyros, aiguilles SUCTION
 et huile, ampèremètre), `js/Avionics.js` (`powered`), `js/ATC.js` (réponse du transpondeur), `js/FlightModel.js` et
 `js/RigidBodyModel.js` (`flapSplit`), `js/sim/HudState.js` (lectures filtrées), `simulator.js` (création et pas des
 pannes dans `systemsTick`, champ `failures` de `AIRCRAFT_LOOP`, `autopilotSensors`, panne moteur des leçons, dépendances
-de l'initiation), `js/sim/Lessons.js` (fin de leçon : `repairAll`), `js/sim/Logbook.js` (`flightSample` : `ias` / `alt`
-lus), `js/Initiation.js` (`_context` : lectures, `c.failures` ; outils `fail` / `repair` / `failed`, `failEngine` gardé
+de l'initiation), `js/sim/Lessons.js` (fin de leçon : `repairAll`), `js/sim/Logbook.js` (`flightSample` : champs
+« lus » ajoutés, `ias` / `alt` / `vs` / `hdg` / `bank` / `pitch` inchangés), `js/Initiation.js` (`_context` : lectures, `c.failures` ; outils `fail` / `repair` / `failed`, `failEngine` gardé
 comme raccourci), `js/sim/TestApi.js` (`engineFailed` lu dans le module). Tests nouveaux et étendus (ci-dessous).
 
 **Interfaces** :
@@ -73,7 +82,13 @@ export class Failures {
   tick(dt, truth) → Array<{ t, id, action: 'debut'|'fin', cause, params }>
   //   truth : { time (s, horloge du vol), heightFt (au-dessus du terrain de départ), iasKt (IAS vraie), onGround }
   //   les événements sont aussi rendus par onEvent(fn) (carnet, messages, leçon)
+  //   dt = 0 (choix du départ, crash, rejeu, systemsTick appelé hors physique) : rien n'avance, aucun déclenchement
 }
+// Déclencheurs 'altitude' et 'speed' : un FRANCHISSEMENT, pas un état. À l'armement, la valeur courante est notée ; la
+// panne part quand la valeur passe du côté demandé du seuil en venant de l'autre côté (« au-dessous de 500 ft » armée
+// au sol part dans la descente qui suit un passage au-dessus de 500 ft ; « au-dessus de 60 kt » armée en croisière part
+// au prochain passage de 60 kt vers le haut). Testé dans les deux sens et pour l'armement déjà du côté demandé.
+// 'delay' et 'random' : comptés en temps de vol seul (somme des dt > 0 passés à tick), pas en temps de page.
 export function activeAt(events, t) → Map<id, params>   // rejeu : pannes actives à l'instant t d'après les événements
 ```
 
@@ -88,10 +103,10 @@ résultat à toute cadence, rejouable.
 | Panne (id) | Effet | Source |
 |---|---|---|
 | `alternator` | `Systems.alternatorOn` faux ; ampèremètre en décharge, puis voyant VOLTS ; la batterie alimente tout et se vide selon la charge | POH p. 3-9, 3-17/3-18 (OCR) ; IFH p. 11-6 ; AFH p. 18-13 (relu) |
-| (réseau 28 V) | `volts` : ~28,5 V alternateur en charge, 24 V nominal sur batterie descendant vers ~20 V vide (forme de la courbe non relue) | POH p. 7-24 (OCR) |
+| (réseau 28 V) | **changement sans panne** : `volts` passe de 14,1 V / ~12 V (`Systems.js` l. 229-231) à ~28,5 V alternateur en charge, 24 V nominal sur batterie descendant vers ~20 V vide (forme de la courbe non relue) ; aucun test actuel ne lit `volts` (lecteurs : `Panel172.js`, `InstrumentArt.js`, `Avionics.js`) ; test ajouté qui exige 28 V en charge et 24 V batterie seule | POH p. 7-24 (OCR) |
 | (autonomie) | `BATTERY_LIFE` remplacé par une autonomie selon la charge : **10 à 15 min tout allumé** (phares, Pitot, avionique), **30 à 45 min délesté** | AFH p. 18-13, IFH p. 11-6 (relu ; ordres de grandeur, capacité du 172P non relue) |
 | `battery` | batterie à zéro, plus de recharge ; le réseau tient tant que l'alternateur débite ; plus de démarrage | décision (POH muet) |
-| `vacuum` | `Systems.vacuum` faux ; jauge SUCTION de 4,5-5,4 inHg vers 0 ; toupies qui ralentissent (`Gyros.js`) : horizon et conservateur justes quelques dizaines de secondes, puis dérive croissante (horizon qui penche, cap qui tourne) ; coordonnateur de virage (électrique) intact | POH p. 2-6, 7-36 (OCR) ; IFH p. 11-7, PHAK p. 8-21 (relu, sans chiffre : constantes non relues) |
+| `vacuum` | `Systems.vacuum` faux ; jauge SUCTION de 4,5-5,4 inHg vers 0 ; toupies qui ralentissent (`Gyros.js`) : horizon et conservateur justes quelques dizaines de secondes, puis dérive croissante (horizon qui penche, cap qui tourne) ; coordonnateur de virage (électrique) intact. **Changement sans panne** : toute perte de dépression (moteur arrêté, dont les leçons de panne moteur du lot 6) passe aussi par `Gyros.js` : les gyros ralentissent au lieu d'être figés d'un coup (`Cockpit.js` l. 1001) | POH p. 2-6, 7-36 (OCR) ; IFH p. 11-7, PHAK p. 8-21 (relu, sans chiffre : constantes non relues) |
 | `magneto` (`side`) | clé sur BOTH : comme une seule magnéto (chute de régime **> 0 et ≤ 125 tr/min** à 1 700 tr/min) + rugosité légère ; clé sur la magnéto en panne : plus d'allumage, arrêt | POH p. 4-7, 4-13, 3-16 (OCR) ; arrêt : décision |
 | `engine` | `_stop('panne')`, démarreur sans effet ; reprend la panne des leçons (`lessons.lessonEngineFailed` supprimé) | POH p. 3-4 (OCR) |
 | `enginePartial` (`level`) | facteur sur `Systems.power` (paliers 0,75 et 0,5) et `roughness` (0,3 et 0,6), ratés : modulation de la puissance | paliers non relus (POH p. 3-16 : description seule) |
@@ -99,21 +114,24 @@ résultat à toute cadence, rejouable.
 | `pitot` | pression totale piégée (entrée et purge bouchées) : IAS = `casFromImpact(P_tot_piégée − P_stat)` : monte en montée, baisse en descente, fixe en palier ; cause glace : PITOT HT la dégage après un délai ; cause insectes (`params.cause`) : rien ne la dégage | PHAK p. 8-10/8-11, IFH p. 5-3 (relu) ; délai de dégivrage non relu |
 | `static` | pression statique piégée : altimètre figé, vario vers 0 (son retard), IAS trop basse au-dessus du blocage, trop haute en dessous ; prise de secours (`switches.altStatic`) : statique de cabine, IAS d'après la table du POH fig. 5-1 feuille 2 (chauffage et aérations fermés), altimètre un peu plus haut | PHAK p. 8-11, IFH p. 5-3, AFH p. 18-14 (relu) ; POH p. 3-8, fig. 5-1 f. 2 p. 5-9 (OCR) ; écart de l'altimètre non relu |
 | `flapsJam` | `flapsPowered` forcé à faux : volets figés où ils sont | AFH p. 18-10/18-11 (relu) |
-| `flapsSplit` (`side`) | un volet figé à sa position, l'autre suit le levier ; `model.flapSplit` = écart ; roulis vers l'aile qui a le moins de volet, lacet vers le volet sorti | AFH p. 18-11 (relu, sens) ; moments d'après les coefficients de volet de `data/C172pAero.js` par demi-aile (bras de levier : non relu) |
-| `com1`, `com2` | `Avionics.powered(systems).navcom1/2` faux : écran éteint, ATC « radio éteinte » ; micro sur COM 2 rétablit | IFH p. 11-8 (relu, procédure) |
+| `flapsSplit` (`side`) | un volet figé à sa position, l'autre suit le levier ; le modèle garde un braquage par demi-aile `flapsSide = [g, d]` (`flaps` = leur moyenne, inchangé quand ils sont égaux) ; portance, traînée, incidence de décrochage, avertisseur et séparation **par demi-aile** d'après le volet de chaque côté ; roulis vers l'aile qui a le moins de volet, lacet vers le volet sorti (traînée) | AFH p. 18-11 (relu, sens) ; portance et traînée des volets : `Cessna172.js` `flapLift` 0,7 / `flapDrag` 0,05, **sans source** (déjà non relu, pas de coefficient de volet par demi-aile dans `data/C172pAero.js`, qui n'a que `Cmdf`, tangage) ; part de chaque demi-aile : moitié chacune, bras de levier : non relu |
+| `com1`, `com2` | partie COM seule : nouvel indicateur `Avionics.powered(systems).com1/2` (= `navcom1/2` et pas de panne) lu par la radio, l'écran COM et ATC (« radio éteinte ») ; `navcom1/2` (récepteur NAV : VOR, ILS, mode NAV du KAP 140) inchangé ; micro sur COM 2 rétablit | IFH p. 11-8 (relu, procédure) ; COM seule : décision |
 | `transponder` | `powered().xpdr` faux : lampe REPLY éteinte ; `ATC.setTransponderReply(false)` : le contrôleur le signale une fois en zone | décision (voir « Décisions ») |
-| `carbIce` | `CarbIce.update({ …, forced: true })` : glace qui croît au taux de la zone la plus sévère quelle que soit la météo ; la réchauffe la fond en `MELT_TIME` | `CarbIcing.js` (POH p. 3-16, 7-15 ; CAA14 p. 8) |
+| `carbIce` | `CarbIce.update(dt, { temp, dew, throttle, heat, running, scale, forced: true })` (option ajoutée à la signature existante) : glace qui croît au taux de la zone la plus sévère (`ICING_TIME[3]` = 900 s jusqu'à l'arrêt, gaz tenus : chute de régime visible en quelques minutes, arrêt vers 15 min ; à dire dans la fenêtre) quelle que soit la météo ; la réchauffe la fond en `MELT_TIME` | `CarbIcing.js` (POH p. 3-16, 7-15 ; CAA14 p. 8 ; `ICING_TIME` : non relu) |
 | `instrument` (`instrument` : `asi`, `alt`, `vsi`, `ai`, `dg`, `tach`) | aiguille figée à sa dernière valeur dans `InstrumentReadings` | IFH p. 11-7 (relu, identification) ; effet : décision |
 
 Autres interfaces de l'étape :
 
 ```js
-// js/Atmosphere.js (ajout ; tasToCas réécrit par-dessus, résultat identique)
+// js/Atmosphere.js (ajout seul ; tasToCas n'est PAS touché : lu à chaque pas par les deux modèles de vol)
 casFromImpact(impactPa) → m/s            // pression d'impact ≤ 0 -> 0 (jamais NaN)
 impactPressure(tas, altitude, deltaT) → Pa
 // js/PitotStatic.js
 export class PitotStatic {
-  update(dt, { tas, altitude, qnh, deltaT, setting, flaps, failures, switches }) → { casMs, iasKt, altimeterFt, vsFpm }
+  // Contournement : sans panne `pitot` ni `static` active et prise de secours fermée, rend les valeurs d'aujourd'hui
+  // telles quelles (iasKt = model.indicatedSpeed, altimeterFt = altimeterIndicated(), vsFpm = vitesse verticale du jeu),
+  // au bit près, sans calcul de pression ni retard du vario. Pressions piégées notées à l'instant où la panne commence.
+  update(dt, { tas, altitude, qnh, deltaT, setting, flaps, failures, switches, today }) → { casMs, iasKt, altimeterFt, vsFpm }
 }
 // js/Gyros.js
 export class Gyros { update(dt, { vacuum, roll, pitch, heading, random }) → { roll, pitch, heading, spin } }
@@ -121,18 +139,39 @@ export class Gyros { update(dt, { vacuum, roll, pitch, heading, random }) → { 
 export class InstrumentReadings { update(dt, truth, { failures, systems, calibration }) → readings ; get readings }
 //   readings : { iasKt, altimeterFt, vsFpm, attitude: { roll, pitch }, dgHeading, rpm, suctionInHg, oilPsi, volts }
 // js/Systems.js : getters nouveaux suctionInHg, oilPsi, oilTempF, amps ; failures (référence, null par défaut)
-// js/FlightModel.js, js/RigidBodyModel.js : flapSplit (0 -> 1, signé : + = volet droit plus sorti), 0 par défaut
+// js/FlightModel.js, js/RigidBodyModel.js : flapsSide = [g, d] (0 -> 1), null par défaut = les deux suivent `flaps`
+//   (aucun calcul changé) ; posé seulement par la panne flapsSplit
+// js/Avionics.js : powered(systems).com1 / com2 (partie COM seule), navcom1 / navcom2 inchangés
 // js/ATC.js : setTransponderReply(on)
 ```
 
 `model.indicatedSpeed` reste la vitesse vraie de l'anémomètre (physique, rotation automatique, tests de performances) ;
-seuls les lecteurs passent par `InstrumentReadings` : `HudState.cockpitState` / `updateHud` / `altimeterIndicated`,
-`autopilotSensors`, `Initiation._context` (`c.ias` et `c.altimeterFt` lus, `c.trueIas` ajouté pour les critères
-mesurés sur la réalité), `Logbook.flightSample` (`ias`, `alt` = lus ; `tas` déjà là).
+seuls les lecteurs d'instruments passent par `InstrumentReadings` : `HudState.cockpitState` / `updateHud` /
+`altimeterIndicated`, `Initiation._context` (`c.ias` et `c.altimeterFt` lus, `c.trueIas` ajouté pour les critères
+mesurés sur la réalité).
+
+Capteurs du KAP 140 (`autopilotSensors`), choisis un par un comme dans l'avion (KAP 140 : roulis par le coordonnateur
+de virage électrique, altitude et vario par sa prise sur la statique, cap par le conservateur en mode HDG) :
+`altitude` et `vs` = lectures statiques (suivent la panne `static`) ; `heading` = conservateur (suit `Gyros.js`) ;
+`bank`, `pitch` = valeurs vraies (pas l'horizon à dépression : la panne `vacuum` ne coupe pas le KAP 140) ; `ias`,
+`tas` = vrais (le KAP 140 ne lit pas l'anémomètre). Le moniteur des leçons (`instructorOutput`) reçoit des capteurs
+**tous vrais** (`trueSensors`, cap vrai comme aujourd'hui) : une démonstration vole juste même pendant une panne
+d'instrument.
+
+Carnet (`Logbook.flightSample`) : les champs actuels `ias`, `alt`, `vs`, `hdg`, `bank`, `pitch` gardent exactement
+leur calcul d'aujourd'hui (valeurs vraies ; `FlightReview` et le débriefing les lisent : VNE, VFE, approche jugées sur
+le vrai, aucune « VNE dépassée » fantôme sous Pitot bouché) ; champs ajoutés, lectures des instruments :
+`iasLu`, `altLu`, `vsLu`, `aiRollLu`, `aiPitchLu`, `dgLu` (et `rpmLu` si l'instrument est bloqué), écrits seulement
+quand la lecture s'écarte de la valeur vraie (panne active ou dépression perdue, gyros qui ralentissent ; sinon
+absents : lecture = valeur vraie au rejeu, CSV inchangé sans panne). Au rejeu, ces lectures enregistrées sont posées
+telles quelles sur les instruments (`InstrumentReadings.replay(sample)`), sans recalcul ni nouvelle dérive : la panne
+ne compte qu'une fois et la dérive des gyros est celle du vol, à tout instant et à toute vitesse de rejeu (voir
+étape 3b).
 
 **Tests** (Node, `npm test`) :
-- `tests/failures.test.js` : catalogue par appareil (id inconnu refusé) ; `now`, `delay` (instant exact au pas près),
-  `altitude` et `speed` dans les deux sens ; `random` : même graine -> même instant, moyenne de 1 000 tirages à ±10 % de
+- `tests/failures.test.js` : catalogue par appareil (id inconnu refusé) ; `now`, `delay` (instant exact au pas près,
+  rien compté pendant des `tick(0, …)`), `altitude` et `speed` dans les deux sens, en franchissement (armée déjà du
+  côté demandé : ne part pas avant un aller-retour au travers du seuil) ; `random` : même graine -> même instant, moyenne de 1 000 tirages à ±10 % de
   `meanMinutes` ; `repair` / `repairAll` ; événements `debut` / `fin` ; `activeAt` sur une suite d'événements ; même
   instant de déclenchement à 120, 60 et 30 Hz d'appel de `tick` (pas variables).
 - `tests/failures-c172.test.js` (Systems réel au pas, comme `tests/primer.test.js`) : alternateur (voyant VOLTS,
@@ -141,22 +180,37 @@ mesurés sur la réalité), `Logbook.flightSample` (`ias`, `alt` = lus ; `tas` d
   (chute sur BOTH dans ]0 ; 125] tr/min à 1 700 tr/min par `Propulsion`, arrêt clé sur le côté en panne, rien clé sur
   l'autre) ; moteur total (arrêt, démarreur sans effet, remise en état -> redémarrage possible) ; partielle (régime
   d'équilibre plus bas, `roughness` > 0) ; huile (psi dans l'arc du POH sans panne, 0 en panne, voyant, arrêt après le
-  délai) ; givrage forcé ; volets bloqués ; radios et transpondeur (`Avionics.powered`).
-- `tests/pitot-static.test.js` : sans panne, IAS lue = `model.indicatedSpeed` à 0,1 kt près, altimètre =
-  `altimeterReading` ; Pitot bouché : montée de 1 000 ft à TAS constante -> IAS qui **monte** du calcul de pression,
+  délai) ; givrage forcé ; volets bloqués ; radios (`com1` coupe la COM 1, laisse `navcom1` et le récepteur NAV) et
+  transpondeur (`Avionics.powered`) ; 28 V : tension 28 V en charge, 24 V batterie seule (changement annoncé).
+- `tests/lessons-engine-failure.test.js` (nouveau, sous-étape 1b) : la panne moteur des leçons passe par `Failures`
+  avec `Systems` réel au pas : outil `failEngine` -> `failures.failed('engine')`, moteur arrêté au pas suivant,
+  démarreur sans effet tant que la panne dure (même effet qu'aujourd'hui dans `updateAutopilot`, appliqué à chaque pas
+  de `systemsTick`), fin de leçon -> remise en état et redémarrage possible. (`lessons-panne.test.js` remplace
+  `failEngine` par une fonction vide : il ne prouve rien sur ce point.)
+- `tests/pitot-static.test.js` : sans panne, IAS lue **identique** (`===`) à `model.indicatedSpeed`, altimètre
+  identique à `altimeterIndicated()`, vario identique à la vitesse verticale du jeu (contournement) ; Pitot bouché : montée de 1 000 ft à TAS constante -> IAS qui **monte** du calcul de pression,
   palier -> fixe, descente -> baisse ; statique bouchée : altimètre figé, vario -> 0, IAS trop basse au-dessus du
   blocage, trop haute en dessous (PHAK p. 8-11) ; prise de secours : IAS = table du POH ±1 kt ; pression d'impact
   négative -> 0, jamais NaN.
 - `tests/atmosphere.test.js` (ajout) : `casFromImpact(impactPressure(tas, h)) = tasToCas(tas, h)` à 1e-9 près.
-- `tests/gyros.test.js` : dépression bonne -> attitude vraie ; panne -> écart < 1° les premières secondes, croissant
-  ensuite ; même suite avec la même graine.
-- `tests/instrument-readings.test.js` : sans panne, lectures = valeurs d'aujourd'hui (cabine, HUD, KAP 140, carnet) ;
-  instrument bloqué : valeur figée, valeur vraie libre ; remise en état : l'aiguille repart.
+- `tests/gyros.test.js` : dépression bonne -> attitude vraie, identique ; panne -> écart < 1° les premières secondes,
+  croissant ensuite ; même suite avec la même graine ; moteur arrêté sans panne (changement annoncé) : même
+  ralentissement, plus de gyros figés d'un coup.
+- `tests/instrument-readings.test.js` : sans panne, lectures identiques (`===`) aux valeurs d'aujourd'hui (cabine, HUD,
+  capteurs du KAP 140, carnet : aucun champ « lu » écrit) ; instrument bloqué : valeur figée, valeur vraie libre ;
+  remise en état : l'aiguille repart ; capteurs du KAP 140 : `bank` / `pitch` vrais sous panne `vacuum`, `altitude`
+  figée sous panne `static` ; capteurs du moniteur tous vrais.
 - `tests/carb-icing.test.js` (ajout) : `forced` hors abaque -> glace croissante ; réchauffe -> fond en `MELT_TIME`.
-- `tests/flaps-split.test.js` (deux modèles) : `flapSplit = 0` -> trajectoire identique au bit près à celle d'avant ;
-  volet droit seul sorti -> roulis à gauche (aile au moins de volet), compensable aux ailerons à 70 KIAS.
+- `tests/flaps-split.test.js` (deux modèles) : `flapsSide = null` -> trajectoire identique au bit près à celle d'avant
+  (décrochage compris : `stallAlpha`, `warningAlpha`, séparation) ; volet droit seul sorti -> roulis à gauche (aile au
+  moins de volet), compensable aux ailerons à 70 KIAS ; décrochage dissymétrique : l'aile au moins de volet décroche
+  la première (incidence de décrochage plus basse sans volet). `decrochage-realiste.test.js`,
+  `flying-qualities.test.js`, `perf-c172` verts sans changement.
 - `tests/atc-*.test.js` (ajout) : transpondeur sans réponse -> message une fois.
-- Inchangés et verts : `lessons-panne.test.js` (panne moteur des leçons par le module), `instruments.test.js`,
+- `tests/anomalies.test.js` (ajout) : `AnomalyMonitor` nourri d'un vol au banc avec chaque panne C172 active tour à
+  tour (instrument figé, moteur arrêté volontairement, gyros qui dérivent, tension qui tombe, pression d'impact nulle) :
+  aucune anomalie, aucune lecture NaN ou infinie (règle commune du lot : diagnostic continu sans anomalie nouvelle).
+- Inchangés et verts : `lessons-panne.test.js`, `instruments.test.js`,
   `autopilot.test.js`, `perf-c172.test.js`, `flight-regression*.test.js`, `frame-rate.test.js`, `interpolation.test.js`.
 
 **Risques** :
@@ -177,36 +231,43 @@ But : pannes principales des deux autres appareils, dans le même module, testé
 
 **Fichiers touchés** : `js/Failures.js` (catalogue), `js/JetSystems.js`, `js/F15Warnings.js`, `js/FlightModel.js`
 (facteur d'autorité des gouvernes), `simulator.js` (argument `hydraulics` des entrées d'air, l. ~1479 ; **pas**
-`js/F15Model.js`), `js/R44Systems.js`, éventuellement `js/HeliModel.js` (rien prévu : la roue libre et l'autorotation
-existent).
+`js/F15Model.js`), `js/R44Systems.js`, `js/HeliModel.js` (facteur d'autorité des commandes pour la panne hydraulique
+seulement ; la roue libre et l'autorotation existent et ne sont pas réglées dans ce lot).
 
 **F-15** (manuel T.O. 1F-15A-1 non public : tout « non relu » sauf ce qui vient de la NASA) :
 
 | Panne (id) | Effet | Source |
 |---|---|---|
-| `jetEngine` (`side`) | extinction : `JetEngine.running = false`, événement `stop` (`detail.side`) ; poussée de l'autre seul ; génératrice du côté perdu ; rallumage par le JFS (`crankEngine`) une fois la panne remise en état ou si `params.relight` | non relu |
-| `generator` (`side`) | `generatorOn` du côté faux ; voyant L/R GEN OUT ; l'autre génératrice tient le réseau | non relu |
-| `hydraulic` (`circuit` : `pc1`, `pc2`, `utility`, `all`) | état `hydraulics = { pc1, pc2, utility }` dans JetSystems ; voyant HYD (MASTER CAUTION, voix existante) ; entrées d'air en position haute de secours si toute pression perdue ; autorité des gouvernes : 1 avec un circuit de commande (PC-1 ou PC-2), 0,6 avec UTILITY seul, 0 sans rien (pilotage aux moteurs) | TM4590 p. 4 du PDF, TM4320 p. 3-4 (relu) ; architecture PC-1 / PC-2 / UTILITY et facteurs : non relu |
+| `jetEngine` (`side`) | extinction : `JetEngine.running = false`, événement `stop` (`detail.side`) ; poussée de l'autre seul ; génératrice du côté perdu ; rallumage par le JFS (`crankEngine`) une fois la panne remise en état ou si `params.relight`. **Pas de lacet de poussée dissymétrique** : `FlightModel` n'a qu'une poussée sur l'axe (l. 488) et aucun moment de poussée ; les réacteurs du F-15 sont à ~1 m de l'axe, le lacet est faible et repris à la dérive : non modélisé, dit au manuel | non relu |
+| `generator` (`side`) | les getters `generatorOn` et les voyants `genL` / `genR` (calculés en ligne, `JetSystems.js` l. 139-141, 244-245) lisent la panne du côté ; L ou R GEN OUT ; l'autre génératrice tient le réseau | non relu |
+| `hydraulic` (`circuit` : `pc1`, `pc2`, `utility`, `all`) | état `hydraulics = { pc1, pc2, utility }` dans JetSystems ; voyant HYD (MASTER CAUTION, voix existante) ; entrées d'air en position haute de secours si toute pression perdue ; autorité des gouvernes : 1 avec un circuit de commande (PC-1 ou PC-2), 0,6 avec UTILITY seul, **0,1 sans rien** (plancher ; le pilotage aux moteurs de la NASA TM-4590 demande des moments de poussée que le modèle n'a pas : **non modélisé**, dit au manuel et dans la fenêtre : « commandes quasi perdues ») | TM4590 p. 4 du PDF, TM4320 p. 3-4 (relu) ; architecture PC-1 / PC-2 / UTILITY et facteurs : non relu |
 
 `FlightModel` : `controlAuthority = 1` par défaut, multiplié à `damage.control` (l. ~507) ; 1 -> aucun calcul changé.
+Pas de moment de poussée ajouté à `FlightModel` dans ce lot (décision : il toucherait aussi le Cessna et les tests de
+performances, pour un effet que le jeu ne peut pas vérifier contre une source relue).
 Feu réacteur : pas dans le catalogue (décision : aucune procédure relue ; le combat montre déjà le feu).
 
 **R44 II** (POH R44 II, relu) :
 
 | Panne (id) | Effet | Source |
 |---|---|---|
-| `engine` | `_stop()` : roue libre, rotor qui ralentit, klaxon et voyant LOW RPM sous 97 %, lacet du nez à gauche ; autorotation à 70 KIAS tient le rotor entre 97 et 108 % collectif en bas ; rallumage refusé tant que la panne dure | R44 p. 3-1, 3-2, 3-10 |
+| `engine` | `_stop()` : roue libre, rotor qui ralentit, klaxon et voyant LOW RPM sous 97 %, lacet du nez à gauche ; rallumage refusé tant que la panne dure. Autorotation : ce que fait `HeliModel` aujourd'hui (non modifié dans ce lot) ; la plage du POH (97-108 % à 70 KIAS collectif bas) est **mesurée et notée**, pas exigée par un test : un écart va dans la feuille de route (qualité du modèle d'hélicoptère, hors lot) | R44 p. 3-1, 3-2, 3-10 |
+| `hydraulic` | nouvel état `R44Systems.hydraulics` (aucun « hyd » dans le code du R44 aujourd'hui : pas d'interrupteur HYD ni de voyant au tableau du jeu, pas de texture nouvelle ajoutée ; la panne se sent aux commandes et se lit dans la fenêtre) ; commandes dures : autorité des commandes du R44 réduite (facteur non relu) et retour vibrant (buffet léger) ; procédure : HYD vérifier ON, sinon OFF, se poser dès que possible | R44 p. 3-7 (relu) ; facteur d'autorité et vibration : non relu |
 | `governor` | le régulateur pousse la poignée (forme non relue : vers la survitesse, au taux de son embrayage à friction) ; le pilote le surmonte à la poignée, le coupe (voyant GOV OFF) et finit en manuel | R44 p. 3-7, 7-6 ; forme : non relu |
 | `clutch` | voyant CLUTCH allumé en permanence ; courroies détendues : capacité de l'embrayage réduite -> le rotor perd des tours pendant que le moteur en prend sous forte charge | R44 p. 3-1, 3-9 (> 10 s : tirer CLUTCH, se poser), 7-9 ; patinage : non relu |
 | `alternator` | `alternatorOn` faux ; voyant ALT ; batterie seule ; compte-tours gardés par leur ligne protégée | R44 p. 3-10, 7-12 |
 | `oilPressure` | voyant OIL ; moteur qui serre après un délai | R44 p. 3-8 ; délai : non relu |
 
 **Tests** : `tests/failures-f15.test.js` (poussée d'un seul réacteur ≈ moitié à régime égal, voyants L ENG OUT et GEN,
-HYD et MASTER CAUTION, autorité 1 / 0,6 / 0, entrées d'air en secours sans pression ; F-15 sans panne inchangé) ;
-`tests/f15-warnings.test.js` (ajout : HYD par la panne) ; `tests/failures-r44.test.js` (moteur : LOW RPM sous 97 %,
-autorotation à 70 KIAS collectif bas -> rotor dans 97-108 % ; régulateur : régime qui sort de 101-102 % sans pilote,
-tenu à la poignée régulateur coupé ; embrayage : voyant, rotor < moteur en charge ; alternateur ; huile) ;
-`tests/r44-systems.test.js`, `tests/heli-model.test.js` inchangés et verts.
+HYD et MASTER CAUTION, autorité 1 / 0,6 / 0,1, entrées d'air en secours sans pression ; génératrice : `generatorOn`
+et voyant du côté ; F-15 sans panne inchangé) ;
+`tests/f15-warnings.test.js` (ajout : HYD par la panne) ; `tests/failures-r44.test.js` (moteur : roue libre, LOW RPM
+et klaxon sous 97 %, lacet du nez à gauche, rallumage refusé ; autorotation : rotor qui tourne encore, comme
+`heli-model.test.js`, la plage 97-108 % du POH relevée dans la sortie du test et notée ici, pas assertée ; régulateur :
+régime qui sort de 101-102 % sans pilote, tenu à la poignée régulateur coupé ; embrayage : voyant, rotor < moteur en
+charge ; hydraulique : autorité réduite, 1 sans panne ; alternateur ; huile) ; `tests/r44-systems.test.js`,
+`tests/heli-model.test.js` inchangés et verts. `HeliModel.js` touché seulement pour le facteur d'autorité de la panne
+hydraulique (1 par défaut, aucun calcul changé).
 
 **Risques** : `FlightModel.js` (autorité) -> perf-c172 et flight-regression ; ne pas toucher `F15Model.js` ; R44 :
 le régulateur et l'embrayage sont réglés en jeu (tests existants), ne changer que sous la panne ; multijoueur : l'état
@@ -215,8 +276,13 @@ F-15 envoyé (`jet`) dit déjà le N2 : les entrées d'air des F-15 distants sui
 ### Étape 3. Interface, carnet, débriefing, rejeu
 
 But : l'instructeur (ou le joueur) programme les pannes dans le jeu ; chaque panne est enregistrée et débriefée ; le
-rejeu est fidèle. Commits : (a) procédures et réactions (purs) ; (b) fenêtre, menu, tablette, périphériques ;
-(c) carnet, débriefing, rejeu ; (d) `window.__sim.failures` et test e2e.
+rejeu est fidèle. Trois sous-étapes, un agent chacune, notes de reprise dans « État » :
+
+- **3a. Procédures, réactions, fenêtre** : `FailureProcedures.js`, `FailureReactions.js` (purs, tests Node) ; fenêtre,
+  menu, tablette, périphériques ; `window.__sim.failures`.
+- **3b. Carnet, débriefing, rejeu** : événements au carnet, champs « lus », débriefing, rejeu fidèle (test Node
+  vol contre rejeu).
+- **3c. Tests de bout en bout** : `tests/e2e/pannes.spec.js`, multijoueur, iPad, iPhone, diagnostic continu avec panne.
 
 **Fichiers touchés** : `index.html` (bouton « Pannes… » `id="pannes"` du menu Commandes, `<dialog id="pannes-dialog">`),
 `css/04-fenetres.css` (règles `pannes-*`), nouveaux `js/FailureProcedures.js`, `js/FailureReactions.js`,
@@ -237,10 +303,23 @@ export function procedureFor(aircraft, id) → entry | null   // F-15 : « proc�
 export class FailureReactions {
   start(id, t) ; update(t, { switches, controls, iasKt, … }) → Array<{ t, id, gesture, delay }>
 }
-// gestes attendus (premier geste de la procédure, relevé sur l'état) : alternator : AVIONICS OFF ou MASTER recyclé ;
-// vacuum : aucun geste mécanique (relevé : rien) ; pitot : PITOT HT ON ; static : ALT STATIC ON ; carbIce : CARB HEAT ;
-// engine : IAS 65 ±5 KIAS (POH p. 3-4) ; magneto : clé quittée de BOTH ; oilPressure : gaz réduits ; R44 engine :
-// collectif baissé ; R44 governor : GOV OFF ; R44 clutch : disjoncteur CLUTCH tiré ; F-15 : manette du côté éteint au ralenti
+// GESTURES : une entrée par id du catalogue, de chaque appareil, sans exception (testé : catalogue entier couvert) ;
+// gesture = premier geste de la procédure, relevé sur l'état, ou null = « aucun geste attendu » explicite (la panne est
+// quand même enregistrée avec son heure ; le débriefing écrit « aucun geste attendu »).
+// C172 :
+//   alternator : AVIONICS OFF ou MASTER recyclé (POH p. 3-9) ; battery : null (POH muet) ;
+//   vacuum : null (rien à actionner ; panneau partiel) ; magneto : clé quittée de BOTH (POH p. 3-16) ;
+//   engine : IAS 65 ±5 KIAS (POH p. 3-4) ; enginePartial : CARB HEAT, mixture ou clé de magnéto touchée, le premier des
+//     trois (POH p. 3-16) ; oilPressure : gaz réduits ; carbIce : CARB HEAT ;
+//   pitot : PITOT HT ON ; static : ALT STATIC ON ;
+//   flapsJam : levier des volets ramené à la position des volets (AFH p. 18-10) ;
+//   flapsSplit : levier des volets ramené vers 0 ou ailerons contrés au-delà de 1/3 (AFH p. 18-11 : rentrer, contrer) ;
+//   com1 : micro passé sur COM 2 (IFH p. 11-8) ; com2 : micro passé sur COM 1 (même procédure, symétrique) ;
+//   transponder : null (7600 / 7700 hors lot) ; instrument : null (identifier, se fier aux autres : rien à actionner).
+// F-15 (tout non relu) : jetEngine : manette du côté éteint au ralenti ; generator : null ; hydraulic : null.
+// R44 : engine : collectif baissé (p. 3-1) ; governor : GOV OFF (p. 3-7) ; clutch : disjoncteur CLUTCH tiré
+//   (p. 3-9) ; hydraulic : null (pas d'interrupteur HYD dans le jeu) ; alternator : ALT recyclé (p. 3-10) ;
+//   oilPressure : null (se poser : jugé par le pilote, pas un geste mesurable).
 // js/FailuresWindow.js
 export class FailuresWindow { constructor({ dialog, failures, aircraft, lang, onChange }) ; open() ; close() ; refresh() }
 // window.__sim.failures (mode test) :
@@ -258,20 +337,40 @@ d'envoyé). Leçon en cours : fenêtre grisée (la leçon pilote ses pannes).
 Carnet et débriefing : `FlightRecorder.event(t, 'panne', texte, { id, action: 'debut'|'fin', cause, params })` à chaque
 événement du module ; `event(t, 'reaction', texte, { id, gesture, delay })` à chaque geste attendu relevé. Débriefing :
 marqueurs « Panne » sur les courbes et la carte, liste des pannes en tête (heure du vol, cause, premier geste et son
-délai, remise en état). `FlightReview` : simple relevé, aucune pénalité (aucun délai de réaction sourcé). Rejeu :
-`activeAt(events, t)` appliqué aux systèmes et aux lectures à chaque image du rejeu (voyants, jauges, gyros dérivés de
-l'état enregistré : `ias` / `alt` enregistrés sont déjà les lectures).
+délai, remise en état). `FlightReview` : simple relevé, aucune pénalité (aucun délai de réaction sourcé) ; ses
+jugements (VNE, VFE, approche, inclinaison) lisent les champs vrais `ias`, `alt`, `vs`, `bank`, inchangés : une panne
+d'instrument ne crée aucun écart fantôme. Courbes du débriefing : vraie et lue superposées quand des champs « lus »
+existent.
+
+Rejeu : `applySample` pose les valeurs vraies dans le modèle comme aujourd'hui ; les instruments prennent les champs
+« lus » enregistrés (interpolés comme les autres champs, cap par le plus court chemin) par
+`InstrumentReadings.replay(sample)`, qui court-circuite `PitotStatic` et `Gyros` (aucun recalcul, aucune dérive
+nouvelle, aucun tirage) ; champ absent -> lecture = valeur vraie. `activeAt(events, t)` ne sert qu'aux voyants et à
+l'état des systèmes montré (alternateur, dépression, moteur), pas aux lectures : la panne ne compte qu'une fois. Saut
+dans le temps et vitesse ×1 à ×8 : rien d'intégré au rejeu, donc même image à un instant donné quel que soit le
+chemin.
 
 **Tests** : `tests/failure-procedures.test.js` (chaque panne du catalogue a une procédure ou un « pas de procédure »
-explicite, chaque procédure a une source) ; `tests/failure-reactions.test.js` (chaque geste relevé, délai juste) ;
+explicite, chaque procédure a une source) ; `tests/failure-reactions.test.js` (chaque id du catalogue des trois
+appareils a une entrée dans `GESTURES` ; chaque geste non nul relevé sur l'état qui le montre, délai juste ; geste
+nul : aucun relevé, « aucun geste attendu ») ;
 `tests/flight-recorder.test.js`, `tests/replay.test.js` (ajouts : événements `panne` au CSV, `activeAt` au rejeu) ;
-`tests/flight-review.test.js` (pas de pénalité) ; `tests/gamepads.test.js` (fonctions `failuresWindow`, `repairAll`) ;
+`tests/replay-failures.test.js` (nouveau, 3b) : vol au banc avec `Systems`, `Failures`, `InstrumentReadings` réels,
+pannes `vacuum` puis `pitot` puis `static`, enregistré par `FlightRecorder` ; au rejeu, à 20 instants tirés (sauts en
+avant et en arrière, ×1 et ×8), lectures (IAS, altimètre, vario, horizon, conservateur) égales à celles du vol au même
+instant, à la tolérance d'interpolation de l'enregistreur près (10 échantillons/s) ; voyants égaux ;
+`tests/flight-review.test.js` (pas de pénalité ; Pitot bouché en montée avec `iasLu` > VNE et `ias` vrai sous VNE :
+aucune « VNE dépassée ») ; `tests/gamepads.test.js` (fonctions `failuresWindow`, `repairAll`) ;
 e2e `tests/e2e/pannes.spec.js` : par les vrais boutons, Commandes > Pannes, alternateur « maintenant » en vol -> voyant
 et tension (`__sim.state`), pitot « à 500 ft au-dessus » au décollage -> IAS lue qui monte en montée, procédure affichée,
 remise en état, fin du vol, Mes vols : pannes et réactions au débriefing, rejeu : pannes actives aux bons instants ;
 multijoueur à deux par `relais-local.js` : la panne de l'un ne change rien chez l'autre (et aucun champ nouveau dans les
 messages) ; F-15 et R44 : une panne chacun par la fenêtre. Tablette : tuile ouverte dans le profil iPad du parcours ;
 iPhone : fenêtre ouverte dans `parcours-iphone.spec.js` sous le budget mémoire. Attentes en temps simulé (`simWait`).
+Diagnostic continu : dans `pannes.spec.js`, `__sim.anomalies.entries` vide (aucune entrée nouvelle) après les pannes
+alternateur, dépression, Pitot et moteur en vol (instruments figés, gyros qui dérivent, tension qui tombe, arrêt
+moteur voulu). Givrage forcé : non attendu jusqu'à l'arrêt dans l'e2e (≈ 15 min de vol) ; seule la chute de régime
+après quelques minutes simulées (temps accéléré) est vérifiée.
 
 **Risques** : interface et `simulator.js` -> check:full obligatoire (chef de séance) ; budget iPhone (DOM seul, aucune
 texture) ; `parcours.spec.js` « zéro erreur console » ; fenêtre utilisable au tactile ; multijoueur : ne rien envoyer.
@@ -283,8 +382,10 @@ But : leçon notée de l'initiation sur trois pannes, documentation à jour. Com
 
 **Fichiers touchés** : nouveau `js/lessons/pannes.js`, `js/lessons/index.js` (import, après `vrille`),
 `js/Initiation.js` (outils `fail(id, params)`, `repair(id)`, `failed(id)`, contexte `c.failures`, `c.readings`,
-`c.trueIas`, si l'étape 1 ne l'a pas déjà fait), `js/InstructorPilot.js` (démonstration des gestes : champ `gestures`
-de `demo`, appliqué par `deps.setSwitch`), `js/sim/Lessons.js` (départ et fin), `index.html` (bouton de la leçon dans
+`c.trueIas`, si l'étape 1 ne l'a pas déjà fait ; démonstration des gestes, voir plus bas), `js/sim/Lessons.js`
+(départ et fin ; dépendance nouvelle `setSwitch` donnée à l'initiation), `simulator.js` (si `setSwitch` doit passer
+par la cabine : interrupteur 3D et son), `tests/helpers/flight.js` ou un banc à part `tests/helpers/systems-bench.js`
+(**à écrire** : `helpers/flight.js` ne branche aucun `Systems` aujourd'hui), `index.html` (bouton de la leçon dans
 le dialogue d'initiation, si la liste n'est pas générée), `manuel.html`, `docs/feuille-de-route.md`,
 `.claude/rules/vol.md`, `nav-multi.md`, `simulateur.md`, `tests.md`, `CLAUDE.md` (table `npm test` : pannes), ce
 fichier (compte rendu final).
@@ -293,8 +394,12 @@ fichier (compte rendu final).
 grisée sur Provence comme les autres) :
 1. Dépression : panne `vacuum` ; l'élève repère la jauge SUCTION et les voyants, tient cap et altitude au compas, au
    coordonnateur et à l'altimètre (panneau partiel) pendant 2 min, puis un virage de 90° au chronomètre (taux standard
-   au coordonnateur). Critères : écart d'altitude ≤ 200 ft, de cap ≤ 20°, de vitesse ≤ 10 kt (FAA-S-ACS-6C, Area VIII
-   « Basic Instrument Maneuvers » ; page à relever par l'étape, sinon « non relu »). Mesures sur les valeurs vraies.
+   au coordonnateur). Critères : écart d'altitude ≤ 200 ft, de cap ≤ 20°, de vitesse ≤ 10 kt, tolérances de
+   FAA-S-ACS-6C (pilote privé), Area VIII « Basic Instrument Maneuvers » (vol aux instruments de base, page à relever
+   par l'étape, sinon « non relu »). Choix de la source dit dans le code : l'ACS IFR (FAA-S-ACS-8, « Loss of Primary
+   Flight Instrument Indicators » : ±100 ft, ±10°, ±10 kt) traite le panneau partiel, mais vise un pilote qualifié
+   IFR ; la leçon est une leçon d'initiation, comme le reste du lot 6, d'où l'ACS du pilote privé ; l'ACS IFR est cité
+   en note comme objectif suivant. Mesures sur les valeurs vraies (ce qu'a fait l'avion).
 2. Alternateur : panne `alternator` ; procédure POH p. 3-9 (AVIONICS OFF, disjoncteur vérifié, MASTER OFF puis ON,
    voyant toujours allumé -> ALT OFF, délestage). Critères : étapes de la procédure faites dans l'ordre (oublis ≤ 0,
    source POH p. 3-9, OCR) ; charge électrique finale ≤ celle du délestage (phares, Pitot coupés ; AFH p. 18-14).
@@ -303,9 +408,21 @@ grisée sur Provence comme les autres) :
    tenue à ±10 kt de 75 KIAS en montée (ACS-6C, même Area) pendant que l'anémomètre ment.
 Note par `LessonGrade` (mêmes mentions, progression `esme-progression`). `reviewKinds` : `crash`.
 
-**Tests** : `tests/lessons-pannes.test.js` (banc réaliste `helpers/flight.js` **avec** un `Systems` et un `Failures`
-réels branchés : le moniteur joue la leçon et obtient la meilleure mention ; une erreur provoquée par étape fait
-baisser la note) ; `tests/lesson-tick.test.js` (inchangé) ; e2e `tests/e2e/lecon-pannes.spec.js` (moniteur, étapes,
+Démonstration (bouton Montrer) : `InstructorPilot.js` reste pur et inchangé (il ne sort que tangage, roulis, lacet,
+trim et gaz ; aucun interrupteur). Les gestes sont portés par l'étape : champ `gestures` de `demo(c)` (liste
+`{ at: s depuis le début de l'étape, name: 'avionics' | 'master' | 'alt' | 'pitotHeat' | …, value }`), appliqués par
+`Initiation.js` au moyen d'une dépendance nouvelle `setSwitch(name, value)` fournie par `js/sim/Lessons.js` (écrit
+`systems.switches[name]`, comme un clic dans la cabine). Le moniteur vole sur des capteurs **vrais** (voir
+`trueSensors`, étape 1c) : pendant l'étape Pitot, sa consigne `speed` suit l'IAS vraie, pas l'anémomètre bouché.
+Limite dite dans le code et au manuel : les mesures faites au banc avec ce moniteur prouvent que la leçon se joue et se
+note, pas qu'elle se vole au panneau partiel (le moniteur voit l'attitude vraie) ; la preuve « au panneau partiel »
+serait un pilote de test qui ne lit que `c.readings` (coordonnateur, altimètre, compas) : ajouté au banc si le temps
+de l'étape le permet, sinon noté dans « ce qui reste ».
+
+**Tests** : `tests/lessons-pannes.test.js` (banc réaliste `helpers/flight.js` **avec** un `Systems`, un `Failures`
+et un `InstrumentReadings` réels branchés par un banc nouveau à écrire dans `tests/helpers/` (avance de `Systems` au
+pas, `setSwitch`, pannes) : le moniteur joue la leçon, gestes compris, et obtient la meilleure mention ; une erreur
+provoquée par étape fait baisser la note) ; `tests/lesson-tick.test.js` (inchangé) ; e2e `tests/e2e/lecon-pannes.spec.js` (moniteur, étapes,
 note, progression, carnet) ; `tests/e2e/initiation*.spec.js` à faire tourner par le chef de séance
 (`npm run test:initiation`, `Initiation.js` touché).
 
@@ -316,7 +433,7 @@ inscrire le programme des lots 11 à 19 de `docs/consignes/02-programme-des-lots
 `CLAUDE.md` (une ligne : où sont les pannes) ; compte rendu final (5 à 8 lignes) en tête de ce fichier, avec ce qui
 reste « non relu » ou non fait.
 
-**Risques** : `Initiation.js` et `InstructorPilot.js` -> `npm run test:initiation` (chef de séance) ; leçons existantes
+**Risques** : `Initiation.js` -> `npm run test:initiation` (chef de séance) ; leçons existantes
 inchangées ; check:full en fin de lot (chef de séance).
 
 ## Décisions
@@ -365,7 +482,7 @@ Prises à l'étape « sources des pannes » (06/12/2026, détail et pages dans `
 Prises à l'étape « plan » (06/12/2026) :
 
 - Quatre étapes successives (noyau et C172 ; F-15 et R44 ; interface, carnet, rejeu ; leçon et documentation), chacune
-  faisable par un agent seul ; l'interface vient après tous les effets pour n'avoir qu'une fenêtre à construire.
+  faisable par un agent seul (revu à la relecture : étapes 1 et 3 découpées, voir plus bas) ; l'interface vient après tous les effets pour n'avoir qu'une fenêtre à construire.
 - Modules purs séparés : `Failures.js` (état et déclencheurs), `PitotStatic.js` (pressions), `Gyros.js` (toupies),
   `InstrumentReadings.js` (filtre unique et instrument bloqué) ; les systèmes lisent `this.failures?.failed(id)`,
   `null` au banc et par défaut : aucun test existant ne voit de différence.
@@ -390,6 +507,50 @@ Prises à l'étape « plan » (06/12/2026) :
   au débriefing (aucun délai de réaction sourcé) ; seule la leçon note, sur ses propres critères.
 - Pendant une leçon, la fenêtre « Pannes » est grisée (la leçon pilote ses pannes) ; à la fin d'une leçon, toutes les
   pannes sont remises en état.
+
+Prises à la relecture du plan par le critique (06/12/2026 ; chaque défaut vérifié dans le code, tous retenus) :
+
+- Carnet : plutôt qu'un champ `iasTrue` (proposé par le critique), les champs actuels (`ias`, `alt`, `vs`, `hdg`,
+  `bank`, `pitch`) restent les valeurs vraies, calculées comme aujourd'hui, et les lectures des instruments vont dans
+  des champs nouveaux (`iasLu`, `altLu`, `vsLu`, `aiRollLu`, `aiPitchLu`, `dgLu`), écrits seulement quand ils
+  s'écartent du vrai. Raison : `FlightReview`, `Debriefing`, le CSV et les vols déjà enregistrés lisent `ias` comme
+  vrai ; rien à changer chez eux, aucune « VNE dépassée » fantôme (`FlightReview.js` l. 365-374), vols anciens lus
+  sans conversion.
+- Rejeu : lectures enregistrées posées telles quelles, `activeAt` pour les voyants seulement (la panne ne compte
+  qu'une fois ; `Logbook.applySample` l. 181 pose aujourd'hui `ias` dans le modèle) ; prouvé par un test Node vol
+  contre rejeu au même instant, pas seulement par l'e2e.
+- « Sans panne, aucun calcul ne change » exigé au bit près : contournement de `PitotStatic` sans panne Pitot ni
+  statique (plus de « 0,1 kt près ») ; `tasToCas` non touché, `casFromImpact` et `impactPressure` ajoutés à côté.
+  Deux changements sans panne assumés et annoncés : réseau à 28 V (POH p. 7-24) et gyros qui ralentissent à toute
+  perte de dépression, arrêt moteur des leçons compris (`Cockpit.js` l. 1001 les fige d'un coup aujourd'hui).
+- Volets dissymétriques : `data/C172pAero.js` n'a pas de coefficient de portance ou de roulis des volets (seul
+  `Cmdf`) ; la portance vient de `Cessna172.js` (`flapLift`, `flapDrag`, sans source). Le plan passe à un braquage par
+  demi-aile (`flapsSide`) qui entre dans le décrochage de chaque demi-aile (`stallAlpha`, `warningAlpha`,
+  `_attachedLift`, séparation), `null` par défaut (aucun calcul changé), sous-étape 1d à part.
+- R44 : panne hydraulique ajoutée (POH R44 II p. 3-7, relu). Autorotation : la plage 97-108 % n'est pas exigée par un
+  test de la panne (ce serait tester `HeliModel`, non réglé dans ce lot) ; mesurée et notée.
+- F-15 : sans hydraulique, autorité plancher 0,1 et pilotage aux moteurs **non modélisé** ; réacteur éteint sans lacet
+  de poussée dissymétrique (le modèle n'a pas de moment de poussée). Ajouter ces moments toucherait `FlightModel` pour
+  le Cessna aussi, sans source relue pour le F-15 : écarté du lot, dit au manuel.
+- Panne moteur des leçons : test Node nouveau qui passe par `Failures` et `Systems` réels (`lessons-panne.test.js`
+  remplace `failEngine` par une fonction vide).
+- Découpage : étape 1 en 1a-1d, étape 3 en 3a-3c (un agent par sous-étape, notes de reprise à chaque fin).
+- Réactions : une entrée `GESTURES` par panne du catalogue des trois appareils, geste ou `null` (« aucun geste
+  attendu ») explicite, test qui couvre tout le catalogue.
+- Démonstration des gestes : par l'étape (`demo(c).gestures`) et une dépendance `setSwitch` d'`Initiation.js` ;
+  `InstructorPilot.js` reste pur et inchangé. Le moniteur vole sur des capteurs vrais. Banc Node avec `Systems` à
+  écrire dans `tests/helpers/`.
+- KAP 140 : capteurs filtrés un par un (altitude et vario statiques, cap du conservateur ; roulis et tangage vrais,
+  comme le coordonnateur électrique et l'accéléromètre de l'avion) ; pas de filtrage en bloc.
+- Déclencheurs altitude et vitesse : franchissement ; délais en temps de vol seul (`dt > 0`).
+- COM en panne : indicateur `com1` / `com2` séparé de `navcom1` / `navcom2` (le récepteur NAV, le VOR, l'ILS et le mode
+  NAV du KAP 140 restent).
+- Interfaces corrigées d'après le code : `CarbIce.update(dt, { …, forced })` ; panne `generator` du F-15 sur les
+  getters et voyants calculés en ligne (pas de `generatorOn` par côté) ; givrage forcé ≈ 15 min jusqu'à l'arrêt
+  (`ICING_TIME[3]` = 900 s), dit dans la fenêtre.
+- Leçon, étape Dépression : tolérances de l'ACS pilote privé (FAA-S-ACS-6C, Area VIII), choix dit et justifié contre
+  l'ACS IFR (FAA-S-ACS-8), qui traite le panneau partiel pour un pilote qualifié IFR.
+- Diagnostic continu avec panne : test Node (`anomalies.test.js`, sous-étape 1c ou 1d) et vérification e2e (3c).
 
 ## Non relu
 
@@ -422,6 +583,10 @@ Ajouts de l'étape « plan » (valeurs que les étapes suivantes devront marquer
 - Bras de levier des volets dans le calcul de `flapSplit` (position du centre de poussée de chaque volet).
 - Facteurs d'autorité des gouvernes du F-15 selon les circuits hydrauliques (1 / 0,6 / 0).
 - Délai de serrage du moteur du R44 sans huile.
+- Portance et traînée des volets du 172 (`Cessna172.js` `flapLift` 0,7, `flapDrag` 0,05 : sans source) et leur
+  partage moitié par demi-aile.
+- R44 : facteur d'autorité des commandes sans hydraulique et vibration de la commande.
+- F-15 : plancher d'autorité 0,1 sans aucun circuit hydraulique.
 - Délai de 60 s du critère « PITOT HT » de la leçon ; page de l'ACS FAA-S-ACS-6C (Area VIII) pour les tolérances
   ±200 ft, ±20°, ±10 kt, à relever par l'étape 4.
 
@@ -432,9 +597,15 @@ Ajouts de l'étape « plan » (valeurs que les étapes suivantes devront marquer
 - [x] Carte du code (`docs/lot-11-carte.md`, 5e4db12)
 - [x] Sources des pannes (`docs/lot-11-sources.md`, adff044)
 - [x] Plan (ce fichier)
-- [ ] Étape 1. Noyau des pannes et Cessna 172P
+- [x] Plan relu (défauts du critique traités, section « Décisions »)
+- [ ] Étape 1a. Noyau et électricité (alternateur, batterie, 28 V, radios, transpondeur)
+- [ ] Étape 1b. Dépression, gyros, moteur (et panne moteur des leçons)
+- [ ] Étape 1c. Pitot-statique, lectures des instruments, capteurs du KAP 140, carnet
+- [ ] Étape 1d. Volets (bloqués, dissymétriques)
 - [ ] Étape 2. F-15C et R44
-- [ ] Étape 3. Interface, carnet, débriefing, rejeu, e2e
+- [ ] Étape 3a. Procédures, réactions, fenêtre
+- [ ] Étape 3b. Carnet, débriefing, rejeu
+- [ ] Étape 3c. Tests de bout en bout
 - [ ] Étape 4. Leçon « Pannes », manuel, feuille de route, cartes
 - [ ] Chef de séance : `npm run test:initiation`, `npm run check:full`, rebase sur origin/main, `tools/version.sh`,
       `npm run fusion -- chantier/lot-11-pannes`
@@ -443,3 +614,4 @@ Notes de reprise :
 
 - 06/12/2026 14 h 35 (arrêt du PC) : étude faite (carte, sources) ; workflow arrêté pendant le plan.
 - 06/12/2026 : plan écrit. Prochaine étape : étape 1, en commençant par `js/Failures.js` et `tests/failures.test.js`.
+- 06/12/2026 : plan relu (18 défauts du critique, tous vérifiés et retenus). Prochaine étape : 1a.
