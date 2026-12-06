@@ -57,6 +57,9 @@ const OPTIONS = {
                        choices: [[false, 'Désactivée'], [true, 'Activée']] },
     smoothLiftoff:   { group: 'Pilotage', label: 'Envol en douceur', hint: 'Après l\'envol, manche relâché, le nez se rend progressivement',
                        choices: [[false, 'Désactivé'], [true, 'Activé']] },
+    // Check-list du Cessna (lot 12) : le moniteur lit l'élément suivant
+    checklistVoice:  { group: 'Pilotage', label: 'Check-list lue par le moniteur', hint: "Check-list du Cessna (F2) : le moniteur lit à voix haute l'élément suivant quand un élément est coché, et le titre d'une liste d'urgence qui s'ouvre (jamais pendant une leçon)",
+                       choices: [[false, 'Non'], [true, 'Oui']] },
     // Palonnier automatique (25/11/2026) : au clavier, sans palonnier, le lacet inverse des ailerons faisait déraper l'avion
     // (15° pour une touche tenue 0,5 s) et osciller l'inclinaison (roulis hollandais) ; activé par défaut
     autoRudder:      { group: 'Pilotage', label: 'Palonnier automatique', hint: "Modèle réaliste : en vol, sans action sur le palonnier, la direction accompagne les ailerons comme les pieds d'un pilote (virages coordonnés, bille au milieu). Désactivé : lacet inverse et dérapage à corriger au palonnier. Coupé d'office quand un axe de direction est affecté à un périphérique (palonnier, torsion du manche, stick)",
@@ -78,7 +81,7 @@ const OPTIONS = {
     anomalyReports:   { group: 'Diagnostic', label: "Rapports d'anomalies automatiques", hint: "Envoie chaque anomalie relevée, anonyme (données techniques seulement : version, appareil, carte, réglages, position dans le jeu ; ni pseudo, ni partie, ni image) aux développeurs, par les relais du multijoueur",
                        choices: [[false, 'Non'], [true, 'Oui, anonymes']] },
 };
-const FLIGHT_DEFAULTS = { flightModel: 'realiste', controlRamp: 0.5, atmosphere: 'doux', hud: true, rotationAuto: false, stallProtection: false, smoothLiftoff: false, autoRudder: true, crosswind: false, heliStability: true, labels: true, radioVolume: 1, anomalyIndicator: true, anomalyReports: false };
+const FLIGHT_DEFAULTS = { flightModel: 'realiste', controlRamp: 0.5, atmosphere: 'doux', hud: true, rotationAuto: false, stallProtection: false, smoothLiftoff: false, autoRudder: true, crosswind: false, heliStability: true, labels: true, radioVolume: 1, anomalyIndicator: true, anomalyReports: false, checklistVoice: false };
 
 const PRESETS = {
     // Très bas : pour les téléphones qui ferment la page (mémoire dépassée) : décor d'origine (pas de forêts ni de villages

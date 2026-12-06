@@ -132,6 +132,7 @@ import { installCombat } from './js/sim/Combat.js';
 import { installWardog } from './js/sim/Wardog.js';
 import { installTouchPanels } from './js/sim/TouchPanels.js';
 import { installLogbook } from './js/sim/Logbook.js';
+import { installChecklist } from './js/sim/ChecklistUi.js';
 import { installAtcWindow } from './js/sim/AtcWindow.js';
 import { installMainMenu } from './js/sim/MainMenu.js';
 import { installSpawnChoice } from './js/sim/SpawnChoice.js';
@@ -283,6 +284,7 @@ const S = {
     get LEVERS() { return views.LEVERS; },
     get loadingScreen() { return worldLoading.loadingScreen; },
     get logbook() { return logbook; },
+    get checklist() { return checklist; },
     get loopErrors() { return freezes.loopErrors; },
     get mainMenu() { return spawnUi.mainMenu; },
     get mainMenuUi() { return mainMenuUi; },
@@ -3711,6 +3713,7 @@ controls.afterTick = (dt) => {
     updateLoad();
     logbook.recordSample(dt);
     lessonTick(dt);
+    checklist.tick(dt);
     diagnostic.anomalyAfterTick(dt);
 };
 // Leçon (Initiation.tick) au pas de la physique, un pas sur LESSON_TICKS (30 fois par seconde de vol : conditions,
@@ -3863,6 +3866,7 @@ function drawFrame(time) {
     // Une erreur de la leçon ne doit jamais figer le simulateur (radio, caméra et rendu viennent après)
     try { initiation.update( delta ); }
     catch (error) { if (!initiationErrorShown) { initiationErrorShown = true; console.error('Initiation :', error); } }
+    checklist.frame();
     spawnUi.updateSpawnMarkers();
     if (!replay) atcWindow.updateAtc( lessonDelta );
     cameraRig.updateCamera( delta );
@@ -4045,3 +4049,5 @@ try { sessionStorage.removeItem('esme-relance'); } catch { /* stockage indisponi
 
 // Carnet de vols : enregistrement, fin du vol, rejeu 3D (lot 5) : ./js/sim/Logbook.js
 const logbook = installLogbook(S);
+// Check-list interactive du Cessna (lot 12) : F2, tuile de la tablette, défi rangé dans le carnet : ./js/sim/ChecklistUi.js
+const checklist = installChecklist(S);

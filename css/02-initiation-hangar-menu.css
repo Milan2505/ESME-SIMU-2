@@ -663,3 +663,102 @@ html.menu-vu #chargement.demarrage {
   border: 1px solid #555;
   border-radius: 6px;
 }
+
+/* Check-list du Cessna (lot 12, js/sim/ChecklistUi.js) : panneau discret en surimpression, en haut à droite */
+#checklist {
+  position: absolute;
+  top: 48px;
+  right: 10px;
+  z-index: 5;
+  width: min(300px, 40vw);
+  max-height: calc(100% - 140px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 6px 8px 8px;
+  font: 12px/1.35 DejaVu Sans Mono, monospace;
+  color: #e8e8e8;
+  background: rgba(15, 18, 22, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 8px;
+}
+#checklist[hidden] {
+  display: none;
+}
+#checklist.urgence {
+  border-color: #ff5a4a;
+}
+#checklist header {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+#checklist header select {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  color: inherit;
+  background: rgba(0, 0, 0, 0.4);
+  border: 1px solid #555;
+  border-radius: 4px;
+}
+#checklist.urgence header select {
+  color: #ffb3a8;
+}
+#checklist button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  background: transparent;
+  border: 1px solid #555;
+  border-radius: 4px;
+  padding: 1px 6px;
+}
+#checklist .cl-source {
+  margin: 3px 0 4px;
+  font-size: 10px;
+  color: #999;
+}
+#checklist ol {
+  margin: 0;
+  padding-left: 20px;
+}
+#checklist li {
+  padding: 1px 0;
+  cursor: default;
+}
+#checklist li.manuel:not(.fait) {
+  cursor: pointer;
+}
+#checklist li.manuel:not(.fait)::after {
+  content: " ☐";
+  color: #888;
+}
+#checklist li.fait {
+  color: #7fd17f;
+}
+#checklist li.fait::after {
+  content: " ✓";
+}
+#checklist li.manuel.fait {
+  cursor: pointer;
+}
+#checklist li.courant {
+  color: #ffd23c;
+  font-weight: bold;
+}
+#checklist li.saute {
+  color: #ff9a3c;
+}
+#checklist li.saute.fait {
+  color: #c9b36a;
+}
+#checklist footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+#checklist .cl-chrono {
+  color: #ffd23c;
+}

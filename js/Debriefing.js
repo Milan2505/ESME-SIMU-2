@@ -10,6 +10,7 @@
 import { TimeChart } from './Charts.js';
 import { toCsv, fromCsv, sampleAt } from './FlightRecorder.js';
 import { THRESHOLDS, finalSegments } from './FlightReview.js';
+import { formatChallenge } from './Checklists.js';
 
 const AIRCRAFT_LABELS = { c172: 'Cessna 172P', f15: 'F-15C Eagle', r44: 'Robinson R44' };
 const MAP_LABELS = { campagne: 'Campagne', ville: 'Ville', mer: 'Mer', provence: 'Provence' };
@@ -377,6 +378,10 @@ export class Debriefing extends EventTarget {
                 Number.isFinite(last.impact) ? `${Math.round(last.impact * MS_TO_FPM)} ft/min` : formatTime(last.t) ]);
         }
         if (crash) facts.push([ 'Crash', crash.text || formatTime(crash.t) ]);
+        if (meta.checklistChallenge) {
+            const ch = meta.checklistChallenge;
+            facts.push([ 'Défi check-list', `${formatChallenge(ch.seconds)}${ch.skipped ? ` (${ch.skipped} sauté${ch.skipped > 1 ? 's' : ''})` : ''}` ]);
+        }
         if (meta.imported) facts.push([ 'Origine', 'importé (CSV)' ]);
         this.headerNode.replaceChildren(...facts.map(([ label, value ]) =>
             el('div', { className: label === 'Crash' ? 'crash' : '' }, el('dt', { textContent: label }), el('dd', { textContent: value }))));

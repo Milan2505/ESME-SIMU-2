@@ -32,6 +32,7 @@ export const FUNCTIONS = [
 	{ id: 'flapsUp', label: 'Volets : rentrer un cran', kind: 'button', aircraft: PLANES },
 	{ id: 'carbHeat', label: 'Réchauffe carburateur', hint: 'tirer / repousser', kind: 'button', aircraft: [ 'c172' ] },
 	{ id: 'apDisc', label: 'Pilote automatique : A/P DISC', hint: 'bouton rouge du manche', kind: 'button', aircraft: [ 'c172' ] },
+	{ id: 'checklist', label: 'Check-list : afficher / masquer', hint: 'F2 au clavier', kind: 'button', aircraft: [ 'c172' ] },
 	{ id: 'fire', label: 'Tir (arme choisie)', kind: 'button', aircraft: [ 'f15' ] },
 	{ id: 'weapon', label: 'Changer d’arme', hint: 'canon, AIM-9, AGM-65', kind: 'button', aircraft: [ 'f15' ] },
 	{ id: 'flares', label: 'Leurres', kind: 'button', aircraft: [ 'f15' ] },

@@ -79,6 +79,7 @@ export function installTouchUi(S) {
         openSettings: () => S.openSettings(),
         openDevices: () => S.openDevices(),
         kap: S.kap, hdgBug: () => S.avionics.hdgBug,
+        checklist: () => S.checklist,
     };
     const tabletPanels = isTablet() ? new TabletPanels(document.getElementById('tablette-ui'), tabletRegistry(tabletApi), {
         // Panneaux posés à droite de la rose des caps (HUD) et du panneau du moniteur (Initiation), en haut à gauche
