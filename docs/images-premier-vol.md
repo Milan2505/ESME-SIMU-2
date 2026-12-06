@@ -122,6 +122,61 @@ aussi le verrou commun (lignes « attend la carte graphique » des relevés).
 `checkNewShaders` ne compile que les objets arrivés (622746b) et reste déclenché par un nombre d'objets changé, comme
 avant : des objets remplacés en vol par d'autres de mêmes matières (dalles du relief) ne suspendent pas le dessin.
 
+## K. Arrivée d'un autre joueur en vol (rapport v590, mesures du 05/12/2026)
+
+Rapport v590 (main d40d305) : Radeon RX 6900 XT, Ultra, Provence, multijoueur, image de 203 ms à l'apparition d'un
+second joueur. Branche `chantier/v590-distant`.
+
+Banc : test « multijoueur » de `tests/e2e/images-vol.spec.js` (commit 1c13a13) : partie créée par les vrais boutons sur
+le relais local, premier appareil de la carte, trois autres joueurs simulés dans des workers qui arrivent pendant la
+minute de vol (C172 à +5 s, F-15 à +12 s, R44 à +20 s, vue extérieure) et volent devant le joueur de 40 à 200 m
+(`startRemotePlayer` : feux, étiquette, F-15 complet et fusionné) ; instants de création et de mise en service de
+chaque avion distant relevés (`arrivees`). Toutes les mesures sous le verrou de la carte graphique, RTX 5070 Ti, Ultra,
+profil ordinateur, Chromium.
+
+Avant (1c13a13, code d'origine, profil du processeur) : sur les 4 cartes, des programmes des avions distants (et le
+bouclier du joueur) dessinés pour la première fois en vol ; les images restent sous 100 ms sur cette carte graphique sauf
+une, non liée à une arrivée.
+
+| Carte (appareil du joueur) | Pire image | Programmes dessinés pour la première fois en vol |
+|---|---|---|
+| Campagne (C172) | 117 ms ×2 à +34,6 s, cabine, « javascript » (non liée à une arrivée, non revue ensuite) ; arrivée du F-15 : 50 ms (+12,7 s, pétales du F-15, getProgramInfoLog 30 ms) et 67 ms « hors image » (+12,8 s) ; arrivée du R44 : 50 ms (+20,8 s, vitre du R44 envoyée, 30 ms) | sprite (+5,6 s), pétales du F-15 et leur ombre (+12,6 s, ombre compilée à son premier dessin), bouclier (+15,1 s) |
+| Ville (F-15) | 50 ms | sprite (+5,6 s), bouclier (+11,4 s) |
+| Mer (F-15) | 33 ms | sprite (+5,4 s), bouclier (+5,8 s) |
+| Provence (R44) | 83 ms (+45,3 s, sprite d'un avion distant compilé à +5,3 s, getProgramInfoLog 70 ms) ; second passage : 33 ms | bouclier (+0,3 s), ombre des pétales (+12,4 s), pétales et sprite (+45,2 s) |
+
+Mécanisme (mesuré) : l'avion distant n'était que compilé (`prepareForDisplay` : compileAsync et textures), caché le
+temps de la compilation : ni sa passe d'ombre (programme d'ombre des pétales compilé à son premier dessin), ni son
+premier dessin (cause I : premier dessin d'un programme compilé, encore coûteux sous ANGLE), ni les textures peintes du
+Cessna (immatriculation et livrée peintes par tranches APRÈS l'envoi des textures), ni les textures d'un R44 chargé en vol
+(chargé à la demande, `onHeliNeeded`). Le bouclier du joueur (multijoueur seulement) n'était jamais dessiné avant le
+décollage. Le plus coûteux : le premier dessin des pétales des tuyères du F-15 (maillage à os), 20 ms au fil principal
+puis 89 ms au processus graphique de Chromium (relevé par une instrumentation temporaire de `prepareHidden`, `getError`
+après chaque premier dessin, 65068da), même dessiné seul. Sur la Radeon du rapport, 203 ms : même mécanisme supposé
+(premier dessin plus lent selon la carte graphique et le pilote, non mesuré ici). D'où le critère ajouté au test
+multijoueur (4095ff2) : aucun programme dessiné pour la première fois en vol, jugé aussi dans Chromium.
+
+| Correction | Commit |
+|---|---|
+| `prepareHidden` (`js/sim/WorldLoading.js`, ex `prepareForDisplay` pour les avions distants) : peinture du Cessna finie (`C172Model.paintingDone`), images chargées, shaders et textures, passe d'ombre (`compileShadows`), fin de compilation, premier usage par tranches, premier dessin (`drawOnce`, option `ancestors`) d'un maillage par combinaison pas encore dessinée (programme, disposition des sommets, ombre) ; `RemotePlayers._prepare` attache les pièces détachées (F-15 complet ou fusionné, étiquette) à chaque étape (`attach`) | 3fc3f63 |
+| premiers dessins un par image (par lots de 8 : 117 ms « hors image » à l'arrivée du F-15, getBufferSubData 88 ms) ; bouclier du joueur préparé caché au choix de l'appareil (`prepareCurrentAircraft`) | a7c25fb |
+| R44 chargé et préparé à l'entrée dans une partie, comme le F-15 (sauf tablette et téléphone) | 65068da |
+| F-15 et R44 chargés à la demande dessinés une fois à leur chargement (`prepareHidden(jetFrame)`, `prepareHidden(heliFrame)`) : au menu en multijoueur, au hangar en solo ; les F-15 distants, copies de ce modèle, n'ont plus de variante à faire en vol | 9a698fe |
+
+Après (9a698fe, sans profil du processeur) : aucun programme dessiné pour la première fois en vol, sur aucune carte ; pire
+image Campagne 50 ms, Ville 33 ms, Mer 67 ms (+34,5 s, cabine, « javascript », non liée à une arrivée), Provence 33 ms ;
+avions distants montrés 0,1 à 0,9 s après leur création (caché pendant ce temps). Vols seuls inchangés (même lancement :
+Campagne C172 33 ms, F-15 17 ms, R44 17 ms ; Provence sur a7c25fb : R44 33 ms, C172 50 à 83 ms selon le passage, F-15
+17 ms). Étapes intermédiaires : 3fc3f63, Campagne 117 ms à l'arrivée du F-15 (premiers dessins par lots) ; a7c25fb,
+Campagne 83 et 100 ms (pétales, même dessinés seuls) et 50 ms (vitre du R44 chargé en vol).
+
+Reste (mesuré, 9a698fe, profil iPhone dans Chromium) : sur tablette et téléphone, le F-15 et le R44 ne sont pas chargés à
+l'entrée dans la partie (mémoire, choix gardé) : un autre joueur en F-15 les fait charger en vol, et le premier dessin
+des pétales s'y fait. Campagne (joueur en C172) : pétales dessinés pour la première fois à +12,8 s, deux images de
+100 ms « hors image » à +12,5 et +12,9 s : test multijoueur ROUGE (programme au premier usage en vol). Provence (joueur
+en R44) : vert, pire 100 ms à +12,6 s (seuil : plus de 100 ms). À décider : F-15 chargé à l'entrée dans la partie aussi
+sur téléphone (budget mémoire de l'iPhone, tests/e2e/iphone.spec.js) ou préparation plus lente.
+
 ## Corrections (04/12/2026, un commit par cause)
 
 | Cause | Correction | Commit |
