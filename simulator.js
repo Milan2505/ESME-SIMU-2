@@ -2,7 +2,7 @@
 import { attachGL, contextLost as memoryContextLost, snapshot as memorySnapshot } from './js/MemoryWatch.js';
 // Téléchargements : file d'attente, essais, reprise, empreintes, journal (Net.js), avant tout autre module
 import './js/NetInstall.js';
-import { installNet } from './js/Net.js';
+import { installNet, setBackground } from './js/Net.js';
 import * as THREE from 'three';
 import { Utils3dLoader } from './js/Utils3d.js';
 import { PlaneControls } from './js/PlaneControls.js';
@@ -919,8 +919,8 @@ let mapPreviewCovers = false;   // (choix de la carte : vidéo du fond affichée
 const remotePlayers = new RemotePlayers(scene, multiplayer, { engineSound, jetSound, heliSound: r44Sound,
     altitudeOffset: { c172: AIRCRAFT_PROFILES.c172.wheelHeight, f15: AIRCRAFT_PROFILES.f15.wheelHeight, r44: AIRCRAFT_PROFILES.r44.wheelHeight },
     registrationFor: (id) => atcWindow.registrationFor(id) });
-remotePlayers.onJetNeeded = () => setupJet().catch(() => {});   // un autre joueur vole en F-15
-remotePlayers.onHeliNeeded = () => setupHeli().catch(() => {});   // … ou en R44
+remotePlayers.onJetNeeded = () => preloadInBackground('f15');   // un autre joueur vole en F-15
+remotePlayers.onHeliNeeded = () => preloadInBackground('r44');   // … ou en R44
 remotePlayers.prepare = (object, attach) => worldLoading.prepareHidden(object, attach, { painted: true });   // (voir prepareHidden)
 // Wardog : étiquettes (et carte) à la couleur de l'équipe
 remotePlayers.colorFor = (id, state) => (multiplayer.mode === 'wardog' && state.team ? { bleu: '#3d8fd6', rouge: '#e0473c' }[state.team] : null);   // avions des autres : compilés avant d'apparaître
@@ -1369,6 +1369,17 @@ function setupJet() {
     return jetLoading;
 }
 
+// Préchargement d'un appareil que le joueur n'a pas demandé (07/12/2026, journal v650 : R44 préchargé en vol en F-15 au
+// réveil du PC, réseau absent, 3 alertes fichier-echec) : ses fichiers sont marqués « arrière-plan » (Net.js
+// setBackground) ; leur échec n'est qu'une info au diagnostic. Marque retirée quand l'appareil est demandé
+// (setAircraftType) : le rechargement (promesse ratée oubliée par setupJet / setupHeli) donne alors une alerte s'il échoue
+const AIRCRAFT_ASSETS = { f15: 'asset/f15/', r44: 'asset/r44/' };
+function preloadInBackground(type) {
+    if (type === aircraftType) return;   // (appareil piloté : déjà chargé, ou attendu)
+    setBackground(AIRCRAFT_ASSETS[type]);
+    (type === 'f15' ? setupJet() : setupHeli()).catch(() => {});
+}
+
 // R44 : extérieur, cockpit et animations chargés à la demande (choix au hangar, ou un autre joueur en R44) : ~6 Mo
 let heliLoading = null;
 function setupHeli() {
@@ -1580,6 +1591,7 @@ async function setAircraftType(type) {
     // précédente, repris au lancement) ne remplace plus le Cessna choisi entre-temps (avant le 01/12/2026, une leçon
     // lancée pendant ce chargement se déroulait en F-15)
     const request = setAircraftType.requests = (setAircraftType.requests ?? 0) + 1;
+    if (AIRCRAFT_ASSETS[type]) setBackground(AIRCRAFT_ASSETS[type], false);
     if (type === 'f15') await setupJet();
     if (type === 'r44') await setupHeli();
     if (request !== setAircraftType.requests) return;
@@ -2931,8 +2943,8 @@ multiplayer.addEventListener('status', () => {
     if (!multiplayer.code) return;
     if (remotePlayers.ensureSpots() && sceneObjects >= 0) worldLoading.compileScene().catch(() => {});
     if (!isTablet()) {
-        setupJet().catch(() => {});
-        setupHeli().catch(() => {});
+        preloadInBackground('f15');
+        preloadInBackground('r44');
     }
 });
 multiplayer.addEventListener('joined', ({ detail }) => {

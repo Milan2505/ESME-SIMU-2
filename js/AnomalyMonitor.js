@@ -274,8 +274,11 @@ class AnomalyMonitor {
     // Événements de Net.js : 'reseau-echec', 'reseau-essai', 'reseau-fini' ({ url, ms, status… })
     net(type, d = {}) {
         const n = this.t.net;
-        if (type === 'reseau-echec') this.report('fichier-echec', { url: d.url, status: d.status, ms: d.ms, essais: d.attempts }, `fichier-echec-${d.url}`);
-        else if (type === 'reseau-fini' && d.ms > n.slowMs) this.report('fichier-lent', { url: d.url, ms: d.ms }, `fichier-lent-${d.url}`);
+        // (préchargement en arrière-plan raté : info ; alerte seulement si le fichier est attendu, voir Net.js setBackground)
+        if (type === 'reseau-echec') {
+            const kind = d.background ? 'fichier-echec-fond' : 'fichier-echec';
+            this.report(kind, { url: d.url, status: d.status, ms: d.ms, essais: d.attempts }, `${kind}-${d.url}`);
+        } else if (type === 'reseau-fini' && d.ms > n.slowMs) this.report('fichier-lent', { url: d.url, ms: d.ms }, `fichier-lent-${d.url}`);
         else if (type === 'reseau-essai') {
             const t = this._seconds();
             this._retries.push(t);

@@ -20,18 +20,44 @@
 //    comparaison à Content-Length ; l'intégrité est vérifiée par l'empreinte du contenu (même calcul que
 //    tools/asset-hashes.mjs : SHA-1, 10 premiers chiffres hexadécimaux), et un essai raté recommence le fichier entier
 //    (les décalages d'un Range ne correspondent pas aux octets décodés). Voir checkBody ;
+//  - sans réseau (07/12/2026, journal v650 du PC portable : session restée ouverte la nuit, au réveil les 3 essais de
+//    r44.glb, r44-cockpit.glb et r44-anim.json brûlés en 21 s, 0 octet, « Failed to fetch ») : navigateur hors ligne
+//    (navigator.onLine faux) avant un essai, ou essai raté sans réponse ni octet et navigateur alors hors ligne : attente
+//    du retour du réseau (événement online), sans compter l'essai ; au plus RULES.offlineMaxMs en tout par fichier, puis
+//    les essais reprennent comme avant. Navigateur « en ligne » : rien ne change (un essai sans octet peut aussi être une
+//    réponse coupée, voir test:chargement) ;
+//  - arrière-plan : setBackground(préfixe) marque les fichiers d'un préchargement que personne n'attend encore (F-15 ou
+//    R44 chargé d'avance pendant le vol d'un autre appareil) ; leur échec final porte background: true (diagnostic :
+//    niveau info). Marque retirée quand l'appareil est réellement demandé ;
 //  - journal : chaque essai raté et chaque échec final (adresse, code HTTP, durée, essais, version du jeu) sont passés à
 //    onEvent (simulator.js : Journal.js) et gardés dans summary() (window.esmeNet).
 import { VERSION } from './Version.js';
 import { ASSET_HASHES } from './AssetHashes.js';
 
-export const RULES = { attempts: 3, delays: [600, 2000], stallMs: 20000, concurrency: 4 };
+export const RULES = { attempts: 3, delays: [600, 2000], stallMs: 20000, concurrency: 4, offlineMaxMs: 30 * 60_000 };
 
 const state = {
     active: 0, queue: [], lastActivity: 0,
-    requests: 0, retries: 0, resumed: 0, hashed: 0, newer: 0, failures: [], attemptsFailed: [],
+    requests: 0, retries: 0, resumed: 0, hashed: 0, newer: 0, failures: [], attemptsFailed: [], offlineWaits: 0,
     onEvent: null,
+    background: new Set(),   // (préfixes des fichiers préchargés en arrière-plan : voir setBackground)
+    // Réseau du navigateur (remplacé par les tests) : hors ligne ? ; attente du retour (rend une promesse, au plus ms)
+    offline: () => typeof navigator !== 'undefined' && navigator.onLine === false,
+    waitOnline: (ms) => new Promise((resolve) => {
+        if (typeof window === 'undefined') { setTimeout(resolve, ms); return; }
+        const done = () => { clearTimeout(timer); window.removeEventListener('online', done); resolve(); };
+        const timer = setTimeout(done, ms);
+        window.addEventListener('online', done);
+    }),
 };
+
+// Préchargement en arrière-plan (on : true) des fichiers dont l'adresse commence par prefix (ex. 'asset/r44/'), ou
+// fichiers de nouveau attendus (on : false)
+export function setBackground(prefix, on = true) {
+    if (on) state.background.add(prefix);
+    else state.background.delete(prefix);
+}
+const inBackground = (path) => [...state.background].some((prefix) => path.startsWith(prefix));
 
 // Dernier octet reçu (ms, performance.now) : l'écran de chargement ne juge pas « bloqué » un élément tant que des
 // octets arrivent (voir Loading.js)
@@ -156,8 +182,19 @@ async function fetchManaged(original, href, path, init = {}) {
         const chunks = [];
         let received = 0, etag = null, headers = null, lastError = null, encoded = false;
         const tries = { mismatch: null };   // (empreinte différente de l'essai précédent : voir checkBody)
+        let offlineMs = 0;   // (attente du réseau déjà faite pour ce fichier)
         for (let attempt = 1; attempt <= RULES.attempts; attempt++) {
+            // Hors ligne : retour du réseau attendu, sans essai
+            if (state.offline() && offlineMs < RULES.offlineMaxMs) {
+                const since = performance.now();
+                state.offlineWaits++;
+                state.onEvent?.('reseau-attente', { url: path, attempt, version: VERSION });
+                await state.waitOnline(RULES.offlineMaxMs - offlineMs);
+                offlineMs += performance.now() - since;
+                if (init.signal?.aborted) throw init.signal.reason ?? new DOMException('Annulé', 'AbortError');
+            }
             const tryStart = performance.now();
+            const receivedBefore = received;
             const controller = new AbortController();
             const outer = init.signal;
             if (outer?.aborted) throw outer.reason ?? new DOMException('Annulé', 'AbortError');
@@ -231,6 +268,11 @@ async function fetchManaged(original, href, path, init = {}) {
                 }
                 state.attemptsFailed.push(record);
                 if (state.attemptsFailed.length > 200) state.attemptsFailed.shift();
+                // (aucune réponse ni aucun octet, et navigateur hors ligne : l'essai ne compte pas, le réseau est attendu)
+                if (lastError.status === 0 && received === receivedBefore && state.offline() && offlineMs < RULES.offlineMaxMs) {
+                    attempt--;
+                    continue;
+                }
                 if (!lastError.retry || attempt === RULES.attempts) break;
                 state.retries++;
                 state.onEvent?.('reseau-essai', record);
@@ -239,7 +281,7 @@ async function fetchManaged(original, href, path, init = {}) {
         }
         const failure = {
             url: path, status: lastError?.status ?? 0, ms: Math.round(performance.now() - started), attempts: RULES.attempts,
-            version: VERSION, message: lastError?.message ?? '',
+            version: VERSION, message: lastError?.message ?? '', background: inBackground(path),
         };
         state.failures.push(failure);
         state.onEvent?.('reseau-echec', failure);
@@ -305,7 +347,7 @@ export function installNet({ ImageLoader, onEvent } = {}) {
 // Relevé : requêtes gérées, nouveaux essais, reprises, échecs finaux (et derniers essais ratés)
 export function summary() {
     return {
-        requests: state.requests, retries: state.retries, resumed: state.resumed, hashed: state.hashed, newer: state.newer,
+        requests: state.requests, retries: state.retries, resumed: state.resumed, hashed: state.hashed, newer: state.newer, offlineWaits: state.offlineWaits,
         active: state.active, queued: state.queue.length, idle: Math.round(performance.now() - state.lastActivity),
         failures: state.failures.slice(), attemptsFailed: state.attemptsFailed.slice(-20),
     };

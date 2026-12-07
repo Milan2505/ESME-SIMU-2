@@ -113,7 +113,7 @@ test('3 essais ratés : échec avec adresse, code et essais ; journal (adresse, 
     });
     assert.equal(n, 3);
     const final = events.find((e) => e.type === 'reseau-echec').detail;
-    assert.deepEqual(Object.keys(final).sort(), ['attempts', 'message', 'ms', 'status', 'url', 'version']);
+    assert.deepEqual(Object.keys(final).sort(), ['attempts', 'background', 'message', 'ms', 'status', 'url', 'version']);
     assert.equal(final.version, VERSION);
     assert.equal(events.filter((e) => e.type === 'reseau-essai').length, 2);
     // Erreur définitive (403) : pas de nouvel essai

@@ -82,6 +82,7 @@ export const KINDS = {
     'sous-le-sol': ['physique', 'grave'],
     'pas-manques': ['physique', 'alerte'],
     'fichier-echec': ['chargement', 'alerte'],
+    'fichier-echec-fond': ['chargement', 'info'],   // (préchargement en arrière-plan d'un appareil que personne n'a demandé : Net.js setBackground)
     'fichier-lent': ['chargement', 'info'],
     'essais-rafale': ['chargement', 'alerte'],
     'cdn-indisponible': ['chargement', 'alerte'],
