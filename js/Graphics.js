@@ -175,6 +175,9 @@ export class HudPass extends Pass {
             renderer.render(root, camera);
         } finally {
             HUD_UNIFORMS.uHudDepth.value = 0;
+            // (profondeur de la scène lue ici seulement : gardée par les matières du HUD, three.js la recréait à leur
+            // dessin suivant par OverlayPass, une fois détachée de la cible et libérée, voir Graphics._resetSceneTarget)
+            HUD_UNIFORMS.tHudDepth.value = null;
             for (const [material, test] of materials) material.depthTest = test;
             camera.layers.mask = mask;
             renderer.autoClear = autoClear;
@@ -718,7 +721,7 @@ class Graphics {
         const target = this.composer.renderTarget1; // celle où la scène est dessinée (voir constructeur)
         if (target.samples === samples) return;
         target.samples = samples;
-        target.dispose(); // recréée à la prochaine image avec le nouvel échantillonnage
+        this._resetSceneTarget(); // recréée à la prochaine image avec le nouvel échantillonnage
     }
 
     // Lissage temporel (TAA) : WebGL 2 seulement (lecture des bits des flottants dans le shader), avec les demi-flottants
@@ -779,11 +782,29 @@ class Graphics {
         const target = this.composer.renderTarget1;
         if (Boolean(target.depthTexture) !== need) {
             target.depthTexture = need ? this._depthTexture : null;
-            target.dispose();   // (recréée à la prochaine image)
+            this._resetSceneTarget();   // (recréée à la prochaine image)
         }
         this.ao.depthTexture = this.ao.enabled ? this._depthTexture : null;
         this.clouds3d.depthTexture = need ? this._depthTexture : null;
         this.taa.depthTexture = this.taa.enabled ? this._depthTexture : null;
+    }
+
+    // Cible de la scène libérée (three.js la recrée à la prochaine image), avec la texture de profondeur, attachée ou non,
+    // remise à la taille de la cible : à chaque fois que la cible change (taille, échantillonnage, profondeur attachée ou
+    // détachée). three.js 0.174 ne libère la texture de profondeur avec la cible que si elle y est attachée à ce moment,
+    // et ne refait jamais le stockage d'une texture de profondeur qui existe (texStorage2D, taille fixe : il ne corrige
+    // que image.width et image.height). Avant le 10/12/2026 : détachée sans être libérée (préréglage sans lissage
+    // temporel, ni occlusion ambiante, ni nuages volumiques), ou recréée après coup à son ancienne taille par le HUD du
+    // F-15 qui la lisait encore (voir HudPass), elle revenait telle quelle sur une cible d'une autre taille (résolution
+    // automatique changée entretemps) : cible de la scène incomplète (« Attachments are not all the same size »),
+    // INVALID_FRAMEBUFFER_OPERATION (1286) à chaque image, la scène n'arrivait plus à l'écran jusqu'au changement de
+    // taille suivant (rapports v650, F-15 sur Provence ; tests/e2e/prereglages-vol.spec.js)
+    _resetSceneTarget() {
+        const target = this.composer.renderTarget1, depth = this._depthTexture;
+        target.dispose();
+        depth.dispose();
+        depth.image.width = target.width;
+        depth.image.height = target.height;
     }
 
     // Rendu des nuages (réglage) : vrai si les nuages volumiques sont dessinés (niveau complet, demi-flottants disponibles,
@@ -936,6 +957,14 @@ class Graphics {
         this._updateCloudResolution(ratio, false);
         this.renderer.setPixelRatio(ratio);
         this.composer.setPixelRatio(ratio);
+        this._resizeDepth();
+    }
+
+    // Après un changement de taille du composeur (il libère la cible de la scène si sa taille change) : la texture de
+    // profondeur suit, attachée ou non (voir _resetSceneTarget)
+    _resizeDepth() {
+        const target = this.composer.renderTarget1, image = this._depthTexture.image;
+        if (image.width !== target.width || image.height !== target.height) this._resetSceneTarget();
     }
 
     // Résolution des nuages volumiques (02/12/2026). Avec le lissage temporel : moitié de l'image calculée (il lisse leurs
@@ -1058,6 +1087,7 @@ class Graphics {
         // Suit la densité de pixels (sinon rendu flou / crénelé sur les écrans haute définition)
         this.composer.setPixelRatio(this.renderer.getPixelRatio());
         this.composer.setSize(width, height);
+        this._resizeDepth();
     }
 
     // Demi-côté de la zone d'ombres d'une lumière (m) ; le décalage anti-acné suit la taille des texels

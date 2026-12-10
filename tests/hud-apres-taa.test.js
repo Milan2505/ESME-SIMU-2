@@ -55,7 +55,7 @@ test('HudPass : image lissée copiée hors de l\'historique, HUD dessiné dessus
     const renderer = {
         autoClear: true, shadowMap: { autoUpdate: true },
         setRenderTarget: (target) => events.push(target === free ? 'cible libre' : `cible ${target?.texture?.name}`),
-        render: (root) => events.push(`dessin ${root.children.map((o) => (o === hud ? 'HUD' : 'autre')).join(',')}, profondeur ${HUD_UNIFORMS.uHudDepth.value}, depthTest ${hud.material.depthTest}`),
+        render: (root) => events.push(`dessin ${root.children.map((o) => (o === hud ? 'HUD' : 'autre')).join(',')}, profondeur ${HUD_UNIFORMS.uHudDepth.value} (${HUD_UNIFORMS.tHudDepth.value?.name}), depthTest ${hud.material.depthTest}`),
     };
     pass._copy.render = () => events.push(`copie ${pass._copy.material.uniforms.tDiffuse.value.name}`);
     // Inactive (sans lissage temporel) : rien
@@ -64,10 +64,13 @@ test('HudPass : image lissée copiée hors de l\'historique, HUD dessiné dessus
     pass.active = true;
     pass.depthTexture = { name: 'profondeur' };
     pass.render(renderer, free, taaOutput);
-    assert.deepEqual(events, ['cible libre', 'copie historique TAA', 'caméra sans décalage', 'dessin HUD, profondeur 1, depthTest false']);
+    assert.deepEqual(events, ['cible libre', 'copie historique TAA', 'caméra sans décalage', 'dessin HUD, profondeur 1 (profondeur), depthTest false']);
     assert.equal(pass.composer.readBuffer, free, 'sonde et passe finale lisent l\'image avec le HUD');
     assert.equal(HUD_UNIFORMS.uHudDepth.value, 0);
-    assert.equal(HUD_UNIFORMS.tHudDepth.value, pass.depthTexture);
+    // (profondeur de la scène lue pendant ce dessin seulement : gardée par les matières du HUD, three.js la recréait à leur
+    // dessin suivant par OverlayPass, à son ancienne taille, une fois détachée de la cible ; erreur WebGL 1286 au retour
+    // d'un préréglage qui la rattache, voir Graphics._resetSceneTarget)
+    assert.equal(HUD_UNIFORMS.tHudDepth.value, null, 'profondeur de la scène rendue après le dessin');
     assert.deepEqual(HUD_UNIFORMS.uHudSize.value, { x: 1280, y: 720 });
     assert.equal(hud.material.depthTest, true, 'réglages des matières remis');
     assert.equal(renderer.autoClear, true);
