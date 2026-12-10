@@ -599,6 +599,19 @@ Ajouts de l'étape 1a (marqués « non relu » dans le code) :
   `BATTERY_CHARGE` (inchangée).
 - `ATC.js` : `NO_REPLY_GRACE` 10 s avant que le contrôleur signale un transpondeur sans réponse.
 
+Ajouts de l'étape 1b (marqués « non relu » dans le code) :
+
+- `Gyros.js` : ralentissement des toupies (constante de temps 120 s), relance (60 s de l'arrêt au plein régime),
+  rigidité perdue sous la moitié du régime, vitesses de dérive (roulis 0,5, assiette 0,2, cap 1 °/s à mi-ralentissement,
+  facteur tiré de 0,5 à 1), redressement de l'horizon 0,5 °/s, butées d'écart (roulis 90°, assiette 30°). Mesuré au
+  banc : écart < 1° les 10 premières secondes, ~10° (horizon) et ~30° (cap) à 2 min, ~25° et ~70° à 5 min.
+- `Systems.js` : pression d'huile qui tombe en 3 s ; serrage après 900 s au ralenti, 180 s plein gaz (mesuré : 183 s
+  plein gaz, 268 s à 60 %, 903 s au ralenti) ; +100 °F d'huile jusqu'au serrage ; 172,8 °F d'huile en marche (aiguille
+  d'avant le lot 11) ; formule de la pression d'huile selon le régime (aiguille d'avant le lot 11 : ~54 psi au ralenti,
+  ~87 psi à 2 400 tr/min) ; jauge SUCTION 5 à 5,2 inHg (aiguille d'avant le lot 11) ; paliers de la panne partielle
+  (0,75 et 0,5 ; rugosité 0,3 et 0,6 ; creux des ratés 0,2 par unité de rugosité) ; rugosité d'une magnéto en panne
+  (0,2) ; reprise sans démarreur, clé remise sur une bonne magnéto, au-dessus de 300 tr/min d'hélice.
+
 ## État
 
 À cocher par chaque étape ; notes de reprise en dessous (ce qui est fait, commits, ce qui reste, pièges rencontrés).
@@ -608,7 +621,7 @@ Ajouts de l'étape 1a (marqués « non relu » dans le code) :
 - [x] Plan (ce fichier)
 - [x] Plan relu (défauts du critique traités, section « Décisions »)
 - [x] Étape 1a. Noyau et électricité (alternateur, batterie, 28 V, radios, transpondeur)
-- [ ] Étape 1b. Dépression, gyros, moteur (et panne moteur des leçons)
+- [x] Étape 1b. Dépression, gyros, moteur (et panne moteur des leçons)
 - [ ] Étape 1c. Pitot-statique, lectures des instruments, capteurs du KAP 140, carnet
 - [ ] Étape 1d. Volets (bloqués, dissymétriques)
 - [ ] Étape 2. F-15C et R44
@@ -648,3 +661,40 @@ Notes de reprise :
   utile ; (4) `Radio.js` (voix entre joueurs) ne dépend d'aucune alimentation ni panne : laissé tel quel (rien de
   nouveau envoyé en multijoueur). Aucun fichier de la liste de `npm run test:initiation` touché à l'étape 1a sauf
   `js/ATC.js` (commit 3348049 : `setTransponderReply` et le rappel du contrôleur).
+- 10/12/2026 : étape 1b faite. Commit : 2dc1cd1 (code et tests) ; ce commit de notes. Fait : `js/Gyros.js` (pur,
+  `update(dt, { vacuum, roll, pitch, heading, random })`, `indicate(roll, pitch, heading)`, `healthy`, `reset(spin)` ;
+  degrés), avancé dans `systemsTick` après `systems.update` (Cessna seul, `aircraftLoop().pistonEngine`), graine
+  `GYRO_SEED` en mode test (tirée par `startFailures`), remis par `applySpawnState` (`S.gyros.reset`, 0 au parking,
+  1 sinon) ; lu par `Cockpit.js` (`state.gyros` de `HudState.cockpitState`, `null` au rejeu : comportement d'avant) et
+  par `autopilotSensors` (cap du conservateur, donc aussi `dgHeading` de l'initiation) ; toupies saines : valeurs
+  vraies telles quelles. `Systems.js` : `vacuum`, `magneto` (`side`), `engine`, `enginePartial` (`level`),
+  `oilPressure` (états `oilPressure`, `oilDamage`, `oilOverheatF` ; getters `suctionInHg`, `oilPsi`, `oilTempF` ;
+  `stopReason` `'magneto'` et `'huile'`), `carbIce` (`forced` de `CarbIce.update`) ; fonctions exportées
+  `oilPressureNeedle`, `needleToOilPsi` (lues par la cabine). Panne moteur des leçons : `lessonEngineFailure(failures)`
+  de `Failures.js` donne `setEngineFailure` / `engineFailed` à l'initiation (cause `'lecon'`), `Systems.update`
+  l'applique ; `lessons.lessonEngineFailed` et le bloc d'`updateAutopilot` supprimés ; `endLessonSetup` :
+  `failures.repairAll('lecon')` ; `setup.engine === false` : panne posée après `spawnAt` (qui remet les pannes à
+  zéro) ; `__sim.engineFailed` = `failures.failed('engine')`. Tests : `tests/gyros.test.js`,
+  `tests/lessons-engine-failure.test.js` (nouveaux), `tests/failures-c172.test.js`, `tests/carb-icing.test.js`
+  (ajouts) ; `npm run check` vert (653 tests). Mesures : magnéto en panne sur BOTH, chute de 71 tr/min à ~1 790
+  tr/min (POH p. 4-7 : 125 au plus) ; panne partielle plein gaz à l'arrêt 2 358 -> 2 001 (légère) -> 1 599 (forte).
+  Changements sans panne : (1) toute perte de dépression passe par `Gyros.js` (annoncé) : moteur arrêté, gyros qui
+  ralentissent puis dérivent au lieu d'être figés ; après une relance, le conservateur garde l'écart pris (avant : il
+  revenait d'un coup au cap vrai) ; départ du parking : toupies arrêtées, relancées en 60 s au démarrage, l'horizon se
+  redresse ensuite (un roulage dans les 30 premières secondes décale le conservateur) ; (2) panne moteur des leçons : la
+  clé revient sur BOTH après un appui sur START (elle restait sur START), le reste identique (arrêt au même pas qu'avant :
+  la puissance nulle passe au modèle au même `systemsTick`). Systèmes sans panne : sorties identiques au bit près
+  (test). Fichiers de `npm run test:initiation` touchés : aucun (`Initiation.js` inchangé : la panne passe par les
+  dépendances données par `simulator.js`) ; `Cockpit.js` et `simulator.js` touchés -> check:full (chef de séance) ;
+  e2e `lecon-panne-*.spec.js` à garder verts (lisent `__sim.engineFailed`).
+  Reste pour la suite : rien de l'étape 1b. Pour 1c : le cap du KAP 140 suit déjà `Gyros.js` (rien à refaire) ; les
+  lectures « horizon » et « conservateur » d'`InstrumentReadings` sont `gyros.indicate(...)` (+ `aiOffset` et
+  `dgOffset` comme dans la cabine) ; le carnet (`aiRollLu`, `dgLu`…) doit écrire ces lectures quand `!gyros.healthy` ;
+  `tests/anomalies.test.js` (ajout prévu en 1c/1d) doit couvrir les arrêts `'magneto'`, `'huile'`, `'panne'`.
+  Pièges : (1) une remise à zéro par `controls.reset` (touche R, crash) pendant une leçon remet aussi les pannes à
+  zéro (nouveau vol, décision de 1a) : la panne moteur d'une leçon ne survit plus à la touche R (avant, le drapeau
+  restait jusqu'à la fin de la leçon) ; aucune leçon ne continue après un R, à vérifier en 3c si besoin ; (2) le rejeu
+  passe `gyros: null` à la cabine : gyros figés sans dépression comme avant, les lectures enregistrées viendront en 3b ;
+  (3) `Gyros.update` ne tire au hasard qu'à la perte de dépression (pas à chaque pas) : même suite à toute cadence pour
+  une même graine ; (4) la reprise de la magnéto (hélice > 300 tr/min) se fait dans `Systems._engineFailures`, appelée
+  seulement avec un module de pannes branché.
