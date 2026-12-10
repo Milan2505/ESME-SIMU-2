@@ -1,12 +1,12 @@
-// Résolution automatique et anomalie « resolution-rafale » dans le vrai simulateur (rapports v590 à v653, 05 au
-// 10/12/2026), sur un écran à haute densité (2 points par pixel CSS : rapport de pixels de 1,5 au plus, 5 crans de 0,1
-// jusqu'au plancher de 1 ; les autres tests tournent à 1 point par pixel, où la résolution automatique n'a aucun cran).
+// Résolution automatique dans le vrai simulateur (rapports « resolution-rafale » v590 à v653, 05 au 10/12/2026), sur un
+// écran à haute densité (2 points par pixel CSS : rapport de pixels de 1,5 au plus, 5 crans de 0,1 jusqu'au plancher de
+// 1 ; les autres tests tournent à 1 point par pixel, où la résolution automatique n'a aucun cran).
 // 1. Menu principal (dessiné à 30 i/s au plus, MENU_FPS) avec 60 i/s visées (« Moyen ») : la résolution ne baisse pas
 //    tant que le menu tient son plafond, aucune rafale. Avant : un cran de moins toutes les 5 s, plancher et anomalie
 //    en 25 s, sur tout appareil.
 // 2. En vol : la touche P (panneau de fluidité, réglage sans effet sur le rendu) ne remet pas la résolution automatique à
-//    son plafond ; un préréglage choisi par le joueur n'est pas compté par le diagnostic, un préréglage changé par le jeu
-//    l'est toujours.
+//    son plafond ; un réglage de qualité l'y remet, comme avant.
+// Le détecteur « resolution-rafale » lui-même n'est pas changé (js/AnomalyMonitor.js ; tests/anomalies.test.js).
 import { test, expect } from '@playwright/test';
 import { waitPhase, waitSimSeconds, LOADING } from './sim-time.js';
 import { startFlight, describeEntries } from './anomalies-commun.js';
@@ -14,11 +14,11 @@ import { startFlight, describeEntries } from './anomalies-commun.js';
 test.use({ viewport: { width: 1024, height: 576 }, deviceScaleFactor: 2 });
 
 const MENU_FPS = 30;   // (js/sim/Warmup.js)
-const LOW_FPS = 0.7;   // (js/Graphics.js : baisse sous 70 % des i/s visées)
+const LOW_FPS = 0.7;   // (js/Graphics.js : baisse sous 70 % des i/s visées, pendant 4 s jugées de suite sur ordinateur)
 
 // Relevé dans la page : chaque changement du rapport de pixels (rappel de Graphics, celui du diagnostic gardé), avec
-// l'instant (s depuis l'ouverture de la page, comme le « t » des anomalies), les i/s de la dernière seconde jugée par la
-// résolution automatique et la phase du jeu
+// l'instant (s depuis l'ouverture de la page, comme le « t » des anomalies), les i/s des 4 dernières secondes jugées par
+// la résolution automatique (Graphics.onSecond : mêmes secondes que celles qu'elle compte) et la phase du jeu
 async function watchResolution(page) {
     await page.evaluate(() => {
         const g = window.esmeDebug.graphics;
@@ -27,7 +27,7 @@ async function watchResolution(page) {
         g.onSecond = (fps, atFloor) => { log.seconds.push(Math.round(fps * 10) / 10); onSecond?.(fps, atFloor); };
         g.onPixelRatio = (ratio, ...rest) => {
             const round = (x) => Math.round(x * 10) / 10;
-            log.changes.push({ t: round(performance.now() / 1000), de: round(g.renderer.getPixelRatio()), a: round(ratio), ifs: log.seconds.at(-1) ?? null, phase: window.__sim.phase });
+            log.changes.push({ t: round(performance.now() / 1000), de: round(g.renderer.getPixelRatio()), a: round(ratio), ifs: log.seconds.slice(-4), phase: window.__sim.phase });
             onPixelRatio?.(ratio, ...rest);
         };
     });
@@ -50,21 +50,27 @@ test('menu principal à 30 i/s au plus, 60 i/s visées : la résolution automati
     const sorted = seconds.slice().sort((a, b) => a - b);
     const found = await rafales(page);
     console.log(`menu : rapport de pixels ${await pixelRatio(page)}, changements ${JSON.stringify(changes)}, i/s jugés : médiane ${sorted[sorted.length >> 1]}, min ${sorted[0]}, ${seconds.length} s ; rafales : ${JSON.stringify(found.map((e) => ({ t: e.t, ...e.valeurs })))}`);
-    // Une baisse au menu n'est fondée que sous 70 % de son plafond d'images (21 i/s : banc trop lent pour tenir le menu)
-    const unfounded = changes.filter((c) => c.a < c.de && !(c.ifs < LOW_FPS * MENU_FPS));
+    // Une baisse au menu n'est fondée que si les 4 dernières secondes jugées (celles relevées, si le relevé en a moins)
+    // sont toutes sous 70 % du plafond d'images du menu (21 i/s). Une seule seconde à 21 i/s ou plus parmi elles (menu
+    // qui tient son plafond, banc qui oscille entre 21 et 42 i/s) : la baisse vient des 60 i/s visées, le test échoue
+    const unfounded = changes.filter((c) => c.a < c.de && !c.ifs.every((fps) => fps < LOW_FPS * MENU_FPS));
     expect.soft(unfounded, 'baisses de résolution alors que le menu tenait son plafond').toEqual([]);
-    // Banc trop lent pour tenir le menu à son plafond (changements tous fondés) : la résolution suit ses i/s, ses
-    // va-et-vient sont ceux du banc ; noté, la rafale n'est pas jugée
+    // Banc qui ne tient pas le menu (SwiftShader, poste chargé : 4 s de suite sous 21 i/s, changements tous fondés) : la
+    // résolution suit les i/s du banc, avec ou sans le correctif (sous 21 i/s, on est aussi sous 70 % de 60) ; ce test ne
+    // peut alors rien départager et le dit (annotation). La rafale n'est pas jugée non plus : sur un banc aussi lent, la
+    // descente jusqu'au plancher en est une, voulue (tests/resolution-auto.test.js, « appareil lent en vol »). Ce qui
+    // protège alors le correctif : tests/resolution-auto.test.js, « menu principal plafonné à 30 i/s » (vraie
+    // adaptResolution, horloge simulée : aucune baisse à 30 i/s, ordinateur et iPhone / iPad), « vraie lenteur » et le
+    // branchement de simulator.js (plafond du moment transmis)
     if (changes.length && !unfounded.length) {
-        test.info().annotations.push({ type: 'banc lent', description: `${changes.length} changement(s) de résolution fondé(s) au menu (sous ${LOW_FPS * MENU_FPS} i/s), rafale non jugée` });
+        test.info().annotations.push({ type: 'banc lent', description: `${changes.length} changement(s) de résolution fondé(s) au menu (4 s de suite sous ${LOW_FPS * MENU_FPS} i/s) : correctif du menu non départagé ici, voir tests/resolution-auto.test.js` });
         return;
     }
     expect(found, describeEntries(found)).toEqual([]);
 });
 
-test('en vol : touche P sans effet sur la résolution ; préréglage du joueur non compté, préréglage du jeu compté', async ({ page }) => {
+test('en vol : la touche P ne remet pas la résolution automatique au plafond ; un réglage de qualité si', async ({ page }) => {
     await startFlight(page);
-    await watchResolution(page);
     // Résolution descendue de 4 crans (comme par la résolution automatique), puis touche P : panneau de fluidité montré,
     // résolution inchangée. Lu dans la même tâche de la page : la résolution automatique n'a pas le temps d'agir
     const key = await page.evaluate(() => {
@@ -86,26 +92,6 @@ test('en vol : touche P sans effet sur la résolution ; préréglage du joueur n
     });
     expect.soft(quality, 'réglage de qualité : résolution repartie du plafond').toEqual({ after: 1.5, antialias: 2 });
     await waitSimSeconds(page, 2);
-    // Le joueur essaie 6 préréglages de suite dans Paramètres : son choix, pas une anomalie
-    for (const preset of ['tresbas', 'bas', 'tresbas', 'bas', 'tresbas', 'bas']) {
-        await page.evaluate((name) => {
-            const select = document.querySelector('#reglages-liste select[name="preset"]');
-            select.value = JSON.stringify(name);
-            select.dispatchEvent(new Event('change'));
-        }, preset);
-        await waitSimSeconds(page, 1);
-    }
-    expect(await page.evaluate(() => ({ preset: window.__sim.settings.preset, auto: window.__sim.settings.auto }))).toEqual({ preset: 'bas', auto: false });
-    let found = await rafales(page);
-    expect.soft(found, `préréglages choisis par le joueur : ${describeEntries(found)}`).toEqual([]);
-    // Le jeu qui changerait lui-même de préréglage 5 fois en quelques secondes : rafale relevée
-    for (const preset of ['tresbas', 'bas', 'tresbas', 'bas', 'tresbas']) {
-        await page.evaluate((name) => window.__sim.settings.applyPreset(name, { auto: true }), preset);
-        await waitSimSeconds(page, 1);
-    }
-    found = await rafales(page);
-    expect(found.length, 'préréglage changé 5 fois par le jeu : rafale').toBe(1);
-    expect(found[0].valeurs.dernier).toBe('preset');
     const errors = await page.evaluate(() => window.__sim.errors.length);
     expect(errors, 'erreurs de la boucle').toBe(0);
 });

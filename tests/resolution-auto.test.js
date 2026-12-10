@@ -33,8 +33,8 @@ async function bench(hysteresis) {
 }
 
 // Banc complet : vraie Graphics.setPixelRatio (rappel onPixelRatio) branchée sur le vrai AnomalyMonitor comme dans
-// js/sim/Diagnostic.js (changement automatique : compté avec son sens ; changement de réglage : non compté), écran à
-// 1,5 point par pixel CSS (ordinateur à 150 %, Mac, iPhone : 5 crans de 0,1 jusqu'au plancher de 1)
+// js/sim/Diagnostic.js (chaque changement du rapport de pixels compté), écran à 1,5 point par pixel CSS (ordinateur à
+// 150 %, Mac, iPhone : 5 crans de 0,1 jusqu'au plancher de 1)
 async function monitored(hysteresis) {
     globalThis.document ??= { hidden: false, createElement: () => ({ getContext: () => ({}) }) };
     const { Graphics, RESOLUTION_RULES } = await import('../js/Graphics.js');
@@ -50,9 +50,9 @@ async function monitored(hysteresis) {
         autoResolution: true, targetFps: 60, maxPixelRatio: 1.5, _cssSize: { width: 851, height: 985 },
         renderer: { getPixelRatio: () => ratio, setPixelRatio: (r) => { ratio = r; } },
         composer: { setPixelRatio() {} },
-        onPixelRatio: (next, previous, automatic) => {
-            changes.push({ t: +(clock / 1000).toFixed(1), ratio: +next.toFixed(2), automatic });
-            if (automatic) monitor.churn('resolution', Math.sign(next - previous));
+        onPixelRatio: (next) => {
+            changes.push({ t: +(clock / 1000).toFixed(1), ratio: +next.toFixed(2) });
+            monitor.churn('resolution');
         },
     });
     const second = (fps, cap = 0) => {
@@ -145,7 +145,6 @@ test('menu principal : vraie lenteur (20 i/s sous le plafond de 30) toujours sui
     for (let i = 0; i < 2; i++) b.second(20, 30);
     assert.equal(b.changes.length, 1, `4 s : baisse ${JSON.stringify(b.changes)}`);
     assert.ok(b.ratio() < 1.5);
-    assert.equal(b.changes[0].automatic, true);
     // 30 i/s au menu : le plafond est tenu, la résolution remonte (2 s d'attente puis 8 s confortables)
     for (let i = 0; i < 7; i++) b.second(30, 30);
     assert.equal(b.changes.length, 1, JSON.stringify(b.changes));
@@ -165,48 +164,21 @@ test('simulator.js : le plafond d\'images du moment est transmis à la résoluti
     assert.match(source, /graphics\.adaptResolution\(drawing, limit\)/);
 });
 
-// Appareil trop lent en vol (25 i/s pour 60 visées, iPhone ou iPad en « Ultra », F-15 : rapports v590 et v640) : la
-// résolution descend jusqu'à son plancher, un cran toutes les 5 s, comme prévu ; 5 crans en 20 à 25 s. Le diagnostic
-// comptait cette descente d'un seul tenant comme une rafale (« plus de 4 changements en 30 s ») alors que la résolution
-// n'oscille pas. Mesure avant correction, ce banc : anomalie à 24,4 s (ordinateur) et 23,4 s (iPhone / iPad)
+// Appareil trop lent en vol (25 i/s pour 60 visées ; iPhone en « Ultra », iPad, F-15 : rapports v590 et v640) : la
+// résolution descend jusqu'à son plancher, un cran toutes les 5 s ; 5 crans en 20 à 25 s. Le diagnostic le relève
+// (« resolution-rafale », plus de 4 changements en 30 s) et doit continuer : c'est son seul signal pour un appareil
+// durablement entre 20 et 42 i/s (« chute-ifs » exige moins de 20 i/s, « image-longue » plus de 50 ms). Le correctif du
+// menu ne touche pas au détecteur (vérification du 10/12/2026)
 for (const [name, hysteresis] of [['ordinateur', false], ['iPhone / iPad', true]]) {
-    test(`appareil lent (${name}) : descente jusqu'au plancher en 5 crans, pas de rafale au diagnostic`, async () => {
+    test(`appareil lent en vol (${name}) : descente jusqu'au plancher en 5 crans, toujours relevée par le diagnostic`, async () => {
         const b = await monitored(hysteresis);
         for (let i = 0; i < 40; i++) b.second(25);
         assert.equal(b.changes.length, 5, JSON.stringify(b.changes));
         assert.equal(b.ratio(), 1);
-        assert.ok(b.changes.at(-1).t - b.changes[0].t < 30, 'les 5 crans tiennent dans la fenêtre de 30 s du diagnostic');
-        assert.ok(b.changes.every((c) => c.automatic));
-        assert.deepEqual(b.types(), [], 'descente d\'un seul tenant : pas une rafale');
+        assert.deepEqual(b.types(), ['resolution-rafale']);
+        assert.deepEqual(b.found[0].valeurs, { changements: 5, secondes: 30, dernier: 'resolution' });
     });
 }
-
-test('va-et-vient de la résolution (baisses, remontée, rechute) : rafale toujours relevée', async () => {
-    // 2 baisses, 9 s confortables (remontée), puis de nouveau lent : la remontée était de trop
-    const b = await monitored(false);
-    b.second(100);
-    for (let i = 0; i < 9; i++) b.second(25);     // baisses à 5 et ~10 s
-    assert.equal(b.changes.length, 2, JSON.stringify(b.changes));
-    for (let i = 0; i < 10; i++) b.second(100);   // remontée
-    assert.equal(b.changes.length, 3, JSON.stringify(b.changes));
-    for (let i = 0; i < 11; i++) b.second(25);    // rechute : 2 baisses de plus
-    assert.equal(b.changes.length, 5, JSON.stringify(b.changes));
-    assert.ok(b.changes.at(-1).t - b.changes[0].t < 30, JSON.stringify(b.changes));
-    assert.deepEqual(b.types(), ['resolution-rafale']);
-    assert.equal(b.found[0].valeurs.changements, 5);
-});
-
-test('réglage changé (Graphics.setResolution) : changement annoncé comme non automatique', async () => {
-    const b = await monitored(false);
-    b.second(100);
-    for (let i = 0; i < 4; i++) b.second(25);
-    assert.equal(b.changes.length, 1);
-    assert.equal(b.changes[0].automatic, true);
-    b.g.setResolution('auto');   // (réglage de qualité changé : la résolution repart du plafond)
-    assert.equal(b.ratio(), 1.5);
-    assert.equal(b.changes.length, 2);
-    assert.equal(b.changes[1].automatic, false);
-});
 
 test('simulator.js : hystérésis sur iPhone et iPad (options memoryLimited de Graphics)', async () => {
     const { readFileSync } = await import('node:fs');

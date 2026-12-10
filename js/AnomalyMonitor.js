@@ -28,7 +28,7 @@ class AnomalyMonitor {
         this._settleUntil = 0;
         this._fps = [];               // [t (s), i/s] des images jugées
         this._memory = [];            // [t (s), js (Mo), gpu (Mo)]
-        this._churn = [];             // changements de résolution ou de préréglage : { t (s), kind, direction }
+        this._churn = [];             // instants (s) des changements de résolution ou de préréglage
         // rendu
         this._frames = [];            // vignettes des dernières images consécutives (3 au plus)
         this._flicker = [];           // dernières images jugées : scintillement vu (booléens)
@@ -140,22 +140,15 @@ class AnomalyMonitor {
         this._memory.length = 0;
     }
 
-    // Changement de résolution ou de préréglage fait par le jeu (kind : 'resolution' | 'preset') ; direction : sens d'un
-    // cran de la résolution automatique (-1 : baisse, 1 : remontée ; 0 ou absent : inconnu).
-    // Des crans tous dans le même sens ne sont pas une rafale : la résolution automatique qui descend de son plafond à son
-    // plancher (écran à 1,5 point par pixel : 5 crans de 0,1, un toutes les 5 s) fait « plus de 4 changements en 30 s »
-    // sans jamais osciller ; c'est son fonctionnement prévu, sur tout appareil trop lent pendant 25 s (rapports v590 à
-    // v653, 10/12/2026 ; tests/resolution-auto.test.js). Dès qu'un changement va dans l'autre sens (remontée puis
-    // rechute), que son sens est inconnu ou que le préréglage change aussi, la rafale est relevée, au même seuil
-    churn(kind, direction = 0) {
+    // Changement de résolution ou de préréglage (kind : 'resolution' | 'preset')
+    churn(kind) {
         const t = this._seconds(), c = this.t.churn;
-        this._churn.push({ t, kind, direction });
-        while (this._churn[0].t < t - c.window) this._churn.shift();
-        if (this._churn.length <= c.count) return;
-        const first = this._churn[0];
-        if (first.direction !== 0 && this._churn.every((e) => e.kind === 'resolution' && e.direction === first.direction)) return;
-        this.report('resolution-rafale', { changements: this._churn.length, secondes: c.window, dernier: kind });
-        this._churn.length = 0;
+        this._churn.push(t);
+        while (this._churn[0] < t - c.window) this._churn.shift();
+        if (this._churn.length > c.count) {
+            this.report('resolution-rafale', { changements: this._churn.length, secondes: c.window, dernier: kind });
+            this._churn.length = 0;
+        }
     }
 
     // --- Rendu ---------------------------------------------------------------------------------------------------

@@ -903,13 +903,13 @@ class Graphics {
         if (q.badSeconds >= rules.low && ratio > this._autoMinRatio() + 0.01) {
             q.badSeconds = 0;
             q.changedAt = now;
-            this.setPixelRatio(Math.max(this._autoMinRatio(), ratio - PIXEL_RATIO_STEP), true);
+            this.setPixelRatio(Math.max(this._autoMinRatio(), ratio - PIXEL_RATIO_STEP));
             q.holdUntil = now + 2000;       // laisse le temps de mesurer le nouvel état
             // Remontée qui a fait rechuter les i/s : on ne réessaie pas avant 30 s (évite le yo-yo de résolution)
             if (now - q.raisedAt < 6000) q.noRaiseUntil = now + 30000;
         } else if (q.goodSeconds >= rules.high && now > q.noRaiseUntil && ratio < this._autoMaxRatio() - 0.01) {
             q.changedAt = now;
-            this.setPixelRatio(Math.min(this._autoMaxRatio(), ratio + PIXEL_RATIO_STEP), true);
+            this.setPixelRatio(Math.min(this._autoMaxRatio(), ratio + PIXEL_RATIO_STEP));
             q.goodSeconds = 0;
             q.holdUntil = now + 2000;
             q.raisedAt = now;
@@ -927,12 +927,9 @@ class Graphics {
         return Math.min(MIN_PIXEL_RATIO, this.maxPixelRatio);
     }
 
-    // automatic : cran de la résolution automatique (adaptResolution) ; sinon réglage changé (setResolution)
-    setPixelRatio(ratio, automatic = false) {
-        const previous = this.renderer.getPixelRatio();
-        if (ratio !== previous) {
-            // (diagnostic : va-et-vient de la résolution automatique, voir AnomalyMonitor.churn)
-            this.onPixelRatio?.(ratio, previous, automatic);
+    setPixelRatio(ratio) {
+        if (ratio !== this.renderer.getPixelRatio()) {
+            this.onPixelRatio?.(ratio);   // (diagnostic : changements en rafale)
             this.resizedAt = performance.now();
         }
         // (part des nuages d'abord : le composeur leur redonne ensuite la taille une seule fois)
