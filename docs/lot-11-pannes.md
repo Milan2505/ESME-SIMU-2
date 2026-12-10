@@ -590,6 +590,16 @@ Prises à l'étape 3a (10/12/2026) :
   (catégorie R44) et bouton sous la procédure de la panne clutch (ordinateur), `heliCommand('clutchBreaker')`.
 - Batterie et transpondeur du Cessna : aucune check-list dans les sources ; procédure « conseil du jeu », non relue.
 
+Prises à l'étape 3b (10/12/2026) :
+
+- Horloge unique au carnet : les événements des pannes, les gestes et les arrêts moteur sont mis en attente et écrits à
+  l'heure du carnet (`S.flightClock`) du pas où ils arrivent (`FlightRecorder.FailureJournal`) ; une panne posée entre
+  deux pas (fenêtre) est écrite au pas suivant. Pannes encore actives au début d'un nouveau vol enregistré : écrites à
+  t = 0 (`ongoing`).
+- Champs « Lu » : enregistrés dès la première panne d'un vol et jusqu'à sa fin, quand la lecture s'écarte du vrai ;
+  jamais dans un vol sans panne (départ du parking compris).
+- Arrêts moteur dus à une panne : événement `arret` au carnet (note de reprise 2b), rien pour les autres arrêts.
+
 ## Non relu
 
 Valeurs à marquer « non relu » dans le code tant que leur source primaire n'est pas relue (liste tenue au fil du lot ;
@@ -719,7 +729,7 @@ Ajouts de l'étape 3a (marqués « non relu » dans le code, `FailureReactions.j
 - [x] Étape 1d. Volets (bloqués, dissymétriques)
 - [x] Étape 2. F-15C et R44
 - [x] Étape 3a. Procédures, réactions, fenêtre
-- [ ] Étape 3b. Carnet, débriefing, rejeu
+- [x] Étape 3b. Carnet, débriefing, rejeu
 - [ ] Étape 3c. Tests de bout en bout
 - [ ] Étape 4. Leçon « Pannes », manuel, feuille de route, cartes
 - [ ] Chef de séance : `npm run test:initiation`, `npm run check:full`, rebase sur origin/main, `tools/version.sh`,
@@ -942,3 +952,67 @@ Notes de reprise :
   pilotage aux périphériques (`updateGamepads`) : seule la fonction `failuresWindow` est lue avant ce test, pour
   refermer la fenêtre ; (5) chemins Git Bash : passer `C:/…` aux scripts Node, pas `"$PWD"` ; (6) une commande Bash
   entre guillemets doubles avec des accents graves (Markdown) fait des substitutions : scripts d'aide par fichier.
+- 10/12/2026 : étape 3b faite. Commit : f398de1 (code et tests) ; ce commit de notes. Fait : `js/FlightRecorder.js`
+  (colonnes facultatives `OPTIONAL_FIELDS` : `iasLu`, `altLu`, `vsLu`, `aiRollLu`, `aiPitchLu`, `dgLu`, `rpmLu`,
+  `flapsLeft`, `flapsRight`, écrites seulement quand elles ont une valeur, au CSV seulement si un échantillon les a ;
+  `sampleAt` les interpole, valeur vraie `TRUE_OF` de l'échantillon qui ne les a pas, `dgLu` par le plus court chemin ;
+  classe `FailureJournal` : événements `panne` { id, action, cause, params (, ongoing) }, `reaction` { id, gesture,
+  delay, already }, `arret` { reason (, side) } mis en attente et écrits par `flush(t)` à l'heure du carnet) ;
+  `js/sim/Logbook.js` (journal abonné à `S.failures.onEvent`, `start` au début de chaque vol enregistré avec les
+  pannes encore actives, `flush(S.flightClock)` à chaque pas et en fin de vol ; champs « Lu » seulement si
+  `journal.seen` et Cessna ; `flapsSide` enregistré ; `applySample` : `instrumentReadings.replay(s)`,
+  `failures.replayActive(replay.player.failuresAt(s.t))`, `flapsSide` rejoué ; `startReplay` : lectures et pannes du
+  rejeu vides, `stopReplay` : `replay(null)`, `replayActive(null)` ; textes des pannes au rejeu ; `noteReaction`,
+  `noteEngineStop`) ; `simulator.js` (`failureReactions` : une instance, `failures.onEvent` -> `handle`, `reset` dans
+  `startFailures`, relevé dans `systemsTick` après `systems.update` si `waiting`, `observe(failures.aircraft, …)` ;
+  `noteFailureStop` dans les écouteurs `stop` des trois systèmes ; accesseur `S.failureReactions`) ; `js/Failures.js`
+  (`replayActive(map)` : `failed` / `params` lisent les pannes de l'instant rejoué ; `activeAt` ignore les événements du
+  carnet autres que `panne`) ; `js/Replay.js` (`failureEvents`, `failuresAt(t)`) ; `js/InstrumentReadings.js`
+  (`replay(null)` remet les lectures à null) ; `js/FailureReactions.js` (`waiting`) ; `js/sim/HudState.js` (cabine et
+  HUD lisent `S.instrumentReadings` aussi au rejeu, toupies du rejeu données à la cabine) ; `js/FlightReview.js`
+  (`failureLabel`, `failureParamsText`, `failureEventText`, `failureReport` : relevé sans pénalité ; `review()`
+  inchangé) ; `js/Debriefing.js` (liste `#debrief-pannes` en tête, marqueurs « Panne » sur les courbes et la carte,
+  `chartSeries` : courbes lues superposées) ; `index.html` (`<div id="debrief-pannes" hidden>`), `css/09-…` (règles
+  `#debrief-pannes`, `.debrief-panne-*`) ; `window.__sim.failures.reactions` et `.readings`. Tests :
+  `tests/replay-failures.test.js` (nouveau, 3 cas), ajouts à `tests/flight-recorder.test.js` (3), `tests/replay.test.js`
+  (1), `tests/flight-review.test.js` (4) ; `npm run check` vert (723 tests) ; `tools/verifier-installations.mjs` vert.
+  Page chargée dans Chromium par un script jetable (hors dépôt, pas un test) : Cessna en vol, vacuum + Pitot (insectes)
+  puis statique par `__sim.failures.trigger`, fin du vol : événements `panne` au carnet, colonnes « Lu » présentes,
+  débriefing avec la liste des pannes, IAS et altimètre lus superposés, marqueurs ; rejeu à t + 5 s après la statique :
+  `failed('vacuum')` et `failed('static')` vrais, lectures du rejeu posées (HUD : IAS lue 118 kt, altimètre figé) ;
+  sortie du rejeu : pannes et lectures du vol rendues ; zéro erreur console, zéro erreur de boucle.
+  Changements sans panne : aucun (vol sans panne : aucune colonne « Lu » (avant, `flightSample` les donnait déjà mais
+  l'enregistreur les jetait ; elles ne sont plus calculées sans panne), aucun événement de plus, en-tête du CSV
+  identique (testé) ; rejeu d'un vol sans panne : lectures nulles, toupies « saines », mêmes branches de la cabine
+  qu'avant). Changement de comportement au rejeu d'un vol avec panne voulu : voyants et état des systèmes montrés
+  d'après les pannes de l'instant rejoué (avant : l'état du vol en cours au lancement du rejeu).
+  Écarts au plan : (1) horloges : événements mis en attente et écrits à l'heure du carnet du pas où ils arrivent (une
+  panne posée entre deux pas, fenêtre Pannes : au pas suivant, 1/120 s plus tard), plutôt que de passer l'horloge du
+  carnet aux pannes ; (2) champs « Lu » enregistrés dès la première panne du vol et jusqu'à la fin (pas seulement
+  pendant la panne : le conservateur garde l'écart pris après une panne de dépression remise en état), jamais dans un vol
+  sans panne (un départ du parking, toupies arrêtées, n'en écrit pas : avant, le plan les écrivait dès que les toupies
+  s'écartaient) ; (3) événement `arret` en plus (note 2b : `stopReason` au carnet), seulement pour les arrêts des
+  pannes ; (4) liste « Pannes » du débriefing en français seulement, comme le reste du débriefing.
+  Fichiers de `npm run test:initiation` touchés : aucun. `index.html`, `css/`, `simulator.js`, `HudState` touchés ->
+  check:full (chef de séance).
+  Reste pour la suite : (1) 3c, à vérifier dans la vraie page par les vrais boutons : Commandes > Pannes en vol,
+  pannes au carnet (`__sim.lastFlight.flight.events`, kind `panne` / `reaction` / `arret`), geste relevé
+  (`__sim.failures.reactions` ; ex. Pitot glace puis PITOT HT : événement `reaction`, puis `panne` `fin` de cause
+  `rechauffe` après 30 s), Mes vols > Débriefing : `#debrief-pannes` visible avec une ligne par panne
+  (`button.debrief-panne[data-panne=id]`, clic -> curseur), courbes lues (légende « IAS lue (anémomètre) »), « Rejouer
+  depuis ce point » : `__sim.failures.failed(id)` vrai aux instants rejoués sous panne et faux avant, lectures du rejeu
+  (`__sim.failures.readings`) égales aux champs « Lu » de l'échantillon (`sampleAt`), ×8 et saut arrière (flèche
+  gauche) : mêmes valeurs à un même instant ; sortie du rejeu : `readings` toutes null, aucune panne ; un vol sans
+  panne : CSV exporté au même en-tête qu'avant (`FIELDS`), aucune colonne `…Lu` ; leçons de panne moteur
+  (`lecon-panne-*.spec.js`) : leurs vols ont maintenant des événements `panne` (cause `lecon`), `reaction` (vitesse de
+  plané) et `arret`, et des colonnes « Lu » (gyros qui ralentissent) : rien de ce que lisent les tests actuels ;
+  (2) étape 4 : cartes `.claude/rules/nav-multi.md` (carnet : colonnes facultatives, FailureJournal, failureReport) et
+  `tests.md` (`__sim.failures.reactions`, `.readings`, test `replay-failures`) ; (3) modèle 3D : volets toujours montrés
+  au braquage moyen (note 1d), même au rejeu.
+  Pièges : (1) un script Python qui réécrit un fichier sous Windows en mode texte le passe en CRLF (le dépôt est en LF,
+  `.gitattributes`) : `open(…, newline='')`, sinon `tests/cabin-overlay.test.js` échoue (il lit `simulator.js` avec des
+  `\n`) ; (2) l'heure des événements est arrondie au centième par l'enregistreur (`round(t, 2)`) : au rejeu, un voyant
+  peut basculer jusqu'à 0,005 s avant ou après le pas du vol ; (3) `InstrumentReadings.replay` garde son état de rejeu
+  tant que `replay(null)` n'est pas appelé : à appeler à toute sortie du rejeu (fait dans `stopReplay` ; la remise d'un
+  vol par `startFailures` -> `reset` le fait aussi) ; (4) au rejeu, `S.failures.failed(id)` répond pour l'instant rejoué,
+  pas pour le vol en cours (fenêtre Pannes grisée hors vol de toute façon).
