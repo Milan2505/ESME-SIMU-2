@@ -7,7 +7,10 @@
 //    recréée à sa taille d'avant par le HUD qui la lisait encore, et revenait telle quelle en Ultra sur une cible d'une
 //    autre taille : cible de la scène incomplète, 1286 à chaque image (blitFramebuffer : « Attachments are not all the
 //    same size »), écran noir où seul le HUD restait (Graphics._resetSceneTarget, HudPass).
-// 2. Mémoire GPU de l'inventaire à préréglage égal : Haut au retour comme au départ.
+// 2. Mémoire GPU de l'inventaire à préréglage égal : Haut au retour comme au départ ; cibles de rendu en Bas les mêmes
+//    après Ultra qu'après Haut. Avant : cartes d'ombres, cibles du lissage temporel, des nuages volumiques, du halo et de
+//    l'occlusion ambiante gardées quand leur effet était coupé (94 Mo après Haut, 318 Mo après Ultra : Graphics,
+//    releaseTargets, setShadows).
 // 3. Détecteur de fuite (AnomalyMonitor.memory, fenêtre raccourcie à 40 s) : Moyen puis Ultra, +280 Mo légitimes, aucune
 //    « fuite-memoire-gpu » ; une vraie fuite (16 Mo de textures par seconde, préréglage inchangé) est toujours relevée.
 import { test, expect } from '@playwright/test';
@@ -121,7 +124,7 @@ test('F-15 sur Provence, préréglages changés en vol : aucune erreur WebGL, m�
     await preset('haut');
     const back = await settle('Haut au retour');
     expect.soft(back.taille, 'même image rendue au retour').toBe(start.taille);
-    console.log(`cibles de rendu en Bas : ${lowAfterHigh.cibles.toFixed(1)} Mo après Haut, ${lowAfterUltra.cibles.toFixed(1)} Mo après Ultra`);
+    expect.soft(Math.abs(lowAfterUltra.cibles - lowAfterHigh.cibles), `cibles de rendu en Bas : ${lowAfterHigh.cibles.toFixed(1)} Mo après Haut, ${lowAfterUltra.cibles.toFixed(1)} Mo après Ultra`).toBeLessThan(2);
     expect.soft(Math.abs(back.cibles - start.cibles), `cibles de rendu en Haut : ${start.cibles.toFixed(1)} Mo au départ, ${back.cibles.toFixed(1)} Mo au retour`).toBeLessThan(2);
     // (textures et géométries : le décor chargé suit la position de l'avion, quelques Mo d'écart)
     expect.soft(Math.abs(back.gpu - start.gpu), `mémoire GPU en Haut : ${start.gpu.toFixed(1)} Mo au départ, ${back.gpu.toFixed(1)} Mo au retour`).toBeLessThan(40);

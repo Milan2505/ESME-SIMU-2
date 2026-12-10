@@ -527,6 +527,14 @@ export const RESOLUTION_RULES = {
     hysteresis: { low: 3, high: 10, minInterval: 5000 },
 };
 
+// Cibles de rendu d'un effet coupé (réglage ou préréglage) rendues à la carte graphique ; three.js les recrée à leur
+// prochain dessin, et lie une texture vide là où une passe lit encore leur texture. Avant le 10/12/2026, elles restaient
+// jusqu'au changement de taille suivant : la mémoire d'un préréglage dépendait de ceux d'avant (cibles de rendu en Bas,
+// F-15 sur Provence, 1440 × 696 : 94 Mo après Haut, 318 Mo après Ultra)
+function releaseTargets(targets) {
+    for (const target of targets) target?.dispose();
+}
+
 // Ciel atmosphérique, ombres portées et post-traitement
 class Graphics {
     // options (appareils à mémoire comptée, voir memoryLimited dans Device.js) : maxSamples (MSAA au plus), maxShadowSize
@@ -731,6 +739,8 @@ class Graphics {
         enabled = Boolean(enabled) && this.allowTemporalAA && this.halfFloat && this.renderer.capabilities?.isWebGL2 !== false;
         if (enabled !== this.taa.enabled) this.taa.reset();
         this.taa.enabled = enabled;
+        // (sans lissage temporel : ni historique, ni seconde cible du composeur, où seul HudPass dessine)
+        if (!enabled) releaseTargets([...this.taa.targets, this.composer.renderTarget2]);
         this._updateDepth();
         this._updateAO();
         this._updateCloudResolution();
@@ -757,6 +767,7 @@ class Graphics {
         this.environment.setLevel(level);
         const ao = level === 'complet';
         this.ao.enabled = ao;
+        if (!ao) releaseTargets([this.ao.target]);
         this._updateDepth();
         this._updateAO();
         const auto = level !== 'coupe' && this.halfFloat;
@@ -816,6 +827,7 @@ class Graphics {
         if (this.clouds3d.enabled) this.clouds3d.prepare();
         else this.clouds3d.onOutput?.(null);   // (passe coupée : plus de nuages pour l'occlusion ambiante)
         this.clouds3d.reset();
+        if (!this.clouds3d.enabled) releaseTargets([this.clouds3d.current, ...this.clouds3d.targets]);
         this._updateDepth();
         return this.clouds3d.enabled;
     }
@@ -874,6 +886,7 @@ class Graphics {
     setBloom(enabled) {
         this.bloom.enabled = enabled;
         this.final.uniforms.uBloom.value = enabled ? 1 : 0;
+        if (!enabled) releaseTargets([this.bloom.renderTargetBright, ...this.bloom.renderTargetsHorizontal, ...this.bloom.renderTargetsVertical]);
     }
 
     // size : 0 (sans ombres), 1024, 2048 ou 4096 (finesse de la carte d'ombres)
@@ -887,7 +900,12 @@ class Graphics {
         for (const light of [this.sunLight, this.detailLight]) {
             if (!light) continue;
             light.castShadow = enabled;
-            if (enabled && light.shadow.mapSize.x !== size) {
+            if (!enabled) {
+                // (sans ombres : carte rendue à la carte graphique, recréée par three.js au retour des ombres ; avant le
+                // 10/12/2026, elle restait : 256 Mo pour les deux cartes de 4096 en Bas après Ultra)
+                light.shadow.map?.dispose();
+                light.shadow.map = null;
+            } else if (light.shadow.mapSize.x !== size) {
                 light.shadow.mapSize.set(size, size);
                 light.shadow.map?.dispose();
                 light.shadow.map = null; // recréée à la bonne taille
