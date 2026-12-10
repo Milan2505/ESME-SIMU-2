@@ -1090,9 +1090,9 @@ Notes de reprise :
   Excellent 100 ; erreurs provoquées : cap 75, sortie de virage 88, AVIONICS oublié 75, sans PITOT HT 88, vitesse prise
   au badin givré 88) ; `tests/e2e/lecon-pannes.spec.js`. `npm run check` vert : 731 tests.
   Lancements e2e (un à la fois, sous le verrou GPU, RTX 5070 Ti, jamais forcé) : lecon-pannes.spec.js 1/1 en 45,7 s ;
-  tous les `lecon-*.spec.js` (Initiation.js changé) 10/10 en 2,4 min ; pannes.spec.js (Failures.js changé) : relancé,
-  en attente du verrou GPU (pris tour à tour par les sessions lot-15 et check:full) au moment de ce commit ; son
-  dernier passage (3c, avant la généralisation de `lessonEngineFailure`) : 5/5 ; à relancer si le résultat manque.
+  tous les `lecon-*.spec.js` (Initiation.js changé) 10/10 en 2,4 min ; pannes.spec.js (Failures.js changé) 5/5 en
+  1,3 min (fini après le commit 36ea75e : attente du verrou GPU, pris tour à tour par lot-15 et un check:full ;
+  diagnostic après les pannes : 0 entrée).
   Fichiers de `npm run test:initiation` touchés : `js/Initiation.js` -> `npm run test:initiation` (chef de séance).
   `simulator.js`, `js/sim/Lessons.js`, `manuel.html` touchés -> check:full (chef de séance) ;
   `tools/verifier-installations.mjs` vert.
