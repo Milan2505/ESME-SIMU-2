@@ -820,3 +820,7 @@ Notes de reprise :
   de mouvement des volets en plus, à attendre dans les tests ; (4) avec un volet à 30° et sans palonnier, le modèle
   réaliste ne tient pas les ailes à 70 KIAS (lacet inverse des ailerons à fond, Cnδa) : le pilote coordonne au
   palonnier (AFH : commandes croisées) ; le test de compensation coordonne.
+- 10/12/2026 (arrêt demandé par Milan) : étape 2a (F-15) faite, ec6f986, `npm run check` vert (687 tests). Reste :
+  étape 2b (R44 : engine, hydraulic, governor, clutch, alternator, oilPressure ; tests/failures-r44.test.js ; empreinte
+  par tests/helpers/aircraft-fingerprint.js), puis 3a, 3b, 3c, 4, et le chef de séance (test:initiation, check:full,
+  rebase, version.sh, fusion).
