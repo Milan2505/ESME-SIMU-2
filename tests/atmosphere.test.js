@@ -1,7 +1,7 @@
 // Atmosphère type et vitesses air (js/Atmosphere.js) : valeurs de la table OACI (Doc 7488), conversions TAS / CAS / IAS
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isa, isaTemperature, mach, tasToCas, casToTas, iasFromCas, casFromIas, RHO0 } from '../js/Atmosphere.js';
+import { isa, isaTemperature, mach, tasToCas, casToTas, iasFromCas, casFromIas, impactPressure, casFromImpact, impactFromCas, RHO0 } from '../js/Atmosphere.js';
 import { CESSNA_172 } from '../js/Cessna172.js';
 
 const FT = 0.3048, KT = 0.514444;
@@ -74,4 +74,23 @@ test('badin du 172P : table du POH (fig. 5-1 p. 5-9) prolongée par les points d
     }
     near(iasFromCas(44 * KT, table, 1) / KT, 31, 1e-9, 'sous le décrochage volets 30° : écart de 13 kt gardé');
     for (const t of table) for (let i = 1; i < t.kcas.length; i++) assert.ok(t.kcas[i] > t.kcas[i - 1] && t.kias[i] > t.kias[i - 1], 'table croissante');
+});
+
+// Lot 11, étape 1c (pannes du Pitot et de la statique, js/PitotStatic.js) : pression d'impact et échelle de l'anémomètre,
+// ajoutées à côté de tasToCas (non touché) ; même calcul, découpé en deux moitiés
+test('pression d\'impact : casFromImpact(impactPressure(tas, h, ΔT)) = tasToCas(tas, h, ΔT) à 1e-9 près ; impactFromCas inverse ; pression nulle, négative ou NaN -> 0', () => {
+    for (const tas of [0.5, 10, 30, 50, 80, 150, 250, 330]) {
+        for (const h of [-300, 0, 1500, 4000, 9000, 12000]) {
+            for (const dT of [-20, 0, 15]) {
+                const cas = tasToCas(tas, h, dT);
+                assert.ok(Math.abs(casFromImpact(impactPressure(tas, h, dT)) - cas) <= 1e-9 * Math.max(1, cas), `${tas} m/s à ${h} m, ΔT ${dT}`);
+                assert.ok(Math.abs(impactFromCas(casFromImpact(impactPressure(tas, h, dT))) - impactPressure(tas, h, dT)) <= 1e-9 * Math.max(1, impactPressure(tas, h, dT)), 'inverse');
+            }
+        }
+    }
+    for (const bad of [0, -1, -5000, NaN, -Infinity]) {
+        assert.equal(casFromImpact(bad), 0, `casFromImpact(${bad})`);
+        assert.equal(impactFromCas(bad), 0, `impactFromCas(${bad})`);
+    }
+    assert.equal(impactPressure(0, 1000), 0);
 });

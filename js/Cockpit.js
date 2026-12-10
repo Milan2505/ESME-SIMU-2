@@ -998,7 +998,7 @@ class Cockpit {
 
         const u = this.windshieldMaterial.uniforms;
         u.uTime.value = this._time;
-        u.uSpeed.value = state.speed;
+        u.uSpeed.value = state.trueSpeed ?? state.speed;   // (vitesse vraie : l'anémomètre peut être en panne, lot 11)
 
         // Gyroscopes entraînés par la dépression (pompe du moteur) : toupies de Gyros.js (state.gyros, lot 11) ; dépression
         // bonne et toupies lancées, attitude vraie (même calcul qu'avant le lot 11) ; sans dépression, elles ralentissent et
@@ -1017,7 +1017,7 @@ class Cockpit {
             altitudeFt: state.altitude * FT,
             altimeterFt: (state.altimeter ?? state.altitude) * FT,   // lecture de l'altimètre (pression statique, calage)
             vsFpm: s.vs * FT * 60,
-            rpm: s.rpm,
+            rpm: state.tachRpm ?? s.rpm,   // (compte-tours bloqué : InstrumentReadings.js, lot 11 ; null sans panne)
             gyro: this._gyro,
             turnRate: sys.turnCoordinatorPowered ? MathUtils.clamp(state.roll, -deg(35), deg(35)) * 0.6 : 0,
             slip: s.slip,

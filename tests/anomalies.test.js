@@ -1,11 +1,19 @@
 // Diagnostic en temps réel (js/AnomalyMonitor.js, seuils js/AnomalyThresholds.js) : chaque détecteur déclenché par une
 // anomalie provoquée, et muet sur un cas normal voisin ; rapports anonymes (js/AnomalyReport.js), envoi
 // (js/ReportSender.js) et récupération groupée (tools/rapports.mjs) à travers le relais local des tests e2e.
+// Lot 11 (étape 1c) : vol au banc avec chaque panne du Cessna active tour à tour : aucune anomalie, aucune lecture NaN.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AnomalyMonitor } from '../js/AnomalyMonitor.js';
 import { THRESHOLDS, KINDS } from '../js/AnomalyThresholds.js';
 import { anonymize, reportPayload, groupReports, browserName, MAX_REPORT_BYTES, REPORT_TOPIC } from '../js/AnomalyReport.js';
+import { Failures, catalogFor } from '../js/Failures.js';
+import { Systems } from '../js/Systems.js';
+import { Gyros } from '../js/Gyros.js';
+import { InstrumentReadings } from '../js/InstrumentReadings.js';
+import { altimeterReading } from '../js/Atmosphere.js';
+import { seededRandom } from '../js/Random.js';
+import { makeAircraft, airborne, attitude } from './helpers/flight.js';
 
 // Moniteur à horloge pilotée (ms)
 function monitor(context = () => ({ version: 1, carte: 'campagne', avion: 'c172', pseudo: 'Secret' })) {
@@ -320,4 +328,75 @@ test('sonde de l\'image : défilement du sol compté comme mouvement de la camé
     assert.ok(motion(16, 3.2) > limit);
     // 100 kt à 60 images/s à 4 500 ft : sol presque immobile, jugé
     assert.ok(motion(1370, 0.86) < limit);
+});
+
+// Lot 11 (pannes programmables, règle commune du lot : diagnostic continu sans anomalie nouvelle) : vol au banc du modèle
+// réaliste, systèmes, pannes et lectures des instruments branchés comme simulator.js (systemsTick : pannes, systèmes,
+// copies dans le modèle de vol, lectures), moniteur nourri à chaque pas comme js/sim/Diagnostic.js (anomalyAfterTick).
+// Chaque panne du Cessna active tour à tour (instrument figé, moteur arrêté volontairement, gyros qui dérivent, tension
+// qui tombe, pression d'impact nulle) : aucune anomalie, aucune lecture NaN ou infinie
+test('lot 11 : chaque panne du Cessna active tour à tour : aucune anomalie, aucune lecture NaN ou infinie', () => {
+    const STEP = 1 / 120, QNH = 1013.25;
+    const cases = [];
+    for (const entry of catalogFor('c172')) {
+        const values = Object.entries(entry.params ?? {})[0];
+        if (!values) cases.push({ id: entry.id, params: {} });
+        else if (entry.id === 'instrument') for (const v of values[1]) cases.push({ id: entry.id, params: { [values[0]]: v } });
+        else cases.push({ id: entry.id, params: { [values[0]]: values[1][0] } });
+    }
+    cases.push({ id: 'pitot', params: { cause: 'insectes' }, descend: true });   // (pression d'impact nulle en descente)
+    cases.push({ id: 'static', params: {}, altStatic: true });                   // (prise de secours ouverte)
+    let zeroImpact = false;
+    for (const c of cases) {
+        const fixture = airborne(makeAircraft({ model: 'realiste' }), { altitude: 1500, speed: 50, throttle: 0.7 });
+        const m = fixture.model;
+        const failures = new Failures({ aircraft: 'c172', random: seededRandom(3) });
+        const systems = new Systems();
+        systems.failures = failures;
+        systems.setWeather(30, -15);
+        Object.assign(systems.switches, { land: true, taxi: true, pitotHeat: false, altStatic: Boolean(c.altStatic) });
+        const readings = new InstrumentReadings({ gyros: new Gyros() });
+        const random = seededRandom(4);
+        const clock = { t: 100_000 };
+        const found = [];
+        const monitor = new AnomalyMonitor({ now: () => clock.t, onAnomaly: (e) => found.push(e) });
+        assert.ok(failures.trigger(c.id, c.params), `${c.id} : déclenchée`);
+        let previous = null;
+        const what = `${c.id} ${JSON.stringify(c.params)}`;
+        for (let i = 0; i < 40 * 120; i++) {
+            // Pilote : ailes à plat, assiette selon la vitesse (plané si le moteur s'arrête), descente pour le Pitot bouché
+            const a = attitude(fixture);
+            const target = c.descend ? -8 : Math.max(-8, Math.min(8, (m.indicatedSpeed - 45) * 0.6));
+            const rate = previous ? { bank: (a.bank - previous.bank) / STEP, pitch: (a.pitch - previous.pitch) / STEP } : { bank: 0, pitch: 0 };
+            previous = a;
+            m.controls.roll = Math.max(-1, Math.min(1, -2.5 * a.bank - 1.2 * rate.bank));
+            m.controls.pitch = Math.max(-1, Math.min(1, 0.05 + 0.06 * (target - a.pitch * 180 / Math.PI) - 0.04 * rate.pitch * 180 / Math.PI));
+            const before = { p: fixture.object.position.toArray(), v: m.velocity.toArray() };
+            m.step(STEP);
+            failures.tick(STEP, { heightFt: fixture.object.position.y / 0.3048, iasKt: m.indicatedSpeed / 0.514444, onGround: false });
+            systems.update(STEP, c.descend ? 0 : 0.7, m.airspeed, m.rpm);
+            m.enginePower = systems.power;
+            m.mixture = systems.mixture ?? 1;
+            m.intakeDensity = systems.intakeDensity ?? 1;
+            m.flapsPowered = systems.flapsPowered;
+            const truth = { cas: m.calibratedSpeed, ias: m.indicatedSpeed, altitude: fixture.object.position.y, qnh: QNH, setting: QNH, deltaT: 0,
+                flaps: m.flaps, verticalSpeed: m.velocity.y, roll: a.bank * 180 / Math.PI, pitch: a.pitch * 180 / Math.PI, heading: a.heading, rpm: systems.rpm };
+            readings.update(STEP, truth, { failures, systems, random });
+            monitor.physics({ dt: STEP, aircraft: 'c172', before, p: fixture.object.position.toArray(), v: m.velocity.toArray(),
+                load: m.loadFactor ?? 1, ground: 0, crashed: m.crashed, onGround: m.onGround });
+            clock.t += STEP * 1000;
+            const g = readings.gyros.indicate(truth.roll, truth.pitch, truth.heading);
+            const read = [readings.readIas(truth.ias), readings.readAltimeter(altimeterReading(truth.altitude, QNH, QNH)),
+                readings.readVerticalSpeed(truth.verticalSpeed), readings.readRpm(systems.rpm), g.roll, g.pitch, g.heading,
+                systems.volts, systems.amps, systems.ammeterNeedle, systems.suctionInHg, systems.oilPsi, systems.oilTempF, systems.power,
+                ...Object.values(readings.sampleFields(truth))];
+            if (!read.every(Number.isFinite)) assert.fail(`${what} : lecture non finie au pas ${i} : ${read}`);
+            if (c.descend && readings.readings.ias === 0) zeroImpact = true;
+        }
+        assert.equal(m.crashed, false, `${what} : pas d'écrasement au banc`);
+        assert.deepEqual(found.map((e) => e.type), [], `${what} : aucune anomalie`);
+        if (c.id === 'engine') assert.equal(systems.running, false, 'moteur arrêté volontairement');
+    }
+    assert.ok(zeroImpact, 'pression d\'impact nulle atteinte (Pitot bouché en descente) : IAS lue 0, pas NaN');
+    assert.ok(cases.length >= 22, `${cases.length} cas`);
 });

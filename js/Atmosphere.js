@@ -105,6 +105,29 @@ function casToTas( cas, altitude, deltaT = 0 ) {
 	return m * air.speedOfSound;
 }
 
+// Pression d'impact (Pa : pression totale du tube de Pitot moins pression statique) à une vitesse vraie (m/s), même
+// calcul que la première moitié de tasToCas (écoulement compressible, subsonique). Lot 11 (pannes du Pitot et de la
+// statique, PitotStatic.js) ; tasToCas n'est pas touché (lu à chaque pas par les modèles de vol)
+function impactPressure( tas, altitude, deltaT = 0 ) {
+	const air = isa( altitude, deltaT );
+	const m = Math.min( 1, tas / air.speedOfSound );
+	return air.pressure * ( ( 1 + 0.2 * m * m ) ** 3.5 - 1 );
+}
+
+// Pression d'impact (Pa) -> vitesse corrigée (m/s) : échelle de l'anémomètre, étalonnée au niveau de la mer (seconde
+// moitié de tasToCas). Pression nulle, négative ou non finie (Pitot bouché en descente, statique bouchée en montée) : 0,
+// jamais NaN. casFromImpact(impactPressure(tas, h, ΔT)) = tasToCas(tas, h, ΔT)
+function casFromImpact( impact ) {
+	if ( ! ( impact > 0 ) ) return 0;
+	return A0 * Math.sqrt( 5 * ( ( impact / P0 + 1 ) ** ( 2 / 7 ) - 1 ) );
+}
+
+// Vitesse corrigée (m/s) -> pression d'impact (Pa) sur la même échelle (inverse de casFromImpact ; formule de casToTas)
+function impactFromCas( cas ) {
+	if ( ! ( cas > 0 ) ) return 0;
+	return P0 * ( ( 1 + 0.2 * ( cas / A0 ) ** 2 ) ** 3.5 - 1 );
+}
+
 // Table d'étalonnage la plus proche d'une position des volets (0 -> 1)
 function nearestTable( calibration, flaps ) {
 	let table = calibration[ 0 ];
@@ -140,5 +163,5 @@ function interpolate( xs, ys, x ) {
 	return ys[ i - 1 ] + ( ys[ i ] - ys[ i - 1 ] ) * t;
 }
 
-export { isa, isaTemperature, mach, tasToCas, casToTas, iasFromCas, casFromIas, staticPressure, pressureToAltitude,
+export { isa, isaTemperature, mach, tasToCas, casToTas, impactPressure, casFromImpact, impactFromCas, iasFromCas, casFromIas, staticPressure, pressureToAltitude,
 	altimeterReading, pressureAltitude, densityAltitude, T0, P0, RHO0, A0, P_STD };

@@ -30,6 +30,7 @@ import { Cockpit } from './js/Cockpit.js';
 import { Systems } from './js/Systems.js';
 import { Failures, lessonEngineFailure } from './js/Failures.js';
 import { Gyros } from './js/Gyros.js';
+import { InstrumentReadings, autopilotSensorValues, trueSensorValues } from './js/InstrumentReadings.js';
 import { CrashEffect } from './js/CrashEffect.js';
 import { ControlSurfaces, Gear } from './js/ControlSurfaces.js';
 import { Settings, PRESETS } from './js/Settings.js';
@@ -269,6 +270,7 @@ const S = {
     get ils() { return nav.ils; },
     get ilsByKhz() { return nav.ilsByKhz; },
     get initiation() { return initiation; },
+    get instrumentReadings() { return instrumentReadings; },
     get isEnemy() { return teams.isEnemy; },
     get isTypingTarget() { return mainMenuUi.isTypingTarget; },
     get jetCanopy() { return jetCanopy; }, set jetCanopy(v) { jetCanopy = v; },
@@ -977,6 +979,7 @@ function startFailures(groundY) {
     gyroRandom = TEST_MODE ? seededRandom(GYRO_SEED) : Math.random;
     failures.reset(aircraftLoop().failures ?? null);
     failuresGroundY = groundY;
+    instrumentReadings.reset();
 }
 // Toupies de l'horizon et du conservateur du Cessna (Gyros.js, lot 11) : avancées au pas de la physique dans systemsTick,
 // remises au départ (SpawnChoice, applySpawnState : lancées sur la piste, arrêtées au parking) ; lues par la cabine
@@ -984,6 +987,23 @@ function startFailures(groundY) {
 const GYRO_SEED = 12;
 const gyros = new Gyros();
 let gyroRandom = Math.random;
+// Lectures des instruments du Cessna (InstrumentReadings.js, lot 11, étape 1c) : un seul filtre entre les valeurs vraies et
+// leurs lecteurs (cabine et HUD : HudState ; capteurs du KAP 140 et altimètre de l'initiation : autopilotSensors ;
+// carnet : Logbook.flightSample, champs « Lu »). Pitot et statique bouchés, prise de secours, instrument bloqué ; avance
+// les toupies (Gyros.js). Avancé au pas de la physique dans systemsTick (Cessna), remis à chaque départ (startFailures).
+// Sans panne, chaque lecture est null : les lecteurs gardent la valeur qu'ils calculaient avant le lot 11, au bit près
+const instrumentReadings = new InstrumentReadings({ gyros });
+const instrumentTruth = { cas: 0, ias: 0, altitude: 0, qnh: 1013.25, setting: 1013.25, deltaT: 0, flaps: 0, verticalSpeed: 0, roll: 0, pitch: 0, heading: 0, rpm: 0 };
+// Lectures du vol en cours ; null au rejeu (instruments sur les valeurs rejouées, comme avant le lot 11 ; lectures
+// enregistrées : étape 3b)
+function liveReadings() {
+    return replay ? null : instrumentReadings;
+}
+// Lecture de l'altimètre du tableau (m) : pression statique, calage, pannes, aiguille bloquée (altitude de l'initiation)
+function altimeterRead() {
+    const value = hudState.altimeterIndicated();
+    return liveReadings()?.readAltimeter(value) ?? value;
+}
 // R44 : son propre modèle de vol (hélicoptère), branché à la place de celui des avions (voir setAircraftType)
 const planeModel = controls.model;
 const heliModel = new HeliModel(aircraft);
@@ -3225,7 +3245,7 @@ var initiation = new Initiation({
     persistProgress: !TEST_MODE,   // (mode test : progression gardée en mémoire seulement)
     getKap: () => kap,
     kapPress: (button) => kap.press(button, autopilotSensors()),
-    altimeterFt: () => hudState.altimeterIndicated() / 0.3048,
+    altimeterFt: () => altimeterRead() / 0.3048,   // (lecture de l'altimètre, pannes comprises : InstrumentReadings)
     dgHeading: () => autopilotSensors().heading,
     focusCabin: views.focusCabin,
     pilotView: () => views.setCabinViewPreset(1),
@@ -3678,36 +3698,50 @@ renderer.setAnimationLoop((time) => {
 // Pilote automatique KAP 140 (KAP140.js, lot 4) : Cessna, modèle de vol réaliste, alimenté par la barre avionique 1 et
 // le disjoncteur AUTO PILOT. Capteurs : cap du conservateur (figé sans dépression, avec son écart), altimètre (calage),
 // vitesse verticale, inclinaison, récepteur NAV 1 ; sortie : servos de tangage, de roulis et de trim (PlaneControls)
+// Capteurs choisis un par un comme dans l'avion (lot 11, étape 1c ; InstrumentReadings.js) : altitude et vario sur la
+// statique du KAP 140 (pannes `static`, prise de secours ; un altimètre bloqué au tableau ne le touche pas), cap du
+// conservateur (toupies, conservateur bloqué) ;
+// inclinaison et assiette vraies (coordonnateur électrique et accéléromètre du KAP 140 : la panne `vacuum` ne le coupe
+// pas) ; ias et tas vraies (le KAP 140 ne lit pas l'anémomètre). Sans panne : mêmes valeurs qu'avant, au bit près
 let dgHeadingRaw = 0;
 function autopilotSensors() {
     // (conservateur du Cessna : cap des toupies, Gyros.js, qui ralentissent et dérivent sans dépression ; toupies saines : cap
     // vrai, comme avant le lot 11, où il était figé d'un coup sans dépression)
-    if (aircraftLoop().pistonEngine && !gyros.healthy) dgHeadingRaw = gyros.indicate(0, 0, controls.getHeading()).heading;
+    const dg = instrumentReadings.gyros;
+    if (aircraftLoop().pistonEngine && !dg.healthy) dgHeadingRaw = dg.indicate(0, 0, controls.getHeading()).heading;
     else if (systems.vacuum) dgHeadingRaw = controls.getHeading();
     const powered = avionics.powered(systems);
     const navData = nav.navReceiver(avionics.nav1.active, powered.navcom1, nav.vor, true);
     navData.isIls = nav.ilsByKhz.has(avionics.nav1.active);
     navData.groundSpeed = Math.hypot(controls.model.velocity.x, controls.model.velocity.z);
     const A = controls.model.aircraft;
+    // (capteurs lus : autopilotSensorValues ; valeurs vraies du pas, unités d'avant le lot 11)
+    const truth = { dgHeading: ((dgHeadingRaw + avionics.dgOffset) % 360 + 360) % 360, altimeter: hudState.altimeterIndicated(),
+        verticalSpeed: controls.getVerticalSpeed(), bank: controls.model.bankAngle ?? 0, pitch: controls.model.pitchAttitude ?? 0,
+        ias: controls.model.indicatedSpeed, tas: controls.model.airspeed };
     return {
         powered: Boolean(aircraftLoop().navRadios) && controls.model.realistic && powered.autopilot && !game.choosingSpawn,
-        heading: ((dgHeadingRaw + avionics.dgOffset) % 360 + 360) % 360, bug: avionics.hdgBug,
-        altitude: hudState.altimeterIndicated() / 0.3048, vs: controls.getVerticalSpeed() / 0.3048 * 60,
-        bank: controls.model.bankAngle ?? 0, pitch: controls.model.pitchAttitude ?? 0,
-        ias: controls.model.indicatedSpeed, tas: controls.model.airspeed, onGround: controls.isOnGround(), nav: navData,
+        ...autopilotSensorValues(liveReadings(), truth), bug: avionics.hdgBug, onGround: controls.isOnGround(), nav: navData,
         baro: avionics.baro, manualTrim: controls.manualTrim,
         trimFree: controls.model.trim > A.trimTabMin + 0.01 && controls.model.trim < A.trimTabMax - 0.01,
     };
+}
+// Capteurs du moniteur des leçons (InstructorPilot) : ceux du KAP 140 avec l'altimètre, le vario et le cap vrais (sans
+// panne : valeurs d'avant le lot 11, au bit près), plus le dérapage et les gaz
+function trueSensors(sensors) {
+    return trueSensorValues(sensors, { heading: controls.getHeading(), altimeter: hudState.altimeterIndicated(), verticalSpeed: controls.getVerticalSpeed(),
+        side: controls.model.sideAcceleration ?? 0, throttle: controls.getThrottle() });
 }
 function updateAutopilot(delta) {
     const dt = Math.min(delta, 0.1);
     const sensors = autopilotSensors();
     const output = kap.update(dt, sensors);
     // Leçons du lot 6 : le moniteur a les commandes (bouton Montrer, InstructorPilot.js) : sa sortie remplace celle du
-    // KAP 140 sur le même canal (cap vrai, pas celui du conservateur : les consignes des leçons sont en cap vrai)
+    // KAP 140 sur le même canal ; capteurs tous vrais (trueSensors : une démonstration vole juste même pendant une panne
+    // d'instrument ; cap vrai, pas celui du conservateur : les consignes des leçons sont en cap vrai)
     let demo = null;
     if (initiation?.demonstrating && dt > 0 && !game.choosingSpawn && !replay) {
-        demo = initiation.instructorOutput(dt, { ...sensors, heading: controls.getHeading(), side: controls.model.sideAcceleration ?? 0, throttle: controls.getThrottle() });
+        demo = initiation.instructorOutput(dt, trueSensors(sensors));
     }
     controls.setAutopilotOutput(demo ?? output);
     // (panne moteur des leçons : panne « engine » du module des pannes depuis le lot 11, appliquée par Systems.update)
@@ -3749,10 +3783,23 @@ function systemsTick(dt) {
     }
     failures.tick(flying ? dt : 0, flying ? failureTruth : null);
     if (flying) systems.update(dt, controls.getThrottle(), controls.getSpeed(), aircraftLoop().engineRpm?.() ?? null);
-    // Toupies du Cessna (Gyros.js) : dépression du pas, attitude et cap vrais en degrés (ceux de la cabine, cockpitState)
+    // Lectures des instruments du Cessna (InstrumentReadings.js) : toupies (Gyros.js : dépression du pas, attitude et cap
+    // vrais en degrés, ceux de la cabine, cockpitState), Pitot-statique, instrument bloqué ; valeurs vraies du pas
     if (flying && aircraftLoop().pistonEngine) {
-        gyros.update(dt, { vacuum: systems.vacuum, roll: controls.getRoll() * 180 / Math.PI,
-            pitch: Math.atan(controls.getPitchRate()) * 180 / Math.PI, heading: controls.getHeading(), random: gyroRandom });
+        const m = controls.model, t = instrumentTruth;
+        t.cas = m.calibratedSpeed ?? 0;
+        t.ias = m.indicatedSpeed ?? 0;
+        t.altitude = controls.getAltitude() - WHEEL_HEIGHT;
+        t.qnh = wind.qnh;
+        t.setting = avionics.baro;
+        t.deltaT = m.temperatureOffset ?? 0;
+        t.flaps = m.flaps ?? 0;
+        t.verticalSpeed = controls.getVerticalSpeed();
+        t.roll = controls.getRoll() * 180 / Math.PI;
+        t.pitch = Math.atan(controls.getPitchRate()) * 180 / Math.PI;
+        t.heading = controls.getHeading();
+        t.rpm = systems.rpm;
+        instrumentReadings.update(dt, t, { failures, systems, random: gyroRandom });
     }
     controls.model.enginePower = systems.power;
     controls.model.mixture = systems.mixture ?? 1;

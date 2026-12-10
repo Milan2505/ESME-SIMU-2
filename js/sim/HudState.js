@@ -19,6 +19,12 @@ export function installHudState(S) {
         return altimeterReading(S.controls.getAltitude() - S.WHEEL_HEIGHT, S.wind.qnh, S.avionics.baro, S.controls.model.temperatureOffset ?? 0);
     }
 
+    // Lectures des instruments (InstrumentReadings.js, lot 11) : pannes du Pitot et de la statique, prise de secours,
+    // instrument bloqué. Le HUD extérieur montre les instruments en panne, comme la cabine (pas de contournement de la
+    // panne en vue extérieure). Sans panne (lecture null) ou au rejeu : la valeur vraie donnée, telle quelle (au bit près)
+    const instruments = () => (S.replay ? null : S.instrumentReadings);
+    const read = (name, value) => instruments()?.[name](value) ?? value;
+
     function updateHud(delta) {
         const visible = S.chaseView && !S.game.choosingSpawn && !S.controls.isCrashed() && S.settings.values.hud !== false;
         S.simulatorElement.classList.toggle('sans-hud', !visible);   // panneaux ILS : remis en bas sans les infos de vol
@@ -26,13 +32,13 @@ export function installHudState(S) {
         const [trimMin, trimMax] = S.controls.getTrimLimits();
         flightHud.update(delta, visible, visible ? {
             aircraft: S.aircraftType,   // (repères de la bande de vitesse)
-            speed: S.controls.getIndicatedSpeed(),
+            speed: read('readIas', S.controls.getIndicatedSpeed()),
             tas: S.controls.getSpeed(),
             altitude: S.controls.getAltitude() - S.WHEEL_HEIGHT,
-            altimeter: altimeterIndicated(),
-            verticalSpeed: S.controls.getVerticalSpeed(),
+            altimeter: read('readAltimeter', altimeterIndicated()),
+            verticalSpeed: read('readVerticalSpeed', S.controls.getVerticalSpeed()),
             heading: S.controls.getHeading(),
-            rpm: S.systems.rpm,
+            rpm: read('readRpm', S.systems.rpm),
             // (réchauffe du Cessna, réacteurs du F-15, collectif du R44 : AIRCRAFT_LOOP, hud)
             carbHeat: false, n2: undefined, ab: 0, collective: undefined, collectivePitch: 0,
             ...S.aircraftLoop().hud?.(),
@@ -53,10 +59,12 @@ export function installHudState(S) {
     const _hudEye = new THREE.Vector3();
     function cockpitState() {
         return {
-            speed: S.controls.getIndicatedSpeed(),
+            speed: read('readIas', S.controls.getIndicatedSpeed()),
+            trueSpeed: S.controls.getIndicatedSpeed(),   // (IAS vraie : pluie sur le pare-brise, Cockpit.js)
             altitude: S.controls.getAltitude() - S.WHEEL_HEIGHT,
-            altimeter: altimeterIndicated(),
-            verticalSpeed: S.controls.getVerticalSpeed(),
+            altimeter: read('readAltimeter', altimeterIndicated()),
+            verticalSpeed: read('readVerticalSpeed', S.controls.getVerticalSpeed()),
+            tachRpm: instruments()?.readings.rpm ?? null,   // (compte-tours bloqué ; null : régime des systèmes, Cockpit.js)
             heading: S.controls.getHeading(),
             roll: S.controls.getRoll(),
             pitchDeg: Math.atan(S.controls.getPitchRate()) * 180 / Math.PI,
@@ -71,9 +79,10 @@ export function installHudState(S) {
             trimSpeed: S.controls.getTrimSpeed(),
             onGround: S.controls.isOnGround(),
             crashed: S.controls.isCrashed(),
-            // Toupies de l'horizon et du conservateur du Cessna (Gyros.js, lot 11) ; rejeu : aucune (gyros figés sans
-            // dépression, comme avant le lot 11 ; lectures enregistrées : étape 3b)
-            gyros: S.replay ? null : S.gyros,
+            // Toupies de l'horizon et du conservateur du Cessna (Gyros.js, lot 11), horizon ou conservateur bloqué
+            // (InstrumentReadings.gyros, même interface) ; rejeu : aucune (gyros figés sans dépression, comme avant le
+            // lot 11 ; lectures enregistrées : étape 3b)
+            gyros: instruments()?.gyros ?? null,
             stallWarning: S.controls.isNearStall(),
             buffet: S.controls.isCrashed() ? 0 : S.aircraftLoop().buffet?.() ?? 0,   // manche qui tremble (Cockpit.js, Cessna)
             systems: S.systems,

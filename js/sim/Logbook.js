@@ -24,7 +24,12 @@ export function installLogbook(S) {
         return best ? S.terrain.heightAt(best.threshold.x, best.threshold.z) : S.terrain.heightAt(p.x, p.z);
     }
 
-    // Échantillon du vol en cours (unités du pilote, voir FlightRecorder.FIELDS)
+    // Échantillon du vol en cours (unités du pilote, voir FlightRecorder.FIELDS). ias, alt, vs, hdg, bank, pitch : valeurs
+    // vraies, calculées comme avant le lot 11 (débriefing, FlightReview : VNE, VFE, approche jugées sur le vrai). Lot 11,
+    // étape 1c : lectures des instruments en plus (iasLu, altLu, vsLu, aiRollLu, aiPitchLu, dgLu, rpmLu :
+    // InstrumentReadings.sampleFields), seulement quand elles s'écartent du vrai (panne, toupies qui ralentissent) ; sinon
+    // absentes (lecture = valeur vraie au rejeu). Gardées par l'enregistreur à l'étape 3b (FlightRecorder.FIELDS : pas
+    // encore)
     function flightSample() {
         const m = S.controls.model, p = S.aircraft.position, q = S.aircraft.quaternion, inputs = S.controls.getInputs();
         const levels = m.aircraft.flapLevels ?? [0], flapMax = levels[levels.length - 1] || 0;
@@ -44,6 +49,8 @@ export function installLogbook(S) {
             loc: ilsOn ? S.ils.state.localizer : null, gsDev: ilsOn ? S.ils.state.glideslope : null,
             speedbrake: m.speedbrake ?? 0, rotor: S.aircraftLoop().rotor?.() ?? null,
             phase: S.controls.isCrashed() ? 'crash' : onGround ? (S.controls.getSpeed() > 2 ? 'roulage' : 'sol') : 'vol',
+            ...S.instrumentReadings.sampleFields({ roll: S.controls.getRoll() * 180 / Math.PI, pitch: Math.atan(S.controls.getPitchRate()) * 180 / Math.PI,
+                heading: S.controls.getHeading() }),
         };
     }
 
