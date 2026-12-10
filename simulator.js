@@ -4037,7 +4037,8 @@ function drawFrame(time) {
     // Fait après le dessin, l'image affichée était vide (éclair noir) jusqu'à l'image suivante ; fait dans une image
     // non dessinée (dessin suspendu par une compilation de shaders, fréquente juste après un départ), l'écran restait
     // noir plusieurs secondes, le temps de la compilation (F-15 sur porte-avions surtout : le plus lourd)
-    graphics.adaptResolution(drawing);
+    // (i/s jugés contre le plafond d'images du moment : au menu principal, 30 i/s au plus)
+    graphics.adaptResolution(drawing, limit);
     if (drawing && !warmup.holdUncompiled()) {
         graphics.render();
         if (menuCover.active && game.inMenu) menuCover.firstDraw ??= performance.now();

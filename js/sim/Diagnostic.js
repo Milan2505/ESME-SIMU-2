@@ -156,15 +156,18 @@ export function installDiagnostic(S) {
         const resized = performance.now() - (S.graphics.resizedAt ?? -1e9) < 3000;
         S.anomalies.cloudReset(reason !== 'taille' || resized || S.anomalies._seconds() < S.anomalies._settleUntil, reason);
     };
-    // Changements de résolution et de préréglage en rafale
-    S.graphics.onPixelRatio = () => {
-        S.anomalies.churn('resolution');
+    // Changements de résolution et de préréglage en rafale : ceux que le jeu fait seul (crans de la résolution automatique
+    // avec leur sens, préréglage baissé par FpsGovernor : Settings.auto). Ce que le joueur choisit dans Paramètres
+    // (préréglage, réglage de qualité, et la résolution qui repart alors de son plafond) n'est pas une anomalie : rapport
+    // v650 (Mac M1, 07/12/2026), « dernier : preset » pour un préréglage passé de Moyen à Bas à la main (auto : faux)
+    S.graphics.onPixelRatio = (ratio, previous, automatic) => {
+        if (automatic) S.anomalies.churn('resolution', Math.sign(ratio - previous));
         S.anomalies.settle();
     };
     S.settings.addEventListener('change', () => {
         if (S.settings.preset !== anomalyPreset) {
             anomalyPreset = S.settings.preset;
-            S.anomalies.churn('preset');
+            if (S.settings.auto) S.anomalies.churn('preset');
         }
         S.anomalies.settle();
         updateAnomalyIndicator();

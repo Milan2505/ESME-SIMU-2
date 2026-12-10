@@ -91,6 +91,61 @@ test('résolution ou préréglage changés en rafale', () => {
     assert.deepEqual(types(), ['resolution-rafale']);
 });
 
+// Rapports v590 à v653 (05 au 10/12/2026) : la résolution automatique qui descend de son plafond à son plancher (écran à
+// 1,5 point par pixel : 5 crans de 0,1, un toutes les 5 s) faisait « plus de 4 changements en 30 s » sans jamais
+// osciller. Changements tous dans le même sens : ce n'est pas une rafale ; dès qu'un changement va dans l'autre sens
+// (remontée puis rechute) ou que le préréglage change aussi, c'en est une, au même seuil qu'avant
+test('résolution : descente ou remontée d\'un seul tenant, pas une rafale', () => {
+    for (const direction of [-1, 1]) {
+        const { m, clock, types } = monitor();
+        for (let i = 0; i < 8; i++) { clock.t += 3000; m.churn('resolution', direction); }
+        assert.deepEqual(types(), [], `sens ${direction}`);
+    }
+});
+
+test('résolution : va-et-vient, rafale relevée au même seuil', () => {
+    // 2 baisses, 1 remontée, 2 baisses : 5 changements en 20 s
+    const a = monitor();
+    for (const direction of [-1, -1, 1, -1]) { a.clock.t += 5000; a.m.churn('resolution', direction); }
+    assert.deepEqual(a.types(), [], '4 changements : sous le seuil');
+    a.clock.t += 5000;
+    a.m.churn('resolution', -1);
+    assert.deepEqual(a.types(), ['resolution-rafale']);
+    assert.deepEqual(a.found[0].valeurs, { changements: 5, secondes: THRESHOLDS.churn.window, dernier: 'resolution' });
+    // Yo-yo (baisse, remontée, baisse…)
+    const b = monitor();
+    for (let i = 0; i < 5; i++) { b.clock.t += 5000; b.m.churn('resolution', i % 2 ? 1 : -1); }
+    assert.deepEqual(b.types(), ['resolution-rafale']);
+    // Descente de 4 crans puis remontée : le dernier changement va dans l'autre sens
+    const c = monitor();
+    for (const direction of [-1, -1, -1, -1, 1]) { c.clock.t += 5000; c.m.churn('resolution', direction); }
+    assert.deepEqual(c.types(), ['resolution-rafale']);
+    // Descente qui continue après un préréglage baissé par le jeu : comptée aussi
+    const d = monitor();
+    d.m.churn('preset');
+    for (let i = 0; i < 4; i++) { d.clock.t += 5000; d.m.churn('resolution', -1); }
+    assert.deepEqual(d.types(), ['resolution-rafale']);
+    // Changements d'un même sens étalés sur plus de 30 s, puis un seul dans l'autre sens : pas de rafale
+    const e = monitor();
+    for (const direction of [-1, -1, -1, -1, -1, -1, 1]) { e.clock.t += 9000; e.m.churn('resolution', direction); }
+    assert.deepEqual(e.types(), []);
+});
+
+test('résolution : après une descente d\'un seul tenant, la fenêtre de 30 s reste celle du seuil', () => {
+    // 6 baisses en 25 s (pas une rafale), puis une remontée 20 s plus tard : il ne reste que 3 changements dans la fenêtre
+    const { m, clock, types } = monitor();
+    for (let i = 0; i < 6; i++) { clock.t += 5000; m.churn('resolution', -1); }
+    clock.t += 20_000;
+    m.churn('resolution', 1);
+    assert.deepEqual(types(), []);
+    // … mais une remontée juste après la descente (5 baisses et elle dans la fenêtre) en est une
+    const other = monitor();
+    for (let i = 0; i < 5; i++) { other.clock.t += 5000; other.m.churn('resolution', -1); }
+    other.clock.t += 9000;
+    other.m.churn('resolution', 1);
+    assert.deepEqual(other.types(), ['resolution-rafale']);
+});
+
 // Vignette : luminances par case
 const frame = (index, value, { turn = 0, nan = 0, aberrant = 0 } = {}) => ({ luma: new Float32Array(576).fill(value), nan, aberrant, index, turn });
 

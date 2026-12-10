@@ -19,7 +19,8 @@ export const THRESHOLDS = {
                                    // fuite : mesure toutes les 10 s ; sur 300 s, le plancher du dernier quart dépasse le
                                    // plafond du premier quart de plus de 96 Mo (JS : tas utilisé ; GPU : inventaire WebGL)
     churn: { window: 30, count: 4 },
-                                   // changements de résolution ou de préréglage en rafale : plus de 4 en 30 s
+                                   // changements de résolution ou de préréglage en rafale : plus de 4 en 30 s (crans de la
+                                   // résolution automatique tous dans le même sens : pas une rafale, voir AnomalyMonitor.churn)
 
     // --- Rendu ---
     output: { aberrant: 6e4, nanCells: 1 },

@@ -876,8 +876,13 @@ class Graphics {
     }
 
     // À appeler à chaque image : ajuste la résolution selon les images par seconde mesurées. canResize : l'image est
-    // dessinée juste après (changer de résolution efface le canvas ; sans dessin derrière, il restait noir, voir drawFrame)
-    adaptResolution(canResize = true) {
+    // dessinée juste après (changer de résolution efface le canvas ; sans dessin derrière, il restait noir, voir drawFrame).
+    // frameCap : plafond d'images par seconde du moment (0 : aucun), voir drawFrame. Le menu principal n'est dessiné qu'à
+    // 30 i/s au plus (MENU_FPS) : jugées contre les 60 visées, ces 30 i/s étaient « trop lentes » à chaque seconde, la
+    // résolution perdait un cran toutes les 5 s et touchait son plancher après 25 s de menu, sur tout appareil (image
+    // floue au début du vol, 45 s pour remonter ; rapports « resolution-rafale » v650 à 28 s de l'ouverture de la page,
+    // 10/12/2026). Les i/s mesurés se comparent à ce que le jeu demande à cet instant
+    adaptResolution(canResize = true, frameCap = 0) {
         const q = this._quality;
         const now = performance.now();
         q.frames++;
@@ -890,20 +895,21 @@ class Graphics {
         if (!canResize || !this.autoResolution || document.hidden || now < q.holdUntil) return;
 
         const ratio = this.renderer.getPixelRatio(), rules = this.resolutionRules ?? RESOLUTION_RULES.standard;
-        q.goodSeconds = fps > HIGH_FPS * this.targetFps ? q.goodSeconds + 1 : 0;
-        q.badSeconds = fps < LOW_FPS * this.targetFps ? q.badSeconds + 1 : 0;
+        const target = frameCap > 0 ? Math.min(this.targetFps, frameCap) : this.targetFps;
+        q.goodSeconds = fps > HIGH_FPS * target ? q.goodSeconds + 1 : 0;
+        q.badSeconds = fps < LOW_FPS * target ? q.badSeconds + 1 : 0;
         // (au plus un changement par minInterval ms ; les secondes continuent d'être comptées)
         if (now - q.changedAt < rules.minInterval) return;
         if (q.badSeconds >= rules.low && ratio > this._autoMinRatio() + 0.01) {
             q.badSeconds = 0;
             q.changedAt = now;
-            this.setPixelRatio(Math.max(this._autoMinRatio(), ratio - PIXEL_RATIO_STEP));
+            this.setPixelRatio(Math.max(this._autoMinRatio(), ratio - PIXEL_RATIO_STEP), true);
             q.holdUntil = now + 2000;       // laisse le temps de mesurer le nouvel état
             // Remontée qui a fait rechuter les i/s : on ne réessaie pas avant 30 s (évite le yo-yo de résolution)
             if (now - q.raisedAt < 6000) q.noRaiseUntil = now + 30000;
         } else if (q.goodSeconds >= rules.high && now > q.noRaiseUntil && ratio < this._autoMaxRatio() - 0.01) {
             q.changedAt = now;
-            this.setPixelRatio(Math.min(this._autoMaxRatio(), ratio + PIXEL_RATIO_STEP));
+            this.setPixelRatio(Math.min(this._autoMaxRatio(), ratio + PIXEL_RATIO_STEP), true);
             q.goodSeconds = 0;
             q.holdUntil = now + 2000;
             q.raisedAt = now;
@@ -921,9 +927,12 @@ class Graphics {
         return Math.min(MIN_PIXEL_RATIO, this.maxPixelRatio);
     }
 
-    setPixelRatio(ratio) {
-        if (ratio !== this.renderer.getPixelRatio()) {
-            this.onPixelRatio?.(ratio);   // (diagnostic : changements en rafale)
+    // automatic : cran de la résolution automatique (adaptResolution) ; sinon réglage changé (setResolution)
+    setPixelRatio(ratio, automatic = false) {
+        const previous = this.renderer.getPixelRatio();
+        if (ratio !== previous) {
+            // (diagnostic : va-et-vient de la résolution automatique, voir AnomalyMonitor.churn)
+            this.onPixelRatio?.(ratio, previous, automatic);
             this.resizedAt = performance.now();
         }
         // (part des nuages d'abord : le composeur leur redonne ensuite la taille une seule fois)

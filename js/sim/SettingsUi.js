@@ -27,11 +27,20 @@ export function installSettingsUi(S) {
         }
     }
     const INTERIOR_IBL = 0.2;
+    // Réglages de qualité appliqués en dernier (ceux des préréglages) : la résolution automatique ne repart de son plafond
+    // que si l'un d'eux a changé. Avant le 10/12/2026, tout réglage la remettait au plafond, même sans effet sur le rendu
+    // (touche P du panneau de fluidité, infos de vol, étiquettes, volume de la radio…) : sur un appareil qui ne tient pas
+    // ce plafond, image refaite à pleine résolution puis nouvelle descente d'un cran toutes les 5 s
+    let appliedQuality = null;
     function applySettings(values) {
         S.watchNewShaders();
         fpsLimit = values.fps;
         S.graphics.targetFps = values.fps || 60;
-        S.graphics.setResolution(values.resolution);
+        const quality = JSON.stringify(Object.keys(PRESETS.haut).map((key) => values[key]));
+        if (quality !== appliedQuality) {
+            appliedQuality = quality;
+            S.graphics.setResolution(values.resolution);
+        }
         S.graphics.setAntialias(values.antialias);
         S.graphics.setTemporalAA(values.taa);
         S.graphics.setShadows(values.shadows);
