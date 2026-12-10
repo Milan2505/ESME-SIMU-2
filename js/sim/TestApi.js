@@ -136,6 +136,16 @@ export function installTestApi(S) {
         startReplay: (flight, t) => S.logbook.startReplay(flight, t), stopReplay: () => S.logbook.stopReplay(),
         get debriefing() { return S.logbook.debriefing; }, openFlights: () => S.logbook.debriefing.openList(),
         get replay() { return S.replay ? { t: S.replay.player.t, duration: S.replay.player.duration, speed: S.replay.player.speed, paused: S.replay.player.paused, camera: S.replay.camera } : null; },
+        // Vol de nuit (lot 15, tests/e2e/nuit.spec.js) : coup d'alternat (rend true s'il compte pour le PCL), balisage du
+        // terrain le plus proche (niveau du PCL, brillance appliquée, couleur des feux, taille)
+        night: {
+            pressMic: () => S.pressMic(),
+            lighting: () => {
+                const field = S.airport.nearest(S.aircraft.position.x, S.aircraft.position.z);
+                const m = field.lightsMaterial;
+                return { id: field.id, level: field.runwayLighting ?? null, lit: field.litFactor, color: m ? m.color.r : null, tower: field.aerodrome?.frequencies?.tower ?? null };
+            },
+        },
         // Caméras extérieures (lot 16, tests/e2e/cameras.spec.js) : caméra choisie, position et champ de la caméra,
         // appareil regardé, dernière remise à zéro des historiques temporels (performance.now()), plan du rejeu cinéma
         cameras: {

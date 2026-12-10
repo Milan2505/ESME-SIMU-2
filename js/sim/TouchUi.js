@@ -57,7 +57,10 @@ export function installTouchUi(S) {
         toggleMap: () => S.mainMenuUi.toggleMap(), mapOpen: () => !S.mainMenuUi.mapPanel.hidden,
         toggleAtc: () => S.atcWindow.toggleAtc(), atcOpen: () => !S.atcWindow.atcPanel.hidden,
         setAtcVoice: S.atcWindow.setAtcVoice, setAtcLanguage: S.atcWindow.setAtcLanguage,
-        setTalking: (on) => S.radio.setTalking(on),
+        setTalking: (on) => {
+            if (on) S.pressMic();   // (coup d'alternat : balisage allumé par le pilote, lot 15)
+            S.radio.setTalking(on);
+        },
         toggleView: S.toggleView, recenterCamera: S.recenterCamera, chaseView: () => S.chaseView,
         cabinView: () => (S.chaseView ? '—' : S.cabinView),
         // Caméra extérieure (lot 16) : son nom (joueur suivi : son pseudo) ; en cabine, un tiret

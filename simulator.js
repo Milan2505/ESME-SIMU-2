@@ -20,6 +20,7 @@ import { Multiplayer, TEAM_MAX } from './js/Multiplayer.js';
 import { Chat } from './js/Chat.js';
 import { RemotePlayers } from './js/RemotePlayers.js';
 import { AirportNetwork } from './js/Airport.js';
+import { PilotLighting } from './js/RunwayLights.js';
 import { Carrier, CARRIERS } from './js/Carrier.js';
 import { City } from './js/City.js';
 import { lfmaAirportConfig, loadProvence, COVER_LOOK, EXTENT as PROVENCE_EXTENT, MARGIN as PROVENCE_MARGIN, ELEVATION as LFMA_ELEVATION, worldOf, LANDMARKS } from './js/Provence.js';
@@ -340,6 +341,8 @@ const S = {
     get perfPanel() { return perfPanel; },
     get pilotEyeWorld() { return pilotEyeWorld; },
     get pilotKeys() { return pilotKeys; },
+    get pressMic() { return pressMic; },
+    get pclFor() { return pclFor; },
     get planeCollisions() { return planeCollisions; },
     get planeModel() { return planeModel; },
     get POINTS_PER_KILL() { return teams.POINTS_PER_KILL; },
@@ -1833,6 +1836,33 @@ function updateCabinOverlay() {
     }
     for (const o of cabinOverlay) if (!wanted.has(o)) { unmarkOverlay(o); cabinOverlay.delete(o); }
     for (const o of wanted) if (!cabinOverlay.has(o)) { markOverlay(o); cabinOverlay.add(o); }
+}
+
+// Balisage allumé par le pilote (lot 15, PCL, js/RunwayLights.js) : la nuit, tour fermée, le balisage de chaque terrain
+// (feux de piste et de taxiway, PAPI) est éteint ; 3 coups d'alternat (touche N, bouton PARLER de la tablette) sur la
+// fréquence de la Tour du terrain le plus proche : brillance 2/4, 5 coups : 4/4, 7 coups : éteint (AD 2 LFMA.23.2), pour
+// 15 min. Émetteur alimenté (Cessna : NAV/COM du micro choisi). Le jour, le balisage reste allumé et discret
+const runwayPcl = new Map();   // aérodrome -> PilotLighting
+const pclFor = (field) => {
+    if (!runwayPcl.has(field)) runwayPcl.set(field, new PilotLighting());
+    return runwayPcl.get(field);
+};
+function pressMic() {
+    if (game.inMenu || game.inHangar || game.choosingSpawn || replay) return false;
+    const mic = avionics.audio.mic === 'com2' ? 'com2' : 'com1';
+    if (systems === cessnaSystems && !avionics.powered(systems)[mic === 'com1' ? 'navcom1' : 'navcom2']) return false;
+    const field = airport.nearest(aircraft.position.x, aircraft.position.z);
+    const tower = field.config?.carrier ? null : field.aerodrome?.frequencies?.tower;
+    if (!tower || Math.round(parseFloat(tower) * 1000) !== avionics[mic].active) return false;
+    pclFor(field).click(simClock);
+    return true;
+}
+function updateRunwayLighting() {
+    for (const field of airport.list) {
+        if (field.config?.carrier) continue;
+        const level = pclFor(field).update(simClock);
+        if (level !== field.runwayLighting) field.setRunwayLighting(level);
+    }
 }
 
 // Vues et regard : vues de cabine préréglées, orbite, souris, doigts, leviers, zoom : ./js/sim/CameraControls.js
@@ -4136,6 +4166,7 @@ function drawFrame(time) {
     // Ombre du relief lointain (éclairage complet, ombres actives, soleil levé ; voir Terrain.updateReliefShadow)
     terrain.updateReliefShadow(camera.position, graphics.sunDirection, graphics.lightingLevel === 'complet' && graphics.sunDirection.y > 0.02);
     roads?.update(camera.position, drawRange);
+    updateRunwayLighting();
     airport.update( delta, Math.min(1, wind.speed / 20), camera, wind.direction, pilotEyeWorld, drawRange + 1500 );
     airport.updateHangars( delta, aircraft.position );
     // (lot 16 : autour de l'appareil regardé, celui d'un autre joueur quand on le suit)

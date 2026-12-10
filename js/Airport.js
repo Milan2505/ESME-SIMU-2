@@ -38,6 +38,7 @@ import { memoryLimited, memoryLimitedPhone } from './Device.js';
 import { loadTexture, track } from './Loading.js';
 import { frameBudget } from './FrameBudget.js';
 import { MARKERS } from './ILS.js';
+import { runwayLightPlan, LIGHT_COLORS } from './RunwayLights.js';
 
 // Petit aérodrome : une piste nord-sud, un taxiway, un parking, une tour, un terminal et deux hangars.
 // Tout est modélisé ici, sauf la tour et l'aérogare (modèles FlightGear, voir BUILDINGS) ; le relief est aplani
@@ -970,11 +971,8 @@ class Airport {
     // night : 0 = jour, 1 = nuit (feux et fenêtres allumés)
     setNight(night) {
         this._night = night;
-        this.lightsMaterial.size = 1.6 + 1.6 * night;
-        this.lightsMaterial.color.setScalar(0.6 + 2.4 * night);
+        this._applyRunwayLighting();
         for (const material of this._glowingMaterials) material.emissiveIntensity = 0.05 + 1.6 * night;
-        // Verres des feux de bord : colorés le jour, lumineux la nuit (au-delà de 1 : halo du bloom)
-        if (this._lensMaterial) this._lensMaterial.color.setScalar(0.75 + 2.5 * night);
         if (this._floodlightGlass) {
             // Allumés seulement quand il fait sombre (nuit, et un peu par temps d'orage)
             this._floodlightGlass.emissiveIntensity = night > 0.2 ? 0.3 + 3 * night : 0.05;
@@ -982,6 +980,28 @@ class Airport {
             this._poolMaterial.opacity = 0.4 * night;
             this._mastGlow.value = night > 0.2 ? 0.3 * night : 0;   // reflet discret : au-delà, l'acier clair sature en blanc
         }
+    }
+
+    // Balisage de piste et de taxiway et PAPI allumés par le pilote la nuit (lot 15, PCL : js/RunwayLights.js) : level 0
+    // (éteint), 0,5 (brillance 2/4), 1 (4/4). Le jour, toujours allumés et discrets. Feux éteints : dessinés en noir (pas
+    // cachés : leur programme reste celui compilé au chargement, pas de compilation en vol quand on les rallume)
+    setRunwayLighting(level) {
+        this.runwayLighting = level;
+        this._applyRunwayLighting();
+    }
+
+    get litFactor() {
+        const night = this._night ?? 0;
+        return night > 0.2 ? this.runwayLighting ?? 1 : 1;
+    }
+
+    _applyRunwayLighting() {
+        if (!this.lightsMaterial) return;
+        const night = this._night ?? 0, lit = this.litFactor;
+        this.lightsMaterial.size = (1.6 + 1.6 * night) * (0.6 + 0.4 * lit);
+        this.lightsMaterial.color.setScalar((0.6 + 2.4 * night) * lit);
+        // Verres des feux de bord : colorés le jour, lumineux la nuit (au-delà de 1 : halo du bloom)
+        if (this._lensMaterial) this._lensMaterial.color.setScalar(0.75 + 2.5 * night * lit);
     }
 
     // Éclat des projecteurs du parking (comme les phares de l'avion) : seulement quand on regarde le verre de face. Ils
@@ -1062,12 +1082,13 @@ class Airport {
             }
             const toEye = _toEye.subVectors(camera.position, papi.light.position);
             const before = -toEye.dot(papi.runway.direction);   // distance en amont du feu, dans l'axe d'approche
-            // Optique directionnelle : visible seulement depuis l'approche
-            const visible = before > 0 && Math.abs(toEye.dot(papi.runway.left)) < before * 0.6;
+            // Optique directionnelle : visible seulement depuis l'approche ; la nuit, allumé par le pilote (PCL, lot 15)
+            const lit = this.litFactor;
+            const visible = lit > 0 && before > 0 && Math.abs(toEye.dot(papi.runway.left)) < before * 0.6;
             papi.light.visible = visible;
             if (!visible) continue;
             const above = pilotEye ? papi.pilotAbove : Math.atan2(toEye.y, Math.hypot(toEye.x, toEye.z)) > papi.angle;
-            papi.light.material.color.set(above ? 0xffffff : 0xff2010).multiplyScalar(2 + 4 * this._night);
+            papi.light.material.color.set(above ? 0xffffff : 0xff2010).multiplyScalar((2 + 4 * this._night) * lit);
             // Taille quasi constante à l'écran : reste visible de loin
             papi.light.scale.setScalar(Math.max(2.5, toEye.length() * 0.012));
         }
@@ -1389,42 +1410,56 @@ class Airport {
     }
 
     _buildLights() {
-        const positions = [], colors = [];
+        const positions = [], colors = [], backColors = [];
         const lights = [];     // { x, z, color, kind } : feux surélevés (support, boîtier, verre)
-        const add = (x, z, color, kind = 'runway') => {
+        const rgb = (code) => (code ? LIGHT_COLORS[code] : [0, 0, 0]);
+        // plus : couleur vue de +z (avion de la piste locale 0, qui arrive par le sud) ; minus : vue de -z (js/RunwayLights.js)
+        const add = (x, z, plus, minus = plus, kind = 'runway') => {
             positions.push(x, LIGHT_HEIGHT + 0.05, z);
-            colors.push(color.r, color.g, color.b);
-            lights.push({ x, z, color, kind });
+            colors.push(...rgb(plus));
+            backColors.push(...rgb(minus));
+            lights.push({ x, z, color: new Color(...rgb(plus ?? minus)), kind });
         };
-        const white = new Color(1, 0.95, 0.8), green = new Color(0.1, 1, 0.2), red = new Color(1, 0.08, 0.05);
-        const blue = new Color(0.15, 0.3, 1);
-        const half = this._lay.runway.length / 2, side = RUNWAY.width / 2 + 1.5;
 
-        // Feux de bord de piste tous les 50 m, feux de seuil verts et d'extrémité rouges
+        // Balisage de piste (lot 15, js/RunwayLights.js : OACI Annexe 14) : feux de bord blancs, jaunes en fin de piste,
+        // rouges avant un seuil décalé ; seuil vert vers l'approche, extrémité rouge vers la piste. Espacement : la carte
+        // (LFMA : 60 m, seuils décalés de 232 m et 123 m, AD 2 LFMA.14 et .12), sinon 50 m (terrains inventés).
         // Côté est : pas de feu au milieu des raccordements (bretelle, raquettes de retournement), on y roule
         const onPavement = (x, z) => inside(TAXIWAY, x, z, 2) || this._lay.pads.some((pad) => inside(pad, x, z, 2));
-        for (let z = -half; z <= half; z += 50) {
-            add(RUNWAY.x - side, RUNWAY.z + z, white);
-            if (!onPavement(RUNWAY.x + side, RUNWAY.z + z)) add(RUNWAY.x + side, RUNWAY.z + z, white);
-        }
-        for (let x = -RUNWAY.width / 2; x <= RUNWAY.width / 2; x += 3) {
-            add(RUNWAY.x + x, RUNWAY.z + half + 0.5, green);   // au ras du bout de piste, juste avant le peigne
-            add(RUNWAY.x + x, RUNWAY.z - half - 0.5, red);
-        }
-        // Taxiway : feux bleus (plus bas)
+        const lighting = this.config.lighting ?? {};
+        const plan = runwayLightPlan({
+            x: RUNWAY.x, z: RUNWAY.z, length: this._lay.runway.length, width: RUNWAY.width,
+            spacing: lighting.spacing ?? 50, displaced: lighting.displaced ?? {},
+            skipEdge: (x, z) => x > RUNWAY.x && onPavement(x, z),
+        });
+        for (const light of plan) add(light.x, light.z, light.plus, light.minus, light.kind);
+        // Taxiway : feux bleus (plus bas), omnidirectionnels
         for (let x = TAXIWAY.minX + 5; x <= TAXIWAY.maxX; x += 10) {
-            add(x, TAXIWAY.minZ - 1, blue, 'taxi');
-            add(x, TAXIWAY.maxZ + 1, blue, 'taxi');
+            add(x, TAXIWAY.minZ - 1, 'B', 'B', 'taxi');
+            add(x, TAXIWAY.maxZ + 1, 'B', 'B', 'taxi');
         }
 
-        // Halo (la nuit) : points lumineux à la hauteur des verres
+        // Halo (la nuit) : points lumineux à la hauteur des verres. Feux bidirectionnels : couleur selon le côté d'où on les
+        // regarde (attribut colorMinus, vu de -z du repère de l'aérodrome ; éteint dans un sens : noir, rien d'ajouté)
         const geometry = new BufferGeometry();
         geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
         geometry.setAttribute('color', new Float32BufferAttribute(colors, 3));
+        geometry.setAttribute('colorMinus', new Float32BufferAttribute(backColors, 3));
         this.lightsMaterial = new PointsMaterial({
             size: 1.5, map: flareTexture(), vertexColors: true, transparent: true,
             depthWrite: false, blending: AdditiveBlending,
         });
+        this.lightsMaterial.onBeforeCompile = (shader) => {
+            shader.vertexShader = shader.vertexShader
+                .replace('#include <common>', '#include <common>\nattribute vec3 colorMinus;')
+                .replace('#include <color_vertex>', /* glsl */`#include <color_vertex>
+                    {
+                        // (axe +z du repère de l'aérodrome, dans le monde ; fondu de ±6° autour de la perpendiculaire)
+                        vec3 toEye = normalize(cameraPosition - (modelMatrix * vec4(position, 1.0)).xyz);
+                        float side = dot(toEye, normalize(mat3(modelMatrix) * vec3(0.0, 0.0, 1.0)));
+                        vColor.rgb = mix(colorMinus, vColor.rgb, smoothstep(-0.1, 0.1, side));
+                    }`);
+        };
         this.group.add(new Points(geometry, this.lightsMaterial));
 
         // Feux surélevés (comme les vrais feux de balisage) : embase vissée au sol, tige jaune cassable (un avion qui

@@ -112,6 +112,10 @@ export function lfmaAirportConfig() {
     return {
         id: 'lfma', label: 'LFMA', position: POSITION, rotation: ROTATION, elevation: ELEVATION, runwayLength: RUNWAY_LENGTH,
         towerView: { ...worldOf(TOWER.lat, TOWER.lon), height: TOWER.eyeHeight },
+        // Balisage (lot 15, js/RunwayLights.js) : feux latéraux LIL tous les 60 m, rouge / blanc / jaune, extrémités
+        // rouges (AD 2 LFMA.14) ; seuils décalés (AD 2 LFMA.12 et .13, voir RUNWAY_ENDS) : seuil 32 (piste locale 0, qui
+        // arrive par le bout sud-est) à 232 m du bout, seuil 14 à 123 m. Pas de balisage d'approche ni axial (AD 2 LFMA.14)
+        lighting: { spacing: 60, displaced: { south: 232, north: 123 } },
         runwayNames: ['32', '14'],   // pistes locales 0 et 180 : noms de l'AIP (voir plus haut), et non 33 / 15 du cap vrai
         // Fréquences : AD 2 LFMA.18 (p. AD-2.LFMA-5) ; approche : PROVENCE Approche 124.355 ; info : SIV PROVENCE 124.355
         // (AD 2 LFML.18) ; ATIS 136.230. Plan au sol : celui du jeu (simplifié), pas celui de LFMA

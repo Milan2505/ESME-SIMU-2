@@ -573,7 +573,10 @@ export function installMainMenu(S) {
         S.view.focus();
     }, true);
     window.addEventListener('keydown', (event) => {
-        if (event.code === 'KeyN' && !event.repeat && !isTypingTarget(event.target)) S.radio.setTalking(true);
+        if (event.code === 'KeyN' && !event.repeat && !isTypingTarget(event.target)) {
+            S.pressMic();   // (coup d'alternat : balisage allumé par le pilote, lot 15)
+            S.radio.setTalking(true);
+        }
     });
     window.addEventListener('keyup', (event) => {
         if (event.code === 'KeyN') S.radio.setTalking(false);
