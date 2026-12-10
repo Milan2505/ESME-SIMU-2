@@ -14,7 +14,7 @@ const TICKS = 4;   // (comme lessonTick : 30 fois par seconde de vol)
 
 export function installChecklist(S) {
     const book = new ChecklistBook();
-    let visible = false, spawn = -1, liftedOff = false, ticks = 0, time = 0, lastResult = null;
+    let visible = false, spawn = -1, liftedOff = false, ticks = 0, time = 0, lastResult = null, shownList = null;
 
     // --- Panneau -----------------------------------------------------------------------------------------------------
     const panel = document.createElement('section');
@@ -90,16 +90,27 @@ export function installChecklist(S) {
         panel.classList.toggle('urgence', l.kind === 'urgence');
         source.textContent = `POH 172P p. ${l.page}`;
         const current = run.current;
-        list.replaceChildren(...l.items.map((it, i) => {
+        // Lignes créées au changement de liste seulement, puis mises à jour sur place : reconstruites à chaque rendu
+        // (30 fois par seconde de vol), la ligne sous la souris était remplacée entre l'appui et le relâché, et le clic
+        // perdu (tests/e2e/checklist.spec.js)
+        if (shownList !== id) {
+            shownList = id;
+            list.replaceChildren(...l.items.map((it, i) => {
+                const li = document.createElement('li');
+                li.dataset.index = i;
+                li.textContent = it.fr;
+                return li;
+            }));
+        }
+        l.items.forEach((it, i) => {
             const st = run.state[i];
-            const li = document.createElement('li');
-            li.dataset.index = i;
-            li.className = [st.status !== 'attente' ? 'fait' : '', st.status === 'auto' ? 'auto' : '', st.skipped ? 'saute' : '',
+            const li = list.children[i];
+            const className = [st.status !== 'attente' ? 'fait' : '', st.status === 'auto' ? 'auto' : '', st.skipped ? 'saute' : '',
                 i === current ? 'courant' : '', it.check ? '' : 'manuel'].filter(Boolean).join(' ');
-            li.textContent = it.fr;
-            li.title = `${it.poh}${it.check ? ' — se coche seul quand c’est fait' : ' — cliquer pour cocher'}${st.skipped ? ' — élément sauté' : ''}`;
-            return li;
-        }));
+            const title = `${it.poh}${it.check ? ' — se coche seul quand c’est fait' : ' — cliquer pour cocher'}${st.skipped ? ' — élément sauté' : ''}`;
+            if (li.className !== className) li.className = className;
+            if (li.title !== title) li.title = title;
+        });
         const ch = book.challenge;
         challengeButton.hidden = Boolean(ch?.running);
         chrono.textContent = ch?.running ? `Défi : ${formatChallenge(book.challengeSeconds)}`

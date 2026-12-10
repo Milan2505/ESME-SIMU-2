@@ -47,7 +47,7 @@ test('check-list : défi de la mise en route au décollage, urgence en vol', asy
         for (let i = 0; i < 30; i++) {
             const current = page.locator('#checklist li.courant.manuel');
             if (!(await current.count())) return;
-            await current.first().click();
+            await current.first().click({ timeout: 10_000 });
         }
     };
     const listOpen = (id) => simWait(page, (want) => window.__sim.checklist.book.open === want, id, { sim: 60 });
@@ -73,12 +73,9 @@ test('check-list : défi de la mise en route au décollage, urgence en vol', asy
     await listOpen('avant-decollage');
     expect(await sim(() => window.__sim.checklist.book.run('mise-en-route').complete)).toBe(true);
 
-    // Avant le décollage : avionique, trim, essai moteur et magnétos, réchauffe, ralenti, frein desserré
-    await sim(() => {
-        const s = window.__sim;
-        s.systems.switches.avionics = true;
-        s.controls.trim = s.controls.getTakeoffTrim();
-    });
+    // Avant le décollage, dans l'ordre du POH : trim, essai moteur et magnétos, réchauffe, ralenti, radios (avionique),
+    // frein desserré (avionique allumée plus tôt : essais du moteur signalés sautés, comme dans le vrai défi)
+    await sim(() => { const s = window.__sim; s.controls.trim = s.controls.getTakeoffTrim(); });
     await readManual();
     await sim(() => { window.__sim.controls.throttle = 0.55; });
     await simWait(page, () => window.__sim.systems.rpm > 1650, null, { sim: 30 });
@@ -93,6 +90,8 @@ test('check-list : défi de la mise en route au décollage, urgence en vol', asy
     await readManual();
     await sim(() => { window.__sim.controls.throttle = 0; });
     await simWait(page, () => window.__sim.systems.rpm < 1000, null, { sim: 30 });
+    await sim(() => { window.__sim.systems.switches.avionics = true; });
+    await waitSimSeconds(page, 0.5);
     await readManual();
     await sim(() => { const s = window.__sim; s.controls.parkingBrake = s.systems.brake = false; });
     await listOpen('decollage');
@@ -107,7 +106,12 @@ test('check-list : défi de la mise en route au décollage, urgence en vol', asy
     const result = await sim(() => window.__sim.checklist.result);
     expect(result, 'défi terminé à l\'envol').toBeTruthy();
     expect(result.seconds).toBeGreaterThan(5);
-    expect(result.skipped).toBe(0);
+    const skippedItems = await sim(() => {
+        const book = window.__sim.checklist.book;
+        return ['avant-mise-en-route', 'mise-en-route', 'avant-decollage', 'decollage']
+            .flatMap((id) => book.run(id).list.items.filter((_, i) => book.run(id).state[i].skipped).map((it) => `${id}/${it.id}`));
+    });
+    expect(result.skipped, `éléments sautés : ${skippedItems.join(', ')}`).toBe(0);
     await expect(panel.locator('.cl-chrono')).toContainText('Défi :');
 
     // Panne moteur en vol (moteur arrêté, clé et mixture en place) : liste d'urgence affichée d'elle-même
