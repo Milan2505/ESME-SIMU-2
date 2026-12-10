@@ -49,3 +49,33 @@ test('saut et événements franchis une seule fois', () => {
     r.seek(1e6);
     assert.equal(r.t, 10);
 });
+
+// Lot 11, étape 3b : pannes au rejeu (événements 'panne' du carnet ; voyants et état des systèmes montrés seulement)
+test('pannes actives à l\'instant rejoué (activeAt) : début, fin, gestes et autres événements ignorés, même réponse quel que soit le chemin', () => {
+    const withFailures = {
+        ...flight,
+        events: [
+            ...flight.events,
+            { t: 6, kind: 'panne', text: 'Fin de panne : Pitot', id: 'pitot', action: 'fin', cause: 'reparation', params: { cause: 'glace' } },
+            { t: 1, kind: 'panne', text: 'Panne : Pitot', id: 'pitot', action: 'debut', cause: 'instructeur', params: { cause: 'glace' } },
+            { t: 3, kind: 'reaction', text: 'Geste', id: 'pitot', gesture: 'pitotHeat', delay: 2 },
+            { t: 4, kind: 'panne', text: 'Panne : dépression', id: 'vacuum', action: 'debut', cause: 'delai', params: {} },
+            { t: 5, kind: 'info', text: 'debut', action: 'fin', id: 'vacuum' },
+        ],
+    };
+    const r = new Replay(withFailures);
+    assert.deepEqual([...r.failuresAt(0.5)], []);
+    assert.deepEqual([...r.failuresAt(1)], [['pitot', { cause: 'glace' }]]);
+    assert.deepEqual([...r.failuresAt(5.5).keys()], ['pitot', 'vacuum']);
+    assert.deepEqual([...r.failuresAt(7).keys()], ['vacuum']);
+    // Lecture à ×8, saut en arrière, saut en avant : la réponse ne dépend que de l'instant
+    r.setSpeed(8);
+    r.advance(0.6);
+    assert.equal(r.t, 4.8);
+    assert.deepEqual([...r.failuresAt().keys()], ['pitot', 'vacuum']);
+    r.seek(2);
+    assert.deepEqual([...r.failuresAt().keys()], ['pitot']);
+    r.seek(9);
+    assert.deepEqual([...r.failuresAt().keys()], ['vacuum']);
+    assert.deepEqual([...new Replay(flight).failuresAt(5)], [], 'vol sans panne : rien');
+});

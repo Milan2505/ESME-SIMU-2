@@ -3,8 +3,8 @@
 // d'aboutissement à 240 m
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { review, episodes, runwayFor, aimOffset, vfeFor, finalSegments, THRESHOLDS } from '../js/FlightReview.js';
-import { approachGuide } from '../js/Debriefing.js';
+import { review, episodes, runwayFor, aimOffset, vfeFor, finalSegments, THRESHOLDS, failureReport, failureEventText } from '../js/FlightReview.js';
+import { approachGuide, chartSeries } from '../js/Debriefing.js';
 
 const RUNWAY = {
     name: '36', threshold: { x: 0, z: 0 }, direction: { x: 0, z: -1 }, left: { x: -1, z: 0 },
@@ -340,4 +340,84 @@ test('écarts triés par instant, champs complets', () => {
         assert.ok(['info', 'warn', 'severe'].includes(f.severity));
         assert.ok(f.t1 >= f.t0);
     }
+});
+
+// --- Lot 11, étape 3b : pannes programmables. Simple relevé (failureReport), aucune pénalité ; jugements sur les champs
+// vrais (une panne d'instrument ne crée aucun écart fantôme) ---
+const pitotClimb = () => flight(60, (t) => ({
+    // Montée à 75 kt vrais, Pitot bouché à 10 s (insectes) : l'anémomètre se comporte en altimètre et passe la VNE
+    alt: 2000 + 10 * t, agl: 2000 + 10 * t, aal: 2000 + 10 * t, vs: 600, ias: 75, pitch: 8,
+    ...(t >= 10 ? { iasLu: 75 + 3 * (t - 10) } : {}),
+}), [
+    { t: 10, kind: 'panne', text: 'Panne : Pitot', id: 'pitot', action: 'debut', cause: 'altitude', params: { cause: 'insectes' } },
+]);
+
+test('pannes : Pitot bouché en montée, anémomètre lu au-delà de la VNE, vitesse vraie en dessous : aucune « VNE dépassée »', () => {
+    const f = pitotClimb();
+    assert.ok(f.samples.some((s) => s.iasLu > THRESHOLDS.vne.ias + 10), 'IAS lue au-delà de la VNE');
+    assert.ok(f.samples.every((s) => s.ias < THRESHOLDS.vne.ias), 'IAS vraie sous la VNE');
+    assert.deepEqual(review(f, CONTEXT), []);
+    // Et la VNE vraiment dépassée reste relevée, lecture de l'anémomètre ou non
+    const fast = flight(10, (t) => ({ ias: t > 2 ? 170 : 120, iasLu: 100 }));
+    assert.deepEqual(kinds(review(fast, CONTEXT)), ['vne']);
+});
+
+test('pannes : aucune pénalité (mêmes écarts avec ou sans pannes et gestes au carnet)', () => {
+    const events = [
+        { t: 5, kind: 'panne', text: '', id: 'alternator', action: 'debut', cause: 'instructeur', params: {} },
+        { t: 50, kind: 'panne', text: '', id: 'engine', action: 'debut', cause: 'delai', params: {} },
+        { t: 51, kind: 'arret', text: 'Moteur arrêté : moteur en panne', reason: 'panne' },
+    ];
+    const bank = (t) => ({ bank: t > 20 && t < 25 ? 40 : 0, agl: 300, aal: 300 });
+    assert.deepEqual(review(flight(60, bank, events), CONTEXT), review(flight(60, bank), CONTEXT));
+    assert.deepEqual(kinds(review(flight(60, bank, events), CONTEXT)), ['bank-low']);
+});
+
+test('relevé des pannes : heure, cause, premier geste et délai, « aucun geste attendu », geste non relevé, remise en état, panne déjà active', () => {
+    const f = flight(120, () => ({}), [
+        { t: 0, kind: 'panne', id: 'static', action: 'debut', cause: 'instructeur', params: {}, ongoing: true },
+        { t: 10, kind: 'panne', id: 'pitot', action: 'debut', cause: 'instructeur', params: { cause: 'glace' } },
+        { t: 22.5, kind: 'reaction', id: 'pitot', gesture: 'pitotHeat', delay: 12.5, already: false },
+        { t: 52.5, kind: 'panne', id: 'pitot', action: 'fin', cause: 'rechauffe', params: { cause: 'glace' } },
+        { t: 30, kind: 'panne', id: 'vacuum', action: 'debut', cause: 'delai', params: {} },
+        { t: 40, kind: 'panne', id: 'alternator', action: 'debut', cause: 'aleatoire', params: {} },
+        { t: 41, kind: 'atc', text: 'Tour : bonjour' },
+        { t: 60, kind: 'panne', id: 'flapsSplit', action: 'debut', cause: 'vitesse', params: { side: 'droite' } },
+        { t: 60, kind: 'reaction', id: 'flapsSplit', gesture: 'splitCountered', delay: 0, already: true },
+    ]);
+    const report = failureReport(f);
+    assert.deepEqual(report.map((x) => [x.id, x.t]), [['static', 0], ['pitot', 10], ['vacuum', 30], ['alternator', 40], ['flapsSplit', 60]]);
+    const [statik, pitot, vacuum, alternator, split] = report;
+    assert.equal(statik.ongoing, true);
+    assert.match(statik.causeText, /déjà active/);
+    assert.equal(pitot.label, 'Prise Pitot bouchée');
+    assert.equal(pitot.paramsText, 'Cause : glace');
+    assert.equal(pitot.causeText, 'déclenchée par l\'instructeur');
+    assert.deepEqual(pitot.gesture, { expected: true, label: 'Réchauffe Pitot ON', done: true, t: 22.5, delay: 12.5, already: false });
+    assert.deepEqual(pitot.end, { t: 52.5, cause: 'rechauffe', causeText: 'dégagée par la réchauffe Pitot' });
+    assert.deepEqual(vacuum.gesture, { expected: false, label: 'aucun geste attendu', done: false, t: null, delay: null, already: false });
+    assert.equal(vacuum.causeText, 'après le délai programmé');
+    assert.equal(vacuum.end, null);
+    assert.equal(alternator.gesture.expected, true);
+    assert.equal(alternator.gesture.done, false);
+    assert.equal(split.paramsText, 'Volet figé : droit');
+    assert.equal(split.gesture.already, true);
+    assert.deepEqual(failureReport(flight(10)), [], 'vol sans panne : rien');
+    // Textes du carnet
+    assert.equal(failureEventText('c172', 'panne', { id: 'pitot', action: 'debut', cause: 'altitude', params: { cause: 'insectes' } }),
+        'Panne : Prise Pitot bouchée (Cause : insectes), au passage de l\'altitude programmée');
+    assert.equal(failureEventText('c172', 'reaction', { id: 'pitot', gesture: 'pitotHeat', delay: 12.34 }),
+        'Geste : Réchauffe Pitot ON, 12,3 s après la panne (Prise Pitot bouchée)');
+    assert.equal(failureEventText('r44', 'panne', { id: 'governor', action: 'fin', cause: 'reparation', params: {} }),
+        'Fin de panne : Régulateur (emballé), remise en état');
+});
+
+test('courbes du débriefing : lectures superposées aux vraies seulement quand le vol en a (trou là où la lecture est juste)', () => {
+    const spec = { series: [{ key: 'ias', label: 'IAS', unit: 'kt' }], read: [{ key: 'iasLu', label: 'IAS lue', color: '#f80' }] };
+    assert.deepEqual(chartSeries(spec, flight(10)), spec.series, 'vol sans panne : courbes d\'avant');
+    const series = chartSeries(spec, pitotClimb());
+    assert.deepEqual(series.map((s) => s.key), ['ias', 'iasLu']);
+    assert.equal(series[1].unit, 'kt');
+    assert.equal(series[1].value({ ias: 75 }), null);
+    assert.equal(series[1].value({ ias: 75, iasLu: 90 }), 90);
 });

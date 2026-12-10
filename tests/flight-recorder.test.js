@@ -1,8 +1,9 @@
 // Enregistrement des vols (lot 5, js/FlightRecorder.js, js/FlightStore.js) : 10 échantillons par seconde de temps de jeu,
-// événements, interpolation pour le rejeu, export puis import CSV à l'identique, carnet des 20 derniers vols
+// événements, interpolation pour le rejeu, export puis import CSV à l'identique, carnet des 20 derniers vols ; lot 11,
+// étape 3b : colonnes facultatives (lectures des instruments en panne, volets dissymétriques), pannes au carnet
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FlightRecorder, FIELDS, sampleAt, toCsv, fromCsv, RATE } from '../js/FlightRecorder.js';
+import { FlightRecorder, FIELDS, OPTIONAL_FIELDS, TRUE_OF, FailureJournal, sampleAt, toCsv, fromCsv, RATE } from '../js/FlightRecorder.js';
 import { FlightStore, MAX_FLIGHTS } from '../js/FlightStore.js';
 
 function fakeFlight(seconds = 20, step = 1 / 60) {
@@ -88,4 +89,82 @@ test('CSV retouché : cellule non numérique lue comme absente (null), jamais Na
     assert.equal(s.x, null);
     assert.equal(s.y, null);
     for (const sample of back.samples) for (const [k, v] of Object.entries(sample)) assert.ok(typeof v !== 'number' || Number.isFinite(v), `${k} : ${v}`);
+});
+
+// --- Lot 11, étape 3b : colonnes facultatives (lectures des instruments en panne, volets dissymétriques) et pannes au
+// carnet (FailureJournal) ---
+test('colonnes facultatives : absentes sans panne (en-tête du CSV inchangé), gardées seulement là où elles ont une valeur', () => {
+    const plain = fakeFlight();
+    for (const s of plain.samples) for (const key of OPTIONAL_FIELDS) assert.ok(!(key in s), key);
+    const csv = toCsv(plain).split('\n');
+    assert.equal(csv.find((l) => l.startsWith('t,')), FIELDS.join(','), 'vol sans panne : mêmes colonnes qu\'avant');
+    const r = new FlightRecorder();
+    r.start({ aircraft: 'c172' });
+    const base = Object.fromEntries(FIELDS.map((k) => [k, 0]));
+    for (let i = 0; i <= 30; i++) {
+        const t = i / 10;
+        r.record(t, { ...base, ias: 80, alt: 2000, hdg: 350, bank: 5, phase: 'vol',
+            ...(i >= 10 ? { iasLu: 90 + i, dgLu: (350 + 2 * i) % 360, aiRollLu: 20, aiPitchLu: 3, iasTrue: 1, vsLu: NaN } : {}),
+            ...(i >= 20 ? { flapsLeft: 30, flapsRight: 10 } : {}) });
+    }
+    const f = r.stop({ minSeconds: 1 });
+    assert.ok(!('iasLu' in f.samples[9]) && f.samples[10].iasLu === 100, 'écrit seulement quand il existe');
+    assert.ok(!('vsLu' in f.samples[15]) && !('iasTrue' in f.samples[15]), 'valeur non finie ou champ inconnu : absent');
+    const back = fromCsv(toCsv(f));
+    const header = toCsv(f).split('\n').find((l) => l.startsWith('t,'));
+    assert.equal(header, [...FIELDS, 'iasLu', 'aiRollLu', 'aiPitchLu', 'dgLu', 'flapsLeft', 'flapsRight'].join(','));
+    assert.ok(!('iasLu' in back.samples[9]), 'cellule vide : champ absent après import');
+    assert.equal(back.samples[25].iasLu, 115);
+    assert.equal(back.samples[25].flapsRight, 10);
+    assert.ok(!('flapsLeft' in back.samples[19]));
+});
+
+test('rejeu des colonnes facultatives : interpolées, valeur vraie (TRUE_OF) de l\'échantillon qui ne les a pas, cap du conservateur par le plus court chemin', () => {
+    const s = (t, extra) => ({ ...Object.fromEntries(FIELDS.map((k) => [k, 0])), t, ias: 80, hdg: 0, bank: 4, phase: 'vol', ...extra });
+    const f = { samples: [s(0, {}), s(1, { iasLu: 100, dgLu: 350, aiRollLu: 10 }), s(2, { iasLu: 120, dgLu: 10, aiRollLu: 12 }), s(3, {})] };
+    assert.ok(!('iasLu' in sampleAt(f, -1)) && !('dgLu' in sampleAt(f, 3.5)));
+    assert.ok(Math.abs(sampleAt(f, 0.5).iasLu - 90) < 1e-9, 'de la vraie (80) à la lue (100)');
+    assert.ok(Math.abs(sampleAt(f, 0.5).aiRollLu - 7) < 1e-9, 'inclinaison vraie 4 -> 10');
+    assert.ok(Math.abs(sampleAt(f, 1.5).iasLu - 110) < 1e-9);
+    const dg = sampleAt(f, 1.5).dgLu;
+    assert.ok(Math.abs(dg) < 1e-9 || Math.abs(dg - 360) < 1e-9, `cap ${dg} (350 -> 10 par 0)`);
+    assert.ok(Math.abs(sampleAt(f, 2.5).iasLu - 100) < 1e-9, 'de la lue (120) à la vraie (80)');
+    assert.equal(TRUE_OF.dgLu, 'hdg');
+    assert.deepEqual(Object.keys(TRUE_OF), OPTIONAL_FIELDS);
+});
+
+test('pannes au carnet (FailureJournal) : écrites à l\'heure du carnet du pas, pannes encore actives au début du vol, CSV aller-retour', () => {
+    const r = new FlightRecorder();
+    const journal = new FailureJournal(r, { describe: (kind, data) => `${kind}:${data.id ?? data.reason}` });
+    journal.failure({ t: 3, id: 'pitot', action: 'debut', cause: 'instructeur', params: { cause: 'glace' } });
+    journal.flush(1);   // (pas de vol enregistré : rien d'écrit)
+    r.start({ aircraft: 'c172' });
+    journal.start([{ id: 'vacuum', params: {}, cause: 'delai' }]);
+    assert.equal(journal.seen, true);
+    journal.failure({ t: 50.123, id: 'static', action: 'debut', cause: 'altitude', params: {} });
+    journal.reaction({ t: 60, id: 'static', gesture: 'altStatic', delay: 9.877, already: false });
+    journal.stop({ reason: 'huile', text: 'Moteur arrêté : serré' });
+    assert.equal(r.flight.events.length, 1, 'en attente jusqu\'au pas du carnet');
+    journal.flush(12.3456);
+    const base = Object.fromEntries(FIELDS.map((k) => [k, 0]));
+    r.record(0, { ...base, phase: 'vol' });
+    r.record(20, { ...base, phase: 'vol' });
+    journal.failure({ t: 70, id: 'static', action: 'fin', cause: 'reparation', params: {} });
+    journal.flush(20);
+    const f = r.stop({ minSeconds: 1 });
+    assert.deepEqual(f.events.map((e) => [e.t, e.kind, e.text]), [
+        [0, 'panne', 'panne:vacuum'], [12.35, 'panne', 'panne:static'], [12.35, 'reaction', 'reaction:static'],
+        [12.35, 'arret', 'Moteur arrêté : serré'], [20, 'panne', 'panne:static'],
+    ]);
+    assert.deepEqual(f.events[0], { t: 0, kind: 'panne', text: 'panne:vacuum', id: 'vacuum', action: 'debut', cause: 'delai', params: {}, ongoing: true });
+    assert.deepEqual(f.events[2], { t: 12.35, kind: 'reaction', text: 'reaction:static', id: 'static', gesture: 'altStatic', delay: 9.877, already: false });
+    const back = fromCsv(toCsv(f));
+    assert.deepEqual(back.events, f.events);
+    // Nouveau vol : attente vidée, rien de vu
+    r.start();
+    journal.failure({ t: 1, id: 'pitot', action: 'fin', cause: 'reparation', params: {} });
+    journal.start([]);
+    journal.flush(1);
+    assert.equal(r.flight.events.length, 0);
+    assert.equal(journal.seen, false);
 });

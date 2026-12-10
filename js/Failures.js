@@ -111,7 +111,16 @@ class Failures {
         this.events = [];            // tous les événements du vol { t, id, action, cause, params }
         this._lastTruth = null;
         this._tickEvents = null;
+        this._replayed = null;       // rejeu : pannes montrées (replayActive), null en vol
         this._listeners ??= new Set();
+    }
+
+    // Rejeu (lot 11, étape 3b) : pannes actives montrées à l'instant rejoué (Map id -> params, activeAt des événements du
+    // carnet), lues par failed() et params() seulement : voyants et état des systèmes montrés (alternateur, dépression,
+    // moteur). Rien n'avance ni n'est émis (tick(0) au rejeu) ; les lectures des instruments viennent du carnet
+    // (InstrumentReadings.replay), pas d'ici. null : fin du rejeu, l'état du vol reprend
+    replayActive(active) {
+        this._replayed = active ?? null;
     }
 
     has(id) {
@@ -171,10 +180,11 @@ class Failures {
     }
 
     failed(id) {
-        return this._active.has(id);
+        return this._replayed ? this._replayed.has(id) : this._active.has(id);
     }
 
     params(id) {
+        if (this._replayed) return this._replayed.get(id) ?? null;
         return this._active.get(id)?.params ?? null;
     }
 
@@ -238,10 +248,13 @@ class Failures {
 }
 
 // Rejeu : pannes actives à l'instant t (s de vol) d'après les événements enregistrés -> Map id -> params
+// (événements du module, ou ceux du carnet : seuls ceux qui ont une action 'debut' / 'fin' comptent ; kind 'panne' au
+// carnet, les gestes 'reaction' et les autres sont ignorés)
 function activeAt(events, t) {
     const active = new Map();
     for (const event of [...events].sort((a, b) => a.t - b.t)) {
         if (event.t > t) break;
+        if (event.kind !== undefined && event.kind !== 'panne') continue;
         if (event.action === 'debut') active.set(event.id, event.params ?? {});
         else if (event.action === 'fin') active.delete(event.id);
     }

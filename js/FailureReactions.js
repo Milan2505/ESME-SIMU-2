@@ -230,6 +230,11 @@ class FailureReactions {
         return [...this._pending.keys()];
     }
 
+    // Un geste est-il attendu ? (simulator.js, systemsTick : l'état n'est observé qu'alors, pas à chaque pas de tous les vols)
+    get waiting() {
+        return this._pending.size > 0;
+    }
+
     // Relevé à l'instant t (s de vol) sur l'état observé : rend les gestes relevés à cet instant
     // [{ t, id, gesture, delay (s depuis le début de la panne), already (geste déjà en place au premier relevé) }]
     update(t, state) {

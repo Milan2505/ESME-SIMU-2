@@ -97,6 +97,11 @@ export function installTestApi(S) {
             openWindow: () => S.failuresUi.openFailures(),
             get windowOpen() { return S.failuresUi.failuresWindow.isOpen; },
             get procedureShown() { return S.failuresUi.procedure.shown; },
+            // (étape 3b) gestes relevés du vol ({ t, id, gesture, delay, already }) ; lectures des instruments (null :
+            // valeur vraie ; m/s, m, m/s, tr/min ; au rejeu, celles enregistrées) ; failed(id) au rejeu : pannes de
+            // l'instant rejoué
+            get reactions() { return S.failureReactions.records.map((r) => ({ ...r })); },
+            get readings() { return { ...S.instrumentReadings.readings }; },
         },
         get errors() { return S.loopErrors; },
         // Sol (hauteur du terrain et de l'eau en (x, z) monde) ; Provence : données réelles chargées, monde <-> WGS 84

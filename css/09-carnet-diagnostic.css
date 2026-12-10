@@ -145,6 +145,12 @@
 }
 .debrief-courbe-haute { height: 170px; }
 #debrief-ecarts { display: flex; flex-direction: column; gap: 4px; }
+/* Pannes du vol (lot 11) : en tête du débriefing, même présentation que les écarts, une ligne par fait */
+#debrief-pannes { display: flex; flex-direction: column; gap: 4px; margin: 0 0 12px; }
+#debrief-pannes[hidden] { display: none; }
+#debrief-pannes .debrief-groupe { margin-top: 0; }
+.debrief-panne-titre, .debrief-panne-detail { display: block; }
+.debrief-panne-detail { font-size: 12px; color: #9fb2c4; }
 #debriefing-dialog button.debrief-ecart {
   display: grid;
   grid-template-columns: auto auto 1fr;

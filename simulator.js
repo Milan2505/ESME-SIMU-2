@@ -29,6 +29,7 @@ import { Storm } from './js/Storm.js';
 import { Cockpit } from './js/Cockpit.js';
 import { Systems } from './js/Systems.js';
 import { Failures, lessonEngineFailure } from './js/Failures.js';
+import { FailureReactions, observe as observeReactions } from './js/FailureReactions.js';
 import { Gyros } from './js/Gyros.js';
 import { InstrumentReadings, autopilotSensorValues, trueSensorValues } from './js/InstrumentReadings.js';
 import { CrashEffect } from './js/CrashEffect.js';
@@ -243,6 +244,7 @@ const S = {
     get enterGame() { return worldLoading.enterGame; },
     get f15Warnings() { return f15Warnings; },
     get failures() { return failures; },
+    get failureReactions() { return failureReactions; },
     get failuresUi() { return failuresUi; },
     get flapsButton() { return flapsButton; },
     get flashScore() { return teams.flashScore; },
@@ -978,10 +980,16 @@ const failures = new Failures({ aircraft: null });
 cessnaSystems.failures = jetSystems.failures = heliSystems.failures = failures;
 let failuresGroundY = 0;               // altitude (m) du terrain de départ : déclencheurs « altitude » (hauteur au-dessus)
 const failureTruth = { heightFt: 0, iasKt: 0, onGround: true };   // valeurs vraies données aux déclencheurs (systemsTick)
+// Réactions du pilote (FailureReactions.js, lot 11, étape 3b) : premier geste attendu de chaque panne, relevé au pas de la
+// physique dans systemsTick sur l'état des systèmes et des commandes (seulement quand un geste est attendu), écrit au
+// carnet (logbook.noteReaction : événement 'reaction') ; remis à chaque départ avec les pannes. Aucune pénalité
+const failureReactions = new FailureReactions({ aircraft: null });
+failures.onEvent((event) => failureReactions.handle(event));
 function startFailures(groundY) {
     failures.random = TEST_MODE ? seededRandom(FAILURE_SEED) : Math.random;
     gyroRandom = TEST_MODE ? seededRandom(GYRO_SEED) : Math.random;
     failures.reset(aircraftLoop().failures ?? null);
+    failureReactions.reset(failures.aircraft);
     failuresGroundY = groundY;
     instrumentReadings.reset();
 }
@@ -998,8 +1006,8 @@ let gyroRandom = Math.random;
 // Sans panne, chaque lecture est null : les lecteurs gardent la valeur qu'ils calculaient avant le lot 11, au bit près
 const instrumentReadings = new InstrumentReadings({ gyros });
 const instrumentTruth = { cas: 0, ias: 0, altitude: 0, qnh: 1013.25, setting: 1013.25, deltaT: 0, flaps: 0, verticalSpeed: 0, roll: 0, pitch: 0, heading: 0, rpm: 0 };
-// Lectures du vol en cours ; null au rejeu (instruments sur les valeurs rejouées, comme avant le lot 11 ; lectures
-// enregistrées : étape 3b)
+// Lectures du vol en cours pour le KAP 140 et l'initiation ; null au rejeu (ni l'un ni l'autre ne tournent ; la cabine et
+// le HUD lisent au rejeu les lectures enregistrées, posées par Logbook.applySample : HudState)
 function liveReadings() {
     return replay ? null : instrumentReadings;
 }
@@ -1340,18 +1348,31 @@ cessnaSystems.addEventListener('stop', () => {
     // Pannes (lot 11) : clé sur la magnéto en panne (POH p. 3-16 : rester sur la bonne magnéto), moteur serré sans huile
     else if (cessnaSystems.stopReason === 'magneto') views.showViewLabel('Moteur arrêté : plus d’allumage sur cette magnéto. Clé sur BOTH ou sur l’autre magnéto (hélice qui tourne : il repart)');
     else if (cessnaSystems.stopReason === 'huile') views.showViewLabel('Moteur arrêté : serré, faute d’huile');
+    noteFailureStop(cessnaSystems.stopReason);
 });
+// Arrêt moteur dû à une panne programmée (lot 11, étape 3b) : au carnet (événement 'arret'). Seulement les arrêts des
+// pannes (magnéto, huile, panne totale ; givrage sous la panne de givrage forcé) : un vol sans panne n'a rien de plus
+const FAILURE_STOPS = { panne: 'moteur en panne', magneto: 'plus d’allumage sur la magnéto en panne', huile: 'moteur serré, faute d’huile', givrage: 'carburateur givré' };
+function noteFailureStop(reason, side = null) {
+    if (!FAILURE_STOPS[reason] || (reason === 'givrage' && !failures.failed('carbIce'))) return;
+    const engine = side === null ? 'Moteur arrêté' : `Réacteur ${side ? 'droit' : 'gauche'} éteint`;
+    logbook.noteEngineStop({ reason, ...(side === null ? {} : { side }), text: `${engine} : ${FAILURE_STOPS[reason]}` });
+}
 jetSystems.addEventListener('start', ({ detail }) => { if (systems === jetSystems) views.showViewLabel(`Réacteur ${detail.side ? 'droit' : 'gauche'} allumé`); });
 // Panne programmée (lot 11, jetEngine) : réacteur éteint ; rallumage au JFS (poignée JFS, puis ENG CRANK) si la panne le
 // permet ou une fois remise en état
 jetSystems.addEventListener('stop', ({ detail }) => {
-    if (systems === jetSystems && detail.reason === 'panne' && !controls.isCrashed()) views.showViewLabel(`Réacteur ${detail.side ? 'droit' : 'gauche'} éteint (panne)`);
+    if (systems === jetSystems && detail.reason === 'panne' && !controls.isCrashed()) {
+        views.showViewLabel(`Réacteur ${detail.side ? 'droit' : 'gauche'} éteint (panne)`);
+        noteFailureStop('panne', detail.side);
+    }
 });
 // Pannes programmées (lot 11) : moteur arrêté (POH R44 II p. 3-2 : collectif en bas, autorotation), serré faute d'huile
 heliSystems.addEventListener('stop', () => {
     if (systems !== heliSystems || controls.isCrashed()) return;
     if (heliSystems.stopReason === 'panne') views.showViewLabel('Moteur arrêté (panne) : collectif en bas, autorotation');
     else if (heliSystems.stopReason === 'huile') views.showViewLabel('Moteur arrêté : serré, faute d’huile. Collectif en bas, autorotation');
+    noteFailureStop(heliSystems.stopReason);
 });
 heliSystems.addEventListener('start', () => {
     if (systems !== heliSystems) return;
@@ -3801,6 +3822,12 @@ function systemsTick(dt) {
     }
     failures.tick(flying ? dt : 0, flying ? failureTruth : null);
     if (flying) systems.update(dt, controls.getThrottle(), controls.getSpeed(), aircraftLoop().engineRpm?.() ?? null);
+    // Gestes attendus du pilote (FailureReactions.js), relevés sur l'état de ce pas, au temps des pannes (délai depuis le
+    // début de la panne) ; écrits au carnet à l'heure du carnet (Logbook, FailureJournal)
+    if (flying && failureReactions.waiting) {
+        const state = observeReactions(failures.aircraft, { systems, model: controls.model, avionics, iasKt: failureTruth.iasKt });
+        for (const record of failureReactions.update(failures.time, state)) logbook.noteReaction(record);
+    }
     // Lectures des instruments du Cessna (InstrumentReadings.js) : toupies (Gyros.js : dépression du pas, attitude et cap
     // vrais en degrés, ceux de la cabine, cockpitState), Pitot-statique, instrument bloqué ; valeurs vraies du pas
     if (flying && aircraftLoop().pistonEngine) {

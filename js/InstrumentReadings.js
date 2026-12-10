@@ -158,10 +158,13 @@ class InstrumentReadings {
     }
 
     // Rejeu (étape 3b) : lectures enregistrées (champs « Lu » d'un échantillon du carnet, interpolé) posées telles
-    // quelles ; champ absent : valeur vraie. replay(null) : fin du rejeu (le pas suivant du vol recalcule tout)
+    // quelles, sans recalcul ni dérive nouvelle (ni PitotStatic ni toupies : rien d'intégré, même lecture à un instant
+    // donné quel que soit le chemin du rejeu) ; champ absent : valeur vraie. replay(null) : fin du rejeu, lectures
+    // remises à « valeur vraie » (le pas suivant du vol recalcule tout)
     replay(sample) {
         if (!sample) {
             this._replay = null;
+            this._readings = { ias: null, altimeter: null, verticalSpeed: null, rpm: null };
             return;
         }
         const has = (key) => Number.isFinite(sample[key]);

@@ -1,6 +1,10 @@
 // Relevé automatique des écarts d'un vol enregistré (lot 5 : rejeu et débriefing). Pur : ni DOM ni three, travaille
 // sur le format de js/FlightRecorder.js ({ meta, samples, events }). review(flight, context) rend la liste des écarts
 // triée par instant, chacun avec une phrase courte pour l'élève.
+// Pannes programmables (lot 11, étape 3b) : simple relevé (failureReport : heure, cause, premier geste et son délai,
+// remise en état), AUCUNE pénalité (aucun délai de réaction sourcé ; seule la leçon « Pannes » note, sur ses propres
+// critères). Les jugements de review() lisent toujours les champs vrais (ias, alt, vs, bank) : une panne d'instrument
+// (anémomètre bouché qui monte au-delà de la VNE, champ iasLu) ne crée aucun écart fantôme.
 //
 // Conventions des échantillons (js/FlightRecorder.js) : ias en kt, agl / aal en ft, vs en ft/min, bank en ° (+ à
 // droite), loc et gsDev pleine échelle ±1 (null sans ILS ; loc > 0 : avion à gauche de l'axe, gsDev > 0 : avion trop
@@ -18,6 +22,9 @@ const FT = 0.3048;
 // - FSF : Flight Safety Foundation, ALAR Tool Kit, Briefing Note 7.1, « Recommended Elements of a Stabilized Approach » ;
 // - POH 172P : manuel de vol 1985 (D1251-13) ; « non relu sur scan » : valeur lue sur une copie remise en page.
 import { C172P_SPEEDS } from './data/C172pSpeeds.js';
+import { catalogFor } from './Failures.js';
+import { gestureFor, NO_GESTURE } from './FailureReactions.js';
+import { paramName, paramValue } from './FailuresWindow.js';
 
 export const THRESHOLDS = {
     approach: {
@@ -427,4 +434,95 @@ export function review(flight, context = {}) {
     if (checks.has('load')) loads(samples, out);
     if (checks.has('crash')) crashes(events, out);
     return out.sort((a, b) => a.t - b.t);
+}
+
+// --- Pannes programmables (lot 11, étape 3b) : relevé sans pénalité ---------------------------------------------------
+// Événements du carnet (FlightRecorder.FailureJournal) : 'panne' { id, action 'debut' | 'fin', cause, params, ongoing },
+// 'reaction' { id, gesture, delay, already }, 'arret' { reason }.
+
+// Origine d'une panne (Failures.js, CAUSES ; 'lecon' : leçon du lot 6) et de sa fin
+const FAILURE_CAUSES = {
+    instructeur: { fr: 'déclenchée par l\'instructeur', en: 'set by the instructor' },
+    delai: { fr: 'après le délai programmé', en: 'after the set delay' },
+    altitude: { fr: 'au passage de l\'altitude programmée', en: 'at the set altitude' },
+    vitesse: { fr: 'au passage de la vitesse programmée', en: 'at the set speed' },
+    aleatoire: { fr: 'au hasard', en: 'at random' },
+    lecon: { fr: 'leçon', en: 'lesson' },
+};
+const REPAIR_CAUSES = {
+    reparation: { fr: 'remise en état', en: 'repaired' },
+    rechauffe: { fr: 'dégagée par la réchauffe Pitot', en: 'cleared by pitot heat' },
+    lecon: { fr: 'fin de la leçon', en: 'end of the lesson' },
+};
+const pick = (table, key, lang) => table[key]?.[lang] ?? (key ? String(key) : '');
+
+// Nom d'une panne de l'appareil (catalogue de Failures.js) ; l'identifiant si l'appareil ne la connaît pas
+export function failureLabel(aircraft, id, lang = 'fr') {
+    return catalogFor(aircraft ?? 'c172').find((entry) => entry.id === id)?.label?.[lang] ?? String(id);
+}
+
+// Paramètres d'une panne en clair : « Cause : glace », « Volet figé : droit » (sans les précisions entre parenthèses de
+// la fenêtre Pannes)
+export function failureParamsText(id, params = {}, lang = 'fr') {
+    return Object.entries(params ?? {})
+        .map(([name, value]) => `${paramName(id, name, lang)} : ${paramValue(id, name, value, lang).replace(/\s*\(.*\)$/, '')}`)
+        .join(', ');
+}
+
+const seconds = (v, lang) => `${String(Math.round((v ?? 0) * 10) / 10).replace('.', lang === 'fr' ? ',' : '.')} s`;
+
+// Texte d'un événement de panne au carnet (FailureJournal, describe) : lisible dans le CSV et au rejeu
+export function failureEventText(aircraft, kind, data = {}, lang = 'fr') {
+    const fr = lang === 'fr';
+    const label = failureLabel(aircraft, data.id, lang);
+    if (kind === 'panne') {
+        const params = failureParamsText(data.id, data.params, lang);
+        const what = params ? `${label} (${params})` : label;
+        if (data.action === 'fin') return `${fr ? 'Fin de panne' : 'Failure cleared'} : ${what}, ${pick(REPAIR_CAUSES, data.cause, lang)}`;
+        const cause = data.ongoing ? (fr ? 'déjà active au début de l\'enregistrement' : 'already active when recording began') : pick(FAILURE_CAUSES, data.cause, lang);
+        return `${fr ? 'Panne' : 'Failure'} : ${what}, ${cause}`;
+    }
+    if (kind === 'reaction') {
+        const gesture = gestureFor(aircraft ?? 'c172', data.id)?.label?.[lang] ?? String(data.gesture ?? '');
+        const when = data.already ? (fr ? 'déjà fait au début de la panne' : 'already done when it began')
+            : fr ? `${seconds(data.delay, lang)} après la panne` : `${seconds(data.delay, lang)} after the failure`;
+        return `${fr ? 'Geste' : 'Action'} : ${gesture}, ${when} (${label})`;
+    }
+    if (kind === 'arret') return fr ? `Moteur arrêté (${data.reason ?? 'panne'})` : `Engine stopped (${data.reason ?? 'failure'})`;
+    return String(kind);
+}
+
+// Relevé des pannes d'un vol, dans l'ordre où elles ont commencé :
+// [{ id, label, t, cause, causeText, params, paramsText, ongoing,
+//    gesture: { expected (false : « aucun geste attendu »), label, done, t, delay, already },
+//    end: { t, cause, causeText } | null }]
+// Aucune note, aucune pénalité : c'est ce que le débriefing montre en tête.
+export function failureReport(flight, lang = 'fr') {
+    const aircraft = flight?.meta?.aircraft ?? 'c172';
+    const events = [ ...(flight?.events ?? []) ].filter((e) => e.kind === 'panne' || e.kind === 'reaction').sort((a, b) => a.t - b.t);
+    const out = [];
+    const open = (id) => { for (let i = out.length - 1; i >= 0; i--) if (out[i].id === id && !out[i].end) return out[i]; return null; };
+    for (const e of events) {
+        if (e.kind === 'panne' && e.action === 'debut') {
+            const expected = gestureFor(aircraft, e.id);
+            out.push({
+                id: e.id, label: failureLabel(aircraft, e.id, lang), t: e.t, cause: e.cause ?? null,
+                causeText: e.ongoing ? (lang === 'fr' ? 'déjà active au début de l\'enregistrement' : 'already active when recording began') : pick(FAILURE_CAUSES, e.cause, lang),
+                params: e.params ?? {}, paramsText: failureParamsText(e.id, e.params, lang), ongoing: Boolean(e.ongoing),
+                gesture: expected
+                    ? { expected: true, label: expected.label[lang], done: false, t: null, delay: null, already: false }
+                    : { expected: false, label: NO_GESTURE[lang], done: false, t: null, delay: null, already: false },
+                end: null,
+            });
+        } else if (e.kind === 'panne' && e.action === 'fin') {
+            const entry = open(e.id);
+            if (entry) entry.end = { t: e.t, cause: e.cause ?? null, causeText: pick(REPAIR_CAUSES, e.cause, lang) };
+        } else if (e.kind === 'reaction') {
+            const entry = open(e.id) ?? [ ...out ].reverse().find((x) => x.id === e.id && x.gesture.expected && !x.gesture.done);
+            if (entry && entry.gesture.expected && !entry.gesture.done) {
+                Object.assign(entry.gesture, { done: true, t: e.t, delay: Number.isFinite(e.delay) ? e.delay : e.t - entry.t, already: Boolean(e.already) });
+            }
+        }
+    }
+    return out;
 }

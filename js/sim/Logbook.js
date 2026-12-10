@@ -4,7 +4,8 @@
 import * as THREE from 'three';
 import { MapView } from '../MapView.js';
 import { Replay } from '../Replay.js';
-import { review as reviewFlight } from '../FlightReview.js';
+import { review as reviewFlight, failureEventText } from '../FlightReview.js';
+import { FailureJournal } from '../FlightRecorder.js';
 import { Debriefing } from '../Debriefing.js';
 import { JET_MIL } from '../JetSystems.js';
 import { R44_RATIO } from '../R44Systems.js';
@@ -13,6 +14,11 @@ export function installLogbook(S) {
     // --- Carnet de vols : enregistrement, fin du vol, rejeu (lot 5) ------------------------------------------------------
     const REC_KT = 0.514444, REC_FT = 0.3048, REC_DEG = 180 / Math.PI;
     let flightLiftedOff = false, parkedTime = 0, lastAtcEntry = null, lastFlight = null;
+    // Pannes au carnet (lot 11, étape 3b ; FlightRecorder.FailureJournal) : événements du module des pannes, gestes relevés
+    // (noteReaction, appelé par systemsTick) et arrêts moteur dus à une panne (noteEngineStop), écrits à l'heure du carnet
+    // du pas où ils sont arrivés (S.flightClock, pas Failures.time : une seule horloge au carnet)
+    const journal = new FailureJournal(S.recorder, { describe: (kind, data) => failureEventText(S.aircraftType, kind, data) });
+    S.failures.onEvent((event) => journal.failure(event));
 
     // Seuil de la piste la plus proche : hauteur au-dessus de l'aérodrome (ft), comme Initiation (c.aal)
     function nearestThresholdGround(p) {
@@ -28,8 +34,10 @@ export function installLogbook(S) {
     // vraies, calculées comme avant le lot 11 (débriefing, FlightReview : VNE, VFE, approche jugées sur le vrai). Lot 11,
     // étape 1c : lectures des instruments en plus (iasLu, altLu, vsLu, aiRollLu, aiPitchLu, dgLu, rpmLu :
     // InstrumentReadings.sampleFields), seulement quand elles s'écartent du vrai (panne, toupies qui ralentissent) ; sinon
-    // absentes (lecture = valeur vraie au rejeu). Gardées par l'enregistreur à l'étape 3b (FlightRecorder.FIELDS : pas
-    // encore)
+    // absentes (lecture = valeur vraie au rejeu). Gardées par l'enregistreur (colonnes facultatives, étape 3b :
+    // FlightRecorder.OPTIONAL_FIELDS), et seulement dans un vol où une panne est survenue (journal.seen) : un vol sans
+    // panne n'en a aucune (CSV inchangé), même au départ du parking (toupies qui se lancent). Volets dissymétriques
+    // (panne flapsSplit) : braquage de chaque volet (flapsLeft, flapsRight), seulement quand ils diffèrent du commun
     function flightSample() {
         const m = S.controls.model, p = S.aircraft.position, q = S.aircraft.quaternion, inputs = S.controls.getInputs();
         const levels = m.aircraft.flapLevels ?? [0], flapMax = levels[levels.length - 1] || 0;
@@ -49,8 +57,9 @@ export function installLogbook(S) {
             loc: ilsOn ? S.ils.state.localizer : null, gsDev: ilsOn ? S.ils.state.glideslope : null,
             speedbrake: m.speedbrake ?? 0, rotor: S.aircraftLoop().rotor?.() ?? null,
             phase: S.controls.isCrashed() ? 'crash' : onGround ? (S.controls.getSpeed() > 2 ? 'roulage' : 'sol') : 'vol',
-            ...S.instrumentReadings.sampleFields({ roll: S.controls.getRoll() * 180 / Math.PI, pitch: Math.atan(S.controls.getPitchRate()) * 180 / Math.PI,
-                heading: S.controls.getHeading() }),
+            ...(journal.seen && S.aircraftLoop().pistonEngine ? S.instrumentReadings.sampleFields({ roll: S.controls.getRoll() * 180 / Math.PI,
+                pitch: Math.atan(S.controls.getPitchRate()) * 180 / Math.PI, heading: S.controls.getHeading() }) : {}),
+            ...(m.flapsSide ? { flapsLeft: m.flapsSide[0] * flapMax, flapsRight: m.flapsSide[1] * flapMax } : {}),
         };
     }
 
@@ -65,9 +74,11 @@ export function installLogbook(S) {
             flightLiftedOff = false;
             parkedTime = 0;
             lastAtcEntry = S.atc.log[S.atc.log.length - 1] ?? null;
+            journal.start(S.failures.active);   // (pannes encore actives : écrites au début du nouveau vol)
         }
         const dt = Math.min(Math.max(delta, 0), 0.1);
         S.flightClock += dt;
+        journal.flush(S.flightClock);   // (pannes, gestes, arrêts moteur de ce pas, avant son échantillon)
         if (S.controls.isCrashed()) return;
         if (S.recorder.due(S.flightClock)) S.recorder.record(S.flightClock, flightSample());   // (10 par seconde : pas à chaque pas de 1/120 s)
         // Messages radio apparus depuis le dernier échantillon
@@ -88,6 +99,7 @@ export function installLogbook(S) {
     // meta : champs ajoutés au vol (leçon notée du lot 6 : lesson, grade, mention, passed, criteria)
     function endFlight(reason, { propose = true, summary = '', meta = {} } = {}) {
         if (!S.recorder.recording) return null;
+        journal.flush(S.flightClock);
         S.recorder.event(S.flightClock, 'info', `Fin du vol : ${reason}`);
         const liftedOff = flightLiftedOff;
         const flight = S.recorder.stop({ minSeconds: 20, endReason: reason, ...meta, ...(summary ? { summary } : {}) });
@@ -155,6 +167,9 @@ export function installLogbook(S) {
             S.controls.enabled = false;
             S.aircraft.visible = true;
             S.replay = { player: new Replay(flight, t), camera: S.chaseView ? 'exterieure' : 'cabine', from: fromMenu ? 'menu' : 'vol', flight, id, chaseBefore };
+            // (pannes : instruments et voyants du rejeu, posés à chaque échantillon par applySample ; d'ici là, aucun)
+            S.instrumentReadings.replay({});
+            S.failures.replayActive(new Map());
             S.simulatorElement.classList.add('rejeu');
             S.setMenuBar(false);
             if (replayBar) replayBar.hidden = false;
@@ -170,6 +185,8 @@ export function installLogbook(S) {
         if (!S.replay) return;
         const { from, chaseBefore } = S.replay;
         S.replay = null;
+        S.instrumentReadings.replay(null);
+        S.failures.replayActive(null);
         S.simulatorElement.classList.remove('rejeu');
         if (replayBar) replayBar.hidden = true;
         S.controls.enabled = true;
@@ -178,7 +195,11 @@ export function installLogbook(S) {
         else S.spawnAt(S.currentSpawn);
     }
 
-    // Pose d'un échantillon : avion, vitesses, commandes, régime (instruments, HUD, gouvernes et son les lisent)
+    // Pose d'un échantillon : avion, vitesses, commandes, régime (instruments, HUD, gouvernes et son les lisent).
+    // Pannes (lot 11, étape 3b) : les instruments prennent les lectures enregistrées (champs « Lu », posés tels quels par
+    // InstrumentReadings.replay : ni recalcul ni dérive nouvelle, la panne ne compte qu'une fois) ; voyants et état des
+    // systèmes montrés d'après les pannes actives à cet instant (Replay.failuresAt, événements 'panne' du carnet) ;
+    // volets dissymétriques enregistrés. Rien d'intégré : même image à un instant donné quel que soit le chemin
     function applySample(s) {
         S.aircraft.position.set(s.x, s.y, s.z);
         S.aircraft.quaternion.set(s.qx, s.qy, s.qz, s.qw);
@@ -193,6 +214,7 @@ export function installLogbook(S) {
         m.stalled = Boolean(s.stall);
         const levels = m.aircraft.flapLevels ?? [0], flapMax = levels[levels.length - 1] || 1;
         m.flaps = (s.flaps ?? 0) / flapMax;
+        if ('flapsSide' in m) m.flapsSide = Number.isFinite(s.flapsLeft) && Number.isFinite(s.flapsRight) ? [ s.flapsLeft / flapMax, s.flapsRight / flapMax ] : null;
         m.flapLevel = levels.reduce((best, deg, i) => (Math.abs(deg - (s.flaps ?? 0)) < Math.abs(levels[best] - (s.flaps ?? 0)) ? i : best), 0);
         // (modèle réaliste : avertisseur et buffet d'après l'incidence, le décrochage et les volets enregistrés, voir
         // RigidBodyModel ; après les volets, dont dépend le seuil de l'avertisseur)
@@ -216,6 +238,8 @@ export function installLogbook(S) {
         S.replayRegime.rpm = s.rpm ?? 0;
         S.replayRegime.rotor = s.rotor ?? s.rpm ?? 0;
         S.replayRegime.throttle = s.throttle ?? 0;
+        S.instrumentReadings.replay(s);
+        if (S.replay) S.failures.replayActive(S.replay.player.failuresAt(s.t));
     }
 
     // Son de l'appareil rejoué (F-15, R44) : d'après le régime enregistré ; avant, celui des systèmes au lancement du rejeu
@@ -238,7 +262,7 @@ export function installLogbook(S) {
         const sample = S.replay.player.advance(Math.min(delta, 0.25));
         if (sample) applySample(sample);
         for (const event of S.replay.player.passedEvents()) {
-            if (event.kind === 'atc' || event.kind === 'crash' || event.kind === 'touchdown') S.showViewLabel(event.kind === 'touchdown' ? `Toucher : ${Math.round((event.impact ?? 0) / REC_FT * 60)} ft/min` : event.text);
+            if (event.kind === 'atc' || event.kind === 'crash' || event.kind === 'touchdown' || event.kind === 'panne' || event.kind === 'reaction' || event.kind === 'arret') S.showViewLabel(event.kind === 'touchdown' ? `Toucher : ${Math.round((event.impact ?? 0) / REC_FT * 60)} ft/min` : event.text);
         }
         updateReplayBar();
     }
@@ -346,5 +370,9 @@ export function installLogbook(S) {
         replayHeliSound,
         replayFrame,
         debriefing,
+        // Pannes (lot 11, étape 3b) : geste relevé (FailureReactions, systemsTick) ; moteur arrêté par une panne
+        // ({ reason, text })
+        noteReaction: (record) => journal.reaction(record),
+        noteEngineStop: (data) => journal.stop(data),
     };
 }

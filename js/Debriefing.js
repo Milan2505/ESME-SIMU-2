@@ -6,10 +6,14 @@
 //   commun : clic sur une courbe, sur la carte ou sur un écart ; « Rejouer depuis ce point » rend la main à l'appelant
 //   (onReplay) avec ce temps (la fenêtre se ferme pendant le rejeu ; « Débriefing » depuis le rejeu la rouvre à l'instant
 //   rejoué).
+// - Pannes programmables (lot 11, étape 3b) : liste des pannes du vol en tête (heure du vol, cause, premier geste et son
+//   délai ou « aucun geste attendu », remise en état ; FlightReview.failureReport : simple relevé, aucune pénalité),
+//   marqueurs « Panne » sur les courbes et la carte, courbes lues (anémomètre, altimètre, vario, horizon en panne : champs
+//   « Lu » du carnet) superposées aux vraies quand le vol en a. Vol sans panne : rien de changé.
 // Événements (EventTarget) : 'open', 'close', 'replay' (detail { flight, id, t }), 'saved' (detail { id } : vol importé).
 import { TimeChart } from './Charts.js';
 import { toCsv, fromCsv, sampleAt } from './FlightRecorder.js';
-import { THRESHOLDS, finalSegments } from './FlightReview.js';
+import { THRESHOLDS, finalSegments, failureReport } from './FlightReview.js';
 import { formatChallenge } from './Checklists.js';
 
 const AIRCRAFT_LABELS = { c172: 'Cessna 172P', f15: 'F-15C Eagle', r44: 'Robinson R44' };
@@ -19,6 +23,8 @@ const SEVERITY = {
     warn: { color: '#ffb070', label: 'Écart', band: 'rgba(255, 176, 112, 0.2)' },
     severe: { color: '#ff5a4a', label: 'Grave', band: 'rgba(255, 90, 74, 0.22)' },
 };
+// Pannes : couleur des marqueurs et de la liste
+const FAILURE_COLOR = '#ff8c42';
 const FT = 3.28084;   // pieds par mètre
 const MS_TO_FPM = FT * 60;   // m/s -> ft/min
 
@@ -34,6 +40,7 @@ const CHARTS = [
     {
         id: 'debrief-ias', title: 'Vitesse indiquée', kinds: /^(approach-speed|vfe|vne|stall)$/,
         series: [ { key: 'ias', label: 'IAS', unit: 'kt', color: '#ffd166', min: 0 } ],
+        read: [ { key: 'iasLu', label: 'IAS lue (anémomètre)', color: FAILURE_COLOR } ],
     },
     {
         id: 'debrief-alt', title: 'Altitude', kinds: /^(ils-gs)$/,
@@ -41,15 +48,18 @@ const CHARTS = [
             { key: 'alt', label: 'Altimètre', unit: 'ft', color: '#8fd3ff' },
             { key: 'agl', label: 'Hauteur sol', unit: 'ft', color: '#9be07a', min: 0 },
         ],
+        read: [ { key: 'altLu', label: 'Altimètre lu', color: FAILURE_COLOR } ],
     },
     {
         id: 'debrief-vario', title: 'Vitesse verticale', kinds: /^(approach-sink|touchdown-vs|throttle-touchdown)$/,
         series: [ { key: 'vs', label: 'Vario', unit: 'ft/min', color: '#c39bff' } ],
+        read: [ { key: 'vsLu', label: 'Vario lu', color: FAILURE_COLOR } ],
         limits: [ { value: 0, label: '0' } ],
     },
     {
         id: 'debrief-inclinaison', title: 'Inclinaison', kinds: /^(bank-low)$/,
         series: [ { key: 'bank', label: 'Inclinaison (+ droite)', unit: '°', color: '#ff9f6b' } ],
+        read: [ { key: 'aiRollLu', label: 'Horizon (lu)', color: '#ff6b9a' } ],
         limits: [ { value: 30, label: '30°' }, { value: -30, label: '−30°' } ],
     },
     {
@@ -79,6 +89,16 @@ export function approachGuide(flight, runways = []) {
         limits.push({ value: target + A.above, label: '' }, { value: target - A.below, label: '' });
     }
     return { bands: finals.map((ep) => ({ t0: ep.t0, t1: ep.t1, color: 'rgba(143, 211, 255, 0.13)', label: 'Finale' })), limits };
+}
+
+// Courbes d'une fenêtre du débriefing : les vraies, plus les lectures des instruments (spec.read) que le vol a enregistrées
+// (champs « Lu » : seulement dans un vol avec panne, et seulement là où la lecture s'écarte du vrai ; trou ailleurs)
+export function chartSeries(spec, flight) {
+    const samples = flight?.samples ?? [];
+    const unit = spec.series[0]?.unit;
+    const read = (spec.read ?? []).filter((r) => samples.some((s) => Number.isFinite(s[r.key])))
+        .map((r) => ({ ...r, unit, value: (s) => (Number.isFinite(s[r.key]) ? s[r.key] : null) }));
+    return [ ...spec.series, ...read ];
 }
 
 // Altitude vraie (ft) : hauteur du repère du jeu ; sinon l'altimètre
@@ -149,6 +169,7 @@ export class Debriefing extends EventTarget {
         this.flightId = null;    // son identifiant dans le carnet (null : vol non enregistré)
         this.cursorT = 0;
         this.issues = [];
+        this.failures = [];      // relevé des pannes du vol (FlightReview.failureReport)
         this.charts = [];
         this.map = null;
         this._mapMarkers = [];
@@ -160,6 +181,7 @@ export class Debriefing extends EventTarget {
         this.listNode = $('debrief-liste');
         this.headerNode = $('debrief-entete');
         this.issuesNode = $('debrief-ecarts');
+        this.failuresNode = $('debrief-pannes');   // (liste des pannes en tête ; cachée sans panne)
         this.timeNode = $('debrief-curseur-temps');
         this.mapCanvas = $('debrief-carte');
         this.messageNode = $('debrief-message');
@@ -348,7 +370,10 @@ export class Debriefing extends EventTarget {
         try { this.issues = (this.review(flight) ?? []).slice().sort((a, b) => a.t - b.t); }
         catch (error) { this.issues = []; this._say(`Relevé des écarts impossible : ${error.message}`, true); }
 
+        try { this.failures = failureReport(flight); }
+        catch { this.failures = []; }
         this._renderHeader(flight);
+        this._renderFailures(flight);
         this._renderIssues();
         this._buildCharts(flight);
         this._buildMap(flight);
@@ -387,6 +412,38 @@ export class Debriefing extends EventTarget {
             el('div', { className: label === 'Crash' ? 'crash' : '' }, el('dt', { textContent: label }), el('dd', { textContent: value }))));
     }
 
+    // Pannes du vol, en tête : heure, panne et paramètres, cause ; premier geste et son délai (ou « aucun geste attendu ») ;
+    // remise en état. Arrêts moteur dus à une panne à leur heure. Un appui met le curseur à l'heure de la panne
+    _renderFailures(flight) {
+        const node = this.failuresNode;
+        if (!node) return;
+        const stops = (flight.events ?? []).filter((e) => e.kind === 'arret');
+        node.hidden = !this.failures.length && !stops.length;
+        if (node.hidden) { node.replaceChildren(); return; }
+        const rows = [];
+        for (const f of this.failures) {
+            const g = f.gesture;
+            const gesture = !g.expected ? `Geste : ${g.label}`
+                : g.done ? `Premier geste : ${g.label}, ${g.already ? 'déjà en place au début de la panne' : `${String(Math.round(g.delay * 10) / 10).replace('.', ',')} s après la panne`} (${formatTime(g.t)})`
+                    : `Geste attendu : ${g.label} : non relevé`;
+            const end = f.end ? `Remise en état à ${formatTime(f.end.t)} (${f.end.causeText})` : 'Pas remise en état avant la fin du vol';
+            rows.push({ t: f.t, kind: 'Panne', id: f.id, lines: [ `${f.label}${f.paramsText ? ` (${f.paramsText})` : ''} : ${f.causeText}`, gesture, end ] });
+        }
+        for (const e of stops) rows.push({ t: e.t, kind: 'Arrêt', id: 'arret', lines: [ e.text ] });
+        rows.sort((a, b) => a.t - b.t);
+        const buttons = rows.map((row) => {
+            const button = el('button', { type: 'button', className: 'debrief-ecart debrief-panne' },
+                el('span', { className: 'debrief-ecart-temps', textContent: formatTime(row.t) }),
+                el('span', { className: 'debrief-ecart-niveau', textContent: row.kind }),
+                el('span', { className: 'debrief-ecart-texte' }, ...row.lines.map((line, i) => el('span', { className: i ? 'debrief-panne-detail' : 'debrief-panne-titre', textContent: line }))));
+            button.style.setProperty('--couleur', FAILURE_COLOR);
+            button.dataset.panne = row.id;
+            button.addEventListener('click', () => this.setCursor(row.t));
+            return button;
+        });
+        node.replaceChildren(el('h4', { className: 'debrief-groupe', textContent: 'Pannes (relevé sans note)' }), ...buttons);
+    }
+
     _renderIssues() {
         const node = this.issuesNode;
         node.replaceChildren();
@@ -417,6 +474,7 @@ export class Debriefing extends EventTarget {
             if (e.kind === 'liftoff') markers.push({ t: e.t, label: 'Envol', color: '#9be07a' });
             else if (e.kind === 'touchdown') markers.push({ t: e.t, label: 'Toucher', color: '#ffd166' });
             else if (e.kind === 'crash') markers.push({ t: e.t, label: 'Crash', color: '#ff5a4a' });
+            else if (e.kind === 'panne' && e.action === 'debut') markers.push({ t: e.t, label: 'Panne', color: FAILURE_COLOR });
         }
         let runways;
         try { runways = this.runways(flight) ?? []; } catch { runways = []; }
@@ -435,7 +493,7 @@ export class Debriefing extends EventTarget {
                 const sev = SEVERITY[issue.severity] ?? SEVERITY.info;
                 bands.push({ t0, t1: Math.max(t1, t0 + 0.5), color: sev.band, label: '' });   // (couleur seule : textes serrés)
             }
-            const chart = new TimeChart(canvas, { title: spec.title, series: spec.series, limits });
+            const chart = new TimeChart(canvas, { title: spec.title, series: chartSeries(spec, flight), limits });
             chart.setFlight(flight);
             chart.setBands(bands);
             chart.setMarkers(markers);
@@ -456,6 +514,7 @@ export class Debriefing extends EventTarget {
             if (e.kind === 'liftoff') markers.push({ x: s.x, z: s.z, label: 'Envol', color: '#9be07a' });
             else if (e.kind === 'touchdown') markers.push({ x: s.x, z: s.z, label: 'Toucher', color: '#ffd166' });
             else if (e.kind === 'crash') markers.push({ x: s.x, z: s.z, label: 'Crash', color: '#ff5a4a' });
+            else if (e.kind === 'panne' && e.action === 'debut') markers.push({ x: s.x, z: s.z, label: 'Panne', color: FAILURE_COLOR });
         }
         for (const issue of this.issues) {
             if (issue.severity === 'info') continue;

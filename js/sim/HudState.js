@@ -21,8 +21,10 @@ export function installHudState(S) {
 
     // Lectures des instruments (InstrumentReadings.js, lot 11) : pannes du Pitot et de la statique, prise de secours,
     // instrument bloqué. Le HUD extérieur montre les instruments en panne, comme la cabine (pas de contournement de la
-    // panne en vue extérieure). Sans panne (lecture null) ou au rejeu : la valeur vraie donnée, telle quelle (au bit près)
-    const instruments = () => (S.replay ? null : S.instrumentReadings);
+    // panne en vue extérieure). Sans panne (lecture null) : la valeur vraie donnée, telle quelle (au bit près). Au rejeu
+    // (étape 3b) : lectures enregistrées au carnet (champs « Lu »), posées par Logbook.applySample
+    // (InstrumentReadings.replay) ; champ absent (vol sans panne, vols d'avant le lot 11) : valeur rejouée telle quelle
+    const instruments = () => S.instrumentReadings;
     const read = (name, value) => instruments()?.[name](value) ?? value;
 
     function updateHud(delta) {
@@ -80,8 +82,8 @@ export function installHudState(S) {
             onGround: S.controls.isOnGround(),
             crashed: S.controls.isCrashed(),
             // Toupies de l'horizon et du conservateur du Cessna (Gyros.js, lot 11), horizon ou conservateur bloqué
-            // (InstrumentReadings.gyros, même interface) ; rejeu : aucune (gyros figés sans dépression, comme avant le
-            // lot 11 ; lectures enregistrées : étape 3b)
+            // (InstrumentReadings.gyros, même interface) ; rejeu : lectures enregistrées (aiRollLu, aiPitchLu, dgLu ;
+            // sans elles, « saines » : gyros figés sans dépression, comme avant le lot 11)
             gyros: instruments()?.gyros ?? null,
             stallWarning: S.controls.isNearStall(),
             buffet: S.controls.isCrashed() ? 0 : S.aircraftLoop().buffet?.() ?? 0,   // manche qui tremble (Cockpit.js, Cessna)
