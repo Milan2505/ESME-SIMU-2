@@ -17,7 +17,8 @@ const MENU_FPS = 30;   // (js/sim/Warmup.js)
 const LOW_FPS = 0.7;   // (js/Graphics.js : baisse sous 70 % des i/s visées)
 
 // Relevé dans la page : chaque changement du rapport de pixels (rappel de Graphics, celui du diagnostic gardé), avec
-// les i/s de la dernière seconde jugée par la résolution automatique et la phase du jeu
+// l'instant (s depuis l'ouverture de la page, comme le « t » des anomalies), les i/s de la dernière seconde jugée par la
+// résolution automatique et la phase du jeu
 async function watchResolution(page) {
     await page.evaluate(() => {
         const g = window.esmeDebug.graphics;
@@ -25,7 +26,8 @@ async function watchResolution(page) {
         const onSecond = g.onSecond, onPixelRatio = g.onPixelRatio;
         g.onSecond = (fps, atFloor) => { log.seconds.push(Math.round(fps * 10) / 10); onSecond?.(fps, atFloor); };
         g.onPixelRatio = (ratio, ...rest) => {
-            log.changes.push({ de: g.renderer.getPixelRatio(), a: ratio, ifs: log.seconds.at(-1) ?? null, phase: window.__sim.phase });
+            const round = (x) => Math.round(x * 10) / 10;
+            log.changes.push({ t: round(performance.now() / 1000), de: round(g.renderer.getPixelRatio()), a: round(ratio), ifs: log.seconds.at(-1) ?? null, phase: window.__sim.phase });
             onPixelRatio?.(ratio, ...rest);
         };
     });
@@ -46,11 +48,11 @@ test('menu principal à 30 i/s au plus, 60 i/s visées : la résolution automati
     await waitSimSeconds(page, 32);
     const { changes, seconds } = await page.evaluate(() => window.__resolution);
     const sorted = seconds.slice().sort((a, b) => a - b);
-    console.log(`menu : rapport de pixels ${await pixelRatio(page)}, changements ${JSON.stringify(changes)}, i/s jugés : médiane ${sorted[sorted.length >> 1]}, min ${sorted[0]}, ${seconds.length} s`);
+    const found = await rafales(page);
+    console.log(`menu : rapport de pixels ${await pixelRatio(page)}, changements ${JSON.stringify(changes)}, i/s jugés : médiane ${sorted[sorted.length >> 1]}, min ${sorted[0]}, ${seconds.length} s ; rafales : ${JSON.stringify(found.map((e) => ({ t: e.t, ...e.valeurs })))}`);
     // Une baisse au menu n'est fondée que sous 70 % de son plafond d'images (21 i/s : banc trop lent pour tenir le menu)
     const unfounded = changes.filter((c) => c.a < c.de && !(c.ifs < LOW_FPS * MENU_FPS));
-    expect(unfounded, 'baisses de résolution alors que le menu tenait son plafond').toEqual([]);
-    const found = await rafales(page);
+    expect.soft(unfounded, 'baisses de résolution alors que le menu tenait son plafond').toEqual([]);
     expect(found, describeEntries(found)).toEqual([]);
 });
 
