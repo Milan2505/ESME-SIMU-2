@@ -645,6 +645,43 @@ Reste « non relu » : libellés et pages du POH (aucun scan sur le poste ; `rel
 
 ---
 
+### Programme des lots 11 à 19 (consigne du 03/12/2026 : `docs/consignes/02-programme-des-lots.md`)
+
+Les « idées plus légères » de la section 4 deviennent des lots, une session et une branche `chantier/lot-NN-nom` par
+lot, dans l'ordre 11 à 19 ; règles communes de la consigne (source primaire citée ou « non relu », PC, tablette et
+iPhone, solo et multijoueur, budgets tenus, diagnostic continu sans anomalie nouvelle, tests Node et e2e, manuel,
+tablette, périphériques, compte rendu de 5 à 8 lignes).
+- **Lot 11. Pannes programmables et poste instructeur** : fenêtre « Pannes », pannes du C172 (POH section 3, AFH, IFH),
+  du F-15 et du R44, carnet et débriefing, procédures, leçon « Pannes ». État ci-dessous.
+- **Lot 12. Checklist interactive du C172** : checklists normales et d'urgence, cochage automatique, mode défi ;
+  la checklist d'urgence d'une panne du lot 11 s'ouvre d'elle-même.
+- **Lot 13. Modèle de vol réaliste du F-15** : 6 axes, Mach, commandes électriques, F100-PW-220, tests de performances.
+- **Lot 14. R44 confronté à son manuel** : plafonds, Vne, autorotation (écarts relevés au lot 11 : lot 1, « Suite
+  possible »), low-G, roulis dynamique, leçon « Autorotation ».
+- **Lot 15. Vol de nuit** : balisage réel, clics radio, feux de l'avion, lumières du paysage, leçon de nuit.
+- **Lot 16. Caméras** : tour, spectateur au seuil, caméra fixe, rejeu cinématique, suivi d'un autre joueur.
+- **Lot 17. Interface en anglais** : fichiers de langue, choix dans les Réglages, test des clés manquantes.
+- **Lot 18. Chasse aux valeurs « non relu »** : liste, sources primaires, tableau final.
+- **Lot 19. Réalité virtuelle (WebXR)**, en dernier.
+
+### Lot 11. Pannes programmables et poste instructeur (10/12/2026, fait sur `chantier/lot-11-pannes`)
+
+Plan, décisions, notes de reprise et compte rendu : `docs/lot-11-pannes.md` ; sources de chaque panne :
+`docs/lot-11-sources.md`. Module pur `js/Failures.js` (catalogue des trois appareils, déclencheurs maintenant, délai,
+hauteur, vitesse, aléatoire), avancé au pas de la physique ; effets dans `Systems.js`, `JetSystems.js`,
+`R44Systems.js`, `FlightModel.js` / `RigidBodyModel.js` (volets dissymétriques), `PitotStatic.js`, `Gyros.js`,
+`InstrumentReadings.js` (filtre unique des instruments) ; fenêtre Commandes > Pannes (`FailuresWindow.js`,
+`js/sim/FailuresUi.js`), procédures (`FailureProcedures.js`), gestes attendus (`FailureReactions.js`), carnet,
+débriefing et rejeu fidèle ; leçon « Pannes » (`js/lessons/pannes.js` : dépression au panneau partiel, alternateur,
+Pitot givré ; ACS FAA-S-ACS-6C Area VIII, POH p. 3-9). Tests : `failures*.test.js`, `pitot-static`, `gyros`,
+`instrument-readings`, `flaps-split`, `failure-procedures`, `failure-reactions`, `failures-window`, `replay-failures`,
+`lessons-pannes`, `lessons-engine-failure` ; e2e `pannes.spec.js`, `lecon-pannes.spec.js`.
+- **Non fait** : volets dissymétriques montrés au braquage moyen sur le modèle 3D (une seule pièce `flaps`) ; F-15 sans
+  hydraulique : pilotage aux moteurs et lacet de poussée dissymétrique non modélisés ; pilote de test de la leçon qui ne
+  lirait que les instruments (le moniteur vole sur les valeurs vraies) ; écarts du R44 (autorotation, lacet) : lot 14.
+- **Non relu** : liste dans `docs/lot-11-pannes.md` (« Non relu ») ; entre autres, courants et capacité de la batterie,
+  dérive des gyros, délais d'huile, tout le F-15, facteurs d'autorité, délai de 60 s du critère PITOT HT.
+
 ### Diagnostic en temps réel (03/12/2026, fait)
 
 Le jeu relève seul toute anomalie, chez chaque joueur : `js/AnomalyMonitor.js` (détecteurs, purs), seuils dans
@@ -759,7 +796,7 @@ Tests : `tests/cameras.test.js`, `tests/e2e/cameras.spec.js`.
 ## 4. Idées plus légères (une demande chacune)
 
 - Mode « vol de nuit » avec éclairage de piste piloté par le pilote (PCL, clics radio sur la fréquence).
-- Pannes programmables par le moniteur ou aléatoires (alternateur, dépression, magnéto, instruments bloqués, volets).
+- Pannes programmables par le moniteur ou aléatoires (alternateur, dépression, magnéto, instruments bloqués, volets) (fait : lot 11).
 - Vue extérieure : caméras « tour de contrôle » et « spectateur au seuil » (fait : lot 16).
 - Interface en anglais (l'ATC est déjà bilingue).
 - Mode VR WebXR (lunettes autonomes type Quest dans le navigateur), une fois le lot 9 fait.

@@ -56,6 +56,9 @@ par poste : `MemoryInventory.js`), `memoryDetail(n)` (plus gros éléments), `me
 `graphicsCaps()` (MSAA, demi-flottants, ombres, cube du ciel), `loadingDone`, `anomalies` (diagnostic en temps réel : `entries`,
 `snapshots()`, `sent()`, `report()`, `probe()`, `cost()` / `resetCost()`, `configure(seuils)`, `provoke(type)` : physique-nan,
 sortie-nan, scintillement, fuite, contexte, fichier, erreur), `placeInFlight({ altitudeFt, speedKt, headingDeg })`.
+`failures` (pannes programmables, lot 11 : `catalog`, `arm(id, trigger, params)`, `trigger(id, params)`, `repair(id)`,
+`repairAll()`, `failed(id)`, `active`, `armed`, `events`, `time`, `openWindow()`, `windowOpen`, `procedureShown`,
+`reactions` (gestes relevés), `readings` (lectures des instruments, null = valeur vraie)), `engineFailed`.
 `?proposer=1` : proposition d'envoi des rapports montrée aussi en mode test. Le changement de carte recharge la page en
 gardant `?test=1`. `window.esmeDebug` existe aussi, en tout mode, ainsi que `esmeFreezes()` (avec `journal` : session
 précédente, mémoire, plus gros éléments) et `esmeJournal()` (journal en texte, copié). Les tests e2e (`tests/e2e/vol.spec.js`) passent par les vrais
@@ -87,3 +90,12 @@ simulés : fenêtre Périphériques, décollage), `e2e/meteo.spec.js` (QNH et al
 décodés ; parcours chargement, menu, C172 et F-15 en vol 5 min, changement de carte, sans perte de contexte et sous le
 budget mémoire à chaque étape ; second test : carte Provence, chargement, C172 puis F-15 au départ de LFMA), `memory-inventory.test.js`, `journal.test.js`, `e2e/lecon-*.spec.js` (chaque leçon du lot 6 jouée
 par le moniteur : étapes, note, progression), `playwright.config.js`, `eslint.config.js`.
+Pannes programmables (lot 11) : `failures.test.js` (noyau, déclencheurs, événements), `failures-c172.test.js`,
+`failures-f15.test.js`, `failures-r44.test.js` (pannes de chaque appareil, empreintes `helpers/aircraft-fingerprint.js` :
+vol sans panne inchangé au bit près), `pitot-static.test.js`, `gyros.test.js`, `instrument-readings.test.js`,
+`flaps-split.test.js` (`helpers/flaps-fingerprint.js`), `failure-procedures.test.js` (chaque panne a sa procédure
+sourcée), `failure-reactions.test.js`, `failures-window.test.js`, `replay-failures.test.js` (carnet et rejeu),
+`lessons-engine-failure.test.js` (panne moteur des leçons du lot 6 par le module, reposée après R),
+`lessons-pannes.test.js` (leçon « Pannes » jouée au banc `helpers/systems-bench.js` : vrais Systems, Failures, Gyros,
+InstrumentReadings ; meilleure mention, une erreur provoquée par étape fait baisser la note), `e2e/pannes.spec.js`
+(fenêtre, déclencheurs, instruments, carnet, rejeu, R pendant une leçon, dans la vraie page), `e2e/lecon-pannes.spec.js`.

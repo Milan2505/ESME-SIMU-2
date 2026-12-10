@@ -51,6 +51,9 @@ paths:
   vols / débriefing) ; enregistrement, fin du vol et rejeu 3D dans simulator.js (« Carnet de vols », fin du fichier).
   `FlightReview.js` : seuils sourcés (ACS, FSF, 14 CFR ; « non relu » sinon), finale repérée par la géométrie
   (`finalSegments`).
+  Pannes au carnet (lot 11) : `FlightRecorder.FailureJournal` (événements 'panne', 'reaction', 'arret' ; branché par
+  `js/sim/Logbook.js`), colonnes « Lu » facultatives (IAS, altimètre, vario, horizon lus) superposées aux vraies par
+  `Debriefing.js`, relevé sans pénalité `FlightReview.failureReport`, rejeu fidèle des pannes (`Replay.failureEvents`).
 - Check-list du Cessna (lot 12, 06/12/2026) : `Checklists.js` (pur : listes du POH 172P sections 3 et 4, cochage sur
   l'état des systèmes, élément sauté, urgences ouvertes d'elles-mêmes, `openFor` pour les pannes du lot 11, défi
   chronométré), `js/sim/ChecklistUi.js` (panneau F2, tablette, périphériques, voix `checklistVoice`, défi rangé dans
@@ -58,7 +61,15 @@ paths:
 - Leçons (lot 6) : registre `js/lessons/index.js` (format d'une leçon décrit en tête : `setup`, `criteria` sourcés,
   `reviewKinds`, `build(lang, tools)` ; étapes au format de `buildSteps` plus `measure` et `demo`) ; leçons
   `decrochages.js`, `virages45.js`, `panne-decollage.js`, `panne-campagne.js`, `vor.js`, `ils.js`, `vent-travers.js`,
-  `vrille.js` (pures, jouées aussi au banc Node). `LessonGrade.js` (pur : note, mention, progression localStorage
+  `vrille.js`, `pannes.js` (pures, jouées aussi au banc Node). `LessonGrade.js` (pur : note, mention, progression localStorage
   `esme-progression`), `InstructorPilot.js` (pur : le moniteur vole l'étape, bouton Montrer). Départ de la leçon :
   `startLessonSetup` / `endLessonSetup` dans simulator.js (modèle réaliste imposé, vent, masse, NAV 1, panne moteur) ;
   note rangée dans le vol (`meta.lesson`, `grade`, `criteria`). `window.__sim.lessons`, `progress`, `engineFailed`.
+  Leçon « Pannes » (lot 11, `pannes.js`, carte Campagne, grisée sur Provence) : dépression (panneau partiel, virage au
+  chronomètre), alternateur (délestage), Pitot givré (PITOT HT) ; critères ACS FAA-S-ACS-6C Area VIII, POH, AFH.
+  Outils de leçon `fail(id, params)` / `repair(id)` / `failed(id)` (`Initiation._tools`, par `setFailure` de
+  `Failures.lessonEngineFailure` : pannes de leçon reposées après R) ; contexte `c.failures`, `c.readings`
+  (`InstrumentReadings.lessonReadings` : ce que lit l'élève), `c.trueIas` ; gestes de démonstration
+  `demo(c).gestures` = [{ at, name, value }] appliqués une fois par étape par `Initiation._gestures` via `setSwitch`
+  (`js/sim/Lessons.js`, comme un clic en cabine). Banc Node avec les vrais Systems, Failures, Gyros, InstrumentReadings :
+  `tests/helpers/systems-bench.js`.

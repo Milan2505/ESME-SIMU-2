@@ -38,6 +38,9 @@ paths:
   anonyme (réglage `anomalyReports`, désactivé, proposé une fois : localStorage `esme-rapports-propose`) par
   `ReportSender.js` (`AnomalyReport.js` : champs techniques en liste fermée, sujet MQTT retenu non annoncé) ; relais dans
   `Relays.js` ; `tools/rapports.mjs` les récupère et les regroupe (anomalie, appareil, version).
+  Pannes programmables (lot 11) : une panne n'est pas une anomalie ; `tests/anomalies.test.js` nourrit le moniteur de
+  chaque panne du C172 active tour à tour (instruments, Pitot, statique, volets) : aucune entrée, aucune lecture NaN ;
+  `tests/e2e/pannes.spec.js` vérifie `__sim.anomalies.entries` vide après les pannes dans la vraie page.
 - Relevé de diagnostic (F9, `Diagnostic.js`) : 8 s de données (poste, carte graphique, réglages, état du rendu dont la cible des nuages, images une par une, captures du jeu et des cibles brutes de la passe des nuages, journaux), enregistrées dans `esme-diagnostic-<version>-<date>.json` (dossier Téléchargements, rien sur le réseau) ; `tools/diagnostic.mjs lire` (dernier relevé du dossier Téléchargements : résumé et images dans `test-results/diagnostic/`) ou `essai` (relevé fait ici sur la vraie carte graphique) ; test `tests/e2e/diagnostic.spec.js`.
   Erreurs WebGL relevées par le diagnostic continu (gl.getError toutes les 5 s) même quand le soleil change souvent en
   Ultra : `tests/e2e/webgl-soleil.spec.js` (mer et campagne, INVALID_VALUE provoquée relevée, aucune due au jeu).

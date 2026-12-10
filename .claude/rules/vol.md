@@ -37,6 +37,10 @@ paths:
   - "js/*Sound*.js"
   - "js/*Warning*.js"
   - "js/AlarmGate.js"
+  - "js/Failure*.js"
+  - "js/PitotStatic.js"
+  - "js/Gyros.js"
+  - "js/InstrumentReadings.js"
   - "asset/**"
 ---
 
@@ -65,7 +69,19 @@ paths:
   (`tests/frame-rate.test.js`). `Random.js` : tirage à graine (mulberry32).
 - Systèmes : `Systems.js` (C172 : électricité, moteur, carburant par gravité et amorceur PRIMER, pas de pompe électrique, dépression, feux ; réchauffe et givrage du carburateur,
   `CarbIcing.js` pur : abaque CAA SSL 14, chute de régime du POH), `JetSystems.js` (F-15 : JFS,
-  réacteurs, postcombustion), `R44Systems.js` (R44 : embrayage, régulateur). `Damage.js`, `Shield.js`, `Weapons.js`,
+  réacteurs, postcombustion), `R44Systems.js` (R44 : embrayage, régulateur).
+- Pannes programmables (lot 11, 10/12/2026 ; plan, décisions et « non relu » : `docs/lot-11-pannes.md`, sources :
+  `docs/lot-11-sources.md`) : `Failures.js` (pur : catalogue par appareil, armée / active / remise en état, déclencheurs
+  temps, altitude, vitesse, aléatoire ; événements `onEvent` ; avancé au pas de la physique dans `systemsTick` ; les
+  systèmes lisent `failures?.failed(id)`, null = aucun calcul changé ; `lessonEngineFailure` : pannes de leçon
+  reposées après R), `PitotStatic.js` (Pitot et statique bouchés, prise de secours), `Gyros.js` (toupies de l'horizon
+  et du conservateur de cap à dépression), `InstrumentReadings.js` (UN SEUL filtre entre valeurs vraies et lecteurs :
+  cabine, HUD, KAP 140, carnet ; `lessonReadings` pour les leçons ; PITOT HT 30 s dégivre), `FailureProcedures.js`
+  (procédures abrégées sourcées), `FailureReactions.js` (premier geste relevé et son délai, sans note). Pannes dans
+  `Systems.js`, `JetSystems.js`, `R44Systems.js`, volets bloqués / dissymétriques (`Systems.js` `flapJammedSide`, braquage par demi-aile `flapsSide` de `FlightModel.js` et
+  `RigidBodyModel.js`). Non modélisé :
+  F-15 piloté aux moteurs et lacet dissymétrique, volets 3D au braquage moyen ; écarts R44 notés à la feuille de route.
+- `Damage.js`, `Shield.js`, `Weapons.js`,
   `WeaponHud.js` (calque d'écran des armes en vue extérieure ; en cabine du F-15, symboles des armes et état de l'arme choisie dessinés sur le verre du HUD par F15Cockpit, `hudSymbols` ; ligne d'aide masquable par F1, masquée après 5 vols : `WeaponHelp.js`, localStorage `esme-aide-armes`), `F15Stores.js`, `F15Warnings.js` : combat (F-15, multijoueur).
 - Modèles 3D et cabines : `C172Model.js`, `Cockpit.js`, `Panel172.js`, `InstrumentArt.js`, `PanelControls.js`,
   `Controls3D.js`, `ControlSurfaces.js`, `AircraftLights.js`, `LightFlare.js`, `Liveries.js` (Cessna) ; `F15Model.js`,

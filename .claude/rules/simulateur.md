@@ -37,7 +37,7 @@ mesures de l'arrivée au menu principal sur la vraie carte graphique : `mesure-*
 Découpage de simulator.js (lot 9, 03/12/2026) : état du jeu dans `js/GameState.js` (`game.inMenu`, `game.inHangar`,
 `game.choosingSpawn`, transitions `menu()`, `hangar()`, `spawnChoice()`, `fly()`…). Sections déplacées dans `js/sim/`
 (MainMenu, SpawnChoice, Camera, CameraControls, Combat, Carrier, Wardog, AtcWindow, NavRadios, Lessons, HudState,
-SettingsUi, Peripherals, TouchUi, TouchPanels, CabinPointer, PilotKeys, PlaneCollisions, Logbook, Diagnostic,
+SettingsUi, Peripherals, FailuresUi, TouchUi, TouchPanels, CabinPointer, PilotKeys, PlaneCollisions, Logbook, Diagnostic,
 FreezeRecorder, FreezeWatch, Warmup, WorldLoading, TestApi) : chacune `export function install<Nom>(S)`, appelée à la
 place exacte de la section (même ordre d'exécution) ; `S` (en tête de simulator.js, entre les marqueurs « S : ») : un
 getter (et un setter si écrit) par variable du fichier lue par un module ; ce qu'un module rend est lu par sa poignée
@@ -79,5 +79,13 @@ programme de dessin des matières (`keepCurrentPrograms`) ; compilations faites 
   chargement, suivi des chargements, textures décodées hors du fil principal), `FrameBudget.js` (travail de fond par
   tranches entre les images),
   `Initiation.js` (moteur des leçons guidées : tour de piste niveaux 1 et 2, pilote automatique, et leçons du registre),
+  `FailuresWindow.js` (fenêtre Commandes > Pannes, lot 11 : pannes de l'appareil piloté, réglages, déclencheur, Armer,
+  Procédure, panne au hasard ; installée par `js/sim/FailuresUi.js`, procédure lisible en vol, fonctions des
+  périphériques). Module des pannes du vol : `S.failures` (Failures.js), remis à zéro à chaque départ par `startFailures`
+  (simulator.js : touche R, départ choisi) qui repose les pannes voulues par la leçon en cours (`S.lessonFailure`,
+  `Failures.lessonEngineFailure` : `setFailure`, `restoreLessonFailure`, `forgetLessonFailure` au début et à la fin
+  d'une leçon, `js/sim/Lessons.js`) ; `js/sim/Lessons.js` rend aussi `setSwitch(nom, valeur)` (interrupteur de
+  `S.systems` basculé comme un clic en cabine : gestes de démonstration des leçons). Dépendances des leçons données
+  par simulator.js à Initiation : `failures`, `setFailure`, `readInstruments` (`lessonReadings`), `setSwitch`.
   `WeightBalance.js` (masse et centrage, `computeLoad` pur), `DataLoader.js`,
   `Version.js` (généré).

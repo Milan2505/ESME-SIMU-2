@@ -1,5 +1,14 @@
 # Lot 11 : pannes programmables et poste instructeur
 
+Compte rendu (10/12/2026). Fait : pannes programmables des trois appareils (`js/Failures.js` : catalogue, déclencheurs
+maintenant, délai, hauteur, vitesse, aléatoire), effets dans les systèmes, le Pitot-statique, les gyros et un filtre
+unique des instruments ; fenêtre Commandes > Pannes (PC, tablette, iPhone, périphériques), procédures abrégées
+sourcées, gestes relevés, carnet, débriefing et rejeu fidèle ; leçon « Pannes » notée (dépression au panneau partiel,
+alternateur, Pitot givré ; ACS FAA-S-ACS-6C Area VIII relu, POH p. 3-9 par OCR) ; manuel, feuille de route, cartes.
+Sans panne, aucun calcul changé (testé au bit près), sauf 28 V et gyros qui ralentissent. Non fait : volets 3D au braquage
+moyen, F-15 piloté aux moteurs et lacet dissymétrique, pilote de test aux seuls instruments, écarts du R44 (lot 14).
+Non relu : section « Non relu » ci-dessous (batterie, gyros, huile, tout le F-15, délai de 60 s du critère PITOT HT…).
+
 Compte rendu et plan du chantier `chantier/lot-11-pannes` (consigne : `docs/consignes/02-programme-des-lots.md`,
 « Règles communes à tous les lots » et « Lot 11 »). Carte du code : `docs/lot-11-carte.md` (lignes du commit c3c1d96 :
 les noms de fonctions font foi). Sources de chaque panne, avec pages et degré de lecture : `docs/lot-11-sources.md`.
@@ -715,6 +724,16 @@ Ajouts de l'étape 3a (marqués « non relu » dans le code, `FailureReactions.j
 - Étapes des procédures marquées « (jeu) » : pas dans la source citée (ex. volets bloqués : levier ramené sur la
   position des volets ; Pitot : voler à l'assiette et à la puissance connues).
 
+Ajouts de l'étape 4 (leçon « Pannes », `js/lessons/pannes.js`, marqués « non relu » dans le code) :
+
+- Tolérances de l'ACS relevées (FAA-S-ACS-6C, novembre 2023, PDF de la FAA lu) : PA.VIII.A.S2 p. 46 (±200 ft, ±20°,
+  ±10 kt), PA.VIII.B.S2/S3 p. 47 (montées et mise en palier), PA.VIII.D.S1 p. 49 (virage au taux standard, sortie ±10°) ;
+  ±10 kt appliqué à la montée au badin givré (choix de la leçon).
+- Ordre des gestes de la panne d'alternateur : POH 172P p. 3-9 (OCR ManualsLib, scan non relu) ; équipement
+  « nécessaire » gardé après le délestage (avionique 1, feux) : choix du jeu (AFH p. 18-14, relu, sans liste).
+- Délai de 60 s du critère PITOT HT (déjà listé) ; 75 KIAS de montée (entre Vx et Vy, choix de la leçon) ; 2 min de
+  panneau partiel, 5 s avant de mesurer la tenue après une panne, ALT tenu coupé 2 s : choix de la leçon.
+
 ## État
 
 À cocher par chaque étape ; notes de reprise en dessous (ce qui est fait, commits, ce qui reste, pièges rencontrés).
@@ -731,7 +750,7 @@ Ajouts de l'étape 3a (marqués « non relu » dans le code, `FailureReactions.j
 - [x] Étape 3a. Procédures, réactions, fenêtre
 - [x] Étape 3b. Carnet, débriefing, rejeu
 - [x] Étape 3c. Tests de bout en bout
-- [ ] Étape 4. Leçon « Pannes », manuel, feuille de route, cartes
+- [x] Étape 4. Leçon « Pannes », manuel, feuille de route, cartes
 - [ ] Chef de séance : `npm run test:initiation`, `npm run check:full`, rebase sur origin/main, `tools/version.sh`,
       `npm run fusion -- chantier/lot-11-pannes`
 
@@ -1056,3 +1075,28 @@ Notes de reprise :
   seulement s'il est replié (`commandButton`) ; (3) deux pages au même départ en vol se percutent : altitudes
   différentes ; (4) Playwright ne remplit pas un curseur `range` : valeur posée puis `input` et `change` ; (5) d'autres
   sessions prennent le verrou GPU (lot-15) : attendre, le lanceur le fait.
+- 10/12/2026 : étape 4 faite. Commits : 5e46360 (leçon « Pannes », outils et contexte de leçon, banc, tests), 04da80f
+  (manuel), et celui de cette note (feuille de route : programme des lots 11 à 19 et état du lot 11 ; cartes
+  `.claude/rules/` vol, nav-multi, simulateur, tests, chargement-diagnostic ; CLAUDE.md ; compte rendu en tête).
+  Fait : `js/lessons/pannes.js` (leçon pure, carte Campagne, grisée sur Provence, 8 critères sourcés : altitude, cap,
+  vitesse, sortie de virage, procédure, délestage, réchauffe, montée), inscrite dans `js/lessons/index.js` ;
+  `Initiation.js` : outils `fail` / `repair` / `failed`, contexte `c.failures`, `c.readings` (ce que lit l'élève,
+  `InstrumentReadings.lessonReadings`), `c.trueIas`, gestes de démonstration `demo(c).gestures` (`_gestures`, appliqués
+  une fois par étape par `setSwitch` de `js/sim/Lessons.js`) ; autres leçons et initiation inchangées (aucune n'a de
+  `gestures` ni n'appelle les outils nouveaux). `Failures.lessonEngineFailure` généralisé (`setFailure(id, on, params)` :
+  toute panne voulue par la leçon reposée après R, sauf celle finie autrement, Pitot dégagé par la réchauffe).
+  Banc Node `tests/helpers/systems-bench.js` (vraie Initiation, vrais Systems, Failures, Gyros, InstrumentReadings,
+  pas de 1/120 s dans l'ordre de simulator.js) ; `tests/lessons-pannes.test.js` (7 tests : le moniteur obtient
+  Excellent 100 ; erreurs provoquées : cap 75, sortie de virage 88, AVIONICS oublié 75, sans PITOT HT 88, vitesse prise
+  au badin givré 88) ; `tests/e2e/lecon-pannes.spec.js`. `npm run check` vert : 731 tests.
+  Lancements e2e (un à la fois, sous le verrou GPU, RTX 5070 Ti, jamais forcé) : lecon-pannes.spec.js 1/1 en 45,7 s ;
+  tous les `lecon-*.spec.js` (Initiation.js changé) 10/10 en 2,4 min ; pannes.spec.js (Failures.js changé) : relancé,
+  en attente du verrou GPU (pris tour à tour par les sessions lot-15 et check:full) au moment de ce commit ; son
+  dernier passage (3c, avant la généralisation de `lessonEngineFailure`) : 5/5 ; à relancer si le résultat manque.
+  Fichiers de `npm run test:initiation` touchés : `js/Initiation.js` -> `npm run test:initiation` (chef de séance).
+  `simulator.js`, `js/sim/Lessons.js`, `manuel.html` touchés -> check:full (chef de séance) ;
+  `tools/verifier-installations.mjs` vert.
+  Reste (non fait) : pilote de test de la leçon qui ne lirait que `c.readings` (le moniteur vole sur les valeurs
+  vraies) ; volets 3D au braquage moyen ; F-15 piloté aux moteurs et lacet dissymétrique ; écarts du R44 (lot 14).
+  Prochaine étape : chef de séance (ligne ci-dessus).
+

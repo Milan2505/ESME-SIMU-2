@@ -14,7 +14,7 @@ Le site reste statique : `package.json` ne sert qu'aux vérifications, rien de `
 | Commande | Contenu | Durée |
 |---|---|---|
 | `npm run lint` | ESLint, règles recommandées (`eslint.config.js`) sur tout le code (cache dans `node_modules/.cache`) | ~1 s |
-| `npm test` | tests Node (`tests/*.test.js`) : modèles de vol, atmosphère, moteur et hélice, comportements réglés en jeu (non-régression), ILS, VOR, vent, masse et centrage, import map, performances C172P, décrochage du modèle réaliste | ~3 s |
+| `npm test` | tests Node (`tests/*.test.js`) : modèles de vol, atmosphère, moteur et hélice, comportements réglés en jeu (non-régression), ILS, VOR, vent, masse et centrage, import map, performances C172P, décrochage du modèle réaliste, pannes programmables et leçons | ~3 s |
 | `npm run check` | lint + tests Node : **à lancer après chaque modification** | ~5 s |
 | `npm run test:e2e` | Playwright (`tests/e2e/`, sauf l'initiation complète) : le vrai simulateur dans Chromium sans fenêtre, sur la carte graphique détectée (sinon WebGL logiciel SwiftShader ; `ESME_E2E_GPU=0` l'impose), sans réseau ; 3 simulateurs en parallèle au plus, à priorité basse, en temps accéléré ; les leçons du lot 6 jouées en entier ; projet `webkit-iphone` : parcours iPhone dans WebKit (profil iPhone 13, cartes Campagne et Provence), mémoire sous le budget iPhone à chaque étape | ~10 min (carte graphique), ~40 min (SwiftShader) |
 | `npm run check:full` | check + test:e2e (`tools/check-full.mjs`), résultat enregistré pour le commit vérifié (verrou de fusion) | ~10 min (carte graphique), ~40 min (SwiftShader) |
@@ -98,7 +98,9 @@ Site statique : `index.html`, `css/`, `simulator.js` (cœur, sections dans `js/s
 automatiquement quand tu lis ou modifies un de ses fichiers. **Avant de toucher une partie dont tu n'as encore ouvert
 aucun fichier, lis sa règle** :
 - `simulateur.md` : simulator.js, `js/sim/`, GameState, menus, interface, réglages, travail par image, menu sans saccade.
-- `vol.md` : modèles de vol (FlightModel, RigidBodyModel, HeliModel), systèmes, armes, modèles 3D et cabines, sons, alarmes.
+- `vol.md` : modèles de vol (FlightModel, RigidBodyModel, HeliModel), systèmes, pannes programmables (lot 11 :
+  `Failures.js` et voisins, fenêtre Commandes > Pannes, leçon « Pannes » ; plan et « non relu » : `docs/lot-11-pannes.md`),
+  armes, modèles 3D et cabines, sons, alarmes.
 - `monde-rendu.md` : Graphics, TAA, nuages, éclairage, ciel, terrain, aérodromes, porte-avions, Ville, Provence, vent, météo.
 - `nav-multi.md` : ILS, VOR, KAP 140, ATC, voix, multijoueur, périphériques, carnet de vols, leçons, initiation.
 - `chargement-diagnostic.md` : Net.js, Loading.js, service worker, diagnostic temps réel, F9, équipe `/diagnostic`, mémoire iPhone.
