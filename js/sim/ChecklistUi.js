@@ -6,7 +6,7 @@
 //   d'une liste d'urgence qui s'ouvre ; jamais pendant une leçon (le moniteur y parle déjà) ;
 // - défi : temps rangé dans le vol enregistré (meta.checklistChallenge, carnet et débriefing) ;
 // - Cessna seulement (F-15 et R44 : panneau masqué, rien n'est calculé) ; tout recommence à chaque départ.
-// S : variables de simulator.js (getters ; panne moteur de la leçon : S.lessonEngineFailed, Lessons.js).
+// S : variables de simulator.js (getters ; panne moteur totale du module des pannes, lot 11 : celle des leçons et celle de la fenêtre Pannes, S.failures).
 import { CHECKLISTS, ChecklistBook, checklistById, formatChallenge } from '../Checklists.js';
 
 const KT = 1.94384;
@@ -126,7 +126,7 @@ export function installChecklist(S) {
             rpm: S.systems.rpm, onGround, airborne: liftedOff, speedKt: controls.getIndicatedSpeed() * KT,
             aglFt: (p.y - S.WHEEL_HEIGHT - S.terrain.heightAt(p.x, p.z)) / 0.3048,
             trimTakeoff: Math.abs(controls.getTrim() - controls.getTakeoffTrim()) < 1.5,
-            apEngaged: Boolean(S.kap?.engaged), engineFailed: Boolean(S.lessonEngineFailed),
+            apEngaged: Boolean(S.kap?.engaged), engineFailed: Boolean(S.failures?.failed('engine')),
         };
     }
 
