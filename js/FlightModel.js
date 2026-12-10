@@ -100,6 +100,10 @@ class FlightModel extends EventDispatcher {
 		// Dégâts au combat (voir Damage.js) : poussée restante, portance de chaque demi-aile (gauche, droite), traînée
 		// en plus (trous, tôles arrachées), efficacité des gouvernes (empennage touché)
 		this.damage = { thrust: 1, wingLift: [ 1, 1 ], drag: 0, control: 1 };
+		// Autorité des gouvernes laissée par les systèmes (pannes programmables, lot 11 : hydraulique du F-15,
+		// JetSystems.controlAuthority ; R44 : HeliModel), posée à chaque pas par simulator.js (systemsTick) ; 1 = intacte
+		// (aucun calcul changé : multipliée à damage.control, réservé au combat et à ses réparations)
+		this.controlAuthority = 1;
 		// Train rentrant (aircraft.gearTime) : demandé sorti ou rentré, position réelle (0 rentré -> 1 sorti) ; aérofrein
 		this.gearDown = true;
 		this.gearPosition = 1;
@@ -568,8 +572,8 @@ class FlightModel extends EventDispatcher {
 		// trop raide), elle ne suffit plus à garder le nez sur la trajectoire qui s'incurve vers le bas : l'incidence
 		// monte et l'avion décroche, comme un vrai (avant : stabilité gardée à 60 %, l'avion tombait à 20 kt sans décrocher)
 		const stability = MathUtils.clamp( ( speed / 25 ) ** 2, A.lowSpeedStability, 1 );
-		// Empennage ou commandes touchés : les gouvernes répondent moins
-		const control = this.damage.control;
+		// Empennage ou commandes touchés (combat), ou circuits hydrauliques perdus (panne) : les gouvernes répondent moins
+		const control = this.damage.control * this.controlAuthority;
 		const input = control < 1 ? { ...this.controls, pitch: this.controls.pitch * control, roll: this.controls.roll * control,
 			yaw: this.controls.yaw * control } : this.controls;
 		let trimAlpha = Math.min( this.trimAlpha(), stallAlpha - MathUtils.degToRad( 5 ) ); // trim seul : jamais de décrochage

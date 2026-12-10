@@ -646,6 +646,15 @@ Ajouts de l'étape 1d (marqués « non relu » dans le code) :
 - Côté de la prise d'air de l'avertisseur du vrai 172 (bord d'attaque d'une seule aile) et effet des volets sur elle :
   non relus, pas modélisés.
 
+Ajouts de l'étape 2, F-15 (marqués « non relu » dans le code, `JetSystems.js`) :
+
+- Pompes hydrauliques sous pression au-delà de 40 % de N2 (`HYD_PUMP_N2`, seuil d'avant le lot 11 repris) ; PC-1 sur
+  le réacteur gauche, PC-2 sur le droit, UTILITY sur les deux (d'après Andrews, source secondaire) ; autorité 1 avec
+  PC-1 ou PC-2, 0,6 avec UTILITY seul, 0,1 sans rien (déjà listés) ; sans panne, deux réacteurs éteints laissent
+  l'autorité à 1 (comportement d'avant gardé).
+- Réacteur éteint par la panne : rallumage au JFS en vol (même lancement qu'au sol : JFS prêt, ENG CRANK, allumage à
+  18 % de N2) ; enveloppe de rallumage en vol (altitude, vitesse, moulinet) non relue, pas modélisée.
+
 ## État
 
 À cocher par chaque étape ; notes de reprise en dessous (ce qui est fait, commits, ce qui reste, pièges rencontrés).

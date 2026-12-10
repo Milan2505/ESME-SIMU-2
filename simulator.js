@@ -519,7 +519,7 @@ const AIRCRAFT_LOOP = {
             noseWheel: () => gear?.gear.spins[0] },
         hud: () => ({ carbHeat: systems.switches.carbHeat }) },
     f15: { afterTick: () => jetTick(), frame: (delta) => updateJet(delta), combat: true, planeAircraft: () => jetFlight,
-        gearLights: true, airStartFloor: true, canopy: true,
+        gearLights: true, airStartFloor: true, canopy: true, failures: 'f15',
         registrationTitle: 'Indicatif radio (le numéro peint est celui de la livrée)',
         // (hangar : 19,5 m de long, cercle de 13 m, plus haut, champ plus large)
         hangarView: { radius: 13, height: 4.5, target: 0.5, fov: 72 }, body: () => jetFrame, warnings: true,
@@ -1338,6 +1338,11 @@ cessnaSystems.addEventListener('stop', () => {
     else if (cessnaSystems.stopReason === 'huile') views.showViewLabel('Moteur arrêté : serré, faute d’huile');
 });
 jetSystems.addEventListener('start', ({ detail }) => { if (systems === jetSystems) views.showViewLabel(`Réacteur ${detail.side ? 'droit' : 'gauche'} allumé`); });
+// Panne programmée (lot 11, jetEngine) : réacteur éteint ; rallumage au JFS (poignée JFS, puis ENG CRANK) si la panne le
+// permet ou une fois remise en état
+jetSystems.addEventListener('stop', ({ detail }) => {
+    if (systems === jetSystems && detail.reason === 'panne' && !controls.isCrashed()) views.showViewLabel(`Réacteur ${detail.side ? 'droit' : 'gauche'} éteint (panne)`);
+});
 heliSystems.addEventListener('start', () => {
     if (systems !== heliSystems) return;
     views.showViewLabel('Moteur démarré : embrayez (CLUTCH, touche T), puis montez le régime');
@@ -1540,9 +1545,9 @@ function updateJet(delta) {
     if (quiet) model.speedbrake = model.speedbrakeOut ? 1 : 0;
     if (!jetModel) return;
     const inputs = controls.getInputs();
-    // Entrées d'air : commande du calculateur (Mach, incidence, au sol, pression hydraulique : réacteurs tournants),
-    // suivie par les vérins (voir inletSchedule)
-    const hydraulics = jetSystems.engines.some((e) => e.running && e.n2 > 40);
+    // Entrées d'air : commande du calculateur (Mach, incidence, au sol, pression hydraulique : réacteurs tournants, moins
+    // un circuit en panne, JetSystems.hydraulicPressure), suivie par les vérins (voir inletSchedule)
+    const hydraulics = jetSystems.hydraulicPressure;
     moveInlets(jetInlet, inletSchedule({ mach: model.mach, alphaDeg: THREE.MathUtils.radToDeg(model.alpha),
         onGround: controls.isOnGround(), hydraulics, airspeed: model.airspeed }), delta);
     // Crosse d'appontage (carte Mer : touche 9 en réaliste, avec le train en arcade) : sort ou rentre en ~1,5 s
@@ -3806,6 +3811,7 @@ function systemsTick(dt) {
     controls.model.intakeDensity = systems.intakeDensity ?? 1;   // (réchauffe carburateur : air chaud admis)
     controls.model.flapsPowered = systems.flapsPowered;
     controls.model.flapJammedSide = systems.flapJammedSide ?? null;   // (volets dissymétriques : Cessna seul)
+    controls.model.controlAuthority = systems.controlAuthority ?? 1;   // (panne hydraulique : F-15, R44 ; 1 sans panne)
 }
 controls.beforeTick = (dt) => {
     diagnostic.anomalyBeforeTick();

@@ -50,6 +50,17 @@ const CATALOG = [
     { id: 'com1', aircraft: ['c172'], group: 'radio', label: { fr: 'COM 1', en: 'COM 1' }, source: 'IFH p. 11-8 (relu, procédure)' },
     { id: 'com2', aircraft: ['c172'], group: 'radio', label: { fr: 'COM 2', en: 'COM 2' }, source: 'IFH p. 11-8 (relu, procédure)' },
     { id: 'transponder', aircraft: ['c172'], group: 'radio', label: { fr: 'Transpondeur', en: 'Transponder' }, source: 'décision' },
+    // --- F-15C (lot 11, étape 2 ; effets : JetSystems.js). Manuel T.O. 1F-15A-1 non public : tout non relu, sauf ce
+    //     qui vient de la NASA ---
+    // (jetEngine : side = réacteur éteint ; relight : rallumage au JFS permis pendant la panne, sinon seulement une fois
+    // la panne remise en état)
+    { id: 'jetEngine', aircraft: ['f15'], group: 'moteur', label: { fr: 'Réacteur (extinction)', en: 'Engine flameout' },
+        params: { side: ['gauche', 'droite'], relight: [false, true] }, source: 'non relu (T.O. 1F-15A-1 non public)' },
+    { id: 'generator', aircraft: ['f15'], group: 'electricite', label: { fr: 'Génératrice', en: 'Generator' },
+        params: { side: ['gauche', 'droite'] }, source: 'non relu (T.O. 1F-15A-1 non public)' },
+    { id: 'hydraulic', aircraft: ['f15'], group: 'hydraulique', label: { fr: 'Hydraulique', en: 'Hydraulics' },
+        params: { circuit: ['pc1', 'pc2', 'utility', 'all'] },
+        source: 'NASA TM-4590 p. 4 du PDF, TM-4320 p. 3-4 (relu) ; circuits PC-1 / PC-2 / UTILITY et autorité des gouvernes : non relu' },
 ];
 
 const KINDS = ['now', 'delay', 'altitude', 'speed', 'random'];

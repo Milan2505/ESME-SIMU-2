@@ -344,7 +344,9 @@ class F15Warnings {
         a.genL = sw.genL || d.engines[0] <= 0;
         a.genR = sw.genR || d.engines[1] <= 0;
         a.oilPress = out[0] || out[1] || Math.min(d.engines[0], d.engines[1]) < 25;
-        a.hydraulic = s.engines.some((e) => e.n2 < 40) || d.engines.some((h) => h <= 0) || d.tail > 0.35 || d.structure < 40;
+        // (sw.hydraulic : panne hydraulique programmée, lot 11, JetSystems.warnings ; non relu)
+        a.hydraulic = s.engines.some((e) => e.n2 < 40) || d.engines.some((h) => h <= 0) || d.tail > 0.35 || d.structure < 40
+            || Boolean(sw.hydraulic);
         a.engContrL = d.engines[0] > 0 && d.engines[0] < 60;
         a.engContrR = d.engines[1] > 0 && d.engines[1] < 60;
         a.inletL = d.engines[0] < 40;

@@ -29,6 +29,22 @@ const LOW_FUEL = 900;               // kg : alarme BINGO
 const FLOW_IDLE = 500, FLOW_MIL = 4700, FLOW_AB = 19000;
 const BATTERY_LIFE = 1200;          // s sur batterie seule
 
+// Pannes programmables (lot 11, étape 2 ; Failures.js : jetEngine, generator, hydraulic). Le manuel du F-15
+// (T.O. 1F-15A-1) n'est pas public : tout ce qui suit est non relu, sauf ce qui vient de la NASA (docs/lot-11-sources.md,
+// section 2). Sans panne active (ou sans module de pannes : null au banc), aucun calcul ne change
+const SIDES = ['gauche', 'droite'];
+// Pompes hydrauliques entraînées par les réacteurs (boîtiers d'accessoires) : pression au-delà de 40 % de N2, le seuil
+// d'avant le lot 11 (argument hydraulics des entrées d'air de simulator.js) ; non relu. Circuits : PC-1 (réacteur
+// gauche) et PC-2 (réacteur droit) pour les commandes de vol, UTILITY (les deux) pour le reste et en secours des
+// commandes (architecture d'après R. S. Andrews, McDonnell, reproduit par f15sim.com : source secondaire, non relu)
+const HYD_PUMP_N2 = 40;
+// Autorité des gouvernes (FlightModel.controlAuthority) sous la panne hydraulique : 1 avec un circuit de commande (PC-1 ou
+// PC-2 : « un seul circuit suffit pour voler et se poser », Andrews, non relu), 0,6 avec UTILITY seul (non relu), 0,1 sans
+// aucun circuit (plancher, non relu : le F-15 se pilote alors aux moteurs, NASA TM-4320 p. 3-4 et TM-4590, relu, ce que
+// le modèle de vol ne sait pas faire : pas de moment de poussée ; « commandes quasi perdues »)
+const AUTHORITY_UTILITY = 0.6;
+const AUTHORITY_NONE = 0.1;
+
 const TOGGLES = ['battery', 'genL', 'genR', 'masterL', 'masterR', 'nav', 'beacon', 'strobe', 'land', 'taxi', 'canopy'];
 
 class JetEngine {
@@ -45,6 +61,7 @@ class JetSystems extends EventTarget {
         super();
         this.engines = [new JetEngine(), new JetEngine()];   // gauche, droit
         this.fuelLoad = FUEL_DEFAULT;
+        this.failures = null;       // pannes programmables (Failures.js), posé par simulator.js ; null : aucune panne
         this.reset();
     }
 
@@ -66,6 +83,8 @@ class JetSystems extends EventTarget {
         this.domeLight = 0;
         this.mixture = 1;           // (sans objet : compatibilité avec Systems.js)
         this._throttle = 0;
+        this._flamedOut = [false, false];   // panne jetEngine : extinction déjà faite (une fois par panne)
+        this._relightRefused = [false, false];
         this._changed();
     }
 
@@ -78,6 +97,8 @@ class JetSystems extends EventTarget {
         this.jfsRunning = false;
         this.crank = -1;
         this.panelLights = 0;
+        this._flamedOut = [false, false];
+        this._relightRefused = [false, false];
         this._changed();
     }
 
@@ -137,8 +158,50 @@ class JetSystems extends EventTarget {
     }
 
     get generatorOn() {
-        return (this.switches.genL && this.engines[0].running && this.engines[0].n2 > 55)
-            || (this.switches.genR && this.engines[1].running && this.engines[1].n2 > 55);
+        return this._generatorOk(0) || this._generatorOk(1);
+    }
+
+    // Génératrice d'un côté (0 gauche, 1 droite) : interrupteur, réacteur au-delà de 55 %, pas en panne (generator)
+    _generatorOk(side) {
+        return (side === 0 ? this.switches.genL : this.switches.genR) && this.engines[side].running && this.engines[side].n2 > 55
+            && !this._failedSide('generator', side);
+    }
+
+    // --- Pannes (lot 11) -----------------------------------------------------------------------------------
+
+    _failed(id) {
+        return this.failures?.failed(id) ?? false;
+    }
+
+    // Panne active du côté donné (params.side : 'gauche' ou 'droite')
+    _failedSide(id, side) {
+        return this._failed(id) && SIDES.indexOf(this.failures.params(id)?.side ?? SIDES[0]) === side;
+    }
+
+    // Circuits hydrauliques sous pression { pc1, pc2, utility } : pompes des réacteurs, moins le circuit en panne
+    get hydraulics() {
+        const pump = this.engines.map((e) => e.running && e.n2 > HYD_PUMP_N2);
+        const lost = this._failed('hydraulic') ? this.failures.params('hydraulic')?.circuit ?? 'pc1' : null;
+        return {
+            pc1: pump[0] && lost !== 'pc1' && lost !== 'all',
+            pc2: pump[1] && lost !== 'pc2' && lost !== 'all',
+            utility: (pump[0] || pump[1]) && lost !== 'utility' && lost !== 'all',
+        };
+    }
+
+    // Pression hydraulique quelque part (entrées d'air : sans elle, position haute de secours, NASA TM-4590 p. 4 du PDF,
+    // relu) ; sans panne : un réacteur au-delà de 40 % (calcul d'avant le lot 11)
+    get hydraulicPressure() {
+        const h = this.hydraulics;
+        return h.pc1 || h.pc2 || h.utility;
+    }
+
+    // Autorité des gouvernes (FlightModel.controlAuthority, 1 = intacte) : réduite seulement sous la panne hydraulique.
+    // (Sans panne, deux réacteurs éteints laissent l'autorité à 1 : comportement d'avant le lot 11, gardé)
+    get controlAuthority() {
+        if (!this._failed('hydraulic')) return 1;
+        const h = this.hydraulics;
+        return h.pc1 || h.pc2 ? 1 : h.utility ? AUTHORITY_UTILITY : AUTHORITY_NONE;
     }
 
     get busPowered() {
@@ -241,10 +304,11 @@ class JetSystems extends EventTarget {
     get warnings() {
         return {
             bingo: this.fuelKg < LOW_FUEL,
-            genL: !(this.switches.genL && this.engines[0].running && this.engines[0].n2 > 55),
-            genR: !(this.switches.genR && this.engines[1].running && this.engines[1].n2 > 55),
+            genL: !this._generatorOk(0),
+            genR: !this._generatorOk(1),
             oilL: !this.engines[0].running, oilR: !this.engines[1].running,
             jfs: this.jfsRunning, canopy: this.switches.canopy,
+            hydraulic: this._failed('hydraulic'),   // (panne hydraulique : voyant HYD, F15Warnings)
         };
     }
 
@@ -269,8 +333,25 @@ class JetSystems extends EventTarget {
             const master = side === 0 ? this.switches.masterL : this.switches.masterR;
             const fuel = master && this.fuelKg > 0;
             e.cranking = this.crank === side;
+            // Panne jetEngine (lot 11, non relu) : extinction une fois au début de la panne (événement stop, reason
+            // 'panne') ; rallumage au JFS refusé tant que la panne dure, sauf params.relight
+            const failed = this._failedSide('jetEngine', side);
+            if (failed && !this._flamedOut[side]) {
+                this._flamedOut[side] = true;
+                if (e.running) {
+                    e.running = false;
+                    e.ab = 0;
+                    this.dispatchEvent(new CustomEvent('stop', { detail: { side, reason: 'panne' } }));
+                    this._changed();
+                }
+            } else if (!failed) this._flamedOut[side] = false;
+            const noLight = failed && !this.failures.params('jetEngine')?.relight;
+            if (noLight && e.cranking && e.n2 >= LIGHT_OFF_N2 && !this._relightRefused[side]) {
+                this._relightRefused[side] = true;
+                this.dispatchEvent(new CustomEvent('startfail', { detail: `Réacteur ${side ? 'droit' : 'gauche'} : pas d'allumage (panne)` }));
+            } else if (!e.cranking) this._relightRefused[side] = false;
             // Allumage : entraîné par le JFS au-delà de 18 %, carburant ouvert
-            if (!e.running && e.cranking && fuel && e.n2 >= LIGHT_OFF_N2) {
+            if (!e.running && e.cranking && fuel && e.n2 >= LIGHT_OFF_N2 && !noLight) {
                 e.running = true;
                 this.crank = -1;
                 this.dispatchEvent(new CustomEvent('start', { detail: { side } }));
