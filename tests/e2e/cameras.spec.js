@@ -101,9 +101,10 @@ test('multijoueur : suivre un autre joueur (F2), retour à la poursuite quand il
         await waitPhase(page, 'depart');
         await page.click('#depart-liste button');
         await waitPhase(page, 'vol');
-        await page.evaluate(() => window.esmeDebug.multiplayer.join('ESMECAM', 'Observateur'));
+        // (partie créée par l'observateur : rejointe sans création, elle attendrait la réponse d'un joueur déjà là)
+        await page.evaluate(() => window.esmeDebug.multiplayer.join('ESMECA', 'Observateur', true));
         await page.waitForFunction(() => window.esmeDebug.multiplayer.joined, null, { timeout: 60_000, polling: 250 });
-        remote = await startRemotePlayer(page, { url: relay.url, code: 'ESMECAM', id: 'suivi0001', aircraft: 'c172', name: 'Suivi' });
+        remote = await startRemotePlayer(page, { url: relay.url, code: 'ESMECA', id: 'suivi0001', aircraft: 'c172', name: 'Suivi' });
         await expect.poll(() => page.evaluate(() => window.esmeDebug.remotePlayers.planes.has('suivi0001')), { timeout: 60_000 }).toBe(true);
         for (const mode of ['tour', 'seuil', 'fixe']) await press(page, 'F2', mode);
         const followed = await press(page, 'F2', 'joueur:suivi0001');
