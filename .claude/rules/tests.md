@@ -23,6 +23,13 @@ paths:
   durée et charge processeur moyenne du poste, check:full complet, Core Ultra 7 270HX + RTX 5070 Ti) : avant (10
   simulateurs) 60 min, 85 %, 2 parcours iPhone hors délai ; SwiftShader 3 simulateurs 39,8 min, 95 %, 63/63 ;
   carte graphique 9,6 min, 20 %, 63/63. Pour une leçon du lot 6 seule : `npx playwright test tests/e2e/lecon-<id>.spec.js`.
+  `ESME_E2E_WORKERS=N` (10/12/2026, `tests/e2e/workers.js`) : N simulateurs (1 à 16), sans la limite du quart des
+  cœurs ; défaut inchangé. Banc `tools/mesure-essais-rapides.mjs` (sous le verrou GPU) : `vol.spec.js` à froid puis à
+  chaud, puis test:e2e entier à 3, 5 et 6 simulateurs.
+- `npm run test:touches` (10/12/2026, `tools/test-touches.mjs`, `tests/outillage-rapide.test.js`) : seulement les specs
+  e2e touchées depuis origin/main, sous le verrou GPU (`-- --list` : la liste, sans lancer ni verrou). Module du jeu
+  modifié : specs dont le texte nomme le module (nom ou premier mot, mot entier), sinon `vol.spec.js` ; aide de
+  `tests/e2e/` modifiée : specs qui l'importent. Ne remplace pas check:full (verrou de fusion inchangé).
 - Attentes des tests e2e en temps SIMULÉ (25/11/2026 : `check:full` passé 5 fois de suite sans relance) : toute attente
   d'un état du vol passe par `simWait` / `waitSimSeconds` (`tests/e2e/sim-time.js`, horloge `window.__sim.simTime`), jamais
   par un délai en temps réel ; chargement et menus : `waitStarted` / `waitPhase` (délai de chargement). Un pilote de test
