@@ -81,8 +81,10 @@ export class CarbIce {
 		this._t = 0;
 	}
 	// dt (s) ; temp, dew (°C) ; throttle (0 -> 1) ; heat : réchauffe tirée ; running : moteur en marche ; scale : vitesse de
-	// formation (réglage « Effets de l'atmosphère » : 1 réaliste, 1/3 doux, 0 aucun)
-	update( dt, { temp, dew, throttle, heat, running, scale = 1 } ) {
+	// formation (réglage « Effets de l'atmosphère » : 1 réaliste, 1/3 doux, 0 aucun) ; forced : panne « givrage du
+	// carburateur » (lot 11, Failures.js) : la glace croît au moins au taux de la zone la plus sévère (ICING_TIME[3], ~15 min
+	// gaz tenus jusqu'à l'arrêt), quelles que soient la météo et le réglage ; la réchauffe la fond comme toujours
+	update( dt, { temp, dew, throttle, heat, running, scale = 1, forced = false } ) {
 		this._t += dt;
 		this.melting = false;
 		// Moteur arrêté : la glace reste ; réchauffe tirée, la chaleur restante de l'échappement peut la fondre (CAA SSL 14
@@ -96,7 +98,8 @@ export class CarbIce {
 			this.melting = this.ice > 0;
 			this.ice = Math.max( 0, this.ice - dt / MELT_TIME );
 		} else {
-			const rate = formationRate( icingSeverity( temp, dew, throttle ) ) * scale;
+			const weather = formationRate( icingSeverity( temp, dew, throttle ) ) * scale;
+			const rate = forced ? Math.max( weather, formationRate( 3 ) ) : weather;
 			// Hors abaque : la glace s'en va doucement (air plus chaud que la plage critique)
 			this.ice = rate > 0 ? Math.min( 1, this.ice + rate * dt ) : Math.max( 0, this.ice - dt / 300 );
 		}

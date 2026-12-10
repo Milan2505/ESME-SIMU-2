@@ -71,6 +71,9 @@ export function installHudState(S) {
             trimSpeed: S.controls.getTrimSpeed(),
             onGround: S.controls.isOnGround(),
             crashed: S.controls.isCrashed(),
+            // Toupies de l'horizon et du conservateur du Cessna (Gyros.js, lot 11) ; rejeu : aucune (gyros figés sans
+            // dépression, comme avant le lot 11 ; lectures enregistrées : étape 3b)
+            gyros: S.replay ? null : S.gyros,
             stallWarning: S.controls.isNearStall(),
             buffet: S.controls.isCrashed() ? 0 : S.aircraftLoop().buffet?.() ?? 0,   // manche qui tremble (Cockpit.js, Cessna)
             systems: S.systems,

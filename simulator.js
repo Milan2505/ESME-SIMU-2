@@ -28,7 +28,8 @@ import { NightSky } from './js/NightSky.js';
 import { Storm } from './js/Storm.js';
 import { Cockpit } from './js/Cockpit.js';
 import { Systems } from './js/Systems.js';
-import { Failures } from './js/Failures.js';
+import { Failures, lessonEngineFailure } from './js/Failures.js';
+import { Gyros } from './js/Gyros.js';
 import { CrashEffect } from './js/CrashEffect.js';
 import { ControlSurfaces, Gear } from './js/ControlSurfaces.js';
 import { Settings, PRESETS } from './js/Settings.js';
@@ -256,6 +257,7 @@ const S = {
     get gpuName() { return gpuName; },
     get graphics() { return graphics; },
     get guard() { return freezes.guard; },
+    get gyros() { return gyros; },
     get head() { return views.head; },
     get headTarget() { return views.headTarget; }, set headTarget(v) { views.headTarget = v; },
     get heliCockpit() { return heliCockpit; },
@@ -280,7 +282,6 @@ const S = {
     get landingLight() { return landingLight; },
     get layoutTouchOverlays() { return touchPanels.layoutTouchOverlays; },
     get leaveHangar() { return spawnUi.leaveHangar; },
-    get lessonEngineFailed() { return lessons.lessonEngineFailed; },
     get lessonProgress() { return lessons.lessonProgress; },
     get lessonRealistic() { return lessonRealistic; }, set lessonRealistic(v) { lessonRealistic = v; },
     get LEVERS() { return views.LEVERS; },
@@ -973,9 +974,16 @@ let failuresGroundY = 0;               // altitude (m) du terrain de départ : d
 const failureTruth = { heightFt: 0, iasKt: 0, onGround: true };   // valeurs vraies données aux déclencheurs (systemsTick)
 function startFailures(groundY) {
     failures.random = TEST_MODE ? seededRandom(FAILURE_SEED) : Math.random;
+    gyroRandom = TEST_MODE ? seededRandom(GYRO_SEED) : Math.random;
     failures.reset(aircraftLoop().failures ?? null);
     failuresGroundY = groundY;
 }
+// Toupies de l'horizon et du conservateur du Cessna (Gyros.js, lot 11) : avancées au pas de la physique dans systemsTick,
+// remises au départ (SpawnChoice, applySpawnState : lancées sur la piste, arrêtées au parking) ; lues par la cabine
+// (HudState.cockpitState) et le cap du KAP 140 (autopilotSensors). Dérive tirée à graine en mode test
+const GYRO_SEED = 12;
+const gyros = new Gyros();
+let gyroRandom = Math.random;
 // R44 : son propre modèle de vol (hélicoptère), branché à la place de celui des avions (voir setAircraftType)
 const planeModel = controls.model;
 const heliModel = new HeliModel(aircraft);
@@ -1305,6 +1313,9 @@ cessnaSystems.addEventListener('stop', () => {
     engineSound.playStop(chaseView ? 1 : 0.45);
     // Arrêt par givrage du carburateur (CarbIcing.js) : POH p. 3-4, réchauffe ON ; la glace fond, puis redémarrer
     if (cessnaSystems.stopReason === 'givrage') views.showViewLabel('Moteur arrêté : carburateur givré. Tirez la réchauffe (²), puis redémarrez');
+    // Pannes (lot 11) : clé sur la magnéto en panne (POH p. 3-16 : rester sur la bonne magnéto), moteur serré sans huile
+    else if (cessnaSystems.stopReason === 'magneto') views.showViewLabel('Moteur arrêté : plus d’allumage sur cette magnéto. Clé sur BOTH ou sur l’autre magnéto (hélice qui tourne : il repart)');
+    else if (cessnaSystems.stopReason === 'huile') views.showViewLabel('Moteur arrêté : serré, faute d’huile');
 });
 jetSystems.addEventListener('start', ({ detail }) => { if (systems === jetSystems) views.showViewLabel(`Réacteur ${detail.side ? 'droit' : 'gauche'} allumé`); });
 heliSystems.addEventListener('start', () => {
@@ -3203,8 +3214,8 @@ var initiation = new Initiation({
     endAirborne: () => { lessonRealistic = false; },   // (modèle du réglage au prochain départ)
     startLesson: (setup) => lessons.startLessonSetup(setup),
     endLesson: () => lessons.endLessonSetup(),
-    setEngineFailure: (on) => { lessons.lessonEngineFailed = Boolean(on); },
-    engineFailed: () => lessons.lessonEngineFailed,
+    // (panne moteur des leçons : panne totale « engine » du module des pannes, lot 11 ; setEngineFailure, engineFailed)
+    ...lessonEngineFailure(failures),
     navState: () => ({ vor: nav.vor.state, obs: nav.vor.course, nav1: nav.navReceiver(avionics.nav1.active, avionics.powered(systems).navcom1, nav.vor, true), ils: nav.ils.state }),
     reviewFlight: () => (recorder.recording ? reviewFlight(recorder.flight, { runways: airport.allRunways }) : []),
     pilotInput: () => {
@@ -3669,7 +3680,10 @@ renderer.setAnimationLoop((time) => {
 // vitesse verticale, inclinaison, récepteur NAV 1 ; sortie : servos de tangage, de roulis et de trim (PlaneControls)
 let dgHeadingRaw = 0;
 function autopilotSensors() {
-    if (systems.vacuum) dgHeadingRaw = controls.getHeading();
+    // (conservateur du Cessna : cap des toupies, Gyros.js, qui ralentissent et dérivent sans dépression ; toupies saines : cap
+    // vrai, comme avant le lot 11, où il était figé d'un coup sans dépression)
+    if (aircraftLoop().pistonEngine && !gyros.healthy) dgHeadingRaw = gyros.indicate(0, 0, controls.getHeading()).heading;
+    else if (systems.vacuum) dgHeadingRaw = controls.getHeading();
     const powered = avionics.powered(systems);
     const navData = nav.navReceiver(avionics.nav1.active, powered.navcom1, nav.vor, true);
     navData.isIls = nav.ilsByKhz.has(avionics.nav1.active);
@@ -3696,11 +3710,7 @@ function updateAutopilot(delta) {
         demo = initiation.instructorOutput(dt, { ...sensors, heading: controls.getHeading(), side: controls.model.sideAcceleration ?? 0, throttle: controls.getThrottle() });
     }
     controls.setAutopilotOutput(demo ?? output);
-    // Panne moteur d'une leçon : le moteur s'arrête et ne repart pas (démarreur sans effet) jusqu'à la fin de la panne
-    if (lessons.lessonEngineFailed && aircraftLoop().pistonEngine) {
-        if (systems.running) systems._stop('panne');
-        systems._crank = 0;
-    }
+    // (panne moteur des leçons : panne « engine » du module des pannes depuis le lot 11, appliquée par Systems.update)
 }
 kap.addEventListener('disconnect', () => navAudio.disconnect());
 kap.addEventListener('pft', () => navAudio.disconnect());   // fin du test au démarrage : alarme (p. 8)
@@ -3739,6 +3749,11 @@ function systemsTick(dt) {
     }
     failures.tick(flying ? dt : 0, flying ? failureTruth : null);
     if (flying) systems.update(dt, controls.getThrottle(), controls.getSpeed(), aircraftLoop().engineRpm?.() ?? null);
+    // Toupies du Cessna (Gyros.js) : dépression du pas, attitude et cap vrais en degrés (ceux de la cabine, cockpitState)
+    if (flying && aircraftLoop().pistonEngine) {
+        gyros.update(dt, { vacuum: systems.vacuum, roll: controls.getRoll() * 180 / Math.PI,
+            pitch: Math.atan(controls.getPitchRate()) * 180 / Math.PI, heading: controls.getHeading(), random: gyroRandom });
+    }
     controls.model.enginePower = systems.power;
     controls.model.mixture = systems.mixture ?? 1;
     controls.model.intakeDensity = systems.intakeDensity ?? 1;   // (réchauffe carburateur : air chaud admis)

@@ -12,7 +12,8 @@ export function installLessons(S) {
     // --- Leçons du registre (lot 6) : départ par rapport à une piste d'ESME (voir js/lessons/index.js, format de setup) ------
     const LESSON_FT = 0.3048, LESSON_KT = 0.514444;
     let lessonSaved = null;            // chargement et vent d'avant la leçon, rendus à la fin
-    let lessonEngineFailed = false;    // panne moteur de la leçon : moteur arrêté, démarreur sans effet
+    // (panne moteur de la leçon : panne totale « engine » du module des pannes, S.failures, depuis le lot 11 ; moteur arrêté,
+    // démarreur sans effet ; toutes les pannes remises en état à la fin de la leçon)
     // Chargement utilitaire (POH 172P p. 2-8 et fig. 6-5 : 2 100 lb au plus, banquette arrière et soute vides) : moniteur et
     // élève à l'avant, carburant réduit jusqu'à tenir dans le domaine utilitaire (WeightBalance.js, computeLoad().utility)
     function utilityLoad() {
@@ -27,7 +28,6 @@ export function installLessons(S) {
         S.logbook.endFlight('leçon', { propose: false });
         lessonSaved ??= { load: { ...S.currentLoad }, wind: S.wind.local };
         S.lessonRealistic = true;
-        lessonEngineFailed = setup.engine === false;
         S.newWind(S.TEST_MODE ? 1 : Math.floor(Math.random() * 2 ** 32));
         if (setup.wind === 'calm') S.wind.set({ wind: 360, knots: 0, variation: 0, gust: 0, real: true });
         S.atc.clearLog();
@@ -52,6 +52,8 @@ export function installLessons(S) {
         const spawn = place === 'stand' ? S.airport.spawns.find((sp) => sp.id === 'stand4') ?? S.airport.spawns.find((sp) => sp.cold)
             : S.airport.spawns.find((sp) => sp.id === `rwy${rw.name}`) ?? S.airport.spawns.find((sp) => !sp.cold) ?? S.airport.spawns[0];
         S.spawnUi.spawnAt(spawn);
+        // (après le départ, qui remet les pannes à zéro : moteur en panne dès le début de la leçon)
+        if (setup.engine === false) S.failures.trigger('engine', {}, 'lecon');
         if (place === 'air') {
             // Position : le long de l'axe (along, m, > 0 vers le bout de piste), à gauche (lateral, m) ; ou finale (distanceNm,
             // plan de 3° qui passe à 50 ft au seuil : OACI annexe 14, hauteur du repère ILS ~15 m), vent arrière (travers du seuil,
@@ -97,7 +99,7 @@ export function installLessons(S) {
     // Fin d'une leçon du registre : modèle de vol du réglage (au prochain départ), chargement et vent d'avant, moteur rendu
     function endLessonSetup() {
         S.lessonRealistic = false;
-        lessonEngineFailed = false;
+        S.failures.repairAll('lecon');
         // Aide « protection décrochage » coupée par les leçons décrochages et vrille : rendue telle que dans les réglages,
         // même si l'élève quitte la leçon avant sa fin
         for (const model of [S.planeModel, S.realisticModel]) model.assists.stallProtection = Boolean(S.settings.values.stallProtection);
@@ -186,7 +188,6 @@ export function installLessons(S) {
         setLessonLanguage(lang === 'en' ? 'en' : 'fr');
     }
     return {
-        get lessonEngineFailed() { return lessonEngineFailed; }, set lessonEngineFailed(v) { lessonEngineFailed = v; },
         startLessonSetup,
         endLessonSetup,
         lessonProgress,

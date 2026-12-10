@@ -222,4 +222,15 @@ function activeAt(events, t) {
     return active;
 }
 
-export { CATALOG, catalogFor, Failures, activeAt };
+// Panne moteur des leçons du lot 6 (outils failEngine / restoreEngine d'Initiation.js, c.engineFailed) : la panne totale
+// « engine » du module (lot 11, étape 1b ; avant : drapeau lessonEngineFailed de js/sim/Lessons.js appliqué dans
+// simulator.js, updateAutopilot). Même effet, appliqué par Systems.update : moteur arrêté, démarreur sans effet tant que
+// la panne dure. Dépendances setEngineFailure(on) et engineFailed() d'Initiation, données par simulator.js
+function lessonEngineFailure(failures) {
+    return {
+        setEngineFailure: (on) => { if (on) failures.trigger('engine', {}, 'lecon'); else failures.repair('engine', 'lecon'); },
+        engineFailed: () => failures.failed('engine'),
+    };
+}
+
+export { CATALOG, catalogFor, Failures, activeAt, lessonEngineFailure };

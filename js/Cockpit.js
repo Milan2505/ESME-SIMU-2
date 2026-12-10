@@ -31,7 +31,7 @@ import { mergeStatic } from './MergeStatic.js';
 import { Controls3D } from './Controls3D.js';
 import { Panel172, PANEL_LAYOUT, panelPoint, panelLength, PANEL_FACE_Z } from './Panel172.js';
 import { PEDESTAL_LAYOUT, Hotspots, drawPedestal, drawFuelSelector } from './PanelControls.js';
-import { TANK_CAPACITY } from './Systems.js';
+import { TANK_CAPACITY, oilPressureNeedle } from './Systems.js';
 import { buildCabin, ambient, CABIN_ORIGIN, SUN_VISOR_UP } from './C172Model.js';
 import { repairObjectNormals } from './Normals.js';   // (normales nulles : points NaN)
 
@@ -68,6 +68,7 @@ const PANEL_NIGHT_LIGHT = new Color(0xffbf45); // éclairage ambré des instrume
 const WHITE = new Color(0xffffff);
 
 const deg = MathUtils.degToRad;
+const RAD_TO_DEG = 180 / Math.PI;
 
 // --- Indicateur VOR dessiné (panneau VOR de la vue extérieure) -------------------------
 function polar(cx, cy, r, angle) {
@@ -951,7 +952,9 @@ class Cockpit {
         const ball = MathUtils.clamp(-(state.sideAcceleration ?? 0) / 9.81 * 3.3, -1, 1);
         s.slip += (ball - s.slip) * (1 - Math.exp(-4 * delta));
         s.vs += (state.verticalSpeed - s.vs) * (1 - Math.exp(-2 * delta));   // variomètre : un peu de retard
-        s.oilTemp += ((sys.running ? 0.62 : 0) - s.oilTemp) * (1 - Math.exp(-delta / 90));
+        // Température d'huile (cadran 75-150-245 °F : 190 °F par cadran entier au-dessus de 150 °F) : plus haute sans huile
+        // (Systems.oilOverheatF, panne oilPressure ; 0 sans panne)
+        s.oilTemp += ((sys.running ? 0.62 + (sys.oilOverheatF ?? 0) / 190 : 0) - s.oilTemp) * (1 - Math.exp(-delta / 90));
 
         // Palonniers : avancent / reculent avec la direction. Freins (touche B seule : le frein de parc, lui, se serre
         // à la poignée du tableau et ne bouge pas les pédales) : les quatre pédales, ensemble, s'enfoncent vers l'avant et
@@ -997,8 +1000,14 @@ class Cockpit {
         u.uTime.value = this._time;
         u.uSpeed.value = state.speed;
 
-        // Gyroscopes entraînés par la dépression (pompe du moteur) : figés moteur arrêté
-        if (sys.vacuum || !this._gyro) this._gyro = { roll: state.roll, pitch: state.pitchDeg + state.avionics.aiOffset * 0.8, heading: state.heading };
+        // Gyroscopes entraînés par la dépression (pompe du moteur) : toupies de Gyros.js (state.gyros, lot 11) ; dépression
+        // bonne et toupies lancées, attitude vraie (même calcul qu'avant le lot 11) ; sans dépression, elles ralentissent et
+        // dérivent (avant le lot 11 : figées d'un coup). Sans toupies données (rejeu) : figés sans dépression, comme avant
+        const gyros = state.gyros;
+        if (gyros && !gyros.healthy) {
+            const g = gyros.indicate(state.roll * RAD_TO_DEG, state.pitchDeg, state.heading);
+            this._gyro = { roll: g.roll / RAD_TO_DEG, pitch: g.pitch + state.avionics.aiOffset * 0.8, heading: g.heading };
+        } else if (sys.vacuum || !this._gyro) this._gyro = { roll: state.roll, pitch: state.pitchDeg + state.avionics.aiOffset * 0.8, heading: state.heading };
         const powered = sys.gaugesPowered;
         // (ampèremètre : charge de la batterie, ou décharge égale à la charge du réseau, Systems.amps)
         const amp = sys.ammeterNeedle ?? 0.5;
@@ -1018,7 +1027,8 @@ class Cockpit {
                 egt: powered && sys.running ? Math.min(0.95, 0.25 + 0.35 * state.throttle + 0.6 * Math.max(0, 1 - sys.mixture)) : 0,
                 ff: powered ? sys.fuelFlow / 19 : 0,
                 oilT: powered ? s.oilTemp : 0,
-                oilP: powered && sys.running ? 0.3 + 0.45 * Math.min(1, s.rpm / 2400) : 0,
+                // (pression d'huile : part de la normale, Systems.oilPressure, vers 0 sous la panne ; 1 sans panne)
+                oilP: powered && sys.running ? oilPressureNeedle(s.rpm) * (sys.oilPressure ?? 1) : 0,
                 vac: sys.vacuum ? 0.5 + Math.min(0.05, s.rpm / 60000) : 0,
                 amp,
             },

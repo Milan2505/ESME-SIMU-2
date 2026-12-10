@@ -9,6 +9,8 @@ import assert from 'node:assert/strict';
 import { Systems } from '../js/Systems.js';
 import { Avionics } from '../js/Avionics.js';
 import { Failures } from '../js/Failures.js';
+import { PistonPropeller } from '../js/Propulsion.js';
+import { CESSNA_172 } from '../js/Cessna172.js';
 
 const STEP = 0.1;
 // Avion prêt à voler, moteur en marche, avec un module de pannes branché comme dans simulator.js (systemsTick)
@@ -66,7 +68,9 @@ test('sans panne : systèmes identiques au bit près avec et sans module de pann
     const bare = new Systems();
     const { systems, failures } = plane();
     const read = (s) => [s.volts, s.amps, s.ammeterNeedle, s.battery, s.rpm, s.power, s.alternatorOn, s.busPowered,
-        s.flapsPowered, s.vacuum, JSON.stringify(s.warnings)];
+        s.flapsPowered, s.vacuum, JSON.stringify(s.warnings),
+        // (étape 1b : moteur, dépression, huile)
+        s.running, s.roughness, s.singleMagneto, s.suctionInHg, s.oilPsi, s.oilTempF, s.oilPressure, s.carbIce.ice, s.magnetos];
     const steps = [[30, 0.5], [20, 1], [10, 0.1]];
     for (const [seconds, throttle] of steps) {
         run(bare, seconds, throttle, null);
@@ -217,4 +221,160 @@ test('transpondeur en panne : plus alimenté (lampe REPLY éteinte), le reste de
     assert.ok(p.com1 && p.navcom1 && p.autopilot);
     failures.repair('transponder');
     assert.equal(avionics.powered(systems).xpdr, true);
+});
+
+// --- Étape 1b : dépression, moteur (magnétos, panne totale, partielle), huile ---------------------------------------
+
+// Systems couplé au moteur et à l'hélice (Propulsion.js, comme le modèle de vol) au pas de 1/120 s, avion à l'arrêt :
+// rend le régime d'équilibre (moyenne de la dernière seconde, ratés compris) après `seconds` s à la manette donnée.
+// (météo hors de l'abaque du givrage, 30 °C et point de rosée -15 °C : pas de glace au carburateur qui fausse la mesure)
+function settleRpm(systems, throttle, seconds = 10) {
+    systems.setWeather(30, -15);
+    const engine = new PistonPropeller(CESSNA_172);
+    engine.reset(systems.running);
+    engine.rpm = systems.running ? systems.rpm : 0;
+    let sum = 0, n = 0;
+    for (let i = 0; i < Math.round(seconds * 120); i++) {
+        systems.failures?.tick(1 / 120, { heightFt: 0, iasKt: 0, onGround: true });
+        systems.update(1 / 120, throttle, 0, systems.running ? engine.rpm : null);
+        engine.update(1 / 120, { throttle, health: systems.power });
+        if (i >= (seconds - 1) * 120) { sum += engine.rpm; n++; }
+    }
+    return sum / n;
+}
+
+test('dépression : jauge SUCTION dans l\'arc vert (4,5 à 5,4 inHg) sans panne, 0 en panne, voyants VAC, moteur qui tourne ; remise en état', () => {
+    const { systems, failures } = plane();
+    systems.setWeather(30, -15);   // (hors de l'abaque du givrage : puissance pleine)
+    run(systems, 5);
+    assert.ok(systems.vacuum);
+    assert.ok(systems.suctionInHg >= 4.5 && systems.suctionInHg <= 5.4, `${systems.suctionInHg} inHg (POH fig. 2-3 p. 2-6, OCR)`);
+    assert.equal(systems.warnings.vacL, false);
+    failures.trigger('vacuum');
+    run(systems, 1);
+    assert.equal(systems.vacuum, false);
+    assert.equal(systems.suctionInHg, 0);
+    assert.ok(systems.warnings.vacL && systems.warnings.vacR);
+    assert.ok(systems.running && systems.power === 1, 'le moteur n\'en souffre pas');
+    failures.repair('vacuum');
+    run(systems, 1);
+    assert.ok(systems.vacuum && systems.suctionInHg > 4.5);
+});
+
+test('magnéto en panne : clé sur BOTH, chute de régime dans ]0 ; 125] tr/min à ~1 700 tr/min (POH p. 4-7, OCR) et rugosité ; clé sur la magnéto en panne : arrêt ; sur l\'autre : rien', () => {
+    for (const side of ['gauche', 'droite']) {
+        const { systems, failures } = plane();
+        const both = settleRpm(systems, 0.55);
+        assert.ok(both > 1600 && both < 1800, `essai moteur : ${both.toFixed(0)} tr/min`);
+        failures.trigger('magneto', { side });
+        const failed = settleRpm(systems, 0.55);
+        assert.ok(both - failed > 0 && both - failed <= 125, `${side} : chute ${(both - failed).toFixed(0)} tr/min`);
+        assert.ok(systems.running);
+        assert.ok(systems.roughness > 0, 'rugosité (POH p. 3-16 : « roughness or misfiring »)');
+        // clé sur la magnéto qui marche : comme à l'essai d'une seule magnéto, sans panne (rien de plus)
+        const good = side === 'gauche' ? 1 : 2, dead = side === 'gauche' ? 2 : 1;   // (MAGNETOS : 1 R, 2 L)
+        systems.magnetos = good;
+        const single = settleRpm(systems, 0.55);
+        assert.ok(systems.running && Math.abs(single - failed) < 5, `clé sur la bonne magnéto : ${single.toFixed(0)} tr/min`);
+        // clé sur la magnéto en panne : plus d'allumage, le moteur s'arrête
+        systems.magnetos = dead;
+        run(systems, 0.2, 0.55);
+        assert.equal(systems.running, false);
+        assert.equal(systems.stopReason, 'magneto');
+        // en vol, hélice en moulinet : clé remise sur BOTH, le moteur repart sans démarreur
+        systems.magnetos = 3;
+        run(systems, 0.2, 0.55);
+        assert.equal(systems.running, true, 'il repart, hélice entraînée par le vent');
+        // remise en état : plus de chute ni de rugosité
+        failures.repair('magneto');
+        assert.equal(systems.singleMagneto, false);
+        assert.equal(systems.roughness, 0);
+    }
+});
+
+test('moteur (panne totale) : arrêt au pas suivant, démarreur sans effet, clé revenue sur BOTH ; remise en état : il repart', () => {
+    const { systems, failures } = plane();
+    run(systems, 5);
+    let stops = 0;
+    systems.addEventListener('stop', () => stops++);
+    failures.trigger('engine');
+    run(systems, 0.1);
+    assert.equal(systems.running, false);
+    assert.equal(systems.stopReason, 'panne');
+    assert.equal(stops, 1);
+    assert.equal(systems.power, 0);
+    for (let i = 0; i < 3; i++) {
+        systems.turnMagnetos(1);
+        run(systems, 2, 0.1);
+        assert.equal(systems.running, false, 'démarreur sans effet');
+        assert.equal(systems.cranking, false);
+        assert.equal(systems.magnetoPosition, 'BOTH');
+    }
+    failures.repair('engine');
+    for (let i = 0; i < 4 && !systems.running; i++) { systems.turnMagnetos(1); run(systems, 1.7, 0.1); }
+    assert.equal(systems.running, true, 'redémarrage possible');
+});
+
+test('moteur (perte partielle) : régime d\'équilibre plus bas, palier fort plus bas que léger, ratés (rugosité > 0) ; remise en état', () => {
+    const { systems, failures } = plane();
+    const full = settleRpm(systems, 1);
+    failures.trigger('enginePartial', { level: 'legere' });
+    const light = settleRpm(systems, 1);
+    assert.ok(Math.abs(systems.roughness - 0.3) < 1e-12);
+    failures.repair('enginePartial');
+    failures.trigger('enginePartial', { level: 'forte' });
+    const heavy = settleRpm(systems, 1);
+    assert.ok(Math.abs(systems.roughness - 0.6) < 1e-12);
+    assert.ok(full - light > 100 && light - heavy > 100, `plein gaz à l'arrêt : ${[full, light, heavy].map((r) => r.toFixed(0)).join(' > ')} tr/min`);
+    assert.ok(systems.running);
+    failures.repair('enginePartial');
+    assert.equal(systems.roughness, 0);
+    assert.ok(Math.abs(settleRpm(systems, 1) - full) < 1);
+});
+
+test('pression d\'huile : arc vert (60-90 psi) en croisière sans panne, chute à 0, voyant OIL PRESS, température qui monte, moteur serré après le délai (plus court à forte puissance) ; remise en état', () => {
+    const { systems } = plane();
+    for (const rpm of [2100, 2300, 2450]) {
+        for (let i = 0; i < 300; i++) systems.update(1 / 120, 0.7, 50, rpm);
+        assert.ok(systems.oilPsi >= 60 && systems.oilPsi <= 90, `${rpm} tr/min : ${systems.oilPsi.toFixed(1)} psi (POH fig. 2-3 p. 2-6, OCR)`);
+    }
+    for (let i = 0; i < 600; i++) systems.update(1 / 120, 0, 50, 700);
+    assert.ok(systems.oilPsi > 25, `ralenti : ${systems.oilPsi.toFixed(1)} psi, au-dessus du trait rouge de 25 psi`);
+    assert.equal(systems.warnings.oilPress, false);
+    assert.equal(systems.oilTempF, 172.8);
+    // Délai de serrage selon la puissance (non relu) : plein gaz, ralenti
+    const seize = (throttle) => {
+        const p = plane();
+        p.failures.trigger('oilPressure');
+        let t = 0, warned = null, hot = null;
+        while (p.systems.running && t < 2000) {
+            p.failures.tick(0.1, null);
+            p.systems.update(0.1, throttle, 50, 2300);
+            t += 0.1;
+            if (warned === null && p.systems.warnings.oilPress) warned = t;
+            if (hot === null && p.systems.oilTempF > 245) hot = t;
+        }
+        return { t, warned, hot, systems: p.systems, failures: p.failures };
+    };
+    const full = seize(1), idle = seize(0);
+    assert.ok(full.warned !== null && full.warned < 5, `voyant OIL PRESS après ${full.warned} s`);
+    assert.ok(full.hot !== null && full.hot < full.t, 'température d\'huile au-delà du trait rouge (245 °F) avant le serrage');
+    assert.ok(full.t > 120 && full.t < 300, `plein gaz : serré après ${full.t.toFixed(0)} s`);
+    assert.ok(idle.t > 2 * full.t && idle.t < 1200, `ralenti : serré après ${idle.t.toFixed(0)} s`);
+    const s = full.systems;
+    assert.equal(s.running, false);
+    assert.equal(s.stopReason, 'huile');
+    assert.equal(s.oilPsi, 0);
+    // serré : l'hélice ne tourne plus, même dans le vent ; démarreur sans effet
+    for (let i = 0; i < 100; i++) { full.failures.tick(0.1, null); s.update(0.1, 0.5, 50, null); }
+    assert.ok(s.rpm < 1, `hélice arrêtée : ${s.rpm.toFixed(1)} tr/min`);
+    s.turnMagnetos(1);
+    for (let i = 0; i < 30; i++) { full.failures.tick(0.1, null); s.update(0.1, 0.1, 0, null); }
+    assert.equal(s.running, false);
+    // remise en état : huile et moteur neufs, il repart
+    full.failures.repair('oilPressure');
+    for (let i = 0; i < 4 && !s.running; i++) { s.turnMagnetos(1); for (let k = 0; k < 17; k++) s.update(0.1, 0.1, 0, null); }
+    assert.equal(s.running, true);
+    assert.equal(s.oilPressure, 1);
+    assert.equal(s.oilTempF, 172.8);
 });

@@ -76,7 +76,8 @@ export function installTestApi(S) {
         // Leçons du lot 6 : registre (js/lessons/index.js), progression (en mémoire en mode test), panne moteur de la leçon
         lessons: LESSONS,
         get progress() { return S.lessonProgress(); },
-        get engineFailed() { return S.lessonEngineFailed; },
+        // (panne moteur totale du module des pannes, lot 11 : celle des leçons et celle de l'instructeur)
+        get engineFailed() { return S.failures.failed('engine'); },
         // Check-list du Cessna (lot 12) : carnet des listes (book), panneau, défi
         get checklist() { return S.checklist; },
         get errors() { return S.loopErrors; },

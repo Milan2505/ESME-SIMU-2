@@ -130,6 +130,8 @@ export function installSpawnChoice(S) {
         S.startFailures(spawnGroundY);   // (nouveau vol : aucune panne, aucun déclencheur)
         // Toupie déjà lancée sur la piste, arrêtée au parking (pas de ralentissement entendu au départ)
         gyroSpin = currentSpawn.cold ? 0 : 1;
+        // (toupies de l'horizon et du conservateur, Gyros.js, lot 11 : de même, lancées ou arrêtées)
+        S.gyros.reset(currentSpawn.cold ? 0 : 1);
         spawnFade = 0;
         S.atc.reset(currentSpawn);
         S.avionics.reset(Boolean(currentSpawn.cold));

@@ -3,11 +3,12 @@
 // gaz ; SSL 14 p. 8 : 75 à 100 à l'essai), givrage lent puis arrêt si on laisse faire, chute puis remontée à la fonte
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { icingZone, icingSeverity, CarbIce, carbHeatDensity, MELT_TIME } from '../js/CarbIcing.js';
+import { icingZone, icingSeverity, CarbIce, carbHeatDensity, MELT_TIME, ICING_TIME } from '../js/CarbIcing.js';
 import { PistonPropeller } from '../js/Propulsion.js';
 import { CESSNA_172 } from '../js/Cessna172.js';
 import { RHO0 } from '../js/Atmosphere.js';
 import { Systems } from '../js/Systems.js';
+import { Failures } from '../js/Failures.js';
 
 test('abaque CAA SSL 14 : zones selon température et point de rosée', () => {
     assert.equal(icingZone(10, 8), 4);       // 0-16 °C, très humide : sérieux à toute puissance
@@ -117,4 +118,51 @@ test('systèmes : tirette, densité d\'admission, givrage jusqu\'à l\'arrêt, r
         for (let t = 0; t < 1.7; t += 0.1) sys.update(0.1, 0.1, 0, null);
     }
     assert.equal(sys.running, true);
+});
+
+// Lot 11 (pannes programmables, Failures.js) : panne « givrage du carburateur » forcée, zone la plus sévère quelle que
+// soit la météo (décision du lot 11) ; la réchauffe la fond comme toujours (MELT_TIME, CAA SSL 14 p. 8)
+test('givrage forcé (lot 11) : hors abaque, glace qui croît au taux le plus sévère (ICING_TIME[3]) ; réchauffe : fond en MELT_TIME', () => {
+    // (hors abaque : 30 °C, point de rosée -15 °C ; sans la panne, la glace ne se forme pas)
+    const weather = { temp: 30, dew: -15, throttle: 0.7, heat: false, running: true };
+    const free = new CarbIce(), forced = new CarbIce();
+    for (let t = 0; t < 60; t += 0.1) {
+        free.update(0.1, weather);
+        forced.update(0.1, { ...weather, forced: true });
+    }
+    assert.equal(free.ice, 0, 'sans panne : pas de glace hors abaque');
+    assert.ok(Math.abs(forced.ice - 60 / ICING_TIME[3]) < 1e-9, `taux de la zone sérieuse : ${forced.ice}`);
+    // (réglage « Effets de l'atmosphère » à 0 : la panne agit quand même)
+    const off = new CarbIce();
+    for (let t = 0; t < 60; t += 0.1) off.update(0.1, { ...weather, scale: 0, forced: true });
+    assert.ok(Math.abs(off.ice - forced.ice) < 1e-12);
+    // jusqu'à l'arrêt : ICING_TIME[3] s gaz tenus
+    let t = 60;
+    while (!forced.choked && t < 2000) { forced.update(0.1, { ...weather, forced: true }); t += 0.1; }
+    assert.ok(Math.abs(t - ICING_TIME[3]) < 0.2, `venturi bouché en ${t.toFixed(1)} s`);
+    // réchauffe tirée, panne toujours là : la glace fond en MELT_TIME
+    let melt = 0;
+    while (forced.ice > 0 && melt < 100) { forced.update(0.1, { ...weather, heat: true, forced: true }); melt += 0.1; }
+    assert.ok(Math.abs(melt - MELT_TIME) < 0.15, `fonte en ${melt.toFixed(2)} s`);
+});
+
+test('givrage forcé par la panne (Systems + Failures) : chute de puissance en quelques minutes, arrêt « givrage », réchauffe : il repart', () => {
+    const sys = new Systems(), failures = new Failures({ aircraft: 'c172' });
+    sys.failures = failures;
+    sys.setWeather(30, -15);   // hors abaque
+    const run = (s, throttle = 0.7) => { for (let t = 0; t < s - 1e-9; t += 0.1) { failures.tick(0.1, null); sys.update(0.1, throttle, 50, null); } };
+    run(120);
+    assert.equal(sys.carbIce.ice, 0);
+    assert.equal(sys.power, 1, 'sans panne : pleine puissance');
+    failures.trigger('carbIce');
+    run(300);
+    assert.ok(sys.power < 0.95 && sys.running, `après 5 min : puissance ${sys.power.toFixed(3)}`);
+    run(700);
+    assert.equal(sys.running, false);
+    assert.equal(sys.stopReason, 'givrage');
+    failures.repair('carbIce');
+    sys.toggle('carbHeat');
+    run(150, 0.1);
+    for (let i = 0; i < 4 && !sys.running; i++) { sys.turnMagnetos(1); run(1.7, 0.1); }
+    assert.equal(sys.running, true, 'glace fondue : il repart');
 });

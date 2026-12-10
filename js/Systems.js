@@ -44,6 +44,26 @@ const AMPS = {                         // courants (A, non relu)
 };
 const BATTERY_CHARGE = 1 / 600;        // recharge par l'alternateur (part de la capacité par s, non relu ; inchangée)
 const AMMETER_RANGE = 60;              // ampèremètre : ±60 A à fond d'échelle (non relu)
+// Moteur (lot 11, étape 1b) : pannes de magnéto, totale, partielle, d'huile. Valeurs du POH 172P (OCR ManualsLib, scan
+// non relu) : manomètre d'huile, trait rouge mini 25 psi (ralenti), arc vert 60 à 90 psi, trait rouge maxi 115 psi
+// (fig. 2-3 p. 2-6) ; température d'huile : arc vert 100 à 245 °F (100 °F : lecture OCR « 1000 », à relire), trait rouge
+// 245 °F (même figure). Jauge de dépression : arc vert 4,5 à 5,4 inHg (fig. 2-3 p. 2-6, p. 7-36).
+const OIL_PSI_RED_LOW = 25;            // psi : trait rouge mini (POH fig. 2-3 p. 2-6, OCR) ; au-dessous, voyant OIL PRESS
+const OIL_PRESSURE_DECAY = 3;          // s : pression d'huile qui tombe à 0 après la panne (non relu)
+// Moteur sans huile : il serre après un délai, plus court à forte puissance (POH p. 3-17, OCR : perte totale de pression
+// et température qui monte, « engine failure is imminent » ; aucun délai chiffré : non relu)
+const OIL_SEIZE_TIME_IDLE = 900;       // s au ralenti (non relu)
+const OIL_SEIZE_TIME_FULL = 180;       // s plein gaz (non relu)
+const OIL_OVERHEAT_AT_SEIZE = 100;     // °F gagnés par l'huile jusqu'au serrage (non relu ; passe le trait rouge de 245 °F)
+const OIL_TEMP_NORMAL_F = 172.8;       // °F en marche (aiguille de la cabine à 0,62 du cadran 75-150-245 °F ; non relu)
+// Panne partielle (enginePartial) : paliers de puissance et rugosité choisis par le lot (POH p. 3-16, OCR : description
+// seule, aucune valeur ; non relu)
+const PARTIAL = { legere: { power: 0.75, rough: 0.3 }, forte: { power: 0.5, rough: 0.6 } };
+const MISFIRE = 0.2;                   // creux de puissance des ratés, par unité de rugosité (non relu)
+const MAGNETO_RELIGHT_RPM = 300;       // tr/min : hélice qui tourne encore assez pour que l'allumage revenu relance le moteur
+                                       // (non relu)
+const MAGNETO_ROUGH = 0.2;            // rugosité d'une magnéto en panne, clé sur BOTH (POH p. 3-16, OCR : « sudden engine
+                                       // roughness or misfiring » ; amplitude non relue)
 
 // Disjoncteurs (rangée du haut du sous-panneau), dans l'ordre d'affichage : { id, label, ampères }
 const BREAKERS = [
@@ -117,6 +137,9 @@ class Systems extends EventTarget {
         this.rpm = 800;
         this._crank = 0;                // temps de démarreur restant (s)
         this._cranked = 0;              // temps de démarreur écoulé
+        this.oilPressure = 1;           // pression d'huile, part de la normale (panne oilPressure : vers 0)
+        this.oilDamage = 0;             // moteur sans huile : 0 -> 1 (serré)
+        this.oilOverheatF = 0;          // °F de l'huile au-dessus de la normale (panne oilPressure)
         this._starve = 0;               // temps sans carburant
         this.prime = 0;                 // carburant injecté pour le démarrage (coups d'amorceur)
         this.primeStrokes = 0;          // coups d'amorceur donnés depuis le dernier démarrage (leçon)
@@ -195,7 +218,31 @@ class Systems extends EventTarget {
     // Moteur qui tourne mal (0 -> 1) : glace, fonte, alimentation faible ; pour le son (EngineSound)
     get roughness() {
         if (!this.running) return 0;
-        return Math.max(this.carbIce.roughness, this._fuelFeedWeak ? 0.5 : 0);
+        const rough = Math.max(this.carbIce.roughness, this._fuelFeedWeak ? 0.5 : 0);
+        const failure = this.failures ? this._failureRoughness : 0;
+        return failure > 0 ? Math.max(rough, failure) : rough;
+    }
+
+    // Rugosité due aux pannes (0 sans panne) : magnéto (clé sur BOTH), panne partielle, moteur qui serre sans huile
+    get _failureRoughness() {
+        let rough = 0;
+        if (this._deadMagneto && this.magnetos === 3) rough = MAGNETO_ROUGH;
+        const partial = this._partial;
+        if (partial) rough = Math.max(rough, partial.rough);
+        if (this.oilDamage > 0.8) rough = Math.max(rough, Math.min(1, (this.oilDamage - 0.8) / 0.2) * 0.6);
+        return rough;
+    }
+
+    // Magnéto en panne (index de MAGNETOS : 1 R, 2 L), 0 sans panne
+    get _deadMagneto() {
+        if (!this._failed('magneto')) return 0;
+        return this.failures.params('magneto')?.side === 'droite' ? 1 : 2;
+    }
+
+    // Panne partielle active : { power, rough } du palier, null sans panne
+    get _partial() {
+        if (!this._failed('enginePartial')) return null;
+        return PARTIAL[this.failures.params('enginePartial')?.level] ?? PARTIAL.legere;
     }
 
     setMixture(value) {
@@ -302,9 +349,28 @@ class Systems extends EventTarget {
         return this.busPowered && this.breakers.warn;
     }
 
-    // Dépression (pompe entraînée par le moteur) : horizon artificiel et conservateur de cap
+    // Dépression (pompe entraînée par le moteur) : horizon artificiel et conservateur de cap (Gyros.js) ; panne de la pompe
     get vacuum() {
-        return this.running && this.rpm > 600;
+        return this.running && this.rpm > 600 && !this._failed('vacuum');
+    }
+
+    // Dépression lue à la jauge SUCTION (inHg) : 5 à 5,2 inHg moteur en marche (arc vert 4,5 à 5,4 inHg, POH fig. 2-3
+    // p. 2-6, OCR ManualsLib, scan non relu), 0 sans dépression (pompe en panne : aiguille en butée basse). Même aiguille
+    // que la cabine depuis avant le lot 11 : 0,5 + régime / 60 000 (au plus 0,55) du cadran 3-5-7 inHg
+    get suctionInHg() {
+        return this.vacuum ? 5 + Math.min(0.2, this.rpm / 15000) : 0;
+    }
+
+    // Pression d'huile (psi) : celle de l'aiguille de la cabine (oilPressureNeedle, formule d'avant le lot 11), ~54 psi au
+    // ralenti, ~87 psi à 2 400 tr/min (arc vert 60 à 90 psi, POH fig. 2-3 p. 2-6, OCR) ; panne : vers 0
+    get oilPsi() {
+        return this.running ? needleToOilPsi(oilPressureNeedle(this.rpm)) * this.oilPressure : 0;
+    }
+
+    // Température d'huile (°F) vers laquelle tend l'aiguille : normale en marche, plus haute sans huile ; moteur arrêté :
+    // bas du cadran (75 °F)
+    get oilTempF() {
+        return this.running ? OIL_TEMP_NORMAL_F + this.oilOverheatF : 75;
     }
 
     // Éclairage des instruments (0 -> 1) : rhéostat, alimentation, disjoncteur
@@ -334,8 +400,9 @@ class Systems extends EventTarget {
     }
 
     // Une seule magnéto (L ou R) : combustion moins complète, ~100 tr/min de moins (essai magnétos avant le décollage)
+    // (magnéto en panne, clé sur BOTH : le moteur tourne sur l'autre seule, POH p. 3-16, OCR)
     get singleMagneto() {
-        return this.magnetos === 1 || this.magnetos === 2;
+        return this.magnetos === 1 || this.magnetos === 2 || (this.magnetos === 3 && this._deadMagneto !== 0);
     }
 
     // Richesse du mélange : 1 plein riche, baisse quand on appauvrit trop
@@ -356,7 +423,21 @@ class Systems extends EventTarget {
     get power() {
         if (!this.running) return 0;
         const feed = this._fuelFeedWeak ? 0.75 + 0.2 * Math.sin(this._time * 9) * Math.sin(this._time * 2.3) : 1;
-        return (this.singleMagneto ? 0.93 : 1) * feed * this.carbIce.power;
+        const power = (this.singleMagneto ? 0.93 : 1) * feed * this.carbIce.power;
+        return this.failures ? power * this._failurePower : power;
+    }
+
+    // Facteur de puissance des pannes (1 sans panne) : palier de la panne partielle et ses ratés (creux brefs,
+    // déterministes, comme ceux du givrage) ; moteur qui serre sans huile (frottements, dernier cinquième du délai)
+    get _failurePower() {
+        let factor = 1;
+        const partial = this._partial;
+        if (partial) {
+            const t = this._time ?? 0;
+            factor *= partial.power * (1 - MISFIRE * partial.rough * Math.max(0, Math.sin(t * 6.1) * Math.sin(t * 1.7 + 0.5)));
+        }
+        if (this.oilDamage > 0.8) factor *= 1 - 0.3 * Math.min(1, (this.oilDamage - 0.8) / 0.2);
+        return factor;
     }
 
     // Carburant restant (0 -> 1), pour la jauge du HUD (comme JetSystems.fuelFraction)
@@ -373,7 +454,7 @@ class Systems extends EventTarget {
     get warnings() {
         return {
             lowFuelL: this.fuel[0] < LOW_FUEL, lowFuelR: this.fuel[1] < LOW_FUEL,
-            oilPress: !this.running || this.rpm < 500,
+            oilPress: !this.running || this.rpm < 500 || this.oilPsi < OIL_PSI_RED_LOW,
             vacL: !this.vacuum, vacR: !this.vacuum,
             // (LOW VOLTAGE : « when system voltage drops below normal », POH p. 7-27, OCR ManualsLib, scan non relu, sans
             // seuil chiffré : allumé dès que l'alternateur ne débite pas ; seuil non relu)
@@ -386,6 +467,7 @@ class Systems extends EventTarget {
     update(delta, throttle, airspeed, modelRpm = null) {
         this._throttle = throttle;
         this._time = (this._time ?? 0) + delta;
+        if (this.failures) this._engineFailures(delta, throttle);
         // Amorçage (primeStroke) : l'essence injectée s'évapore lentement, moteur arrêté
         this._primerTravel = Math.max(0, this._primerTravel - delta);
         if (!this.running) {
@@ -400,7 +482,7 @@ class Systems extends EventTarget {
             const canStart = this.switches.masterBat && this.battery > 0.05 && this.fuelAvailable && this.mixture > 0.25;
             // (moteur encore chaud : il repart sans amorçage)
             const needed = this.prime >= PRIME_STROKES || this._sinceStop < WARM_TIME ? START_TIME : START_TIME_UNPRIMED;
-            if (!this.running && canStart && this._cranked > needed && this.carbIce.ice < 0.9) {
+            if (!this.running && canStart && this._cranked > needed && this.carbIce.ice < 0.9 && this._ignition) {
                 this.running = true;
                 this.stopReason = null;
                 this._starve = 0;
@@ -416,12 +498,15 @@ class Systems extends EventTarget {
             }
         }
         else this._cranked = Math.max(0, this._cranked - delta * 0.2);   // le démarreur "oublie" en quelques secondes
-        if (!this.running) this.carbIce.update(delta, { temp: this.outsideTemp, dew: this.dewPoint, throttle, heat: this.switches.carbHeat, running: false });
+        const forced = this._failed('carbIce');   // (panne « givrage forcé » : zone la plus sévère, quelle que soit la météo)
+        if (!this.running) this.carbIce.update(delta, { temp: this.outsideTemp, dew: this.dewPoint, throttle, heat: this.switches.carbHeat, running: false, forced });
         // Arrêts : magnétos coupées, étouffoir, panne sèche, givrage
         if (this.running) {
             // Givrage : la glace se forme selon la météo et la puissance, fond réchauffe tirée ; venturi bouché : arrêt
-            this.carbIce.update(delta, { temp: this.outsideTemp, dew: this.dewPoint, throttle, heat: this.switches.carbHeat, running: true, scale: this.icingScale ?? 1 });
+            this.carbIce.update(delta, { temp: this.outsideTemp, dew: this.dewPoint, throttle, heat: this.switches.carbHeat, running: true, scale: this.icingScale ?? 1, forced });
             if (this.magnetos === 0 || this.mixture < 0.08) this._stop();
+            else if (!this._ignition) this._stop('magneto');   // (clé sur la magnéto en panne : plus d'allumage)
+            else if (this.oilDamage >= 1) this._stop('huile');
             else if (this.carbIce.choked) this._stop('givrage');
             else if (!this.fuelAvailable) {
                 this._starve += delta;
@@ -458,6 +543,7 @@ class Systems extends EventTarget {
         const fromModel = this.running && modelRpm !== null;
         const target = fromModel ? modelRpm
             : this.running ? 750 + 1950 * throttle * this._mixturePower + airspeed * 4 - (this.singleMagneto ? 100 : 0)
+            : this.oilDamage >= 1 ? 0   // (moteur serré : l'hélice ne tourne plus, ni au démarreur ni dans le vent)
             : starting && this.switches.masterBat && this.battery > 0.05 ? 280 : airspeed * 18;
         if (!this.running && !starting && this.rpm > target) {
             // Moteur coupé : l'hélice ralentit sur sa lancée (frottements, compressions) et s'arrête en ~3,8 s depuis le
@@ -469,6 +555,51 @@ class Systems extends EventTarget {
         }
     }
 
+    // Allumage : clé sur une magnéto qui marche (BOTH avec une seule en panne, START compris) ; sans panne : toujours
+    get _ignition() {
+        const dead = this._deadMagneto;
+        return dead === 0 || this.magnetos !== dead;
+    }
+
+    // Pannes du moteur, au début de chaque pas (lot 11, étape 1b ; rien sans panne active) :
+    // - totale (engine) : arrêt, démarreur sans effet tant que la panne dure (POH p. 3-4, OCR) ; même effet que la panne
+    //   des leçons du lot 6 (avant le lot 11 : simulator.js, updateAutopilot, à chaque pas), la clé revenant sur BOTH ;
+    // - huile (oilPressure) : pression qui tombe, température qui monte, moteur qui serre après un délai d'autant plus
+    //   court que la puissance est forte ; serré, plus rien ne le fait tourner. Remise en état : moteur et huile neufs
+    _engineFailures(delta, throttle) {
+        if (this._failed('engine')) {
+            if (this.running) this._stop('panne');
+            this._crank = 0;
+            if (this.magnetos === 4) this.magnetos = 3;
+        }
+        // Arrêté faute d'allumage (clé sur la magnéto en panne), clé remise sur une magnéto qui marche, hélice qui tourne
+        // encore (en vol : moulinet) : le moteur repart sans démarreur (conséquence du circuit : décision du lot 11)
+        if (!this.running && this.stopReason === 'magneto' && this._ignition && this.magnetos !== 0 && this.rpm > MAGNETO_RELIGHT_RPM
+            && this.fuelAvailable && this.mixture > 0.25 && !this._failed('engine')) {
+            this.running = true;
+            this.stopReason = null;
+            this._starve = 0;
+            this.dispatchEvent(new Event('start'));
+        }
+        if (this._failed('oilPressure')) {
+            this.oilPressure = Math.max(0, this.oilPressure - delta / OIL_PRESSURE_DECAY);
+            if (this.running && this.oilPressure === 0) {
+                const power = Math.max(0, Math.min(1, throttle));
+                const rate = 1 / OIL_SEIZE_TIME_IDLE + (1 / OIL_SEIZE_TIME_FULL - 1 / OIL_SEIZE_TIME_IDLE) * power;
+                this.oilDamage = Math.min(1, this.oilDamage + rate * delta);
+                this.oilOverheatF = OIL_OVERHEAT_AT_SEIZE * this.oilDamage;
+            }
+            if (this.oilDamage >= 1) {
+                this._crank = 0;
+                if (this.magnetos === 4) this.magnetos = 3;
+            }
+        } else if (this.oilPressure !== 1 || this.oilDamage !== 0) {
+            this.oilPressure = 1;
+            this.oilDamage = 0;
+            this.oilOverheatF = 0;
+        }
+    }
+
     // Pourquoi le moteur n'a pas démarré (message pour le pilote)
     _startFailure() {
         if (!this.switches.masterBat) return 'Démarreur sans effet : master BAT coupé';
@@ -477,10 +608,12 @@ class Systems extends EventTarget {
         if (!this.fuelAvailable) return 'Pas de carburant : réservoir choisi vide (sélecteur au plancher)';
         if (this.mixture <= 0.25) return 'Mixture tirée : poussez la manette rouge';
         if (this.carbIce.ice >= 0.9) return 'Carburateur givré : tirez la réchauffe (CARB HEAT) et attendez que la glace fonde';
+        if (!this._ignition) return 'Pas d’allumage : magnéto en panne (clé sur BOTH ou sur l’autre magnéto)';
         return 'Le moteur tousse sans partir : insistez au démarreur (ou amorcez : 2 à 6 coups d’amorceur, bouton PRIMER)';
     }
 
-    // reason : 'givrage' (carburateur bouché par la glace), sinon null
+    // reason : 'givrage' (carburateur bouché par la glace) ; pannes (lot 11) : 'panne' (moteur), 'magneto' (clé sur la
+    // magnéto en panne), 'huile' (moteur serré sans huile) ; sinon null
     _stop(reason = null) {
         this.stopReason = reason;
         this.running = false;
@@ -497,4 +630,16 @@ class Systems extends EventTarget {
     }
 }
 
+// Aiguille de pression d'huile de la cabine (0 -> 1 du cadran 0-60-115 psi) selon le régime : formule d'avant le lot 11
+// (non relu)
+function oilPressureNeedle(rpm) {
+    return 0.3 + 0.45 * Math.min(1, rpm / 2400);
+}
+
+// Aiguille (0 -> 1) -> psi : cadran du manomètre d'huile (InstrumentArt.js, drawOil : 0, 60, 115 psi aux repères 0, 0,5, 1)
+function needleToOilPsi(needle) {
+    return needle <= 0.5 ? 120 * needle : 60 + 110 * (needle - 0.5);
+}
+
+export { oilPressureNeedle, needleToOilPsi, OIL_PSI_RED_LOW, OIL_TEMP_NORMAL_F, OIL_SEIZE_TIME_IDLE, OIL_SEIZE_TIME_FULL };
 export { Systems, BREAKERS, AVIONICS_BREAKERS, TOGGLES, MAGNETOS, FUEL_SELECTOR, TANK_CAPACITY, GALLON };
