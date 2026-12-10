@@ -332,8 +332,19 @@ class Systems extends EventTarget {
             : BATTERY_VOLTS_EMPTY + (BATTERY_VOLTS_FULL - BATTERY_VOLTS_EMPTY) * this.battery;
     }
 
+    // Moteur des volets alimenté ; panne flapsJam (volets bloqués, AFH p. 18-10/18-11, relu) : volets figés où ils sont.
+    // (Le courant du moteur des volets n'est pas compté dans loadAmps : aucun chiffre relu, seul le calibre du disjoncteur
+    // FLAP, 10 A, POH p. 7-10, OCR ; et le compter changerait l'autonomie sans panne)
     get flapsPowered() {
-        return this.busPowered && this.breakers.flap;
+        return this.busPowered && this.breakers.flap && !this._failed('flapsJam');
+    }
+
+    // Panne flapsSplit (volets dissymétriques, AFH p. 18-11, relu) : volet figé à sa position, 0 gauche, 1 droite
+    // (params.side : côté du volet figé), null sans panne ; l'autre volet suit le levier. Posé sur le modèle de vol
+    // (flapJammedSide) par simulator.js, systemsTick
+    get flapJammedSide() {
+        if (!this._failed('flapsSplit')) return null;
+        return this.failures.params('flapsSplit')?.side === 'droite' ? 1 : 0;
     }
 
     // Instruments moteur et jauges carburant (électriques)

@@ -139,16 +139,31 @@ class RigidBodyModel extends FlightModel {
 		this._calibrateTrim();
 	}
 
-	// Incidence du CLmax (rad) : sommet arrondi, 0,2° au-dessus de celle du modèle simplifié (voir STALL)
-	stallAlpha() {
-		return super.stallAlpha() + STALL.peakShift;
+	// Incidence du CLmax (rad) : sommet arrondi, 0,2° au-dessus de celle du modèle simplifié (voir STALL) ; flaps : braquage
+	// (0 -> 1), par défaut celui de l'avion (volets dissymétriques : celui d'une demi-aile)
+	stallAlpha( flaps = this.flaps ) {
+		return super.stallAlpha( flaps ) + STALL.peakShift;
 	}
 
 	// Avertisseur (POH p. 4-17) : incidence où CL = CLmax / warnLift (partie droite de la courbe), plus faible volets sortis
-	warningAlpha() {
+	warningAlpha( flaps = this.flaps ) {
 		const A = this.aircraft;
-		const base = A.cl0 + A.flapLift * this.flaps;
-		return ( this._attachedLift( this.stallAlpha() ) / STALL.warnLift - base ) / A.clAlpha;
+		const base = A.cl0 + A.flapLift * flaps;
+		return ( this._attachedLift( this.stallAlpha( flaps ), flaps ) / STALL.warnLift - base ) / A.clAlpha;
+	}
+
+	// Incidence de l'avertisseur. Volets dissymétriques : même règle que sans panne pour l'avion entier, CL de l'avion
+	// au-delà de son CLmax / warnLift (1,15 fois la vitesse de décrochage de la configuration), le CLmax étant celui que
+	// l'avion atteint quand sa première demi-aile décroche (volet le plus sorti). (Une règle par demi-aile, CL de la
+	// demi-aile au volet sorti au-delà de son propre CLmax / warnLift, faisait sonner l'avertisseur dès 70 KIAS avec un
+	// seul volet à 30°, ~20 kt avant le décrochage ; la prise d'air du vrai 172 est au bord d'attaque d'une seule aile :
+	// côté et effet des volets sur elle non relus, pas retenus.) Sans panne : warningAlpha()
+	_firstWarningAlpha() {
+		const sides = this._flapSides();
+		if ( ! sides ) return this.warningAlpha();
+		const A = this.aircraft, first = this._firstStallAlpha();
+		const peak = ( this._attachedLift( first, sides[ 0 ] ) + this._attachedLift( first, sides[ 1 ] ) ) / 2;
+		return ( peak / STALL.warnLift - ( A.cl0 + A.flapLift * this.flaps ) ) / A.clAlpha;
 	}
 
 	nearStall() {
@@ -162,17 +177,18 @@ class RigidBodyModel extends FlightModel {
 		const stallAlpha = this.stallAlpha();
 		// Avertisseur : de l'incidence de warningAlpha jusqu'au recollement (23.207(c) : « must continue until the stall
 		// occurs » ; DOT/FAA/TC-21/12 : jusqu'au retour sous l'incidence de début de l'alarme)
-		this.stallWarning = ! this.onGround && ( alpha > this.warningAlpha() || separated > 0.05 );
+		this.stallWarning = ! this.onGround && ( alpha > this._firstWarningAlpha() || separated > 0.05 );
 		// Buffet : monte de buffetStart sous le CLmax jusqu'au CLmax, reste aile décollée ; plus fort avec la puissance
 		const level = Math.max( MathUtils.smoothstep( alphaLocal, stallAlpha - STALL.buffetStart, stallAlpha ), separated );
 		this.buffet = this.onGround ? 0 : level * ( STALL.buffetIdle + ( 1 - STALL.buffetIdle ) * power );
 	}
 
-	// Portance de l'aile attachée : droite, sommet arrondi sur STALL.round (pente de clAlpha à 0), puis légère baisse
-	_attachedLift( alpha ) {
+	// Portance de l'aile attachée : droite, sommet arrondi sur STALL.round (pente de clAlpha à 0), puis légère baisse ;
+	// flaps : braquage (par défaut celui de l'avion ; volets dissymétriques : celui d'une demi-aile)
+	_attachedLift( alpha, flaps = this.flaps ) {
 		const A = this.aircraft;
-		const base = A.cl0 + A.flapLift * this.flaps;
-		const peakAlpha = this.stallAlpha(), start = peakAlpha - STALL.round;
+		const base = A.cl0 + A.flapLift * flaps;
+		const peakAlpha = this.stallAlpha( flaps ), start = peakAlpha - STALL.round;
 		if ( alpha <= start ) return Math.max( - 1, base + A.clAlpha * alpha );
 		const x = Math.min( alpha, peakAlpha ) - start;
 		const top = base + A.clAlpha * ( start + x - x * x / ( 2 * STALL.round ) );
@@ -181,13 +197,14 @@ class RigidBodyModel extends FlightModel {
 
 	// Coefficient de portance selon l'incidence et la part décollée (0 -> 1 ; true : décrochée) : mélange de la branche
 	// attachée et de la branche décrochée (portance ramenée à stallLift du maximum, puis qui baisse : celle du modèle
-	// simplifié). La branche décrochée est sous la branche attachée à toute incidence : c'est l'hystérésis
-	_liftCoefficient( alpha, stalled = false ) {
+	// simplifié). La branche décrochée est sous la branche attachée à toute incidence : c'est l'hystérésis. flaps : braquage
+	// (par défaut celui de l'avion ; volets dissymétriques : celui d'une demi-aile, portance des volets moitié par demi-aile)
+	_liftCoefficient( alpha, stalled = false, flaps = this.flaps ) {
 		const A = this.aircraft;
-		const attached = this._attachedLift( alpha );
+		const attached = this._attachedLift( alpha, flaps );
 		const share = stalled === true ? 1 : ( stalled || 0 );
 		if ( share <= 0 ) return attached;
-		const peakAlpha = this.stallAlpha(), peak = this._attachedLift( peakAlpha );
+		const peakAlpha = this.stallAlpha( flaps ), peak = this._attachedLift( peakAlpha, flaps );
 		const separated = Math.min( attached, Math.max( peak * 0.45, peak * A.stallLift + STALL.separatedSlope * Math.max( 0, alpha - peakAlpha ) ) );
 		return attached + ( separated - attached ) * share;
 	}
@@ -280,8 +297,7 @@ class RigidBodyModel extends FlightModel {
 	step( delta ) {
 		if ( this.crashed ) return;
 		const A = this.aircraft;
-		const flapTarget = A.flapLevels[ this.flapLevel ] / A.flapLevels[ A.flapLevels.length - 1 ];
-		if ( this.flapsPowered ) this.flaps += MathUtils.clamp( flapTarget - this.flaps, - A.flapRate * delta, A.flapRate * delta );
+		this._moveFlaps( delta );
 		if ( A.gearTime ) {
 			this.gearPosition = MathUtils.clamp( this.gearPosition + ( this.gearDown ? 1 : - 1 ) * delta / A.gearTime, 0, 1 );
 			this.speedbrake = MathUtils.clamp( this.speedbrake + ( this.speedbrakeOut ? 1 : - 1 ) * delta / A.speedbrakeTime, 0, 1 );
@@ -404,6 +420,9 @@ class RigidBodyModel extends FlightModel {
 		// roule, dérape ou lace (tables c172p ClbStall, ClrStall ci-dessous ; AFH p. 5-19). Tables du fichier JSBSim
 		// indexées sur une incidence alignée sur le CLmax (αJ)
 		const stallAlpha = this.stallAlpha();
+		// Volets dissymétriques (panne flapsSplit) : braquage de chaque demi-aile, sinon null (calcul d'avant le lot 11).
+		// Chaque demi-aile décolle à l'incidence de son volet (le volet le plus sorti décroche le premier : flapStallAlpha)
+		const sides = this._flapSides();
 		const yWing = b * Math.sqrt( - D.Clp / ( 2 * A.clAlpha ) );
 		const rollAlpha = V > 1 ? Math.atan( p * yWing / V ) : 0;
 		const alphaL = alpha - rollAlpha, alphaR = alpha + rollAlpha;
@@ -411,14 +430,16 @@ class RigidBodyModel extends FlightModel {
 		if ( this.onGround ) {
 			sep[ 0 ] = sep[ 1 ] = 0;
 		} else {
-			sep[ 0 ] = this._separationStep( sep[ 0 ], alphaL, stallAlpha, dt );
-			sep[ 1 ] = this._separationStep( sep[ 1 ], alphaR, stallAlpha, dt );
+			sep[ 0 ] = this._separationStep( sep[ 0 ], alphaL, sides ? this.stallAlpha( sides[ 0 ] ) : stallAlpha, dt );
+			sep[ 1 ] = this._separationStep( sep[ 1 ], alphaR, sides ? this.stallAlpha( sides[ 1 ] ) : stallAlpha, dt );
 		}
 		const sepMax = Math.max( sep[ 0 ], sep[ 1 ] ), sepMean = ( sep[ 0 ] + sep[ 1 ] ) / 2;
 		// Aile décrochée : une demi-aile décollée à 30 % ; elle ne l'est plus qu'une fois les deux recollées à 80 %
 		if ( ! this.stalled && sepMax > 0.3 && ! this.onGround ) this.stalled = true;
 		else if ( this.stalled && ( sepMax < 0.2 || this.onGround ) ) this.stalled = false;
-		this.stallCues( alpha, Math.max( alphaL, alphaR ), sepMax, power );
+		// (buffet, volets dissymétriques : demi-aile la plus proche de son CLmax, ramenée à l'incidence du CLmax de l'avion)
+		this.stallCues( alpha, sides ? stallAlpha + Math.max( alphaL - this.stallAlpha( sides[ 0 ] ), alphaR - this.stallAlpha( sides[ 1 ] ) )
+			: Math.max( alphaL, alphaR ), sepMax, power );
 		const alphaJ = alpha + D.stallJ - stallAlpha;
 		const alphaDeg = MathUtils.radToDeg( alpha + D.stallJ - this.aircraft.alphaStall );
 
@@ -430,7 +451,7 @@ class RigidBodyModel extends FlightModel {
 
 		// Portance et traînée de l'aile : polaire de FlightModel, puis tables de l'aile décrochée aux grandes incidences
 		// (chaque demi-aile à son incidence et à sa part décollée ; traînée de l'aile décrochée selon la part décollée)
-		const clL = this._liftCoefficient( alphaL, sep[ 0 ] ), clR = this._liftCoefficient( alphaR, sep[ 1 ] );
+		const clL = this._liftCoefficient( alphaL, sep[ 0 ], sides?.[ 0 ] ), clR = this._liftCoefficient( alphaR, sep[ 1 ], sides?.[ 1 ] );
 		let clWing = ( clL + clR ) / 2;
 		// Traînée : forme, volets, etc. (polaire de FlightModel sans induite ni décrochage), plus, demi-aile par demi-aile,
 		// l'induite, l'aile décollée et, aux grandes incidences locales, la traînée de l'aile décrochée (CDpost) : en
@@ -469,6 +490,14 @@ class RigidBodyModel extends FlightModel {
 		const daK = lerpTable( D.ClDaStall.map( ( [ x, free, stalled ] ) => [ x, free + ( stalled - free ) * stalledN ] ), alphaJ );
 		let Cl = D.Clb * beta * clbK + D.Clp * pHat + clr * rHat * clrK + D.Clda * da * daK + D.Cldr * dr;
 		Cl += ( wingLift[ 1 ] - wingLift[ 0 ] ) * clWing / 8;   // aile endommagée : elle porte moins
+		if ( sides ) {
+			// Volets dissymétriques : différence de portance des deux demi-ailes due à leur volet et au décollement qu'il
+			// avance, à l'incidence de l'avion (le roulis lui-même est déjà dans Clp), au centre de poussée des volets
+			// (flapSplitArm : non relu) ; roulis vers l'aile qui a le moins de volet (AFH p. 18-11, relu, sens). Effacée aux
+			// grandes incidences avec le mélange des tables de l'aile décrochée (CLpost, plus bas)
+			const split = this._liftCoefficient( alpha, sep[ 0 ], sides[ 0 ] ) - this._liftCoefficient( alpha, sep[ 1 ], sides[ 1 ] );
+			Cl += split * A.flapSplitArm / ( 2 * b ) * ( 1 - MathUtils.smoothstep( Math.abs( alpha ), 0.3, 0.42 ) );
+		}
 		// (Couple de l'hélice, souffle hélicoïdal, facteur P et effet gyroscopique supprimés le 22/11/2026 : au clavier,
 		// sans palonnier, l'avion « ne faisait que virer à gauche ». Le souffle de l'hélice agit encore sur la profondeur)
 		// Rafales en roulis : moment qui donnerait seul la vitesse de roulis de la rafale (turbulence)
@@ -488,6 +517,9 @@ class RigidBodyModel extends FlightModel {
 
 		// Lacet : dérivées, vrille à plat
 		let Cn = D.Cnb * beta + D.Cnp * pHat + D.Cnr * rHat + D.Cnda * da;
+		// Volets dissymétriques : traînée du volet sorti (flapDrag, moitié par demi-aile) au centre de poussée des volets :
+		// le nez part du côté du volet sorti (AFH p. 18-11, relu, sens ; valeur non relue)
+		if ( sides ) Cn += A.flapDrag * ( sides[ 1 ] - sides[ 0 ] ) * A.flapSplitArm / ( 2 * b );
 		if ( alphaJ > D.stallJ ) Cn += lerpTable2( D.CnSpin.alphaJ, D.CnSpin.rows, r, alphaJ ) * b * half;
 		const rudderMoment = D.Cndr * dr * qbarTail * S * b;
 

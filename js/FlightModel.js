@@ -106,6 +106,12 @@ class FlightModel extends EventDispatcher {
 		this.speedbrakeOut = false;
 		this.speedbrake = 0;             // position réelle (0 -> 1)
 		this.flapsPowered = true;        // moteur électrique des volets alimenté
+		// Volets dissymétriques (panne flapsSplit, lot 11) : braquage de chaque demi-aile [gauche, droite] (0 -> 1), null =
+		// les deux au braquage commun `flaps` (aucun calcul changé) ; flapJammedSide : volet figé (0 gauche, 1 droite, null :
+		// aucun), posé à chaque pas par simulator.js d'après les systèmes. Voir _moveFlaps
+		this.flapsSide = null;
+		this.flapJammedSide = null;
+		this._panelStalled = [ false, false ];   // décrochage de chaque demi-aile (volets dissymétriques seulement)
 		this.trim = aircraft.takeoffTrim; // tab de profondeur (rad, + = à cabrer)
 		this.flapLevel = 0;              // cran demandé (indice dans aircraft.flapLevels)
 		// Centrage : écart (m) au centrage de référence (+ = en arrière), voir Masse et centrage. Centrage arrière : nez
@@ -226,6 +232,8 @@ class FlightModel extends EventDispatcher {
 		this.crashed = false;
 		this.flapLevel = 0;
 		this.flaps = 0;
+		this.flapsSide = null;
+		this._panelStalled[ 0 ] = this._panelStalled[ 1 ] = false;
 	}
 
 	setFlapLevel( level ) {
@@ -269,9 +277,7 @@ class FlightModel extends EventDispatcher {
 		if ( this.crashed ) return;
 		const A = this.aircraft;
 
-		// Volets : se déplacent progressivement vers le cran demandé
-		const flapTarget = A.flapLevels[ this.flapLevel ] / A.flapLevels[ A.flapLevels.length - 1 ];
-		if ( this.flapsPowered ) this.flaps += MathUtils.clamp( flapTarget - this.flaps, - A.flapRate * delta, A.flapRate * delta );
+		this._moveFlaps( delta );
 		if ( A.gearTime ) {
 			this.gearPosition = MathUtils.clamp( this.gearPosition + ( this.gearDown ? 1 : - 1 ) * delta / A.gearTime, 0, 1 );
 			this.speedbrake = MathUtils.clamp( this.speedbrake + ( this.speedbrakeOut ? 1 : - 1 ) * delta / A.speedbrakeTime, 0, 1 );
@@ -291,11 +297,45 @@ class FlightModel extends EventDispatcher {
 		if ( ! this.crashed ) this._checkObstacles();
 	}
 
+	// Volets : se déplacent progressivement vers le cran demandé (moteur électrique alimenté : flapsPowered). Volets
+	// dissymétriques (flapJammedSide posé par la panne flapsSplit) : chaque demi-aile a son braquage (flapsSide), le volet
+	// figé reste où il est, l'autre suit le levier ; flaps = leur moyenne (portance et traînée de l'avion entier, moment
+	// de tangage, badin). Remise en état : les deux volets suivent de nouveau le levier ; une fois rejoints, braquage
+	// commun (flapsSide = null). flaps posé de l'extérieur (départ, leçon, rejeu) : les deux volets repartent de là
+	_moveFlaps( delta ) {
+		const A = this.aircraft;
+		const flapTarget = A.flapLevels[ this.flapLevel ] / A.flapLevels[ A.flapLevels.length - 1 ];
+		const jammed = this.flapJammedSide ?? null;
+		if ( jammed === null && ! this.flapsSide ) {
+			if ( this.flapsPowered ) this.flaps += MathUtils.clamp( flapTarget - this.flaps, - A.flapRate * delta, A.flapRate * delta );
+			return;
+		}
+		if ( ! this._flapSides() ) this.flapsSide = [ this.flaps, this.flaps ];
+		const sides = this.flapsSide;
+		for ( let i = 0; i < 2; i ++ ) {
+			if ( this.flapsPowered && i !== jammed ) sides[ i ] += MathUtils.clamp( flapTarget - sides[ i ], - A.flapRate * delta, A.flapRate * delta );
+		}
+		if ( jammed === null && Math.abs( sides[ 0 ] - sides[ 1 ] ) < 1e-9 ) {
+			this.flaps = sides[ 0 ];
+			this.flapsSide = null;
+			return;
+		}
+		this.flaps = ( sides[ 0 ] + sides[ 1 ] ) / 2;
+	}
+
+	// Braquage de chaque demi-aile [gauche, droite], ou null : les deux au braquage commun (sans panne de volets). Ignoré
+	// si flaps a été posé de l'extérieur depuis (moyenne différente : rejeu, départ)
+	_flapSides() {
+		const sides = this.flapsSide;
+		return sides && ( sides[ 0 ] + sides[ 1 ] ) / 2 === this.flaps ? sides : null;
+	}
+
 	// --- Valeurs dérivées ---
 
-	// Incidence de décrochage (rad), plus faible volets sortis
-	stallAlpha() {
-		return this.aircraft.alphaStall - this.aircraft.flapStallAlpha * this.flaps;
+	// Incidence de décrochage (rad), plus faible volets sortis ; flaps : braquage (0 -> 1), par défaut celui de l'avion
+	// (volets dissymétriques : celui d'une demi-aile)
+	stallAlpha( flaps = this.flaps ) {
+		return this.aircraft.alphaStall - this.aircraft.flapStallAlpha * flaps;
 	}
 
 	// Vitesse de décrochage en vol rectiligne (m/s), plus faible volets sortis
@@ -324,7 +364,14 @@ class FlightModel extends EventDispatcher {
 	// Vrai un peu avant le décrochage (incidence à moins de 4° de la limite : 5 à 7 kt avant, comme l'avertisseur du
 	// vrai C172), pas au sol
 	nearStall() {
-		return ! this.onGround && ! this.crashed && this.alpha > this.stallAlpha() - MathUtils.degToRad( 4 );
+		return ! this.onGround && ! this.crashed && this.alpha > this._firstStallAlpha() - MathUtils.degToRad( 4 );
+	}
+
+	// Incidence de décrochage de la demi-aile qui décroche la première (volets dissymétriques : celle du volet le plus
+	// sorti, flapStallAlpha), sinon celle de l'avion
+	_firstStallAlpha() {
+		const sides = this._flapSides();
+		return sides ? Math.min( this.stallAlpha( sides[ 0 ] ), this.stallAlpha( sides[ 1 ] ) ) : this.stallAlpha();
 	}
 
 	flapSetting() {
@@ -357,10 +404,12 @@ class FlightModel extends EventDispatcher {
 	// Coefficient de portance selon l'incidence (rad) ; au-delà de l'incidence de décrochage, il s'effondre
 	// stalled : aile décrochée (filets d'air décollés) : la portance chute d'un coup (A.stallLift) et ne revient
 	// qu'une fois l'incidence nettement réduite (voir _updateFlight)
-	_liftCoefficient( alpha, stalled = false ) {
+	// flaps : braquage des volets (0 -> 1), par défaut celui de l'avion (volets dissymétriques : celui d'une demi-aile ;
+	// portance des volets flapLift partagée moitié par demi-aile : coefficient de chaque demi-aile rapporté à sa surface)
+	_liftCoefficient( alpha, stalled = false, flaps = this.flaps ) {
 		const A = this.aircraft;
-		const base = A.cl0 + A.flapLift * this.flaps;
-		const stallAlpha = this.stallAlpha();
+		const base = A.cl0 + A.flapLift * flaps;
+		const stallAlpha = this.stallAlpha( flaps );
 		const linear = Math.max( - 1, base + A.clAlpha * alpha );
 		const peak = base + A.clAlpha * stallAlpha;
 		if ( stalled ) return Math.min( linear, Math.max( peak * 0.45, peak * A.stallLift - 2.5 * Math.max( 0, alpha - stallAlpha ) ) );
@@ -426,12 +475,17 @@ class FlightModel extends EventDispatcher {
 		this.alpha = alpha;
 		this.beta = beta;
 
-		const stallAlpha = this.stallAlpha();
+		// Volets dissymétriques (panne flapsSplit) : braquage de chaque demi-aile, sinon null (calcul d'avant le lot 11) ;
+		// l'avion décroche à l'incidence de la demi-aile qui décroche la première
+		const sides = this._flapSides();
+		const stallAlpha = this._firstStallAlpha();
 		// Effets du moteur : part de la poussée maxi (0 -> 1) et poids de la basse vitesse (0 en croisière, ~0,5 près du
 		// décrochage) ; voir plus bas (couple, souffle hélicoïdal, facteur P)
 		const power = MathUtils.clamp( this._thrust() / this._staticThrust(), 0, 1 );
 		const slow = MathUtils.clamp( 1 - speed / A.engineEffectSpeed, 0, 1 );
-		if ( ! this.stalled && alpha > stallAlpha ) {
+		if ( sides ) {
+			this._splitStall( alpha, power, beta );
+		} else if ( ! this.stalled && alpha > stallAlpha ) {
 			this.stalled = true;
 			// Abattée : le nez, lourd (moteur à l'avant), tombe franchement pendant ~1,5 s, quoi que fasse le manche
 			this._stallBreak = A.stallBreakTime + A.stallBreakDelay;
@@ -467,19 +521,30 @@ class FlightModel extends EventDispatcher {
 		let liftForce = 0, rollMoment = 0;
 		_force.set( 0, 0, 0 );
 		for ( const side of [ - 1, 1 ] ) {   // -1 : aile gauche, 1 : aile droite
+			const k = side < 0 ? 0 : 1;
 			// Vitesse de la demi-aile due à la rotation (repère avion : x à droite, y en haut, z vers l'arrière) :
 			// roulis à gauche (+) : l'aile droite monte ; lacet à gauche (+) : l'aile droite avance
 			_panelAir.set( 0, w.z * side * arm, - w.y * side * arm ).applyQuaternion( quaternion ).add( _air );
 			const panelSpeed = Math.max( 0.1, _panelAir.length() );
 			const panelAlpha = Math.atan2( - _panelAir.dot( _planeUp ), _panelAir.dot( _forward ) );
-			const panelLift = this._liftCoefficient( panelAlpha, this.stalled ) * groundLift * this.damage.wingLift[ side < 0 ? 0 : 1 ]
+			// (volets dissymétriques : décrochage et volet de cette demi-aile ; sinon ceux de l'avion)
+			const panelStalled = sides ? this._panelStalled[ k ] : this.stalled;
+			const panelLift = this._liftCoefficient( panelAlpha, panelStalled, sides?.[ k ] ) * groundLift * this.damage.wingLift[ k ]
 				* 0.5 * rho * panelSpeed * panelSpeed * A.wingArea / 2;
 			_liftDirection.crossVectors( _right, _panelAir ).normalize();   // perpendiculaire au vent relatif de cette aile
 			_force.addScaledVector( _liftDirection, panelLift );
 			liftForce += panelLift;
 			// Aile droite qui porte plus : elle se soulève, roulis à gauche (+)
 			rollMoment += side * panelLift * _liftDirection.dot( _planeUp ) * arm;
-			this.wingLift[ side < 0 ? 0 : 1 ] = panelLift;
+			if ( sides ) {
+				// Volets dissymétriques : la part de portance due à l'écart du volet de cette demi-aile au braquage moyen agit
+				// au centre de poussée des volets (flapSplitArm, volets de l'emplanture : non relu), pas à celui de la
+				// demi-aile
+				const flapPart = ( this._liftCoefficient( panelAlpha, panelStalled, sides[ k ] ) - this._liftCoefficient( panelAlpha, panelStalled ) )
+					* groundLift * this.damage.wingLift[ k ] * 0.5 * rho * panelSpeed * panelSpeed * A.wingArea / 2;
+				rollMoment += side * flapPart * _liftDirection.dot( _planeUp ) * ( ( A.flapSplitArm ?? arm ) - arm );
+			}
+			this.wingLift[ k ] = panelLift;
 		}
 		const lift = liftForce / pressure;   // coefficient de portance de l'avion entier (traînée induite, facteur de charge)
 		this.loadFactor = liftForce / ( this.mass * GRAVITY );
@@ -616,8 +681,11 @@ class FlightModel extends EventDispatcher {
 			+ A.engineRoll * power * slow;
 		// Lacet inverse : l'aileron baissé (aile qui monte) traîne plus, le nez part du côté opposé au virage : on
 		// coordonne au palonnier
-		const yawRate = input.yaw * A.yawRate * effect - A.yawStability * beta * stability * vane
+		let yawRate = input.yaw * A.yawRate * effect - A.yawStability * beta * stability * vane
 			- A.adverseYaw * input.roll * effect + A.engineYaw * power * slow * pFactor;
+		// Volets dissymétriques : la traînée du volet sorti tire le nez de son côté (AFH p. 18-11, relu, sens ; valeur
+		// flapSplitYaw non relue), tenu par la dérive comme le dérapage
+		if ( sides ) yawRate -= ( A.flapSplitYaw ?? 0 ) * ( sides[ 1 ] - sides[ 0 ] ) * stability;
 		if ( this._stallBreak > 0 ) {
 			// Abattée : l'aile décroche en cabrant (stallBreakDelay : le manche fait encore monter le nez), puis le nez tombe
 			// franchement (centrage avant, moteur lourd) et passe sous l'horizon ; le manche garde un peu d'effet
@@ -654,6 +722,28 @@ class FlightModel extends EventDispatcher {
 		w.z = MathUtils.clamp( w.z, - rollLimit, rollLimit );
 		_tmpQuaternion.set( w.x * dt / 2, w.y * dt / 2, w.z * dt / 2, 1 ).normalize();
 		quaternion.multiply( _tmpQuaternion ).normalize();
+	}
+
+	// Volets dissymétriques : décrochage de chaque demi-aile à l'incidence de son volet (flapStallAlpha : le volet le plus
+	// sorti décroche le premier), recollement stallRecovery plus bas ; l'avion est décroché dès qu'une demi-aile l'est.
+	// Au décrochage, l'aile qui tombe est celle qui a décroché seule (sinon côté tiré comme sans panne) ; mêmes tirages
+	// que sans panne (deux par décrochage)
+	_splitStall( alpha, power, beta ) {
+		const A = this.aircraft, sides = this.flapsSide, panel = this._panelStalled;
+		if ( ! this.stalled ) panel[ 0 ] = panel[ 1 ] = false;   // (décrochage remis à zéro ailleurs : toucher, crash)
+		for ( let i = 0; i < 2; i ++ ) {
+			const limit = this.stallAlpha( sides[ i ] );
+			if ( ! panel[ i ] && alpha > limit ) panel[ i ] = true;
+			else if ( panel[ i ] && alpha < limit - A.stallRecovery ) panel[ i ] = false;
+		}
+		const stalled = panel[ 0 ] || panel[ 1 ];
+		if ( stalled && ! this.stalled ) {
+			this._stallBreak = A.stallBreakTime + A.stallBreakDelay;
+			const left = panel[ 0 ] && ! panel[ 1 ] ? 1 : panel[ 1 ] && ! panel[ 0 ] ? 0
+				: MathUtils.clamp( 0.5 + 0.35 * power + 4 * beta, 0.1, 0.9 );
+			this._wingDrop = ( this.random() < left ? 1 : - 1 ) * ( 0.5 + 0.5 * this.random() );
+		}
+		this.stalled = stalled;
 	}
 
 	// --- Au sol ---

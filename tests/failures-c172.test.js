@@ -11,6 +11,7 @@ import { Avionics } from '../js/Avionics.js';
 import { Failures } from '../js/Failures.js';
 import { PistonPropeller } from '../js/Propulsion.js';
 import { CESSNA_172 } from '../js/Cessna172.js';
+import { makeAircraft, airborne, attitude, KT } from './helpers/flight.js';
 
 const STEP = 0.1;
 // Avion prêt à voler, moteur en marche, avec un module de pannes branché comme dans simulator.js (systemsTick)
@@ -68,7 +69,7 @@ test('sans panne : systèmes identiques au bit près avec et sans module de pann
     const bare = new Systems();
     const { systems, failures } = plane();
     const read = (s) => [s.volts, s.amps, s.ammeterNeedle, s.battery, s.rpm, s.power, s.alternatorOn, s.busPowered,
-        s.flapsPowered, s.vacuum, JSON.stringify(s.warnings),
+        s.flapsPowered, s.flapJammedSide, s.vacuum, JSON.stringify(s.warnings),
         // (étape 1b : moteur, dépression, huile)
         s.running, s.roughness, s.singleMagneto, s.suctionInHg, s.oilPsi, s.oilTempF, s.oilPressure, s.carbIce.ice, s.magnetos];
     const steps = [[30, 0.5], [20, 1], [10, 0.1]];
@@ -377,4 +378,76 @@ test('pression d\'huile : arc vert (60-90 psi) en croisière sans panne, chute �
     assert.equal(s.running, true);
     assert.equal(s.oilPressure, 1);
     assert.equal(s.oilTempF, 172.8);
+});
+
+// Volets (étape 1d) : Systems et Failures réels, modèle de vol branché comme simulator.js (systemsTick : flapsPowered et
+// flapJammedSide copiés dans le modèle après chaque pas des systèmes)
+function flapsBench(kind) {
+    const { systems, failures } = plane();
+    const fixture = airborne(makeAircraft({ model: kind }), { altitude: 1500, speed: 75 * KT, throttle: 0.6 });
+    const step = (seconds, pilot) => {
+        for (let t = 0; t < seconds - 1e-9; t += 1 / 60) {
+            pilot?.();
+            fixture.model.step(1 / 60);
+            failures.tick(1 / 60, { heightFt: 5000, iasKt: 75, onGround: false });
+            systems.update(1 / 60, 0.6, fixture.model.airspeed, fixture.model.rpm);
+            fixture.model.flapsPowered = systems.flapsPowered;
+            fixture.model.flapJammedSide = systems.flapJammedSide ?? null;
+        }
+    };
+    return { systems, failures, fixture, model: fixture.model, step };
+}
+
+test('volets bloqués (flapsJam, AFH p. 18-10/18-11) : moteur des volets plus alimenté, volets figés où ils sont ; remise en état', () => {
+    for (const kind of ['simplifie', 'realiste']) {
+        const { systems, failures, model, step } = flapsBench(kind);
+        assert.equal(systems.flapsPowered, true);
+        model.setFlapLevel(3);
+        step(2);
+        failures.trigger('flapsJam');
+        assert.equal(systems.flapsPowered, false);
+        assert.equal(systems.flapJammedSide, null, 'pas de dissymétrie');
+        step(1 / 60);   // (copié dans le modèle après le pas, comme systemsTick : figés au pas suivant)
+        const stuck = model.flaps;
+        assert.ok(stuck > 0.4 && stuck < 0.6, `${kind} : volets en mouvement (${stuck})`);
+        step(1);
+        assert.equal(model.flaps, stuck);
+        model.setFlapLevel(3);
+        step(5);
+        assert.equal(model.flaps, stuck, `${kind} : volets figés (levier à 30°)`);
+        model.setFlapLevel(0);
+        step(3);
+        assert.equal(model.flaps, stuck, `${kind} : volets figés (levier à 0°)`);
+        assert.equal(model.flapsSide, null);
+        failures.repair('flapsJam');
+        step(4);
+        assert.equal(systems.flapsPowered, true);
+        assert.equal(model.flaps, 0, `${kind} : volets rentrés après la remise en état`);
+    }
+});
+
+test('volets dissymétriques (flapsSplit, AFH p. 18-11) : volet du côté choisi figé, l\'autre suit le levier, roulis vers l\'aile qui a le moins de volet ; remise en état', () => {
+    for (const kind of ['simplifie', 'realiste']) {
+        const { systems, failures, fixture, model, step } = flapsBench(kind);
+        assert.equal(systems.flapJammedSide, null, 'sans panne');
+        failures.trigger('flapsSplit', { side: 'droite' });   // volet droit figé rentré
+        assert.equal(systems.flapJammedSide, 1);
+        assert.equal(systems.flapsPowered, true, 'le moteur des volets marche (le volet gauche sort)');
+        step(1 / 60);
+        model.setFlapLevel(2);
+        step(3);
+        assert.deepEqual(model.flapsSide, [2 / 3, 0], `${kind} : volet gauche à 20°, droit figé rentré`);
+        assert.equal(model.flaps, 1 / 3);
+        assert.ok(attitude(fixture).bank * 180 / Math.PI < -5, `${kind} : roulis à droite (aile au moins de volet)`);
+        failures.repair('flapsSplit');
+        assert.equal(systems.flapJammedSide, null);
+        model.setFlapLevel(0);
+        step(4);
+        assert.equal(model.flapsSide, null, `${kind} : volets rejoints, braquage commun`);
+        assert.equal(model.flaps, 0);
+        // côté par défaut du catalogue : le premier proposé (gauche)
+        failures.trigger('flapsSplit');
+        assert.equal(systems.flapJammedSide, 0);
+        failures.repairAll();
+    }
 });

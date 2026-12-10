@@ -338,6 +338,7 @@ test('sonde de l\'image : défilement du sol compté comme mouvement de la camé
 test('lot 11 : chaque panne du Cessna active tour à tour : aucune anomalie, aucune lecture NaN ou infinie', () => {
     const STEP = 1 / 120, QNH = 1013.25;
     const cases = [];
+    const entryOf = (id) => catalogFor('c172').find((e) => e.id === id);
     for (const entry of catalogFor('c172')) {
         const values = Object.entries(entry.params ?? {})[0];
         if (!values) cases.push({ id: entry.id, params: {} });
@@ -361,6 +362,12 @@ test('lot 11 : chaque panne du Cessna active tour à tour : aucune anomalie, auc
         const found = [];
         const monitor = new AnomalyMonitor({ now: () => clock.t, onAnomaly: (e) => found.push(e) });
         assert.ok(failures.trigger(c.id, c.params), `${c.id} : déclenchée`);
+        // (volets : levier sorti à 30° après la panne : un volet figé rentré, l'autre qui sort ; bloqués : rien ne bouge)
+        if (entryOf(c.id).group === 'volets') {
+            m.setFlapLevel(3);
+            m.flapsPowered = systems.flapsPowered;   // (copiés aussi dans la boucle, après le pas, comme systemsTick)
+            m.flapJammedSide = systems.flapJammedSide;
+        }
         let previous = null;
         const what = `${c.id} ${JSON.stringify(c.params)}`;
         for (let i = 0; i < 40 * 120; i++) {
@@ -379,6 +386,7 @@ test('lot 11 : chaque panne du Cessna active tour à tour : aucune anomalie, auc
             m.mixture = systems.mixture ?? 1;
             m.intakeDensity = systems.intakeDensity ?? 1;
             m.flapsPowered = systems.flapsPowered;
+            m.flapJammedSide = systems.flapJammedSide ?? null;
             const truth = { cas: m.calibratedSpeed, ias: m.indicatedSpeed, altitude: fixture.object.position.y, qnh: QNH, setting: QNH, deltaT: 0,
                 flaps: m.flaps, verticalSpeed: m.velocity.y, roll: a.bank * 180 / Math.PI, pitch: a.pitch * 180 / Math.PI, heading: a.heading, rpm: systems.rpm };
             readings.update(STEP, truth, { failures, systems, random });
@@ -396,6 +404,8 @@ test('lot 11 : chaque panne du Cessna active tour à tour : aucune anomalie, auc
         assert.equal(m.crashed, false, `${what} : pas d'écrasement au banc`);
         assert.deepEqual(found.map((e) => e.type), [], `${what} : aucune anomalie`);
         if (c.id === 'engine') assert.equal(systems.running, false, 'moteur arrêté volontairement');
+        if (c.id === 'flapsSplit') assert.deepEqual(m.flapsSide, [0, 1], 'volet gauche figé rentré, droit sorti');
+        if (c.id === 'flapsJam') assert.equal(m.flaps, 0, 'volets bloqués rentrés');
     }
     assert.ok(zeroImpact, 'pression d\'impact nulle atteinte (Pitot bouché en descente) : IAS lue 0, pas NaN');
     assert.ok(cases.length >= 22, `${cases.length} cas`);

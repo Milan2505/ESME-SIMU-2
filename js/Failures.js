@@ -44,6 +44,7 @@ const CATALOG = [
         params: { instrument: ['asi', 'alt', 'vsi', 'ai', 'dg', 'tach'] }, source: 'IFH p. 11-7 (relu, identification) ; effet : décision' },
     { id: 'flapsJam', aircraft: ['c172'], group: 'volets', label: { fr: 'Volets bloqués', en: 'Flaps jammed' },
         source: 'AFH p. 18-10/18-11 (relu)' },
+    // (flapsSplit, side : côté du volet figé à sa position ; l'autre suit le levier, voir Systems.flapJammedSide)
     { id: 'flapsSplit', aircraft: ['c172'], group: 'volets', label: { fr: 'Volets dissymétriques', en: 'Split flaps' },
         params: { side: ['gauche', 'droite'] }, source: 'AFH p. 18-11 (relu, sens)' },
     { id: 'com1', aircraft: ['c172'], group: 'radio', label: { fr: 'COM 1', en: 'COM 1' }, source: 'IFH p. 11-8 (relu, procédure)' },

@@ -107,6 +107,13 @@ const CESSNA_172 = {
 	flapDrag: 0.05,                   // volets à fond : traînée en plus
 	elevatorGroundDrag: 0.025,        // au sol, manche tiré à fond : traînée de la profondeur braquée (très légère)
 	flapStallAlpha: deg( 2 ),         // volets à fond : l'aile décroche 2° plus tôt
+	// Volets dissymétriques (panne flapsSplit, lot 11 ; FlightModel, RigidBodyModel) : flapLift et flapDrag partagés moitié
+	// par demi-aile ; la part d'un volet agit à flapSplitArm de l'axe (volets de l'emplanture à l'aileron : centre de la
+	// portance en plus pris à 0,3 demi-envergure ; non relu). flapSplitYaw (modèle simplifié) : lacet vers le volet sorti
+	// (rad/s à pleine dissymétrie, tenu par yawStability : ~3,3° de dérapage, celui que donne la traînée du volet au
+	// modèle réaliste par Cnβ du c172p) ; non relu. Mesures : tests/flaps-split.test.js
+	flapSplitArm: 1.65,               // m
+	flapSplitYaw: 0.14,               // rad/s
 
 	// Trim : tab de la gouverne de profondeur, en degrés (+ = à cabrer). Manche lâché, l'avion revient à l'incidence
 	// que fixe le tab, donc à une vitesse. Réglé pour rester au-dessus du second régime (vitesse de puissance

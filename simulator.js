@@ -3805,6 +3805,7 @@ function systemsTick(dt) {
     controls.model.mixture = systems.mixture ?? 1;
     controls.model.intakeDensity = systems.intakeDensity ?? 1;   // (réchauffe carburateur : air chaud admis)
     controls.model.flapsPowered = systems.flapsPowered;
+    controls.model.flapJammedSide = systems.flapJammedSide ?? null;   // (volets dissymétriques : Cessna seul)
 }
 controls.beforeTick = (dt) => {
     diagnostic.anomalyBeforeTick();
