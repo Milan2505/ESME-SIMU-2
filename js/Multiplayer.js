@@ -496,6 +496,12 @@ class Multiplayer extends EventTarget {
         if (this._joined) this._publish({ flr: { p: position.toArray().map(round), v: velocity.toArray().map(round), d: decoyed.slice(0, 8) } });
     }
 
+    // Balisage d'un aérodrome allumé ou éteint par nos coups d'alternat (PCL, lot 15) : field (identifiant), level (0, 0,5
+    // ou 1), seconds (durée restante) ; allumé aussi chez les autres joueurs, comme le balisage réel l'est pour tous
+    sendPcl(field, level, seconds) {
+        if (this._joined) this._publish({ pcl: { a: String(field).slice(0, 32), l: level, d: Math.round(seconds) } });
+    }
+
     // Combat : nous venons d'être abattus (by : identifiant du tireur, ou null)
     sendKill(by, reason) {
         if (this._joined) this._publish({ kill: { by: by ?? '', r: String(reason).slice(0, 80) } });
@@ -833,6 +839,15 @@ class Multiplayer extends EventTarget {
             const position = numbers(data.flr.p, 3, POSITION_MAX), velocity = numbers(data.flr.v, 3, SPEED_MAX);
             const decoyed = Array.isArray(data.flr.d) ? data.flr.d.filter((x) => typeof x === 'string' && x.length <= 48).slice(0, 8) : [];
             if (this.players.has(id) && position && velocity && this._weaponAllowed(id)) this.dispatchEvent(new CustomEvent('flares', { detail: { id, position, velocity, decoyed } }));
+            return;
+        }
+        // Balisage allumé par un joueur (PCL)
+        if (data.pcl && typeof data.pcl === 'object') {
+            const { a, l, d } = data.pcl;
+            if (this.players.has(id) && typeof a === 'string' && a.length <= 32 && [0, 0.5, 1].includes(l)
+                && Number.isFinite(d) && d >= 0 && d <= 3600) {
+                this.dispatchEvent(new CustomEvent('pcl', { detail: { id, field: a, level: l, seconds: d } }));
+            }
             return;
         }
         // Combat : un joueur a été abattu

@@ -29,6 +29,7 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Nature } from './Nature.js';
+import { GroundLights, villageLightPlan } from './GroundLights.js';
 import { frameBudget } from './FrameBudget.js';
 import { decodedImage } from './Loading.js';
 import { isTablet } from './Device.js';
@@ -702,6 +703,7 @@ class Scenery {
             return cells;
         });
         let material = null;
+        const lit = [];                 // (maisons des villages inventés : leurs lumières de nuit, GroundLights.js)
         const realBlocks = new Map();   // (carte « Provence » : géométries des cases de maisons, par bloc de REAL_MERGE m)
         for (const v of villages) {
             // Un seul maillage par village (toutes les maisons partagent la même texture) : 5 appels de dessin en tout,
@@ -758,6 +760,7 @@ class Scenery {
                         parts.push(g.applyMatrix4(new Matrix4().multiplyMatrices(m, child.matrixWorld)));
                     });
                     this.obstacles.push(box.clone().applyMatrix4(m));
+                    if (!v.real) lit.push({ x, y, z, facing });
                 }
             }
             if (!parts.length) continue;
@@ -791,6 +794,19 @@ class Scenery {
             this.villages.push(mesh);
         }
         this._houseObstacles = this.obstacles.slice();
+        // Lumières des villages inventés (Provence : celles des bâtiments réels, posées par simulator.js)
+        if (lit.length) {
+            this.groundLights = new GroundLights(villageLightPlan(lit, random(2718)));
+            this.group.add(this.groundLights.points);
+            this.groundLights.setNight(this.night ?? 0, this.nightFar);
+        }
+    }
+
+    // Nuit (lot 15) : lumières des villages ; night : 0 (jour) à 1 ; far : visibilité (m)
+    setNight(night, far) {
+        this.night = night;
+        this.nightFar = far;
+        this.groundLights?.setNight(night, far);
     }
 
     // Église au centre du village : nef crépie, toit de tuiles à deux pans, clocher carré et flèche d'ardoise.

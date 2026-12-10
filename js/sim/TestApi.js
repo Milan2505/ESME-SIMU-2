@@ -145,6 +145,23 @@ export function installTestApi(S) {
                 const m = field.lightsMaterial;
                 return { id: field.id, level: field.runwayLighting ?? null, lit: field.litFactor, color: m ? m.color.r : null, tower: field.aerodrome?.frequencies?.tower ?? null };
             },
+            // Ciel daté : date (ISO), Lune (hauteur, azimut, fraction éclairée), hauteur du Soleil, étoiles affichées
+            sky: () => {
+                const sky = S.nightSky.state;
+                return sky && {
+                    moon: { elevation: sky.moon.elevation, azimuth: sky.moon.azimuth, illuminated: sky.moon.illuminated },
+                    sun: { elevation: sky.sun.elevation }, lst: sky.lst,
+                    stars: S.nightSky.stars.geometry.attributes.position.count, visible: S.nightSky.mesh.visible,
+                    drawn: Boolean(S.renderer.properties.get(S.nightSky.starMaterial).currentProgram),
+                    light: S.graphics.sunDirection.toArray(),
+                };
+            },
+            setSkyDate: (iso) => S.setSkyDate(iso),
+            // Lumières du paysage : nombre de points (ville réelle de la carte Provence, villages inventés) et affichage
+            landscape: () => ({
+                city: S.cityLights?.count ?? null, cityShown: S.cityLights?.points.visible ?? null,
+                villages: S.scenery.groundLights?.count ?? null, villagesShown: S.scenery.groundLights?.points.visible ?? null,
+            }),
         },
         // Caméras extérieures (lot 16, tests/e2e/cameras.spec.js) : caméra choisie, position et champ de la caméra,
         // appareil regardé, dernière remise à zéro des historiques temporels (performance.now()), plan du rejeu cinéma

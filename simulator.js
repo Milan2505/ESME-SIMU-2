@@ -21,6 +21,8 @@ import { Chat } from './js/Chat.js';
 import { RemotePlayers } from './js/RemotePlayers.js';
 import { AirportNetwork } from './js/Airport.js';
 import { PilotLighting } from './js/RunwayLights.js';
+import { skyAt, nightDate } from './js/Ephemeris.js';
+import { GroundLights, provenceLightPlan } from './js/GroundLights.js';
 import { Carrier, CARRIERS } from './js/Carrier.js';
 import { City } from './js/City.js';
 import { lfmaAirportConfig, loadProvence, COVER_LOOK, EXTENT as PROVENCE_EXTENT, MARGIN as PROVENCE_MARGIN, ELEVATION as LFMA_ELEVATION, worldOf, LANDMARKS } from './js/Provence.js';
@@ -325,6 +327,9 @@ const S = {
     get nextWarmCheck() { return nextWarmCheck; }, set nextWarmCheck(v) { nextWarmCheck = v; },
     get nightLightsState() { return worldLoading.nightLightsState; },
     get nightSky() { return nightSky; },
+    get cityLights() { return cityLights; },
+    get currentSky() { return currentSky; },
+    get setSkyDate() { return setSkyDate; },
     get onCatapult() { return carrier.onCatapult; },
     get openAirportChoice() { return spawnUi.openAirportChoice; },
     get openDevices() { return peripherals.openDevices; },
@@ -883,6 +888,21 @@ const clouds = new Clouds({ baseOffset: CLOUD_DATUM });
 const cloudLayer = new CloudLayer();
 if (TEST_MODE) cloudLayer.clock = () => simClock;   // (mode test : dérive de la nappe sur le temps simulé)
 const nightSky = new NightSky();
+// Ciel de nuit daté (lot 15) : la date du jour à 22 h, heure de Paris (Ephemeris.js : nightDate), vu d'Aix-les-Milles
+// pour toutes les cartes ; l'heure avance avec le temps simulé. Mode test : nuit du 10/12/2026 (images reproductibles),
+// changée par window.__sim.night.setSkyDate
+const SKY_SITE = { latitude: 43.5, longitude: 5.37 };
+let skyDate = TEST_MODE ? new Date(Date.UTC(2026, 11, 10, 21)) : nightDate();
+let skyDateClock = 0, skyUpdatedAt = -Infinity;
+function currentSky() {
+    return skyAt(new Date(skyDate.getTime() + (simClock - skyDateClock) * 1000), SKY_SITE);
+}
+function setSkyDate(date) {
+    skyDate = new Date(date);
+    skyDateClock = simClock;
+    skyUpdatedAt = -Infinity;
+    if (weather?.stars) setWeather(weatherName);   // (lumière de la Lune comprise)
+}
 const stallWarning = new StallWarning();
 const bankAngleWarning = new BankAngleWarning();
 const terrainWarning = new TerrainWarning();
@@ -907,6 +927,7 @@ const ATMOSPHERE_EFFECTS = {
     aucun: { turbulence: 0, thermals: 0, icing: 0, strengthCap: 1, gusts: 0, variation: 0.3, shearCap: 1 },
 };
 let atmosphereEffects = ATMOSPHERE_EFFECTS.doux;
+let lastNight = 0;   // (nuit de la météo d'avant : rappel du balisage à la tombée de la nuit)
 let weatherName = 'jour';   // nom de la météo choisie (envoyé aux autres joueurs : celle du créateur donne le vent)
 const hemiLight = new THREE.HemisphereLight(COLOR_LIGHT, COLOR_GROUND_BOUNCE);
 // Couleur du ciel de la météo pour l'éclairage hémisphérique ; au crépuscule, ciel bleu profond et sol sombre (updateFog)
@@ -1860,9 +1881,26 @@ function pressMic() {
 function updateRunwayLighting() {
     for (const field of airport.list) {
         if (field.config?.carrier) continue;
-        const level = pclFor(field).update(simClock);
+        const pcl = pclFor(field);
+        const level = pcl.update(simClock);
+        if (pcl.decided) {
+            multiplayer.sendPcl(field.id, pcl.decided.level, pcl.decided.seconds);
+            pcl.decided = null;
+        }
         if (level !== field.runwayLighting) field.setRunwayLighting(level);
     }
+}
+// Balisage allumé ou éteint par un autre joueur (ses coups d'alternat) : même état ici, pour la durée restante
+multiplayer.addEventListener('pcl', ({ detail }) => {
+    const field = airport.list.find((f) => f.id === detail.field && !f.config?.carrier);
+    if (field) pclFor(field).set(detail.level, simClock + detail.seconds);
+});
+// Rappel à la tombée de la nuit : balisage éteint tant que personne ne l'allume
+function runwayLightingHint() {
+    const field = airport.nearest(aircraft.position.x, aircraft.position.z);
+    const tower = field.config?.carrier ? null : field.aerodrome?.frequencies?.tower;
+    if (!tower || field.runwayLighting > 0) return;
+    views.showViewLabel(`Balisage éteint : 3 coups d'alternat (touche N) sur ${tower} l'allument, 5 en pleine brillance, 7 l'éteignent`);
 }
 
 // Vues et regard : vues de cabine préréglées, orbite, souris, doigts, leviers, zoom : ./js/sim/CameraControls.js
@@ -2056,13 +2094,25 @@ async function buildWorld() {
 // placé autour d'ESME)
 if (!SEA && !PROVENCE) track('decor', 'Données du décor (data/*.csv)', buildWorld).catch(() => {});
 // Carte « Provence » : routes, voies ferrées et rivières (OpenStreetMap) posées sur le relief réel
-let roads = null;
+let roads = null, cityLights = null;
 if (PROVENCE) {
     track('decor', 'Routes et rivières (OpenStreetMap)', () => provenceReady.then(async (ground) => {
         if (roads) return;
         const built = new Roads({ lines: [...ground.landCover.lines()], heightAt: (x, z) => terrain.heightAt(x, z) });
         scene.add(await built.build());
         roads = built;
+        // Lumières de la ville et des routes la nuit (lot 15) : bâtiments et routes réels ; moins de points sur iPhone
+        // (bornes de l'emprise données : sans elles, buildings() projette ±10 000 km avec la projection du relief, et
+        // n'en rendait qu'une partie)
+        const cover = ground.landCover, all = cover.bounds();
+        cityLights = new GroundLights(await provenceLightPlan({
+            buildings: cover.buildings(all.minX - 50, all.minZ - 50, all.maxX + 50, all.maxZ + 50), lines: cover.lines(),
+            classKeyAt: (x, z) => cover.classKeyAt(x, z), heightAt: (x, z) => terrain.heightAt(x, z),
+            rnd: seededRandom(31415), limit: memoryLimited() ? 40000 : 120000,
+            breathe: () => (frameBudget.overBudget() ? frameBudget.nextSlice() : null),
+        }));
+        scene.add(cityLights.points);
+        cityLights.setNight(weather?.night ?? 0, weather?.visibility);
     }), { weight: 2 }).catch(() => {});
 }
 
@@ -2132,7 +2182,16 @@ function setWeather(name) {
     const w = weather = WEATHERS[name];
     weatherName = name;
     scene.background = new THREE.Color(w.sky); // caché par le ciel atmosphérique s'il est actif
-    graphics.setAtmosphere(w.atmosphere ?? null, w.moon, w.sun);
+    // Nuit : lumière de la Lune venue de sa vraie direction quand elle est assez haute (sinon celle de l'ambiance : lueur
+    // du ciel nocturne). Intensité de l'ambiance, quelle que soit la phase (non fait : clair de lune selon la phase)
+    let moon = w.moon;
+    if (w.stars) {
+        const sky = currentSky();
+        nightSky.setSky(sky);
+        skyUpdatedAt = simClock;
+        if (sky.moon.elevation > 10) moon = { elevation: sky.moon.elevation, azimuth: 180 - sky.moon.azimuth };
+    }
+    graphics.setAtmosphere(w.atmosphere ?? null, moon, w.sun);
     graphics.setSkyColors(w.sky, w.atmosphere?.fog ?? w.sky, w.hemi, w.sun);
     hemiSkyColor.set(w.sky).lerp(new THREE.Color(COLOR_LIGHT), 0.5);
     hemiLight.color.copy(hemiSkyColor);
@@ -2155,11 +2214,16 @@ function setWeather(name) {
     // (nappe et orage au-dessus du terrain de référence ; w.overcast reste en hauteur, celle que dit l'ATIS)
     const overcast = w.overcast ? { ...w.overcast, base: w.overcast.base + CLOUD_DATUM, top: w.overcast.top + CLOUD_DATUM } : null;
     cloudLayer.setWeather(overcast, w.clouds);
+    const nightFalls = w.night >= 0.5 && lastNight < 0.5;
+    lastNight = w.night;
     nightSky.setVisibility(w.stars ?? 0, w.sky);
+    if (nightFalls && !game.inMenu && !game.inHangar && !game.choosingSpawn) runwayLightingHint();
     storm.setWeather({ rain: w.rain ?? 0, lightning: w.lightning ?? false, clouds: overcast });
     cockpit.setNight(w.night);
     airport.setNight(w.night);
     city?.setNight(w.night);
+    scenery.setNight(w.night, w.visibility);
+    cityLights?.setNight(w.night, w.visibility);
     cessnaLights.setNight(w.night);
     jetLights.setNight(w.night);
     jetCockpit.setNight(w.night);
@@ -4155,6 +4219,11 @@ function drawFrame(time) {
         object.visible = object.boundingSphere.distanceToPoint(camera.position) < DETAIL_DISTANCE;
     }
     nightSky.update( camera );
+    // (étoiles et Lune : 0,25° par minute ; recalculées toutes les 30 s de temps simulé)
+    if (nightSky.mesh.visible && Math.abs(simClock - skyUpdatedAt) > 30) {
+        nightSky.setSky(currentSky());
+        skyUpdatedAt = simClock;
+    }
     storm.update( delta, camera, aircraftVelocity, chaseView ? 0 : 3 );
     freezes.lap('carte, nuages, ciel');
     // PAPI : couleur vue de l'œil du pilote, même en vue extérieure

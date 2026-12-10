@@ -105,6 +105,7 @@ export class PilotLighting {
             if (level !== undefined) {
                 this.level = level;
                 this._until = level > 0 ? t + this.rules.duration : 0;
+                this.decided = { level, seconds: level > 0 ? this.rules.duration : 0 };   // (à transmettre aux autres joueurs)
             }
             this._first = null;
             this._clicks = 0;
