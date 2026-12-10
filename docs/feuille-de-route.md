@@ -717,8 +717,7 @@ sessions), enquêtés le 10/12/2026 (`docs/diagnostics/2026-12-10.md`) :
   mais dessinés pour la première fois en plein vol. Ordinateur, Ville et Mer en multijoueur : ombre en cabine du F-15
   à +30 s (`hors scène (tDiffuse) <- ? / Mesh BufferGeometry / ShaderMaterial`) ; iPhone (préchauffage par
   échantillon) : `Mesh InstancedBufferGeometry / ShaderMaterial` en cabine vers +37 s (nuages ou particules) et
-  `petalesL` du F-15 à +13 s en multijoueur. Piste du 1281 vue au même banc : « pixelStorei: invalid parameter for
-  alignment » pendant `e2e/webgl-soleil.spec.js` en Ultra, non vérifiée.
+  `petalesL` du F-15 à +13 s en multijoueur.
 
 ## 4. Idées plus légères (une demande chacune)
 
