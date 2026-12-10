@@ -15,6 +15,8 @@
 // par le joueur, secondes de physique perdues (somme des dépassements de 0,1 s, comme AnomalyMonitor.missed), taille de
 // l'image rendue et rapport de pixels au fil du vol, anomalies du diagnostic, à-coups du jeu, causes des images longues ;
 // --profil : profil du processeur (fonctions de chaque image longue).
+// --cpu=N : processeur du fil principal ralenti N fois (CDP Emulation.setCPUThrottlingRate), pour retrouver sur secteur
+// un poste bridé (portable sur batterie : la mesure du 10/12/2026 sur batterie donnait 28 ms de médiane par image).
 //
 //   node tools/mesure-premier-vol.mjs [--copie=dossier] [--nom=etiquette] [--carte=campagne] [--avion=c172] [--repeter=1] …
 // Sortie : mesures/premier-vol/<nom>-<date>.json et résumé sur la console. À lancer seul sur le poste.
@@ -23,7 +25,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { serve, open, gamePage, ezTree, ROOT, LAUNCH, CONTEXT } from './mesure-commun.mjs';
 import { frameProbeInit } from '../tests/e2e/sonde-images.js';
-import { analyse, collectRaw, cpuSamples, describeLong, startCpu, stopCpu } from '../tests/e2e/images-commun.js';
+import { analyse, collectRaw, cpuByFunction, cpuSamples, describeLong, startCpu, stopCpu } from '../tests/e2e/images-commun.js';
 import { PRESETS } from '../js/Settings.js';
 
 const args = process.argv.slice(2);
@@ -38,6 +40,7 @@ const MENU = Number(option('menu', 20));
 const REPEAT = Number(option('repeter', 1));
 const SPAWN = Number(option('depart', 1));
 const TREES = option('arbres', '1') !== '0';
+const CPU_RATE = Number(option('cpu', 1));
 const WIDTH = Number(option('largeur', 851)), HEIGHT = Number(option('hauteur', 985)), DPR = Number(option('densite', 1.53));
 const PRESET = option('preset');
 if (PRESET && !PRESETS[PRESET]) throw new Error(`préréglage inconnu : ${PRESET} (${Object.keys(PRESETS).join(', ')})`);
@@ -72,7 +75,7 @@ const waitPhase = (page, name) => page.waitForFunction((p) => window.__sim?.phas
 // Depuis le hangar : appareil, départ (SPAWN-ième bouton), SECONDS s de vol en TEMPS RÉEL (moitié en vue extérieure, un quart
 // en cabine, le reste dehors), comme flyFromHangar du banc des images, avec un pilote plus doux : hors du mode test, le
 // vent est tiré au hasard et les arbres sont là (le pilote du banc, réglé pour le mode test, s'est écrasé à +29 s à la
-// première mesure). Plein gaz, rotation à 55 kt, montée tenue à 74 kt ailes à plat, virage à 15° d'inclinaison après 30 s
+// première mesure). Plein gaz, rotation à 55 kt, palier jusqu'à 74 kt puis montée tenue à cette vitesse, ailes à plat, virage à 15° d'inclinaison après 30 s
 // au-dessus de 80 m. Rend le relevé brut (collectRaw)
 async function fly(page, { since, cpu }) {
     const mark = (name) => page.evaluate((n) => { window.__images.mark(n); return performance.now(); }, name);
@@ -102,7 +105,8 @@ async function fly(page, { since, cpu }) {
             sim.setThrottle(1);
             const height = st.altitude - sim.heightAt(st.position.x, st.position.z);
             const bank = t > 30 && height > 80 ? 0.26 : 0;
-            const pitch = st.onGround ? (st.speed > 28 ? 0.35 : 0) : clamp((st.speed - 38) * 0.05, -0.2, 0.35);
+            // (jamais à piquer sous 40 m : l'avion accélère en palier, puis monte)
+            const pitch = st.onGround ? (st.speed > 28 ? 0.35 : 0) : clamp((st.speed - 38) * 0.05, height < 40 ? 0.03 : -0.15, 0.35);
             sim.setInput({ roll: clamp((bank - st.roll) * 2, -0.5, 0.5), pitch });
         };
     });
@@ -120,7 +124,36 @@ async function fly(page, { since, cpu }) {
     await page.evaluate(() => { window.__sim.controls.beforeTick = window.__piloteAvant ?? null; window.__sim.setInput({ roll: 0, pitch: 0 }); });
     const raw = await collectRaw(page, { t0: since ?? hangarAt, flightStart });
     raw.cpu = profile ? cpuSamples(profile) : null;
+    raw.profil = profile;
     return raw;
+}
+
+// Profil CDP -> temps total (appelées comprises, ms) des fonctions du jeu (ni three.js ni le navigateur) entre debut et
+// fin (horloge de la page, calée par le repère de startCpu comme cpuSamples), les `n` premières : « nom fichier:ligne »
+function gameTotals(profile, cale, debut, fin, n = 40) {
+    const byId = new Map(profile.nodes.map((node) => [node.id, node]));
+    const parent = new Map();
+    for (const node of profile.nodes) for (const child of node.children ?? []) parent.set(child, node.id);
+    const name = (c) => `${c.functionName || '(anonyme)'} ${c.url.split('/').pop().split('?')[0]}:${c.lineNumber + 1}`;
+    const game = (c) => c.url && /localhost/.test(c.url) && !/\/(lib|node_modules)\//.test(c.url) && !/three/.test(c.url);
+    const total = new Map();
+    let t = profile.startTime;
+    profile.samples.forEach((id, i) => {
+        t += profile.timeDeltas[i];
+        const at = t / 1000 + cale;
+        if (at <= debut || at > fin) return;
+        const ms = (profile.timeDeltas[i + 1] ?? 0) / 1000;
+        const seen = new Set();
+        for (let node = id; node !== undefined; node = parent.get(node)) {
+            const c = byId.get(node).callFrame;
+            if (!game(c)) continue;
+            const k = name(c);
+            if (seen.has(k)) continue;
+            seen.add(k);
+            total.set(k, (total.get(k) ?? 0) + ms);
+        }
+    });
+    return [...total.entries()].sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, ms]) => `${k} ${Math.round(ms)}`);
 }
 
 async function measure(index) {
@@ -159,6 +192,7 @@ async function measure(index) {
             };
             watch();
         });
+        if (CPU_RATE > 1) await (await browser.context.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: CPU_RATE });
         await page.goto(`${server.url}?carte=${MAP}`);
         await page.waitForFunction(() => window.esmeStarted === true && !document.getElementById('menu-principal')?.hidden && window.__sim?.phase === 'menu', null, { timeout: 600_000, polling: 250 });
         await page.evaluate(() => window.__images.mark('menu'));
@@ -183,19 +217,48 @@ async function measure(index) {
         const flight = first ? raw.frames.filter((f) => f.t > first.t && f.t <= endAt) : [];
         const lost = flight.reduce((a, f) => a + (f.ms > 100 && f.ms < 5000 ? (f.ms - 100) / 1000 : 0), 0);
         const sorted = flight.map((f) => f.ms).sort((a, b) => a - b);
+        // Dessin : appels de dessin et triangles par image (renderer.info, toutes passes), rendus de la scène par image
+        // (renderer.render), objets du graphe (visibles, à matrice recalculée d'office)
+        const dessin = await page.evaluate(() => new Promise((done) => {
+            const d = window.esmeDebug, renderer = d.renderer, info = renderer.info;
+            let frames = 0, calls = 0, triangles = 0, renders = 0;
+            const reset = info.reset.bind(info), render = renderer.render.bind(renderer);
+            info.reset = () => { frames++; calls += info.render.calls; triangles += info.render.triangles; reset(); };
+            renderer.render = (...a) => { renders++; return render(...a); };
+            setTimeout(() => {
+                info.reset = reset;
+                renderer.render = render;
+                let all = 0, visible = 0, auto = 0, meshes = 0;
+                d.scene.traverse((o) => { all++; if (o.matrixAutoUpdate) auto++; });
+                d.scene.traverseVisible((o) => { visible++; if (o.isMesh || o.isPoints || o.isLine || o.isSprite) meshes++; });
+                const n = Math.max(1, frames);
+                done({ images: frames, appels: Math.round(calls / n), triangles: Math.round(triangles / n), rendus: Math.round(renders / n * 10) / 10, objets: all, visibles: visible, maillagesVisibles: meshes, matricesAuto: auto });
+            }, 3000);
+        }));
         const extra = await page.evaluate(() => ({
             rapports: window.__rapports, rapportFin: window.esmeDebug.renderer.getPixelRatio(), presetFin: window.__sim.preset,
             fenetre: [innerWidth, innerHeight, devicePixelRatio], arbres: window.esmeDebug.scene.getObjectByName('decor-realiste')?.children.length ?? null,
             journal: window.esmeJournal?.() ?? null,
         }));
+        // Travail du fil principal par image (rappels d'image : ms) : médiane, 95e et 99e centiles, pire ; images par durée
+        const work = flight.map((f) => f.travail).sort((a, b) => a - b);
+        const centile = (p) => work[Math.min(work.length - 1, Math.floor(work.length * p))] ?? null;
+        const travail = { mediane: centile(0.5), c95: centile(0.95), c99: centile(0.99), pire: work.at(-1) ?? null,
+            plus16: work.filter((w) => w > 16).length, plus33: work.filter((w) => w > 33).length, plus50: work.filter((w) => w > 50).length };
+        const durees = Object.fromEntries([20, 25, 33, 50, 100].map((ms) => [`plus${ms}`, flight.filter((f) => f.ms > ms).length]));
+        // (--profil : fonctions au plus fort temps propre sur tout le vol, ms)
+        const cpuVol = raw.cpu && first ? cpuByFunction(raw.cpu, first.t, endAt, 40) : null;
+        // (décalage de l'horloge du profil : premier échantillon du profil contre le premier de cpuSamples, déjà calé)
+        const cale = raw.profil ? raw.cpu.t[0] - (raw.profil.startTime + raw.profil.timeDeltas[0]) / 1000 : 0;
+        const cpuJeu = raw.profil && first ? gameTotals(raw.profil, cale, first.t, endAt) : null;
         const result = {
-            nom: NAME, essai: index, copie: COPY, alimentation: [power, powerSupply()], carte: MAP, avion: AIRCRAFT, arbres: TREES, vsync: !flag('sans-vsync'), menu: MENU, preset: m.preset, renderer: m.renderer,
+            nom: NAME, essai: index, copie: COPY, alimentation: [power, powerSupply()], carte: MAP, avion: AIRCRAFT, arbres: TREES, processeur: CPU_RATE, vsync: !flag('sans-vsync'), menu: MENU, preset: m.preset, renderer: m.renderer,
             menuFin: menuEnd, volDebut: first ? Math.round(first.t) : null,
             images: flight.length, secondes: m.secondes, mediane: sorted[sorted.length >> 1] ?? null,
             plus50: m.plus50, plus100: m.plus100, pire: m.pire,
-            rafPlus50: flight.filter((f) => f.ms > 50).length, rafPlus100: flight.filter((f) => f.ms > 100).length, physiquePerdue: Math.round(lost * 100) / 100,
+            rafPlus50: flight.filter((f) => f.ms > 50).length, rafPlus100: flight.filter((f) => f.ms > 100).length, physiquePerdue: Math.round(lost * 100) / 100, durees, travail,
             tailles: m.tailles, ...extra, anomalies: m.anomalies, aCoups: m.aCoups, tachesLongues: m.tachesLongues, longues: m.longues,
-            programmesEnVol: m.programmesEnVol, etatFin: m.etatFin, erreurs: errors,
+            programmesEnVol: m.programmesEnVol, etatFin: m.etatFin, erreurs: errors, processeurVol: cpuVol, processeurJeu: cpuJeu, dessin,
         };
         console.log(`[${NAME} ${index + 1}/${REPEAT}] alimentation ${power} ; ${m.preset}, ${extra.fenetre.join(' × ')}, rapport de pixels : menu ${menuEnd.rapport.toFixed(2)} -> fin ${extra.rapportFin.toFixed(2)} ;`
             + ` ${flight.length} images en ${m.secondes} s (médiane ${result.mediane} ms) ; > 50 ms : ${result.plus50} ; > 100 ms : ${result.plus100} ; pire ${m.pire} ms ;`
@@ -204,6 +267,10 @@ async function measure(index) {
         for (const a of m.anomalies) console.log(`  anomalie ${a.type} ${JSON.stringify(a.valeurs)} ×${a.fois}`);
         for (const l of m.longues.filter((x) => x.ms > 60).slice(0, 40)) console.log(`  ${describeLong(l)}`);
         for (const a of m.aCoups.filter((x) => x.at * 1000 >= raw.flightStart)) console.log(`  à-coup t=${a.at} : image ${a.image} ms, hors image ${a.horsImage} ms ; ${a.parts.join(', ')}`);
+        console.log(`  travail du fil principal par image : médiane ${travail.mediane} ms, 95 % ${travail.c95}, 99 % ${travail.c99}, pire ${travail.pire} ; > 16 ms : ${travail.plus16}, > 33 ms : ${travail.plus33}, > 50 ms : ${travail.plus50} ; images > 20 ms : ${durees.plus20}, > 25 : ${durees.plus25}, > 33 : ${durees.plus33}`);
+        console.log(`  dessin : ${JSON.stringify(dessin)}`);
+        if (cpuJeu) console.log(`  processeur sur le vol, fonctions du jeu (temps total, ms) : ${cpuJeu.join(' ; ')}`);
+        if (cpuVol) console.log(`  processeur sur le vol (temps propre, ms) : ${cpuVol.join(' ; ')}`);
         return result;
     } finally {
         await browser.close();
