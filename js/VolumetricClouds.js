@@ -182,10 +182,10 @@ export function cameraRelativeMatrices(cameraPosition, viewProjection, previousV
 //   blendFar     : écart de l'historique à la moyenne du voisinage (en écarts types) où le mélange commence à
 //                  s'accélérer, et où il atteint blendMoving (après l'arrêt : le flou et le retard du mouvement
 //                  s'effacent en quelques images au lieu de ~16)
-//   sigmaFloor   : écart type plancher de la boîte (06/12/2026) : part de la lumière moyenne (Y, Co, Cg) et
-//                  transmittance. Dans un nuage uniforme, l'écart type de la chrominance est presque nul : la boîte
-//                  ramenait l'historique sur la moyenne du voisinage à chaque image (bruit de la marche gardé, P99 en
-//                  mouvement du lot cause-2 1,05 -> 0,68 avec le plancher)
+//                  (Pas d'écart type plancher, essais du 06 et du 10/12/2026 au banc : un plancher de 5 % de la lumière
+//                  moyenne et 0,02 de transmittance baissait le scintillement en mouvement (piqué du F-15 1,05 -> 0,68)
+//                  mais laissait un liseré clair de 13,5 points à droite de l'avion, lot halo, RTX ; plancher retiré
+//                  seulement près d'un objet proche : encore 5,9 points ; sans plancher : 0 point.)
 //   velocity     : écart de déplacement (texels) entre l'historique relu à sa propre profondeur et à celle du point
 //                  courant : gardé en entier en dessous, rejeté au-delà (nuage proche passé devant un nuage lointain)
 export const CLOUD_HISTORY = {
@@ -196,7 +196,6 @@ export const CLOUD_HISTORY = {
     blendPerTexel: 0.025,
     blendFar: [1.5, 3.5],
     spatial: [0.25, 0.5],
-    sigmaFloor: [0.05, 0.02],
     velocity: [1.5, 4.0],
 };
 
@@ -242,17 +241,10 @@ export function reprojectionDistance(hits, plane, scene) {
 export const toYCoCg = ([r, g, b]) => [0.25 * r + 0.5 * g + 0.25 * b, 0.5 * r - 0.5 * b, -0.25 * r + 0.5 * g - 0.25 * b];
 export const fromYCoCg = ([y, co, cg]) => [y + co - cg, y + cg, y - co - cg];
 
-// Écart type de la boîte, plancher compris (sigmaFloor)
-export function boxSigma(mean, sigma) {
-    const [light, transmittance] = CLOUD_HISTORY.sigmaFloor;
-    return sigma.map((s, i) => Math.max(s, i < 3 ? light * Math.max(mean[0], 0) + 1e-4 : transmittance));
-}
-
-// Historique ramené dans la boîte moyenne ± k écart type (4 composantes : Y, Co, Cg, transmittance ; écart type plancher
-// compris), vers la moyenne (pas au coin de la boîte : le coin « peu de lumière, transparent » d'une boîte par composante
-// faisait le halo sombre)
+// Historique ramené dans la boîte moyenne ± k écart type (4 composantes : Y, Co, Cg, transmittance), vers la moyenne
+// (pas au coin de la boîte : le coin « peu de lumière, transparent » d'une boîte par composante faisait le halo sombre)
 export function clipToBox(history, mean, sigma, k = boxScale(0)) {
-    const e = boxSigma(mean, sigma);
+    const e = sigma.map((s) => Math.max(s, 1e-4));
     let ratio = 0;
     for (let i = 0; i < 4; i++) ratio = Math.max(ratio, Math.abs(history[i] - mean[i]) / (k * e[i]));
     return ratio > 1 ? history.map((h, i) => mean[i] + (h - mean[i]) / ratio) : history.slice();
@@ -485,16 +477,14 @@ const MARCH_SHADER = {
 //  - Reprojection à la profondeur des nuages la plus proche du voisinage 3 × 3 de même scène (le bord d'un nuage suit
 //    le nuage), sinon au plan à l'altitude moyenne des nuages ; jamais au-delà de la scène, jusqu'à la portée des
 //    nuages (avant : plafonnée à 9 000 m, nuages dessinés jusqu'à 18 km reprojetés à la moitié de leur distance).
-//  - Rejet de l'historique relu sur une autre surface : la distance de la scène de l'image précédente est gardée avec
-//    l'historique (seconde cible) et comparée au point courant (désocclusion). Avant, un point de nuage qui sortait de
-//    derrière l'avion (fixe à l'écran pendant que le nuage défile) relisait l'historique calculé sur l'avion : marche
-//    arrêtée à quelques mètres, peu de lumière, transparent ; admis par la boîte par composante (son coin sombre et
-//    transparent), mêlé à 1/10 image après image : liseré sombre de 20 points en éventail sous les ailes et le
-//    stabilisateur (signalé par un joueur, lot halo du banc).
-//  - Rejet par écart de vitesse : l'historique relu à sa propre profondeur (gardée elle aussi) aurait bougé autrement
-//    à l'écran que le point courant (nuage proche passé devant un nuage lointain) : il ne lui appartient pas.
+//  - Rejet par écart de vitesse : l'historique relu à sa propre profondeur (gardée dans la seconde cible) aurait bougé
+//    autrement à l'écran que le point courant (nuage proche passé devant un nuage lointain, point de nuage qui sort de
+//    derrière l'avion et relit l'historique calculé sur lui, à quelques mètres) : il ne lui appartient pas.
+//    Pas de rejet par la distance de la scène (essais du 06/12/2026) : rejeté le long d'une crête vue à travers le
+//    nuage, l'historique y laissait des traits fins figés (lignesFixes du banc 0,14 à 0,21 %, 0 sur la référence).
 //  - Boîte du voisinage : moyenne ± k écart type en YCoCg et transmittance, historique ramené vers la moyenne (avant :
-//    minimum et maximum par composante).
+//    minimum et maximum par composante, dont le coin « sombre et transparent » admettait l'historique calculé sur
+//    l'avion : liseré sombre de 20 points en éventail sous les ailes, signalé par un joueur, lot halo du banc).
 //  - Mélange selon le déplacement de l'historique en texels : lent quand l'image est stable (le bruit de la marche
 //    moyenné sur ~16 images), rapide quand elle bouge (pas de traînée). Historique rejeté : moyenne du voisinage plus
 //    forte, pour que le bord découvert n'ait pas le grain brut de la marche.
@@ -598,8 +588,8 @@ const RESOLVE_SHADER = {
                         // la moyenne (clipToBox)
                         float motion = length((vUv - puv) / uTexel);
                         history = toBox(max(h, 0.0));
-                        // (écart type plancher, sigmaFloor : voir CLOUD_HISTORY)
-                        vec4 d = history - m1, e = max(sigma, vec4(vec3(${glslFloat(CLOUD_HISTORY.sigmaFloor[0])} * max(m1.x, 0.0) + 1e-4), ${glslFloat(CLOUD_HISTORY.sigmaFloor[1])}));
+                        // (sans écart type plancher : voir CLOUD_HISTORY)
+                        vec4 d = history - m1, e = max(sigma, 1e-4);
                         vec4 r = abs(d / e);
                         float gap = max(max(r.x, r.y), max(r.z, r.w));
                         float k = mix(${glslFloat(CLOUD_HISTORY.box[0])}, ${glslFloat(CLOUD_HISTORY.box[1])}, smoothstep(0.0, ${glslFloat(CLOUD_HISTORY.boxMotion)}, motion));

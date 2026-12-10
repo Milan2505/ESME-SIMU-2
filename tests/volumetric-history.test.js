@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PerspectiveCamera } from 'three';
 import {
-    CLOUD_HISTORY, VolumetricCloudsPass, boxScale, boxSigma, clipToBox, cloudHistoryBlend, fromYCoCg, reprojectionDistance,
+    CLOUD_HISTORY, VolumetricCloudsPass, boxScale, clipToBox, cloudHistoryBlend, fromYCoCg, reprojectionDistance,
     spatialWeight, toYCoCg, velocityAgreement,
 } from '../js/VolumetricClouds.js';
 
@@ -42,26 +42,22 @@ test('rejet : autre mouvement à l\'écran ; jamais selon la distance de la scè
     pass.dispose();
 });
 
-test('boîte : écart type plancher, la chrominance presque nulle d\'un nuage gris ne ramène pas l\'historique sur la moyenne', () => {
-    // Même formule que le shader (e = max(sigma, ...))
-    const mean = [0.7, 0, 0, 0.3];
-    assert.deepEqual(boxSigma(mean, [0.1, 0, 0, 0.1]).map((v) => +v.toFixed(6)), [0.1, 0.0351, 0.0351, 0.1]);
-    assert.deepEqual(boxSigma(mean, [0, 0, 0, 0]).map((v) => +v.toFixed(6)), [0.0351, 0.0351, 0.0351, 0.02]);
-    // Nuage uniforme (gris : chrominance égale sur les 9 texels, écart type nul) : l'historique qui ne s'en écarte que
-    // d'un millième (reste du bruit de la marche, demi-flottants) sortait de la boîte de plus de 100 écarts types. Sans
-    // plancher, il était ramené sur la moyenne du voisinage et le mélange accéléré à chaque image (bruit de la marche
-    // moins moyenné ; lot cause-2 du banc, piqué du F-15 cause02-004 : scintillement en mouvement P99 1,05 -> 0,68 avec le
-    // plancher, cible b882a1d 0,49) ; avec, il est gardé tel quel, au mélange lent.
-    const flat = [0.7, 0, 0, 0.3], none = [0, 0, 0, 0], history = [0.701, 0.001, -0.001, 0.301];
-    const gapOf = (e) => Math.max(...history.map((v, i) => Math.abs(v - flat[i]) / e[i]));
-    const without = gapOf(none.map(() => 1e-5)), withFloor = gapOf(boxSigma(flat, none));
-    assert.ok(without > 100 && cloudHistoryBlend(0, without) === CLOUD_HISTORY.blendMoving, `sans plancher : écart ${without.toFixed(0)}`);
-    assert.ok(withFloor < boxScale(0) && cloudHistoryBlend(0, withFloor) === CLOUD_HISTORY.blendStill, `avec : écart ${withFloor.toFixed(2)}`);
-    assert.deepEqual(clipToBox(history, flat, none), history, 'avec plancher : historique gardé');
+test('boîte sans écart type plancher : rien n\'élargit la boîte au bord de l\'avion', () => {
+    // (06 et 10/12/2026, lot halo du banc, carte graphique RTX) Un plancher de l'écart type (5 % de la lumière moyenne,
+    // 0,02 de transmittance) baissait le scintillement en mouvement du piqué du F-15 (1,05 -> 0,68) mais laissait passer,
+    // derrière l'avion qui avance dans la couche, un historique trop clair : liseré clair de 13,5 points (2,8 à 3 niveaux,
+    // seuils 2 points et 1 niveau) ; retiré seulement près d'un objet proche, encore 5,9 points ; sans plancher, 0 point.
+    assert.ok(!('sigmaFloor' in CLOUD_HISTORY));
+    // Composante sans écart (transmittance d'un ciel clair) : pas de division par zéro, historique égal gardé
+    const mean = [0.7, 0, 0, 1], sigma = [0.1, 0.01, 0.01, 0];
+    assert.deepEqual(clipToBox([...mean], mean, sigma), mean);
+    // Historique hors de la boîte : ramené vers la moyenne à k écarts types, sans marge ajoutée
+    const out = clipToBox([0.7, 0.05, 0, 1], mean, sigma, 1.5);
+    assert.ok(Math.abs(out[1] - 0.015) < 1e-9, `chrominance ramenée à 1,5 écart type (${out[1]})`);
     const pass = new VolumetricCloudsPass(new PerspectiveCamera());
-    const n = (v) => v.toFixed(4).replace('.', '\\.');
-    assert.match(pass.resolve.material.fragmentShader,
-        new RegExp(`e = max\\(sigma, vec4\\(vec3\\(${n(CLOUD_HISTORY.sigmaFloor[0])} \\* max\\(m1\\.x, 0\\.0\\) \\+ 1e-4\\), ${n(CLOUD_HISTORY.sigmaFloor[1])}\\)\\);`));
+    const resolve = pass.resolve.material.fragmentShader;
+    assert.match(resolve, /vec4 d = history - m1, e = max\(sigma, 1e-4\);/);
+    assert.doesNotMatch(resolve, /max\(m1\.x, 0\.0\)/, 'aucun plancher proportionnel à la lumière');
     pass.dispose();
 });
 
@@ -85,7 +81,7 @@ test('mélange selon le déplacement : lent à l\'arrêt, rapide en mouvement', 
     assert.equal(cloudHistoryBlend(0), CLOUD_HISTORY.blendStill);
     assert.ok(CLOUD_HISTORY.blendStill < 0.1, 'à l\'arrêt : plus d\'images moyennées qu\'avant (1/10)');
     assert.equal(cloudHistoryBlend(100), CLOUD_HISTORY.blendMoving);
-    assert.ok(cloudHistoryBlend(1) > cloudHistoryBlend(0) && cloudHistoryBlend(3) > cloudHistoryBlend(1));
+    assert.ok(cloudHistoryBlend(0.5) > cloudHistoryBlend(0) && cloudHistoryBlend(1) > cloudHistoryBlend(0.5));
     // Historique loin de la moyenne du voisinage (flou et retard du mouvement, juste après l'arrêt) : effacé plus vite
     assert.equal(cloudHistoryBlend(0, 0.5), CLOUD_HISTORY.blendStill, 'bruit de la marche : historique long');
     assert.equal(cloudHistoryBlend(0, 5), CLOUD_HISTORY.blendMoving);
@@ -138,9 +134,12 @@ function simulateGrid({ old }) {
             const t = reprojectionDistance(hood.map((s) => s.hit), 900, self.scene);
             let keep = 0, blend = 1, kept = null;
             if (previous) {
-                // (pas de rejet par la distance de la scène ; écart de vitesse : historique relu à sa propre profondeur ;
-                // même profondeur ici, même mouvement)
-                keep = previous.t > 0 ? velocityAgreement(Math.abs(previous.t - t) < 1 ? 0 : 3) : 1;
+                // (pas de rejet par la distance de la scène ; écart de vitesse : historique relu à sa propre profondeur,
+                // comme velocityAgreement dans le shader. La caméra avance : un point fixe du monde à la distance d se
+                // déplace à l'écran de 1 200 / d texels par image, le nuage à 1 200 m d'un texel. Historique calculé sur
+                // l'avion, à 12 m : il aurait bougé de 100 texels, il n'appartient pas au nuage)
+                const shift = (d) => 1200 / d;
+                keep = previous.t > 0 ? velocityAgreement(Math.abs(shift(previous.t) - shift(t))) : 1;
                 kept = clipToBox(previous.box, mean, sigma);
                 blend = cloudHistoryBlend(1);
             }
@@ -182,12 +181,13 @@ test('shader de la résolution : copie des parties pures', () => {
     assert.match(shader, /t = min\(t, 18000\.0\);/);
     assert.match(shader, /if \(h\.r > 0\.0\) near = min\(near, h\.r\);/, 'profondeur la plus proche du voisinage');
     assert.match(shader, /if \(dist < 60\.0\) t = min\(t, dist \* 1000\.0\);/);
-    assert.match(shader, new RegExp(`smoothstep\\(${n(CLOUD_HISTORY.scene[0])}, ${n(CLOUD_HISTORY.scene[1])}, sceneGap\\(a, b\\)\\)`));
     assert.match(shader, new RegExp(`smoothstep\\(${n(CLOUD_HISTORY.velocity[0])}, ${n(CLOUD_HISTORY.velocity[1])}, dv\\)`));
     assert.match(shader, new RegExp(`float k = mix\\(${n(CLOUD_HISTORY.box[0])}, ${n(CLOUD_HISTORY.box[1])}, smoothstep\\(0\\.0, ${n(CLOUD_HISTORY.boxMotion)}, motion\\)\\);`));
     assert.match(shader, new RegExp(`smoothstep\\(${n(CLOUD_HISTORY.blendFar[0])}, ${n(CLOUD_HISTORY.blendFar[1])}, gap\\)`));
-    assert.match(shader, /vec4 h = readHistory\(puv, dist, agree\);/, 'historique en Catmull-Rom sur la même surface');
+    assert.match(shader, /vec4 h = readHistory\(puv\);/, 'historique en Catmull-Rom');
+    assert.match(shader, /texelFetch\(tHistoryHit, clamp\(ivec2\(puv \/ uTexel\)/, 'distance de l\'historique au texel le plus proche');
     assert.match(shader, new RegExp(`clamp\\(uBlend \\+ motion \\* ${n(CLOUD_HISTORY.blendPerTexel)}, uBlend, ${n(CLOUD_HISTORY.blendMoving)}\\)`));
+    assert.match(shader, new RegExp(`mix\\(${n(CLOUD_HISTORY.spatial[0])}, ${n(CLOUD_HISTORY.spatial[1])}, fresh\\)`));
     assert.match(shader, /toYCoCg/);
     assert.doesNotMatch(shader, /lo = min\(lo, s\)/, 'plus de boîte min / max');
     // Seconde cible de l'historique : distance de reprojection et de la scène, deux demi-flottants
@@ -207,70 +207,11 @@ test('moyenne du voisinage : plus l\'historique est court, plus elle pèse', () 
     assert.ok(mid > CLOUD_HISTORY.spatial[0] && mid < CLOUD_HISTORY.spatial[1]);
 });
 
-// Lecture de l'historique au bord de l'avion (lot halo du banc : liseré clair de 2 à 3 points tout autour de l'avion,
-// +3 à +4 niveaux, nuages à demi-résolution seulement). Ligne de texels : avion fixe à l'écran (texels 15 à 24, presque
-// transparent, lumière 0,02, à 15 m), nuage (lumière 0,7 ± bruit de la marche, 60 km : ciel derrière) qui défile de
-// 0,4 texel par image vers la droite. Même calcul que RESOLVE_SHADER sur une ligne : Catmull-Rom (poids w0 à w3 du
-// shader) ou, si son empreinte touche une autre surface, bilinéaire limité aux texels à la distance du texel (`aware`).
-// Rend l'écart de lumière des 3 texels de nuage à droite de l'avion au nuage loin de lui, moyenné sur 1 300 images (écart
-// d'un à deux centièmes, environ 4 niveaux sur 255 : sous le bruit d'une image, d'où la longue moyenne).
-function simulateRow({ aware }) {
-    const W = 48, PLANE = [15, 25], shift = 0.4, frames = 1500;
-    let random = 777;
-    const noise = () => { random = (random * 1664525 + 1013904223) >>> 0; return random / 4294967296 - 0.5; };
-    const onPlane = (x) => x >= PLANE[0] && x < PLANE[1];
-    const scene = (x) => (onPlane(x) ? 0.015 : 60);
-    const clampX = (x) => Math.min(Math.max(x, 0), W - 1);
-    const gap = (a, b) => Math.abs(a - b) / Math.max(Math.min(a, b), 0.05);
-    let history = null, edge = 0, far = 0;
-    for (let f = 0; f < frames; f++) {
-        const march = Array.from({ length: W }, (_, x) => (onPlane(x) ? 0.02 : 0.7 + noise() * 0.2));
-        const out = [];
-        for (let x = 0; x < W; x++) {
-            const hood = [-1, 0, 1].map((d) => clampX(x + d)).filter((k) => gap(scene(k), scene(x)) <= 0.1);
-            const mean = hood.reduce((s, k) => s + march[k], 0) / hood.length;
-            const sigma = Math.sqrt(Math.max(hood.reduce((s, k) => s + march[k] ** 2, 0) / hood.length - mean * mean, 0));
-            if (!history) { out.push(march[x]); continue; }
-            // (point de l'image précédente, en texels : l'avion suit la caméra, le nuage défile)
-            const p = onPlane(x) ? x + 0.5 : x + 0.5 - shift;
-            const c1 = Math.floor(p - 0.5) + 0.5, t = p - c1, at = (k) => history[clampX(Math.floor(c1) + k)];
-            const w = [t * (-0.5 + t * (1 - 0.5 * t)), 1 + t * t * (-2.5 + 1.5 * t), t * (0.5 + t * (2 - 1.5 * t)), t * t * (-0.5 + 0.5 * t)];
-            let h = (at(-1) * w[0] + at(0) * w[1] + at(1) * w[2] + at(2) * w[3]) / (w[0] + w[1] + w[2] + w[3]), keep = 1;
-            if (aware) {
-                // (distances aux points de lecture du shader : texel c1 - 1, entre c1 et c1 + 1, c1 + 2)
-                const s0 = scene(clampX(Math.floor(c1) - 1)), s3 = scene(clampX(Math.floor(c1) + 2));
-                const f12 = w[2] / (w[1] + w[2]), s12 = scene(clampX(Math.floor(c1))) * (1 - f12) + scene(clampX(Math.floor(c1) + 1)) * f12;
-                if (Math.max(gap(s0, scene(x)), gap(s12, scene(x)), gap(s3, scene(x))) >= CLOUD_HISTORY.scene[0]) {
-                    const b = Math.floor(p - 0.5), fr = p - 0.5 - b;
-                    const wk = [b, b + 1].map((k, i) => (i ? fr : 1 - fr) * sceneAgreement(scene(clampX(k)), scene(x)));
-                    keep = wk[0] + wk[1];
-                    h = (history[clampX(b)] * wk[0] + history[clampX(b + 1)] * wk[1]) / Math.max(keep, 1e-4);
-                }
-            } else {
-                // (passe d'avant : accord lu en bilinéaire au point relu)
-                const b = Math.floor(p - 0.5), fr = p - 0.5 - b;
-                keep = sceneAgreement(scene(clampX(b)) * (1 - fr) + scene(clampX(b + 1)) * fr, scene(x));
-            }
-            const motion = onPlane(x) ? 0 : shift, k = boxScale(motion), blend = cloudHistoryBlend(motion);
-            const d = h - mean, e = Math.max(sigma, 1e-5);
-            if (Math.abs(d / e) > k) h = mean + d * (k / Math.abs(d / e));
-            const cur = march[x] + (mean - march[x]) * spatialWeight(blend, keep);
-            out.push(h + (cur - h) * (1 - (1 - blend) * keep));
-        }
-        history = out;
-        if (f >= 200) {
-            edge += (out[PLANE[1]] + out[PLANE[1] + 1] + out[PLANE[1] + 2]) / 3 / (frames - 200);
-            far += (out[38] + out[39] + out[40]) / 3 / (frames - 200);
-        }
-    }
-    return edge - far;
-}
-
-test('liseré clair : l\'historique d\'un point de nuage voisin de l\'avion n\'est pas relu sur l\'avion', () => {
-    const before = simulateRow({ aware: false }), now = simulateRow({ aware: true });
-    assert.ok(before > 0.01, `Catmull-Rom sur toute l'empreinte : nuage plus clair au bord (${before.toFixed(4)})`);
-    assert.ok(Math.abs(now) < 0.004, `empreinte sur la même surface : pas de liseré (${now.toFixed(4)})`);
-});
+// (06/12/2026) Le liseré clair de 2 à 3 points autour de l'avion (lot halo du banc) ne se traite plus dans la lecture de
+// l'historique (Catmull-Rom limité à la même surface, avec rejet par la distance de la scène : traits fins figés le long
+// des crêtes vues à travers le nuage, lignesFixes 0,14 à 0,21 %, 0 sur la référence d40d305) mais dans la composition :
+// marque posée par la résolution sur le voisinage d'une autre surface, filtre limité aux texels à la distance du pixel
+// (modèle ci-dessous).
 
 // Composition (COMPOSITE_SHADER, même calcul) sur une grille de texels à demi-résolution : distance de la scène 0,015 km
 // (avion : nuages de devant lui seulement, presque transparents, 0,97) ou 60 (nuage : 0,15). Pixel en coordonnées de
@@ -336,16 +277,15 @@ test('composition : pixel de ciel près de l\'avion, aucun texel de l\'avion dan
     assert.ok(Math.abs(wide - CLOUD.c) < 0.01, `couronne : nuage autour (${wide.toFixed(3)})`);
 });
 
-test('shaders : historique relu selon la distance de la scène, composition sur l\'empreinte de la tente', () => {
+test('shaders : marque de bord posée par la résolution, lue par la composition', () => {
     const pass = new VolumetricCloudsPass(new PerspectiveCamera());
     const resolve = pass.resolve.material.fragmentShader, composite = pass.composite.material.fragmentShader;
-    assert.match(resolve, /vec4 readHistory\(vec2 uv, float dist, out float agree\)/);
-    assert.match(resolve, new RegExp(`if \\(worst < ${CLOUD_HISTORY.scene[0].toFixed(4).replace('.', '\\.')}\\) \\{`));
-    assert.match(resolve, /float wk = wo\.x \* wo\.y \* agreement\(texture2D\(tHistoryHit, uvk\)\.g, dist\);/);
-    assert.match(resolve, /keep = agree;/);
-    assert.match(composite, /vec4 relTent = abs\(tent - d0\) \/ max\(vec4\(d0\), max\(tent, vec4\(0\.05\)\)\);/);
-    assert.match(composite, /\|\| max\(max\(relTent\.x, relTent\.y\), max\(relTent\.z, relTent\.w\)\) > 0\.03\)\) \{/);
+    assert.match(resolve, /gHistoryHit = vec4\(near < 1e8 \? t : -1\.0, count < 8\.5 \? -max\(dist, 1e-4\) : dist, 0\.0, 1\.0\);/);
+    assert.match(composite, /vec4 marked = vec4\(texture2D\(tHit, uv00\)\.g, texture2D\(tHit, uv10\)\.g, texture2D\(tHit, uv01\)\.g, texture2D\(tHit, uv11\)\.g\);/);
+    assert.match(composite, /\|\| min\(min\(marked\.x, marked\.y\), min\(marked\.z, marked\.w\)\) < 0\.0;/);
     assert.match(composite, /if \(dot\(wb, a\) < 0\.05\) \{/);
     assert.match(composite, /for \(int y = -1; y <= 2; y\+\+\) for \(int x = -1; x <= 2; x\+\+\) \{/);
+    // (coût : plus de relecture de la distance aux quatre points de la tente, composition revenue à 4 lectures)
+    assert.doesNotMatch(composite, /relTent/);
     pass.dispose();
 });

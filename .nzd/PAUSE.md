@@ -47,3 +47,10 @@ Workflow nzd-6 relancé à ~14 h 50 (note REPRISE 2 dans le prompt du correctif)
 (« arrête tout, ça consomme, on reprend jeudi matin ») ; aucun banc en cours, verrou libre. Le correctif a pu ajouter
 quelques lignes à notes-correctif-c2.md : les relire. REPRISE jeudi : Workflow(scriptPath .nzd/orchestration/nzd-6.js,
 resumeFromRunId wf_31d212e0-9d0), même ordre (correctif -> variante/tableaux -> HUD F-15 -> causes 3, 5, 6).
+
+## ARRÊT (10/12/2026) — « arrête-toi là pour le moment »
+Correctif relancé (REPRISE 4, 3 essais au plus) : v20, v21, v22 rejetés (halo RTX). Décision de l'agent : état final =
+v10e nettoyé (sigmaFloor, boxSigma retirés), cible b882a1d NON atteinte. Code dans le commit qui suit (non validé,
+check non relancé). Chaîne finale de mesure (.nzd/correctif/chaine-final.sh) coupée : à relancer. Reste : mesures
+finales, tests/volumetric-history.test.js, check, puis la variante (vs2 déjà mesurée) et les deux tableaux pour
+l'utilisateur. Reprise : Workflow(nzd-6.js, resumeFromRunId wf_31d212e0-9d0).

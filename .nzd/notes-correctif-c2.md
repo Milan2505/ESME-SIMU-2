@@ -105,3 +105,28 @@
   (comme v2) : REJETÉ. v20 = v18 sans rejet (keep = 1) + boîte moyenne ± k σ (sans plancher, comme v10e qui avait
   halo 0 sur PC) près d'un objet proche seulement (3×3 courant ou 4 texels de l'historique < 0,3 km) ; min/max ailleurs.
   Lancé halo (copie-i, chaine-v20.sh).
+
+## Reprise 4 (10/12, agent 4) : au plus 3 essais (v20 compris), puis conclure
+- État trouvé : HEAD 5a3836a, copie de travail = v10 (check rouge). v20 halo coupé (aucun relevé). Lots juge : v16b 4 lots
+  en sous-ensemble ; vs2 5 lots complets (variante de l'utilisateur, NON ATTEINT : halo 3,25/3,23/6,12/8,60).
+- halo-004 (iPhone) : jamais sous 2 points dans aucun essai (head 3,49, v10 3,60, v10e 4,36) : rampe sombre présente aussi sans
+  historique (auteurs : 7,16 / -1,36) => cause 14 candidate, hors de portée de ce correctif.
+- Essai 1/3 : v20 sur le lot halo (copie-i), lancé 10/12 (verrou tenu par check:full de panneau-p).
+- (10/12 08:45) Essai 1/3 v20 halo (copie-i) : 14,75/1,71 ; 18,57/5,90 ; 16,17/1,65 ; 3,95/1,36 ; scMv 0,62/1,96/0,74/0,75 ;
+  lignes 0,0096 (001), 0,0099 (003) => REJETÉ (la boîte min/max loin de l'avion laisse le halo ; famille v14/v16b/v20 close).
+- Essai 2/3 : v10e (v10 sans plancher d'écart type : seule variante au halo PC sous les seuils, 0/0,99, 0/0,95, 0/0,92)
+  mesurée sur cause-1, cause-2, e2e, cause-13 complets (copie-j, chaine-v10e.sh). Essai 3 réservé (lignes 0,0099 de
+  halo-003 : lecture même surface au bord marqué de v10c ; ou part du TAA).
+- (09:00) Essai 2/3 v10e, 4 lots complets : NON ATTEINT ; mieux que head presque partout (cause-13 0,68/0,92 contre
+  1,34/1,46 ; cause-2 fixe 0,62 (0,99) ; coucher 1,20/1,59 contre 2,71/2,45 ; halo PC 0) mais scMv ≈ head (cause-1
+  1,40 (1,62), e2e 1,59 (2,60), halo 1,17 (1,53)) : sans plancher la boîte serrée relance le mélange en mouvement.
+- Essai 3/3 v22 = v10 + plancher d'écart type SAUF près d'un objet proche (closest du 3×3 ou g du texel relu < 0,3 km)
+  (edit-v22.cjs, copie-j) : d'abord lot halo ; si halo PC ≤ seuils, les 4 autres lots.
+- (09:05) Essai 3/3 v22 halo : 5,89/1,40 ; 5,93/1,49 ; 0/0,88 ; 3,59/1,23 ; scMv 0,77/0,77/1,40/1,35 => halo RTX au-dessus
+  des seuils : REJETÉ. Plus d'essai (budget de 3 atteint).
+- DÉCISION : état final = v10e (meilleur que head sur presque tous les critères, halo PC 0), nettoyé : sigmaFloor et
+  boxSigma retirés, e = max(sigma, 1e-4) dans le shader, en-têtes refaits (plus de rejet par la scène). Cible NON atteinte.
+- Chaîne finale lancée sur la copie de travail (.nzd/correctif/chaine-final.sh) : cause-2, halo, cause-1 en série apres
+  (--garder, docs/captures/.../causes/...), cause-13 et e2e dans .nzd/correctif/final-*, coût lot entier cout-final.
+  NE PAS TOUCHER js/ PENDANT LA CHAÎNE. Reste ensuite : tests/volumetric-history.test.js (sigmaFloor, sceneAgreement),
+  check, e2e Playwright, §5, messages v2, fixups.
