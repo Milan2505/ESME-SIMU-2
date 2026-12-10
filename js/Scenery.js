@@ -87,6 +87,8 @@ const MAX_TILT = 0.7;            // rad : inclinaison des imposteurs vers une ca
 const FAR = 3600;                // m : au-delà, plus rien (brouillard, ou trop petits : imposteurs d'un pixel à cette
                                  // distance ; la zone décorée s'arrête de toute façon à ~4 km du centre de l'aérodrome)
 const RELAYOUT = 35;             // m de déplacement de la caméra avant de refaire la répartition
+const KEY_INDEX = 2 ** 20;       // clé de tri d'un arbre : distance au carré (1/16 m²) × KEY_INDEX + indice (voir _layoutTrees)
+const TILT_TAN = Math.tan(MAX_TILT), TILT_SIN = Math.sin(MAX_TILT), TILT_COS = Math.cos(MAX_TILT);
 const IMPOSTOR_SIZE = 256;
 const UP = new Vector3(0, 1, 0);
 // Palette Kenney (Textures/colormap.png) : 16 colonnes x 4 rangées de cases [colonne, rangée], rangée 0 en haut.
@@ -868,54 +870,103 @@ class Scenery {
         this._lastShadow = shadowCenter.clone();
         this._layoutFar = farthest;
         this.nature?.layout(cameraPosition, farthest);
+        this._layoutTrees(cameraPosition, shadowCenter, farthest);
+    }
+
+    // Répartition des arbres de chaque espèce : complets (les NEAR_MAX plus proches en deçà de near), imposteurs tournés
+    // vers la caméra (tous les autres jusqu'à farthest, du plus proche au plus loin), ombres portées (près de
+    // shadowCenter). Refaite tous les RELAYOUT m : une fois par seconde à 60 kt, sur ~21 000 arbres (carte Campagne).
+    // Sans objet créé ni trigonométrie par arbre : positions et tailles lues dans un tableau fait une fois (_places),
+    // tri numérique natif sur une clé « distance, indice », panneau écrit directement dans le tampon des instances
+    // (avant le 10/12/2026 : un objet et deux atan2 par arbre, tris par fonction de comparaison, quaternions et
+    // Matrix4.compose : 5,5 ms par répartition, pire 42 ms (ramasse-miettes) ; à présent 1,85 ms, pire 2,9 ms, mesurés par
+    // tools/mesure-repartition-arbres.mjs sur un portable branché au secteur ; davantage sur batterie ou sur téléphone.
+    // Même résultat, positions à 5e-4 m près : tests/scenery-repartition.test.js)
+    _layoutTrees(cameraPosition, shadowCenter, farthest) {
         const near = this.near ?? NEAR, near2 = near * near, far2 = farthest * farthest, shadow2 = SHADOW_RANGE * SHADOW_RANGE;
-        const p = new Vector3(), scale = new Vector3(), yaw = new Quaternion(), tilt = new Quaternion(), billboard = new Matrix4();
-        const X = new Vector3(1, 0, 0);
+        const cx = cameraPosition.x, cy = cameraPosition.y, cz = cameraPosition.z;
         for (const sp of this.species) {
             const [branches, leaves] = sp.full, { impostor, shadow } = sp;
-            const close = [], far = [];
-            let shadowCount = 0;
+            const { data, keys } = this._places(sp);
             const shown = this._shown(sp);
+            const shadowArray = shadow.instanceMatrix.array, shadowMax = shadow.instanceMatrix.count;
+            let shadowCount = 0, kept = 0, close = 0;
             for (let i = 0; i < shown; i++) {
-                const m = sp.matrices[i];
-                p.setFromMatrixPosition(m);
-                const d2 = p.distanceToSquared(cameraPosition);
+                const x = data[i * 4], z = data[i * 4 + 2];
+                const dx = x - cx, dy = data[i * 4 + 1] - cy, dz = z - cz, d2 = dx * dx + dy * dy + dz * dz;
                 if (d2 > far2) continue;
                 // Ombre portée : arbres proches du centre de la zone d'ombres (distance au sol)
-                const s2 = (p.x - shadowCenter.x) ** 2 + (p.z - shadowCenter.z) ** 2;
-                if (s2 < shadow2 && shadowCount < shadow.instanceMatrix.count) shadow.setMatrixAt(shadowCount++, m);
-                (d2 < near2 ? close : far).push({ i, d2 });
+                const sx = x - shadowCenter.x, sz = z - shadowCenter.z;
+                if (sx * sx + sz * sz < shadow2 && shadowCount < shadowMax) shadowArray.set(sp.matrices[i].elements, 16 * shadowCount++);
+                if (d2 < near2) close++;
+                // (clé : distance au carré, au 1/16 m² près, puis indice de l'arbre)
+                keys[kept++] = Math.floor(d2 * 16) * KEY_INDEX + i;
             }
+            const sorted = keys.subarray(0, kept).sort();
             // Arbres complets : les plus proches ; le surplus passe en imposteurs
-            close.sort((a, b) => a.d2 - b.d2);
-            const nearCount = Math.min(close.length, branches.instanceMatrix.count);
+            const nearCount = Math.min(close, branches.instanceMatrix.count);
+            const branchArray = branches.instanceMatrix.array, leafArray = leaves.instanceMatrix.array;
             for (let k = 0; k < nearCount; k++) {
-                branches.setMatrixAt(k, sp.matrices[close[k].i]);
-                leaves.setMatrixAt(k, sp.matrices[close[k].i]);
+                const elements = sp.matrices[sorted[k] % KEY_INDEX].elements;
+                branchArray.set(elements, 16 * k);
+                leafArray.set(elements, 16 * k);
             }
             // Imposteurs du plus proche au plus loin : les pixels cachés par un arbre déjà dessiné sont écartés avant
             // le calcul d'éclairage (les forêts vues de biais se recouvrent sur des dizaines d'épaisseurs)
-            const rest = close.slice(nearCount).concat(far.sort((a, b) => a.d2 - b.d2));
-            rest.forEach(({ i }, k) => {
-                const m = sp.matrices[i];
-                this._billboard(impostor, k, m, p.setFromMatrixPosition(m), cameraPosition, scale, yaw, tilt, X, billboard);
-            });
+            const out = impostor.instanceMatrix.array;
+            for (let k = nearCount, o = 0; k < kept; k++, o += 16) {
+                const i = sorted[k] % KEY_INDEX;
+                billboardInto(out, o, data[i * 4], data[i * 4 + 1], data[i * 4 + 2], data[i * 4 + 3], cx, cy, cz);
+            }
             branches.count = leaves.count = nearCount;
-            impostor.count = rest.length;
+            impostor.count = kept - nearCount;
             shadow.count = shadowCount;
             for (const mesh of [branches, leaves, impostor, shadow]) mesh.instanceMatrix.needsUpdate = true;
         }
     }
 
-    // Panneau tourné vers la caméra (autour de la verticale) et penché vers elle si elle est au-dessus, pivot au pied
-    _billboard(impostor, index, m, p, camera, scale, yaw, tilt, X, out) {
-        const s = scale.setFromMatrixScale(m).x;
-        const dx = camera.x - p.x, dz = camera.z - p.z;
-        yaw.setFromAxisAngle(UP, Math.atan2(dx, dz));
-        tilt.setFromAxisAngle(X, -Math.min(MAX_TILT, Math.max(0, Math.atan2(camera.y - p.y, Math.hypot(dx, dz)))));
-        out.compose(p, yaw.multiply(tilt), scale.setScalar(s));
-        impostor.setMatrixAt(index, out);
+    // Position et taille de chaque arbre d'une espèce (x, y, z, échelle), et tampon des clés de tri : faits une fois
+    _places(sp) {
+        if (sp.places?.count === sp.matrices.length) return sp.places;
+        const count = sp.matrices.length;
+        if (count >= KEY_INDEX) throw new Error(`Scenery : trop d'arbres d'une espèce (${count})`);
+        const data = new Float32Array(count * 4);
+        const scale = new Vector3();
+        for (let i = 0; i < count; i++) {
+            const e = sp.matrices[i].elements;
+            data[i * 4] = e[12];
+            data[i * 4 + 1] = e[13];
+            data[i * 4 + 2] = e[14];
+            data[i * 4 + 3] = scale.setFromMatrixScale(sp.matrices[i]).x;
+        }
+        sp.places = { count, data, keys: new Float64Array(count) };
+        return sp.places;
     }
 }
 
-export { Scenery };
+// Panneau d'un imposteur écrit dans out à partir de l'indice o (matrice 4 × 4, colonnes d'abord) : au pied (x, y, z),
+// taille s, tourné vers la caméra (cx, cy, cz) autour de la verticale et penché vers elle si elle est au-dessus (de
+// MAX_TILT au plus), pivot au pied. Même matrice que compose(pied, lacet × inclinaison, taille), sans angle calculé :
+// sinus et cosinus du lacet et de l'inclinaison viennent directement des longueurs
+function billboardInto(out, o, x, y, z, s, cx, cy, cz) {
+    const dx = cx - x, dy = cy - y, dz = cz - z;
+    const h = Math.sqrt(dx * dx + dz * dz);
+    const sinYaw = h > 0 ? dx / h : 0, cosYaw = h > 0 ? dz / h : 1;
+    let sinTilt = 0, cosTilt = 1;
+    if (dy > 0) {
+        if (dy > h * TILT_TAN) {
+            sinTilt = TILT_SIN;
+            cosTilt = TILT_COS;
+        } else {
+            const r = Math.sqrt(dy * dy + h * h);
+            sinTilt = dy / r;
+            cosTilt = h / r;
+        }
+    }
+    out[o] = cosYaw * s; out[o + 1] = 0; out[o + 2] = -sinYaw * s; out[o + 3] = 0;
+    out[o + 4] = -sinYaw * sinTilt * s; out[o + 5] = cosTilt * s; out[o + 6] = -cosYaw * sinTilt * s; out[o + 7] = 0;
+    out[o + 8] = sinYaw * cosTilt * s; out[o + 9] = sinTilt * s; out[o + 10] = cosYaw * cosTilt * s; out[o + 11] = 0;
+    out[o + 12] = x; out[o + 13] = y; out[o + 14] = z; out[o + 15] = 1;
+}
+
+export { Scenery, billboardInto };
