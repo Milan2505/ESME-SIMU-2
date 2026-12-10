@@ -713,6 +713,12 @@ sessions), enquêtés le 10/12/2026 (`docs/diagnostics/2026-12-10.md`) :
   le fichier « Envoyer le rapport » du panneau P (`esme-rapport-<version>-<date>.json`) n'est pas lu.
   `tools/mesure-premier-vol.mjs` : le pilote s'écrase encore dans certains essais sans que l'outil le signale, et une
   seule mesure par condition ne permet pas de citer un gain.
+- **Ouvert** (`npm run test:images` rouge sur main acb63d1, mesuré le 10/12/2026) : programmes compilés au chargement
+  mais dessinés pour la première fois en plein vol. Ordinateur, Ville et Mer en multijoueur : ombre en cabine du F-15
+  à +30 s (`hors scène (tDiffuse) <- ? / Mesh BufferGeometry / ShaderMaterial`) ; iPhone (préchauffage par
+  échantillon) : `Mesh InstancedBufferGeometry / ShaderMaterial` en cabine vers +37 s (nuages ou particules) et
+  `petalesL` du F-15 à +13 s en multijoueur. Piste du 1281 vue au même banc : « pixelStorei: invalid parameter for
+  alignment » pendant `e2e/webgl-soleil.spec.js` en Ultra, non vérifiée.
 
 ## 4. Idées plus légères (une demande chacune)
 
