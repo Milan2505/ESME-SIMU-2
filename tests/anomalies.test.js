@@ -131,6 +131,26 @@ test('fuite de mémoire : relevée à préréglage égal, même si le prérégla
     assert.deepEqual(types(), ['fuite-memoire-gpu', 'fuite-memoire-gpu']);
 });
 
+test('fuite de mémoire : configuration retrouvée après plus d\'une fenêtre, série reprise de zéro', () => {
+    const { m, clock, types } = monitor();
+    const l = THRESHOLDS.leak;
+    const fly = (key, gpu, seconds, js = 200) => {
+        for (let t = 0; t < seconds; t += l.every) {
+            clock.t += l.every * 1000;
+            m.memory({ js: typeof js === 'function' ? js(t) : js, gpu: typeof gpu === 'function' ? gpu(t) : gpu, key });
+        }
+    };
+    // Haut, puis une demi-heure en Moyen, loin de là, puis Haut : décor et tas JavaScript plus lourds de 110 Mo, hausse
+    // lente qui n'est pas une fuite (0,06 Mo/s) ; pas de comparaison avec les mesures d'il y a une demi-heure
+    fly('haut', 900, 200);
+    fly('moyen', 802, 1800, (t) => 200 + t * 0.06);
+    fly('haut', 1010, 600, 310);
+    assert.deepEqual(types(), []);
+    // Une fuite qui continue dans la configuration retrouvée est relevée
+    fly('haut', (t) => 1010 + t, l.window + 2 * l.every, 310);
+    assert.deepEqual(types(), ['fuite-memoire-gpu']);
+});
+
 test('fuite de mémoire : configurations suivies en nombre borné', () => {
     const { m, clock } = monitor();
     for (let i = 0; i < 100; i++) {

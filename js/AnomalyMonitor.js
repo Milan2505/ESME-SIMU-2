@@ -126,8 +126,8 @@ class AnomalyMonitor {
     // série : l'écart légitime entre deux préréglages (cibles de rendu, cartes d'ombres : +94 à +112 Mo de Moyen à Haut,
     // +285 Mo de Moyen à Ultra, F-15 sur Provence en 1920 × 1080) était pris pour une fuite dès que le préréglage montait
     // dans la fenêtre (rapport v650 : « fuite-memoire-gpu » de 100,5 Mo, préréglage passé par Moyen, Bas, Ultra et
-    // Haut). Une fuite à chaque changement de préréglage reste relevée : au retour dans une configuration, ses mesures
-    // d'avant le départ servent de référence
+    // Haut). Une fuite à chaque changement de préréglage reste relevée : au retour dans une configuration quittée
+    // depuis moins de leak.window s, ses mesures d'avant le départ servent de référence
     memory({ js = null, gpu = null, key = '' } = {}) {
         const t = this._seconds(), l = this.t.leak;
         let series = this._memorySeries.get(key);
@@ -141,6 +141,10 @@ class AnomalyMonitor {
             this._memorySeries.set(key, series);
         }
         if (this._memoryKey === key) series.clock += t - this._memoryAt;
+        // (configuration retrouvée : ses mesures d'avant ne servent de référence que si elle a été quittée depuis moins
+        // d'une fenêtre ; au-delà, la série repart de zéro : une hausse lente et légitime, décor chargé au fil du vol ou
+        // tas JavaScript, ne se compare pas à des mesures d'une demi-heure)
+        else if (t - series.used > l.window) { series.samples.length = 0; series.clock = 0; }
         this._memoryKey = key;
         this._memoryAt = t;
         series.used = t;
