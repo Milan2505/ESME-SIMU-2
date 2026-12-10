@@ -330,7 +330,10 @@ class RemotePlayers extends EventTarget {
                 const n2 = plane.rpm / 27, ab = j.ab ?? 0;
                 plane.anim.time += delta;
                 const clean = (j.gear ?? 1) < CLEAN && (j.flaps ?? 0) < CLEAN && (j.speedbrake ?? 0) < CLEAN && (j.canopy ?? 0) < CLEAN;
-                const useLow = Boolean(plane.low) && clean && ownPosition && group.position.distanceTo(ownPosition) > LOW_DETAIL_DISTANCE;
+                // (distance à la caméra quand elle est donnée : un F-15 suivi de près par la caméra, loin de son propre
+                // avion, reste détaillé ; lot 16)
+                const viewer = camera?.position ?? ownPosition;
+                const useLow = Boolean(plane.low) && clean && viewer && group.position.distanceTo(viewer) > LOW_DETAIL_DISTANCE;
                 // La version non affichée est détachée (pas cachée) : three.js recalcule les positions de tout ce qui est
                 // attaché, même caché (~600 pièces par F-15)
                 if (plane.low && useLow !== plane.usingLow) {

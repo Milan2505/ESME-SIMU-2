@@ -2,6 +2,7 @@
 // S : variables de simulator.js lues à la demande (getters, setters pour celles que la section écrit) ; rend ce que le
 // reste du jeu utilise (dans simulator.js : views.<nom>).
 import * as THREE from 'three';
+import { exteriorCameraList, nextCamera, cameraLabel, followedPlayer, ZOOM_LIMITS } from '../CameraShots.js';
 
 export function installCameraControls(S) {
     function toggleView() {
@@ -9,6 +10,35 @@ export function installCameraControls(S) {
         S.chaseView = !S.chaseView;
         S.updateView();
         S.cameraRig.updateCamera(0, true);
+    }
+
+    // Caméras extérieures (lot 16, js/CameraShots.js) : poursuite, tour de contrôle, spectateur au seuil, caméra fixe,
+    // puis chaque autre joueur en ligne (suivi). Touche F2 (Maj + F2 : précédente), tuile de la tablette, fonction des
+    // périphériques. spot : position d'une caméra posée (seuil et fixe : prise en entrant dans la caméra) ; zoom : molette
+    const exterior = { mode: 'poursuite', spot: new THREE.Vector3(), spotSet: false, field: null, zoom: 1 };
+    const remoteIds = () => (S.remotePlayers ? [...S.remotePlayers.planes.keys()].filter((id) => S.multiplayer.players.has(id)) : []);
+    function setExteriorCamera(mode, { label = true } = {}) {
+        if (followedPlayer(mode) !== null && !S.remotePlayers?.planes.has(followedPlayer(mode))) mode = 'poursuite';
+        const changed = mode !== exterior.mode;
+        exterior.mode = mode;
+        exterior.spotSet = false;
+        exterior.field = null;
+        exterior.zoom = 1;
+        if (!S.chaseView) toggleView();   // (depuis la cabine : vue extérieure, dans cette caméra)
+        else if (changed) {
+            S.camera.fov = S.CAM_FOV;
+            S.camera.updateProjectionMatrix();
+            S.graphics.resetTemporal();   // (saut de caméra : pas de traînée de l'image d'avant)
+        }
+        S.cameraRig.updateCamera(0, true);
+        const id = followedPlayer(mode);
+        if (label) showViewLabel(cameraLabel(mode, id === null ? null : S.multiplayer.players.get(id)?.name));
+    }
+    function stepExteriorCamera(step = 1) {
+        if (S.game.inHangar || S.game.inMenu || S.game.choosingSpawn) return;
+        // (depuis la cabine : la caméra extérieure choisie, sans avancer)
+        if (!S.chaseView) return setExteriorCamera(exterior.mode);
+        setExteriorCamera(nextCamera(exteriorCameraList(remoteIds()), exterior.mode, step));
     }
 
     S.viewButton.addEventListener('click', (event) => {
@@ -19,6 +49,10 @@ export function installCameraControls(S) {
         if (S.mainMenuUi.isTypingTarget(event.target) || event.repeat) return;
         if (event.code === 'KeyV') toggleView();
         if (event.code === 'KeyC') recenterCamera();
+        if (event.code === 'F2' && !document.querySelector('dialog[open]')) {
+            event.preventDefault();
+            stepExteriorCamera(event.shiftKey ? -1 : 1);
+        }
     });
     S.updateView();
 
@@ -153,6 +187,11 @@ export function installCameraControls(S) {
     });
 
     function recenterCamera() {
+        // (caméra extérieure posée ou joueur suivi : retour à la poursuite, derrière son appareil)
+        if (exterior.mode !== 'poursuite') {
+            exterior.mode = 'poursuite';
+            S.graphics.resetTemporal();
+        }
         headTarget = null;
         cabinView = 1;
         S.cockpit.setYokesHiddenByView(false);
@@ -222,7 +261,17 @@ export function installCameraControls(S) {
             S.cameraRig.markSpawnView(null);
             return;
         }
-        if (S.chaseView) {
+        if (S.chaseView && exterior.mode === 'fixe' && exterior.spotSet) {
+            // Caméra fixe : glisser la déplace autour de l'appareil (même distance), pour la poser où l'on veut
+            const p = S.aircraft.position;
+            _dragOffset.copy(exterior.spot).sub(p).applyAxisAngle(_yAxis, -dx * S.ORBIT_SPEED);
+            const horizontal = Math.hypot(_dragOffset.x, _dragOffset.z), length = _dragOffset.length();
+            const elevation = THREE.MathUtils.clamp(Math.atan2(_dragOffset.y, horizontal) + dy * S.ORBIT_SPEED, -0.3, 1.45);
+            const scale = length * Math.cos(elevation) / Math.max(horizontal, 1e-6);
+            exterior.spot.set(p.x + _dragOffset.x * scale, p.y + length * Math.sin(elevation), p.z + _dragOffset.z * scale);
+        } else if (S.chaseView && exterior.mode !== 'poursuite' && followedPlayer(exterior.mode) === null) {
+            // (tour, seuil : caméras posées à leur place)
+        } else if (S.chaseView) {
             orbit.yaw -= dx * S.ORBIT_SPEED;
             orbit.pitch = THREE.MathUtils.clamp(orbit.pitch + dy * S.ORBIT_SPEED, -0.35, 1.45);
         } else {
@@ -271,7 +320,10 @@ export function installCameraControls(S) {
             S.cameraRig.markSpawnView(null);
             return;
         }
-        if (S.chaseView) {
+        if (S.chaseView && exterior.mode !== 'poursuite' && followedPlayer(exterior.mode) === null) {
+            // Caméras posées (tour, seuil, fixe) : zoom du cadrage
+            exterior.zoom = THREE.MathUtils.clamp(exterior.zoom * (1 + zoom), ...ZOOM_LIMITS);
+        } else if (S.chaseView) {
             orbit.distance = THREE.MathUtils.clamp(orbit.distance * (1 + zoom), 7, 90);
         } else {
             S.camera.fov = THREE.MathUtils.clamp(S.camera.fov * (1 + zoom), 30, 85);
@@ -300,12 +352,16 @@ export function installCameraControls(S) {
     const _euler = new THREE.Euler(0, 0, 0, 'YXZ');
     const _xAxis = new THREE.Vector3(1, 0, 0);
     const _yAxis = new THREE.Vector3(0, 1, 0);
+    const _dragOffset = new THREE.Vector3();
     let shake = 0;
     const BUFFET_SHAKE = 0.02;   // secousses au buffet maxi (voir drawFrame)
 
     const crashCamera = { position: new THREE.Vector3(), target: new THREE.Vector3() };
     return {
         toggleView,
+        exterior,
+        setExteriorCamera,
+        stepExteriorCamera,
         orbit,
         head,
         get drag() { return drag; }, set drag(v) { drag = v; },

@@ -98,12 +98,20 @@ export const CIRCUIT_LANDMARKS = {
 // verticale du centre commercial (1 944 m de l'axe : 1 900 m) ; en 14, virage vent traversier au-delà
 // de la prison (4 708 m après le seuil 14 : 5 000 m) ; en 32, monter dans l'axe puis virer (2 700 m, comme à ESME)
 const LFMA_CIRCUIT = { altitudeFt: CIRCUIT_ALTITUDE_FT, heightFt: Math.round(CIRCUIT_ALTITUDE_FT - ELEVATION / 0.3048), lateral: 1900, crosswind: { 14: 5000 } };
+// Tour de contrôle de LFMA (caméra « tour », lot 16) : position réelle, nœud aeroway=tower d'OpenStreetMap (n° 8768375299,
+// au milieu du bâtiment way/88763235, cadastre DGI ; ODbL 1.0, extrait relevé le 29/11/2026 dans
+// ESME-SIMU-2-sources/lfma/osm-aeroway-lfma.json), au sud-ouest de la piste comme sur la carte d'aérodrome de l'AIP (AD 2
+// LFMA, ADC : « TWR » près du NDB). Elle tombe hors de la plateforme aplanie du plan type du jeu (169 m à l'ouest de
+// l'axe) : seule la caméra y est, le modèle de la tour reste à sa place du plan type. Hauteur de l'œil au-dessus du sol :
+// 15 m, non relu (ni l'AIP ni OSM ne la donnent)
+export const TOWER = { lat: 43.5039766, lon: 5.3661191, eyeHeight: 15 };
 
 export function lfmaAirportConfig() {
     const ndb = worldOf(43 + 30 / 60 + 28.0 / 3600, 5 + 22 / 60 + 0.7 / 3600);   // NDB ALM, AD 2 LFMA.19
     const mrm = worldOf(43 + 22 / 60 + 38.4 / 3600, 5 + 19 / 60 + 35.2 / 3600);  // VOR-DME MRM, ENR 4.1 p. 4.1-5
     return {
         id: 'lfma', label: 'LFMA', position: POSITION, rotation: ROTATION, elevation: ELEVATION, runwayLength: RUNWAY_LENGTH,
+        towerView: { ...worldOf(TOWER.lat, TOWER.lon), height: TOWER.eyeHeight },
         runwayNames: ['32', '14'],   // pistes locales 0 et 180 : noms de l'AIP (voir plus haut), et non 33 / 15 du cap vrai
         // Fréquences : AD 2 LFMA.18 (p. AD-2.LFMA-5) ; approche : PROVENCE Approche 124.355 ; info : SIV PROVENCE 124.355
         // (AD 2 LFML.18) ; ATIS 136.230. Plan au sol : celui du jeu (simplifié), pas celui de LFMA

@@ -110,6 +110,25 @@ export function installTestApi(S) {
         startReplay: (flight, t) => S.logbook.startReplay(flight, t), stopReplay: () => S.logbook.stopReplay(),
         get debriefing() { return S.logbook.debriefing; }, openFlights: () => S.logbook.debriefing.openList(),
         get replay() { return S.replay ? { t: S.replay.player.t, duration: S.replay.player.duration, speed: S.replay.player.speed, paused: S.replay.player.paused, camera: S.replay.camera } : null; },
+        // Caméras extérieures (lot 16, tests/e2e/cameras.spec.js) : caméra choisie, position et champ de la caméra,
+        // appareil regardé, dernière remise à zéro des historiques temporels (performance.now()), plan du rejeu cinéma
+        cameras: {
+            info: () => {
+                const target = S.cameraRig.viewTarget();
+                const c = S.camera.position;
+                return {
+                    mode: S.exterior.mode, chaseView: S.chaseView, position: [c.x, c.y, c.z], fov: S.camera.fov,
+                    forward: S.camera.getWorldDirection(c.clone()).toArray(),
+                    target: target ? [target.position.x, target.position.y, target.position.z] : null,
+                    ground: S.cameraRig.groundAt(c.x, c.z), temporalResetAt: S.graphics.temporalResetAt ?? 0,
+                    shot: S.cameraRig.director.shot?.kind ?? null, cuts: S.cameraRig.director.cuts,
+                    tower: S.airport.nearest(S.aircraft.position.x, S.aircraft.position.z).towerView ?? null,
+                };
+            },
+            set: (mode) => S.setExteriorCamera(mode),
+            step: (step = 1) => S.stepExteriorCamera(step),
+            setReplayCamera: (name) => document.querySelector(`#rejeu [data-cam="${name}"]`)?.click(),
+        },
         // Thermiques (coupées en mode test) ; météo par son nom (préréglage, ou 'reel' après loadRealWeather)
         setThermals(on) { S.thermalsEnabled = Boolean(on); },
         setWeather(name) { if (S.WEATHERS[name]) S.setWeather(name); },

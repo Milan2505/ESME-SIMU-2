@@ -554,6 +554,9 @@ class Airport {
         // Altitude de la plateforme (m, y du monde) : 0 sur les cartes inventées ; carte « Provence » : altitude réelle de
         // LFMA (tout le plan, plat, y est posé : piste, parking, bâtiments, PAPI, boîtes de collision)
         this.elevation = config.elevation ?? 0;
+        // Caméra « tour » (lot 16, js/CameraShots.js) : œil de la vigie, repère monde. Donné par la carte (LFMA : position
+        // réelle de la tour, Provence.js), sinon posé au chargement du modèle de la tour (voir _placeBuilding)
+        this.towerView = config.towerView ? { ...config.towerView } : null;
         // Plan au gré de la longueur de la piste (voir runwayLayout)
         this._lay = runwayLayout(config.runwayLength);
         // Rotation hors des quarts de tour (LFMA : 34,35°) : boîtes de collision orientées (voir orientBox), et non plus
@@ -1343,6 +1346,12 @@ class Airport {
                 child.castShadow = false;
             });
             const box = new Box3().setFromObject(building);   // (pas encore rattaché : repère de l'aérodrome)
+            // Caméra « tour » : devant la vigie, côté piste (ouest de l'emprise, repère de l'aérodrome), 2 m hors du modèle
+            // (pas derrière ses vitres), 4 m sous son sommet (choix du jeu, non relu : hauteur de la vigie)
+            if (tower && !this.config.towerView) {
+                const p = this.toWorld(box.min.x - 2, z);
+                this.towerView = { x: p.x, z: p.z, y: this.elevation + box.max.y - 4 };
+            }
             this.group.add(building);
             this.obstacles.push(box);
             this._obstaclesToWorld();

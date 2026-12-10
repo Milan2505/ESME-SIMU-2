@@ -719,11 +719,31 @@ sessions), enquêtés le 10/12/2026 (`docs/diagnostics/2026-12-10.md`) :
   échantillon) : `Mesh InstancedBufferGeometry / ShaderMaterial` en cabine vers +37 s (nuages ou particules) et
   `petalesL` du F-15 à +13 s en multijoueur.
 
+### Lot 16. Caméras (10/12/2026, fait ; consigne : `docs/consignes/02-programme-des-lots.md`)
+
+Caméras extérieures (`js/CameraShots.js`, pur ; posées par `js/sim/Camera.js`, choisies par `js/sim/CameraControls.js`) :
+touche F2 (Maj + F2 : sens inverse), tuile « CAMÉRA EXTÉRIEURE » de la tablette (NAV ET VUE), fonction « Caméra
+extérieure suivante » des périphériques. Ordre : poursuite, **tour** de l'aérodrome le plus proche, **spectateur au
+seuil** (seuil le plus proche de l'appareil, à gauche dans le sens de l'atterrissage, 80 m de l'axe ; porte-avions :
+plateforme de l'officier d'appontage), **caméra fixe** (posée là où était la caméra ; glisser : la déplacer autour de
+l'avion), puis chaque autre joueur en ligne (**suivi** : poursuite autour de son appareil, ombres et décor centrés sur
+lui, modèle détaillé selon la distance à la caméra ; retour à la poursuite quand il part). Caméras posées : cadrage qui
+garde l'appareil au quart de l'image (molette : zoom). Rejeu : caméra **Cinéma** (plans enchaînés : poursuites sous trois
+angles, passage devant une caméra posée sur la trajectoire, tour et seuil à moins de 4 km d'un aérodrome). Chaque
+changement de caméra et chaque plan remettent à zéro les historiques temporels (`graphics.resetTemporal`).
+Tour de LFMA à sa position réelle (OpenStreetMap, nœud `aeroway=tower`, comme la carte d'aérodrome de l'AIP : au
+sud-ouest de la piste) ; ESME et AIX : devant la vigie du modèle ; porte-avions : passerelle d'aviation de l'îlot.
+Tests : `tests/cameras.test.js`, `tests/e2e/cameras.spec.js`.
+- **Non relu** : hauteur de l'œil dans la tour de LFMA (15 m ; ni l'AIP ni OSM ne la donnent), vigie des modèles
+  (4 m sous leur sommet), passerelle du porte-avions (20 m au-dessus du pont), écarts du spectateur et du LSO.
+- **Non fait** : le modèle 3D de la tour de LFMA reste à sa place du plan type (la vraie tour tombe hors de la
+  plateforme aplanie, sur le relief réel).
+
 ## 4. Idées plus légères (une demande chacune)
 
 - Mode « vol de nuit » avec éclairage de piste piloté par le pilote (PCL, clics radio sur la fréquence).
 - Pannes programmables par le moniteur ou aléatoires (alternateur, dépression, magnéto, instruments bloqués, volets).
-- Vue extérieure : caméras « tour de contrôle » et « spectateur au seuil ».
+- Vue extérieure : caméras « tour de contrôle » et « spectateur au seuil » (fait : lot 16).
 - Interface en anglais (l'ATC est déjà bilingue).
 - Mode VR WebXR (lunettes autonomes type Quest dans le navigateur), une fois le lot 9 fait.
 - Checklist interactive du C172 qui coche seule les éléments faits (le moteur de l'initiation sait déjà les détecter).

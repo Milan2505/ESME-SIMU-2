@@ -228,6 +228,9 @@ class Carrier extends Airport {
         this.aerodrome = { ...config.aerodrome, speech: config.speech, holdingX: 0,
             stands: [{ name: 'P1', ...world(PARK.x, PARK.z), free: true }] };
         this.vor = { ...config.vor, ...world(30, 55), y: DECK + 40 };   // (sur le mât de l'îlot)
+        // Caméra « tour » (lot 16, js/CameraShots.js) : passerelle d'aviation (« Pri-Fly ») au bout arrière de l'îlot,
+        // côté pont (bâbord de l'îlot), ~20 m au-dessus du pont (choix du jeu, non relu)
+        this.towerView = { ...world(ISLAND[0].minX - 1.5, ISLAND[0].maxZ - 3), y: DECK + 20 };
         this.ndb = vector(0, DECK, 0);
         // Balise NDB (ADF) du navire (fictive : mêmes fréquences que les terrains de la carte Campagne, voir Airport.js)
         this.ndbs = config.ndb ? [{ ...config.ndb, kind: 'ndb', range: 46000, position: this.ndb }] : [];

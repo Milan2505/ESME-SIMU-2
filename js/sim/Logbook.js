@@ -262,7 +262,10 @@ export function installLogbook(S) {
         if (!S.replay) return;
         S.replay.camera = name;
         if (name === 'cabine' && S.chaseView) S.toggleView();
-        if (name === 'exterieure' && !S.chaseView) S.toggleView();
+        // (Cinéma, lot 16 : vue extérieure, plans enchaînés par CinemaDirector, voir Camera.js ; chaque changement de caméra
+        // du rejeu est une coupe : historiques temporels repris de zéro)
+        if ((name === 'exterieure' || name === 'cinema') && !S.chaseView) S.toggleView();
+        else S.graphics.resetTemporal();
         if (name === 'libre') {
             S.spawnCam.goal.target.copy(S.aircraft.position);
             S.spawnCam.target.copy(S.aircraft.position);

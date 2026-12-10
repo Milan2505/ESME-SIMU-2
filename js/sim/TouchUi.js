@@ -7,6 +7,7 @@ import { tabletRegistry } from '../TabletRegistry.js';
 import { TabletPanels } from '../TabletPanels.js';
 import { TouchControls } from '../TouchControls.js';
 import { isTablet } from '../Device.js';
+import { cameraLabel, followedPlayer } from '../CameraShots.js';
 
 export function installTouchUi(S) {
     // Commandes tactiles (tablettes) : manche, gaz et boutons sur l'écran de vol (voir TouchControls.js)
@@ -59,6 +60,13 @@ export function installTouchUi(S) {
         setTalking: (on) => S.radio.setTalking(on),
         toggleView: S.toggleView, recenterCamera: S.recenterCamera, chaseView: () => S.chaseView,
         cabinView: () => (S.chaseView ? '—' : S.cabinView),
+        // Caméra extérieure (lot 16) : son nom (joueur suivi : son pseudo) ; en cabine, un tiret
+        exteriorCamera: () => {
+            if (!S.chaseView) return '—';
+            const id = followedPlayer(S.exterior.mode);
+            return (id === null ? cameraLabel(S.exterior.mode) : S.multiplayer.players.get(id)?.name ?? '?').toUpperCase();
+        },
+        stepExteriorCamera: (step) => S.stepExteriorCamera(step),
         stepCabinView: (step) => {
             const i = S.VIEW_ORDER.indexOf(S.cabinView);
             S.setCabinViewPreset(S.chaseView ? 1 : S.VIEW_ORDER[(i + step + S.VIEW_ORDER.length) % S.VIEW_ORDER.length]);

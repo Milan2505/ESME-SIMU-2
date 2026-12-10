@@ -113,6 +113,8 @@ function tabletRegistry(sim) {
                     id: 'nav', label: 'NAV ET VUE', tiles: [
                         { id: 'vor-ils', label: 'VOR / ILS', type: 'toggle', action: () => sim.toggleNavPanels(), value: () => sim.navPanelsShown(), states: ['MASQUÉS', 'AFFICHÉS'] },
                         { id: 'camera', label: 'CAMÉRA CABINE', type: 'value', value: () => String(sim.cabinView()), step: (s) => sim.stepCabinView(s) },
+                        // (lot 16 : poursuite, tour, seuil, fixe, joueurs suivis ; comme la touche F2)
+                        { id: 'camera-ext', label: 'CAMÉRA EXTÉRIEURE', type: 'value', value: () => sim.exteriorCamera(), step: (s) => sim.stepExteriorCamera(s) },
                     ],
                 },
             ],

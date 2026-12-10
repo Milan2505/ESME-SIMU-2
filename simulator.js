@@ -397,6 +397,9 @@ const S = {
     get toggleMap() { return mainMenuUi.toggleMap; },
     get toggleSpeedbrake() { return toggleSpeedbrake; },
     get toggleView() { return views.toggleView; },
+    get exterior() { return views.exterior; },
+    get setExteriorCamera() { return views.setExteriorCamera; },
+    get stepExteriorCamera() { return views.stepExteriorCamera; },
     get touchControls() { return touchUi.touchControls; },
     get touchPanels() { return touchPanels; },
     get updateAutoRudder() { return settingsUi.updateAutoRudder; },
@@ -3980,7 +3983,9 @@ function drawFrame(time) {
     roads?.update(camera.position, drawRange);
     airport.update( delta, Math.min(1, wind.speed / 20), camera, wind.direction, pilotEyeWorld, drawRange + 1500 );
     airport.updateHangars( delta, aircraft.position );
-    decorShadowCenter.set(aircraft.position.x, terrain.heightAt(aircraft.position.x, aircraft.position.z), aircraft.position.z);
+    // (lot 16 : autour de l'appareil regardé, celui d'un autre joueur quand on le suit)
+    const viewed = cameraRig.viewTarget()?.position ?? aircraft.position;
+    decorShadowCenter.set(viewed.x, terrain.heightAt(viewed.x, viewed.z), viewed.z);
     scenery.update( camera.position, clock.elapsedTime, decorShadowCenter );
     terrain.animate( clock.elapsedTime );
     freezes.lap('relief, aérodromes, décor');
@@ -4003,7 +4008,7 @@ function drawFrame(time) {
 
     // Ombres : zone centrée sur l'avion (elle s'étend dans l'axe du soleil : l'ombre de l'avion au sol y reste, même en
     // vol) ; en cabine, zone resserrée (ombres fines dans l'habitacle)
-    shadowCenter.copy(aircraft.position);
+    shadowCenter.copy(viewed);
     graphics.update( shadowCenter, !chaseView, decorShadowCenter );
     graphics.setAlarm( aircraftLoop().stallWarning && controls.isStalled() ? 0.5 + 0.3 * Math.sin(clock.elapsedTime * 10) : 0 );
     touchPanels.updateF15Warnings( delta );
