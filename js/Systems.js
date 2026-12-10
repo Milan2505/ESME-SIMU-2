@@ -34,11 +34,12 @@ const BATTERY_VOLTS_EMPTY = 20;        // batterie seule, vide (non relu)
 // (IFH p. 11-6). Capacité utile et courants du 172P absents du POH lu : non relu, réglés pour tomber dans ces ordres de
 // grandeur (tout allumé ~11 min, délesté ~41 min ; tests/failures-c172.test.js)
 const BATTERY_AH = 4.8;                // capacité utile de la batterie (Ah, non relu)
-const AMPS = {                         // courants (A, non relu sauf la réchauffe Pitot)
+const AMPS = {                         // courants (A, non relu)
     base: 4,                           // MASTER : contacteur, instruments électriques, voyants, coordonnateur de virage
     beacon: 1, nav: 1.5, strobe: 1.5, land: 3.6, taxi: 3.6,
     avionics: 3, avionics2: 2,         // barres avionique 1 (audio, NAV/COM 1, transpondeur) et 2
-    pitotHeat: 6,                      // POH p. 7-32 (OCR, disjoncteur de la réchauffe)
+    pitotHeat: 6,                      // calibre de son disjoncteur, POH p. 7-32 (OCR ManualsLib, scan non relu), pris pour
+                                       // son courant (non relu)
     starter: 100,                      // démarreur entraîné (non relu)
 };
 const BATTERY_CHARGE = 1 / 600;        // recharge par l'alternateur (part de la capacité par s, non relu ; inchangée)
@@ -111,6 +112,7 @@ class Systems extends EventTarget {
         this.domeLight = 0.7;           // plafonnier de cabine (0 = éteint -> 1), réglé à la lampe
         this.fuel = [...(this.fuelLoad ?? [20, 20])];   // gallons gauche / droite (chargement : voir Masse et centrage)
         this.battery = 1;
+        this._batteryKept = null;       // charge de la batterie au début de sa panne, rendue à la remise en état
         this.running = true;
         this.rpm = 800;
         this._crank = 0;                // temps de démarreur restant (s)
@@ -373,6 +375,8 @@ class Systems extends EventTarget {
             lowFuelL: this.fuel[0] < LOW_FUEL, lowFuelR: this.fuel[1] < LOW_FUEL,
             oilPress: !this.running || this.rpm < 500,
             vacL: !this.vacuum, vacR: !this.vacuum,
+            // (LOW VOLTAGE : « when system voltage drops below normal », POH p. 7-27, OCR ManualsLib, scan non relu, sans
+            // seuil chiffré : allumé dès que l'alternateur ne débite pas ; seuil non relu)
             volts: !this.alternatorOn,
         };
     }
@@ -431,9 +435,16 @@ class Systems extends EventTarget {
             for (const i of sides) this.fuel[i] = Math.max(0, this.fuel[i] - burn / sides.length);
         }
         // Batterie : se décharge sans alternateur selon le courant du réseau, se recharge avec ; en panne : vide, plus de
-        // recharge (le réseau tient tant que l'alternateur débite : décision, POH muet)
-        if (this._failed('battery')) this.battery = 0;
-        else if (this.switches.masterBat) {
+        // recharge, plus de démarrage (le réseau tient tant que l'alternateur débite : décision, POH muet) ; remise en
+        // état : la charge d'avant la panne
+        if (this._failed('battery')) {
+            this._batteryKept ??= this.battery;
+            this.battery = 0;
+        } else if (this._batteryKept !== null) {
+            this.battery = this._batteryKept;
+            this._batteryKept = null;
+        }
+        if (this._batteryKept === null && this.switches.masterBat) {
             const rate = this.alternatorOn ? BATTERY_CHARGE : -this.loadAmps / (BATTERY_AH * 3600);
             this.battery = Math.max(0, Math.min(1, this.battery + rate * delta));
         }

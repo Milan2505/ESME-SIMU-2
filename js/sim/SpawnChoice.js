@@ -123,9 +123,11 @@ export function installSpawnChoice(S) {
     let gyroSpin = 0, lastGyroTime = performance.now(), fuelPumpOn = false, beaconWasOn = false;
     let spawnFade = 0;   // montée du son du moteur après un départ (0 -> 1)
 
+    let spawnGroundY = 0;   // altitude (m) du sol au point de départ (pannes : déclencheurs « altitude », voir startFailures)
     // État de l'avion au point de départ : prêt à voler sur la piste, éteint au parking (frein serré, gaz réduits)
     function applySpawnState() {
         S.systems.reset();
+        S.startFailures(spawnGroundY);   // (nouveau vol : aucune panne, aucun déclencheur)
         // Toupie déjà lancée sur la piste, arrêtée au parking (pas de ralentissement entendu au départ)
         gyroSpin = currentSpawn.cold ? 0 : 1;
         spawnFade = 0;
@@ -194,6 +196,7 @@ export function installSpawnChoice(S) {
         }
         S.syncPlaneModel();
         S.controls.placeOnGround();
+        spawnGroundY = S.aircraft.position.y - S.WHEEL_HEIGHT;
         applySpawnState();
         if (spawn.air) placeInFlight(spawn.air);
         S.controls.saveState();

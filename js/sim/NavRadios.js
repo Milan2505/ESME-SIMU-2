@@ -50,6 +50,7 @@ export function installNavRadios(S) {
         return {
             nav1, nav2, dme, adf, obs1: vor.course, adfNdb,
             navcom1Powered: powered.navcom1, navcom2Powered: powered.navcom2, dmePowered: powered.dme, xpdrPowered: powered.xpdr,
+            com1Powered: powered.com1, com2Powered: powered.com2,   // (partie COM seule : panne de COM, lot 11)
         };
     }
     // Vitesse sol du DME : variation de la distance à la balise (lissée)

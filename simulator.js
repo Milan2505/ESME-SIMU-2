@@ -28,6 +28,7 @@ import { NightSky } from './js/NightSky.js';
 import { Storm } from './js/Storm.js';
 import { Cockpit } from './js/Cockpit.js';
 import { Systems } from './js/Systems.js';
+import { Failures } from './js/Failures.js';
 import { CrashEffect } from './js/CrashEffect.js';
 import { ControlSurfaces, Gear } from './js/ControlSurfaces.js';
 import { Settings, PRESETS } from './js/Settings.js';
@@ -238,6 +239,7 @@ const S = {
     get dragDistance() { return views.dragDistance; },
     get enterGame() { return worldLoading.enterGame; },
     get f15Warnings() { return f15Warnings; },
+    get failures() { return failures; },
     get flapsButton() { return flapsButton; },
     get flashScore() { return teams.flashScore; },
     get flightClock() { return flightClock; }, set flightClock(v) { flightClock = v; },
@@ -384,6 +386,7 @@ const S = {
     get spawnUi() { return spawnUi; },
     get spawnViewState() { return cameraRig.spawnViewState; },
     get startExplosion() { return mainMenuUi.startExplosion; },
+    get startFailures() { return startFailures; },
     get sunLight() { return sunLight; },
     get syncPlaneModel() { return syncPlaneModel; },
     get systems() { return systems; },
@@ -498,10 +501,11 @@ let aircraftType = 'c172';
 // registrationTitle : bulle de l'immatriculation ; hangarView : caméra du hangar (rayon, hauteur, visée, champ) ;
 // liveries : livrées (liste, validité, livrée par défaut, clé localStorage, peinture du modèle) ; body() : carrosserie
 // compilée au préchauffage ; warnings : voyants et alarmes du F-15 (F15Warnings.js) ; sentThrottle() : gaz envoyés aux
-// autres joueurs (sinon gaz × puissance) ; network() : état propre à l'appareil envoyé aux autres (champ jet)
+// autres joueurs (sinon gaz × puissance) ; network() : état propre à l'appareil envoyé aux autres (champ jet) ; failures :
+// clé du catalogue des pannes programmables de l'appareil (Failures.js, catalogFor ; absent : aucune panne proposée)
 const AIRCRAFT_LOOP = {
     c172: { engineRpm: () => controls.model.rpm, buffet: () => controls.model.buffet ?? 0, stallWarning: true, mixtureLever: true, carbHeat: true,
-        bankAlarm: true, navRadios: true, weightBalance: true, pistonEngine: true, planeAircraft: () => CESSNA_172,
+        bankAlarm: true, navRadios: true, weightBalance: true, pistonEngine: true, planeAircraft: () => CESSNA_172, failures: 'c172',
         body: () => airframe,
         liveries: { list: LIVERIES, valid: isLivery, fallback: DEFAULT_LIVERY, key: 'livree',
             paint: (id) => { if (aircraftModel) paintAircraft(aircraftModel, id); } },
@@ -957,6 +961,21 @@ const cessnaSystems = new Systems();
 const jetSystems = new JetSystems();
 const heliSystems = new R44Systems();
 let systems = cessnaSystems;           // systèmes de l'avion piloté
+// Pannes programmables (lot 11, Failures.js) : un seul état, remis à zéro à chaque départ pour l'appareil piloté
+// (startFailures, appelé par applySpawnState de js/sim/SpawnChoice.js, au départ choisi comme après la touche R, qui
+// finit le vol : nouveau vol, aucune panne, aucun déclencheur ; les abonnés à ses événements restent branchés), avancé
+// au pas de la physique dans systemsTick, avant systems.update. Les systèmes des trois appareils le lisent
+// (this.failures?.failed(id)). Mode test : tirages à graine, les mêmes à chaque vol (Random.js)
+const FAILURE_SEED = 11;
+const failures = new Failures({ aircraft: null });
+cessnaSystems.failures = jetSystems.failures = heliSystems.failures = failures;
+let failuresGroundY = 0;               // altitude (m) du terrain de départ : déclencheurs « altitude » (hauteur au-dessus)
+const failureTruth = { heightFt: 0, iasKt: 0, onGround: true };   // valeurs vraies données aux déclencheurs (systemsTick)
+function startFailures(groundY) {
+    failures.random = TEST_MODE ? seededRandom(FAILURE_SEED) : Math.random;
+    failures.reset(aircraftLoop().failures ?? null);
+    failuresGroundY = groundY;
+}
 // R44 : son propre modèle de vol (hélicoptère), branché à la place de celui des avions (voir setAircraftType)
 const planeModel = controls.model;
 const heliModel = new HeliModel(aircraft);
@@ -3709,8 +3728,17 @@ let simClock = 0;   // temps simulé (mode test : window.__sim.simTime)
 // pas que la physique, quelle que soit la cadence d'images. Avant chaque pas : horloge du vent (mode test), vent, masse
 // d'air, pilote automatique ou moniteur ; après : systèmes (moteur, carburant, volets) transmis au modèle, masse,
 // échantillon de l'enregistreur (instants exacts, 10 par seconde)
+// Pannes (Failures.js) : avancées avant les systèmes, au même pas ; sans physique (choix du départ, crash, rejeu) : pas
+// nul, rien n'avance. Déclencheurs jugés sur les valeurs vraies : hauteur au-dessus du terrain de départ, IAS du modèle
 function systemsTick(dt) {
-    if (!controls.isCrashed() && !game.choosingSpawn && !replay) systems.update(dt, controls.getThrottle(), controls.getSpeed(), aircraftLoop().engineRpm?.() ?? null);
+    const flying = !controls.isCrashed() && !game.choosingSpawn && !replay;
+    if (flying) {
+        failureTruth.heightFt = (aircraft.position.y - WHEEL_HEIGHT - failuresGroundY) / 0.3048;
+        failureTruth.iasKt = kiasOf(controls.model.indicatedSpeed ?? controls.getSpeed());
+        failureTruth.onGround = controls.isOnGround();
+    }
+    failures.tick(flying ? dt : 0, flying ? failureTruth : null);
+    if (flying) systems.update(dt, controls.getThrottle(), controls.getSpeed(), aircraftLoop().engineRpm?.() ?? null);
     controls.model.enginePower = systems.power;
     controls.model.mixture = systems.mixture ?? 1;
     controls.model.intakeDensity = systems.intakeDensity ?? 1;   // (réchauffe carburateur : air chaud admis)

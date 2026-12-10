@@ -221,3 +221,23 @@ test('activeAt : pannes actives à un instant d\'après les événements', () =>
     assert.deepEqual([...activeAt(events, 4.5)], [['vacuum', {}], ['pitot', { cause: 'insectes' }]]);
     assert.deepEqual([...activeAt(events, 6).keys()], ['pitot']);
 });
+
+test('altitude et vitesse : même instant de franchissement à 120, 60 et 30 Hz (au pas près)', () => {
+    for (const kind of ['altitude', 'speed']) {
+        const instants = [];
+        for (const step of [1 / 120, 1 / 60, 1 / 30]) {
+            const f = new Failures({ aircraft: 'c172' });
+            f.tick(step, truth(0, 0));
+            f.arm('vacuum', kind === 'altitude' ? { kind, feet: 500, direction: 'above' } : { kind, knots: 50, direction: 'above' });
+            // montée de 10 ft/s ou accélération de 1 kt/s, valeur vraie à la fin de chaque pas
+            while (!f.failed('vacuum') && f.time < 100) {
+                const t = f.time + step;
+                f.tick(step, kind === 'altitude' ? truth(t * 10, 0) : truth(0, t));
+            }
+            const at = f.events[0].t;
+            assert.ok(at >= 50 - 1e-6 && at <= 50 + step + 1e-6, `${kind} à ${Math.round(1 / step)} Hz : ${at} s`);
+            instants.push(at);
+        }
+        assert.ok(Math.max(...instants) - Math.min(...instants) <= 1 / 30 + 1e-6, `${kind} : ${instants.join(', ')}`);
+    }
+});

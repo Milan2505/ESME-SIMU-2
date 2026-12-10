@@ -1022,10 +1022,12 @@ class Panel172 {
         const navcom = (n) => {
             if (!s[`navcom${n}Powered`]) return null;
             const com = av[`com${n}`], nav = av[`nav${n}`];
+            // (partie COM en panne, lot 11 : fenêtres COM éteintes, la partie NAV reste)
+            const comOn = s[`com${n}Powered`] ?? true;
             return {
-                comActive: formatCom(com.active).slice(0, 7), comStandby: formatCom(com.standby).slice(0, 7),
+                comActive: comOn ? formatCom(com.active).slice(0, 7) : '', comStandby: comOn ? formatCom(com.standby).slice(0, 7) : '',
                 navActive: formatNav(nav.active), navStandby: formatNav(nav.standby),
-                tx: s.transmitting && av.audio.mic === `com${n}`, rx: s.receiving && av.audio.mic === `com${n}`,
+                tx: comOn && s.transmitting && av.audio.mic === `com${n}`, rx: comOn && s.receiving && av.audio.mic === `com${n}`,
             };
         };
         let dme = null;
