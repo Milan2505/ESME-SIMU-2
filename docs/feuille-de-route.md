@@ -651,6 +651,29 @@ vérifié). Et une remise à zéro de l'historique des nuages juste après un d�
 raison est maintenant notée dans l'anomalie (`raison`). Coût mesuré : 0,04 à 0,06 ms par image. Tests : `anomalies.test.js`, `e2e/anomalies.spec.js` (anomalies provoquées),
 `e2e/anomalies-vol.spec.js` (`npm run test:anomalies` : 10 min de vol par carte et préréglage sans alerte).
 
+Rapports v650 enquêtés le 10/12/2026 (F-15 sur Provence, préréglages changés en vol) :
+- « erreur-webgl » 1286 (INVALID_FRAMEBUFFER_OPERATION) : écran noir où seul le HUD restait. La texture de profondeur de
+  la scène, détachée de la cible par un préréglage sans lissage temporel, ni occlusion ambiante, ni nuages volumiques
+  (Bas), y était recréée à sa taille d'avant par le HUD du F-15 qui la lisait encore, puis rattachée telle quelle à une
+  cible d'une autre taille (résolution automatique changée entretemps) : three.js 0.174 ne refait pas le stockage d'une
+  texture de profondeur qui existe (`blitFramebuffer` : « Attachments are not all the same size »). Corrigé : cible de
+  la scène et texture de profondeur toujours refaites ensemble (`Graphics._resetSceneTarget`), profondeur rendue par
+  `HudPass` après son dessin.
+- « fuite-memoire-gpu » de 100,5 Mo : pas de fuite à préréglage égal (F-15 sur Provence, trois tours Haut, Moyen, Bas,
+  Ultra : mêmes cibles de rendu à chaque retour ; Moyen tenu 6 min en vol : +11 Mo, des dalles de relief), mais +94 à
+  +112 Mo légitimes de Moyen à Haut, que le détecteur, qui ignorait le préréglage, prenait pour une fuite (mode réel,
+  même poste, sur la piste : 907,6 Mo en Moyen, 1 001,9 à 1 010,3 Mo en Haut ; rapport : 904,6 puis 1 005,1 Mo). Il
+  juge maintenant à configuration du rendu égale (une série de mesures par configuration : réglages de qualité et
+  taille de l'image ; seuils inchangés). Trouvé en chemin : cartes
+  d'ombres et cibles de rendu d'un effet coupé gardées en mémoire (cibles de rendu en Bas, 1440 × 696 : 94 Mo après
+  Haut, 318 Mo après Ultra, 30 Mo pour un Bas choisi dès le départ) : rendues à la carte graphique (30 Mo partout).
+- Tests : `e2e/prereglages-vol.spec.js`, `cible-scene.test.js`, `cibles-effets.test.js`, `anomalies.test.js`.
+- **Ouvert** : « erreur-webgl » 1280 (INVALID_ENUM) au chargement, une seule session (GTX 1660 Ti, Chrome 154, Ville,
+  C172) : pas reproduite sur RTX 5070 Ti (chaque appel WebGL vérifié depuis la création du contexte, mode test puis mode
+  réel : aucune erreur sur 0,8 million d'appels). Piste non vérifiée pour le 1281 ci-dessus :
+  `program.isReady()` appelé sur un programme détruit (`js/sim/Warmup.js`, `js/sim/WorldLoading.js`), `getProgramParameter`
+  d'un objet supprimé rendant INVALID_VALUE dans Chrome.
+
 ## 4. Idées plus légères (une demande chacune)
 
 - Mode « vol de nuit » avec éclairage de piste piloté par le pilote (PCL, clics radio sur la fréquence).
