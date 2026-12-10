@@ -278,3 +278,36 @@ test('poignée des gaz du R44 et commandes du F-15 assignables (train, aérofrei
     assert.equal(s.buttons.flares, 1);
     assert.equal(s.buttons.weapon, 1);
 });
+
+test('pannes (lot 11) : fenêtre des pannes et « tout remettre en état » assignables sur les trois appareils, fronts lus', () => {
+    const ids = (a) => functionsFor(a).map((f) => f.id);
+    for (const aircraft of ['c172', 'f15', 'r44']) {
+        assert.ok(ids(aircraft).includes('failuresWindow') && ids(aircraft).includes('repairAll'), aircraft);
+        for (const id of ['failuresWindow', 'repairAll']) assert.equal(functionsFor(aircraft).find((f) => f.id === id).kind, 'button');
+    }
+    // Boutons assignés (aucun préréglage ne les porte) : un front par appui, sur chaque appareil
+    const list = [];
+    const profiles = new GamepadProfiles(storage());
+    const gamepads = new Gamepads(profiles, () => list);
+    const t16 = pad('T.16000M (Vendor: 044f Product: b10a)');
+    list.push(t16);
+    gamepads.poll();
+    assert.equal(profiles.bindingsFor(t16).failuresWindow, undefined);
+    profiles.assign(t16, 'failuresWindow', { button: 10 }, list);
+    profiles.assign(t16, 'repairAll', { button: 11 }, list);
+    for (const aircraft of ['c172', 'f15', 'r44']) {
+        gamepads.aircraft = aircraft;
+        t16.buttons[10] = button(1);
+        gamepads.poll();
+        let edges = gamepads.takeEdges();
+        assert.ok(edges.pressed.has('failuresWindow') && !edges.pressed.has('repairAll'), aircraft);
+        t16.buttons[10] = button(0);
+        t16.buttons[11] = button(1);
+        gamepads.poll();
+        edges = gamepads.takeEdges();
+        assert.ok(edges.pressed.has('repairAll') && edges.released.has('failuresWindow'), aircraft);
+        t16.buttons[11] = button(0);
+        gamepads.poll();
+        gamepads.takeEdges();
+    }
+});

@@ -192,6 +192,7 @@
 				<button id="retour-aerodrome" title="Retour au choix de l'aérodrome">Changer d'aérodrome</button>
 				<button id="nav-panneaux" title="Afficher ou masquer les indicateurs VOR et ILS en vue extérieure (touche O : VOR seul)">VOR / ILS : masqués</button>
 				<button id="peripheriques" title="Manche, yoke, palonnier, manette des gaz, manette Xbox : assigner les axes et les boutons">Périphériques…</button>
+				<button id="pannes" title="Pannes programmables de votre appareil : alternateur, dépression, moteur, instruments, volets… ; procédures">Pannes…</button>
 				<button id="vols" title="Rejeu et débriefing des derniers vols">Mes vols…</button>
 			</div>
 			<table class="aide">
@@ -653,6 +654,14 @@
 		</div>
 		<canvas id="carte-canvas"></canvas>
 	</div>
+	<!-- Procédure d'une panne (bouton Procédure de la fenêtre Pannes) : petite fenêtre déplaçable, lisible en vol -->
+	<div id="pannes-procedure" hidden>
+		<div class="carte-entete">
+			<strong id="pannes-procedure-titre">Procédure</strong>
+			<button type="button" id="pannes-procedure-fermer" title="Fermer">×</button>
+		</div>
+		<div id="pannes-procedure-corps"></div>
+	</div>
 		
 	</main>
 
@@ -770,6 +779,26 @@
 			<button id="periph-importer" class="periph-secondaire" title="Reprendre des profils exportés (JSON)">Importer</button>
 			<input id="periph-fichier" type="file" accept=".json,application/json" hidden>
 			<button id="periph-fermer">Fermer</button>
+		</div>
+	</dialog>
+
+	<!-- Commandes > Pannes : pannes programmables de l'appareil piloté (FailuresWindow.js, js/sim/FailuresUi.js, lot 11) ; textes
+	     écrits par FailuresWindow.js (français ou anglais) -->
+	<dialog id="pannes-dialog">
+		<div class="pannes-entete">
+			<h3 id="pannes-titre">Pannes</h3>
+			<span class="pannes-langues">
+				<button type="button" data-pannes-langue="fr" title="Français">FR</button>
+				<button type="button" data-pannes-langue="en" title="English">EN</button>
+			</span>
+		</div>
+		<p id="pannes-intro" class="reglages-intro"></p>
+		<p id="pannes-avis" role="status" hidden></p>
+		<div id="pannes-liste"></div>
+		<p id="pannes-message" role="status"></p>
+		<div class="multi-ligne">
+			<button type="button" id="pannes-tout-reparer" class="pannes-secondaire">Tout remettre en état</button>
+			<button type="button" id="pannes-fermer">Fermer</button>
 		</div>
 	</dialog>
 

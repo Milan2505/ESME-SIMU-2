@@ -150,6 +150,7 @@ import { installWarmup } from './js/sim/Warmup.js';
 import { installPilotKeys } from './js/sim/PilotKeys.js';
 import { installFreezeWatch } from './js/sim/FreezeWatch.js';
 import { installPeripherals } from './js/sim/Peripherals.js';
+import { installFailuresUi } from './js/sim/FailuresUi.js';
 import { installHudState } from './js/sim/HudState.js';
 import { installLessons } from './js/sim/Lessons.js';
 import { installSettingsUi } from './js/sim/SettingsUi.js';
@@ -242,6 +243,7 @@ const S = {
     get enterGame() { return worldLoading.enterGame; },
     get f15Warnings() { return f15Warnings; },
     get failures() { return failures; },
+    get failuresUi() { return failuresUi; },
     get flapsButton() { return flapsButton; },
     get flashScore() { return teams.flashScore; },
     get flightClock() { return flightClock; }, set flightClock(v) { flightClock = v; },
@@ -3524,6 +3526,9 @@ const settingsUi = installSettingsUi(S);
 
 // Périphériques : manches, yokes, palonniers, manettes (Gamepad API, lot 2) : ./js/sim/Peripherals.js
 const peripherals = installPeripherals(S);
+
+// Pannes programmables : fenêtre Commandes > Pannes, procédure lisible en vol, fonctions des périphériques (lot 11) : ./js/sim/FailuresUi.js
+const failuresUi = installFailuresUi(S);
 
 function updatePerf(cpuTime) {
     perf.frames++;

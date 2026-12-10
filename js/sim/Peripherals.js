@@ -40,6 +40,9 @@ export function installPeripherals(S) {
         const state = gamepads.poll();
         S.updateAutoRudder();
         const edges = gamepads.takeEdges();
+        // Fenêtre des pannes (lot 11) : ouverte en vol, refermée par le même bouton (seule fenêtre que le périphérique ferme)
+        const flying = gamepads.pads.length > 0 && !S.game.inMenu && !S.game.inHangar && !S.game.choosingSpawn;
+        if (flying && edges.pressed.has('failuresWindow') && (S.failuresUi.failuresWindow.isOpen || !document.querySelector('dialog[open]'))) S.failuresUi.toggleFailures();
         // Pas de pilotage au menu, au hangar, au choix du départ, ni fenêtre ouverte (« Assigner » : l'axe bougé ne pilote pas)
         const active = gamepads.pads.length > 0 && !S.game.inMenu && !S.game.inHangar && !S.game.choosingSpawn && !document.querySelector('dialog[open]');
         if (!active) {
@@ -73,6 +76,7 @@ export function installPeripherals(S) {
         if (edges.pressed.has('checklist')) S.checklist.toggle();
         if (edges.pressed.has('view')) S.toggleView();
         if (edges.pressed.has('camera')) S.stepExteriorCamera(1);   // (lot 16 : comme la touche F2)
+        if (edges.pressed.has('repairAll')) S.failuresUi.repairAll();
         S.aircraftLoop().pad?.({ edges, axes, lever, crashed });   // (poignée du R44 ; tir, armes, train, aérofrein du F-15)
         if (padFiring && edges.released.has('fire')) { padFiring = false; S.combat.pullTrigger(false); }
         // Regard libre : comme la souris (la tête en cabine, l'orbite en vue extérieure)

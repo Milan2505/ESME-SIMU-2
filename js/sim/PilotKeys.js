@@ -59,6 +59,7 @@ export function installPilotKeys(S) {
                 clutch: on ? 'CLUTCH : embrayage (tension des courroies ~20 s)' : 'CLUTCH : débrayage',
                 alternator: `Alternateur (ALT) : ${on ? 'marche' : 'arrêt'}`,
                 governor: on ? 'Régulateur (GOVERNOR) : marche (actif au-dessus de 80 %)' : 'Régulateur (GOVERNOR) : arrêt',
+                clutchBreaker: sys.clutchBreaker ? 'Disjoncteur CLUTCH : enfoncé' : 'Disjoncteur CLUTCH : tiré (ni vérin ni voyant)',
             }[name] ?? null;
         }
         S.r44Sound.play('click', S.chaseView ? 0.4 : 0.8);

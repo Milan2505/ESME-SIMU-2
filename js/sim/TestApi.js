@@ -80,6 +80,24 @@ export function installTestApi(S) {
         get engineFailed() { return S.failures.failed('engine'); },
         // Check-list du Cessna (lot 12) : carnet des listes (book), panneau, défi
         get checklist() { return S.checklist; },
+        // Pannes programmables du vol en cours (lot 11, Failures.js) : catalogue de l'appareil piloté, armer (déclencheur
+        // { kind: 'now' | 'delay' | 'altitude' | 'speed' | 'random', … }), déclencher, remettre en état, pannes actives et
+        // armées, événements ({ t, id, action: 'debut' | 'fin', cause, params }), temps de vol du module ; fenêtre Pannes
+        failures: {
+            get catalog() { return S.failures.catalog.map(({ id, group, label, params }) => ({ id, group, label, params: params ?? {} })); },
+            arm: (id, trigger, params) => S.failures.arm(id, trigger, params),
+            trigger: (id, params) => S.failures.trigger(id, params),
+            repair: (id) => S.failures.repair(id),
+            repairAll: () => S.failures.repairAll(),
+            failed: (id) => S.failures.failed(id),
+            get active() { return S.failures.active; },
+            get armed() { return S.failures.armed; },
+            get events() { return S.failures.events.map((e) => ({ ...e })); },
+            get time() { return S.failures.time; },
+            openWindow: () => S.failuresUi.openFailures(),
+            get windowOpen() { return S.failuresUi.failuresWindow.isOpen; },
+            get procedureShown() { return S.failuresUi.procedure.shown; },
+        },
         get errors() { return S.loopErrors; },
         // Sol (hauteur du terrain et de l'eau en (x, z) monde) ; Provence : données réelles chargées, monde <-> WGS 84
         // (js/Provence.js)

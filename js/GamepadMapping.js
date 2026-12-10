@@ -40,6 +40,9 @@ export const FUNCTIONS = [
 	{ id: 'speedbrake', label: 'Aérofrein : sortir / rentrer', kind: 'button', aircraft: [ 'f15' ] },
 	{ id: 'view', label: 'Vue cabine / extérieure', kind: 'button', aircraft: ALL },
 	{ id: 'camera', label: 'Caméra extérieure suivante', hint: 'tour, seuil, fixe, joueurs', kind: 'button', aircraft: ALL },
+	// (lot 11 : pannes programmables, fenêtre Commandes > Pannes ; grisées pendant une leçon)
+	{ id: 'failuresWindow', label: 'Fenêtre des pannes', hint: 'ouvrir / fermer', kind: 'button', aircraft: ALL },
+	{ id: 'repairAll', label: 'Pannes : tout remettre en état', kind: 'button', aircraft: ALL },
 	{ id: 'look', label: 'Regard libre', hint: 'chapeau chinois', kind: 'hat', aircraft: ALL },
 ];
 const BY_ID = new Map( FUNCTIONS.map( ( f ) => [ f.id, f ] ) );

@@ -120,6 +120,8 @@ class R44Systems extends EventTarget {
     // Interrupteur (id de switches) ; land : les deux phares ensemble
     toggle(id) {
         if (id === 'masterBat' || id in this.switches) this.switches[id] = !this.switches[id];
+        // (disjoncteur CLUTCH, lot 11 : tiré ou renfoncé, commande de la tablette et de la procédure de la panne clutch)
+        else if (id === 'clutchBreaker') this.clutchBreaker = !this.clutchBreaker;
         if (id === 'strobe') this.switches.beacon = this.switches.strobe;
         this._changed();
     }

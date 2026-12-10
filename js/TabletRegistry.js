@@ -46,6 +46,8 @@ function tabletRegistry(sim) {
                         // Check-list du Cessna (lot 12) : panneau en surimpression, défi chronométré (autres appareils : sans effet)
                         { id: 'checklist', label: 'CHECK-LIST', type: 'toggle', action: () => sim.checklist().toggle(), value: () => sim.checklist().visible },
                         { id: 'checklist-defi', label: 'DÉFI CHECK-LIST', type: 'button', action: () => sim.checklist().startChallenge() },
+                        // Pannes programmables de l'appareil piloté (lot 11 : fenêtre du menu Commandes, FailuresWindow.js)
+                        { id: 'pannes', label: 'PANNES…', type: 'button', action: () => sim.click('pannes') },
                     ],
                 },
                 { id: 'profil', label: 'LIVRÉE ET IMMAT.', element: () => sim.menuContent('profil') },
@@ -105,6 +107,8 @@ function tabletRegistry(sim) {
                             { id: `r44-${id}`, label, type: 'toggle', action: () => sim.heliCommand(id), value: () => sim.heliSystems.switches[id] })),
                         { id: 'r44-key', label: 'CLÉ (+ : START)', type: 'value', value: () => ['OFF', 'R', 'L', 'BOTH', 'START'][sim.heliSystems.key], step: (s) => sim.heliCommand('key', s) },
                         { id: 'r44-mixture', label: 'MIXTURE', type: 'toggle', action: () => sim.heliCommand('mixture'), value: () => sim.heliSystems.mixture > 0.5, states: ['COUPÉE', 'RICHE'] },
+                        // Disjoncteur CLUTCH (lot 11 : panne clutch, POH R44 II p. 3-9 ; pas de commande dans la cabine du jeu)
+                        { id: 'r44-clutch-breaker', label: 'DISJ. CLUTCH', type: 'toggle', action: () => sim.heliCommand('clutchBreaker'), value: () => sim.heliSystems.clutchBreaker, states: ['TIRÉ', 'ENFONCÉ'] },
                         { id: 'r44-grip', label: 'POIGNÉE DES GAZ', type: 'value', value: () => pct(sim.heliSystems.grip), step: (s) => sim.heliSystems.setGrip(sim.heliSystems.grip + 0.05 * s) },
                         { id: 'r44-rpm', label: 'MOTEUR / ROTOR', type: 'button', action: () => {},
                             value: () => `${Math.round(sim.heliSystems.enginePercent)} / ${Math.round(sim.heliModel.rotorPercent)} %` },

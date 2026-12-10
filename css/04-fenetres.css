@@ -254,6 +254,181 @@
   .periph-affectation, .periph-test { grid-column: 1 / -1; }
 }
 
+/* Commandes > Pannes (FailuresWindow.js, lot 11) : même thème que les Périphériques ; utilisable au doigt (cibles de
+   44 px au moins, champs en 16 px au tactile : Safari de l'iPhone ne zoome pas dessus) */
+#pannes-dialog {
+  box-sizing: border-box;
+  width: min(820px, 96vw);
+  max-width: none;
+  max-height: min(90vh, 90dvh);
+  padding: 22px 28px 18px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: #e8eef4;
+  font-family: Noto Sans, sans-serif;
+  font-size: 14px;
+  background: rgba(10, 22, 38, 0.97);
+  border: 1px solid rgba(143, 211, 255, 0.35);
+  border-radius: 8px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+}
+#pannes-dialog::backdrop {
+  background: rgba(4, 10, 18, 0.55);
+  backdrop-filter: blur(2px);
+}
+/* (paragraphes et listes : pas le retrait, la justification ni le bleu des règles générales de la page) */
+#pannes-dialog p, #pannes-procedure p { text-indent: 0; text-align: left; }
+#pannes-procedure li { color: #fff; }
+.pannes-entete { display: flex; align-items: center; gap: 12px; }
+#pannes-dialog h3 {
+  flex: 1;
+  margin: 0 0 6px;
+  font-family: Andale Mono, DejaVu Sans Mono, monospace;
+  font-size: 22px;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  color: #fff;
+}
+.pannes-langues { display: flex; gap: 4px; }
+#pannes-dialog .reglages-intro { margin: 0 0 8px; font-size: 13px; color: #9fb2c4; }
+#pannes-avis { margin: 6px 0; padding: 8px 10px; font-size: 13px; color: #ffd8a8; background: rgba(176, 96, 32, 0.25); border-radius: 4px; }
+#pannes-avis[hidden] { display: none; }
+#pannes-dialog .pannes-groupe {
+  margin: 14px 0 2px;
+  padding-bottom: 5px;
+  font-size: 12px;
+  font-weight: normal;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: #8fd3ff;
+  border-bottom: 1px solid rgba(143, 211, 255, 0.4);
+}
+.pannes-vide { font-size: 13px; color: #8a9db0; }
+.pannes-ligne { border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+.pannes-tete { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 2px 0; }
+#pannes-dialog .pannes-nom {
+  flex: 1 1 220px;
+  min-height: 44px;
+  padding: 6px 4px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: bold;
+  text-align: left;
+  color: #e8eef4;
+  background: none;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}
+#pannes-dialog .pannes-nom::before { content: "▸ "; color: #8fd3ff; }
+#pannes-dialog .pannes-nom[aria-expanded="true"]::before { content: "▾ "; }
+#pannes-dialog .pannes-nom:hover { background: rgba(143, 211, 255, 0.08); }
+.pannes-nom small { display: block; font-size: 12px; font-weight: normal; color: #8a9db0; }
+.pannes-etat { min-width: 110px; font-size: 13px; color: #9fb2c4; }
+.pannes-ligne.armee .pannes-etat { color: #ffd166; }
+.pannes-ligne.active .pannes-etat { font-weight: bold; color: #ff8a65; }
+.pannes-reglages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 4px 0 12px 18px;
+  font-size: 13px;
+  color: #cfe3f5;
+}
+.pannes-reglages[hidden], #pannes-dialog button[hidden], .pannes-reglages label[hidden] { display: none; }
+.pannes-reglages label { display: inline-flex; align-items: center; gap: 6px; }
+#pannes-dialog select,
+#pannes-dialog input {
+  min-height: 36px;
+  padding: 4px 8px;
+  font-family: inherit;
+  font-size: 14px;
+  color: #e8eef4;
+  background: #16304d;
+  border: 1px solid rgba(143, 211, 255, 0.4);
+  border-radius: 4px;
+}
+#pannes-dialog input { width: 5em; }
+#pannes-message { min-height: 1.2em; margin: 10px 0 0; font-size: 13px; color: #8fd3ff; }
+#pannes-message.erreur { color: #ffb070; }
+#pannes-dialog .multi-ligne { justify-content: flex-end; gap: 10px; margin-top: 12px; }
+#pannes-dialog button:not(.pannes-nom) {
+  min-height: 36px;
+  padding: 6px 14px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: bold;
+  color: #fff;
+  background: linear-gradient(90deg, #1d6fb8, #1a4f86);
+  border: 1px solid #3d8fd6;
+  border-radius: 4px;
+  cursor: pointer;
+}
+#pannes-dialog button:not(.pannes-nom):hover { background: linear-gradient(90deg, #2580d1, #1d5c9c); }
+#pannes-dialog button.pannes-secondaire,
+#pannes-dialog .pannes-langues button {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+#pannes-dialog .pannes-langues button.actif { background: #1d6fb8; border-color: #8fd3ff; }
+#pannes-dialog button.pannes-reparer { background: linear-gradient(90deg, #b8541d, #86391a); border-color: #d6803d; }
+#pannes-dialog button:disabled { opacity: 0.35; cursor: default; }
+#pannes-dialog.pannes-verrou .pannes-reglages { opacity: 0.6; }
+@media (pointer: coarse) {
+  #pannes-dialog button:not(.pannes-nom), #pannes-dialog select, #pannes-dialog input { min-height: 44px; font-size: 16px; }
+}
+@media (max-width: 700px) {
+  #pannes-dialog { padding: 14px 12px 12px; }
+  #pannes-dialog h3 { font-size: 18px; letter-spacing: 2px; }
+  .pannes-etat { flex-basis: 100%; order: 3; padding-left: 18px; }
+  .pannes-etat.vide { display: none; }
+  .pannes-reglages { padding-left: 8px; }
+}
+
+/* Procédure d'une panne (ProcedurePanel de FailuresWindow.js) : petite fenêtre posée sur l'écran de vol, déplaçable
+   (Draggable.js), lisible en vol ; le pilotage continue */
+#pannes-procedure {
+  position: fixed;
+  top: 72px;
+  left: 12px;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: min(380px, calc(100vw - 24px));
+  max-height: min(70vh, calc(100dvh - 90px));
+  color: #fff;
+  font-family: Noto Sans, sans-serif;
+  font-size: 14px;
+  background: rgba(15, 18, 22, 0.95);
+  border: 3px solid black;
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+#pannes-procedure[hidden] { display: none; }
+#pannes-procedure .carte-entete strong { flex: 1; }
+#pannes-procedure .carte-entete button { min-width: 36px; min-height: 32px; }
+#pannes-procedure-corps { padding: 8px 12px 10px; overflow: auto; }
+#pannes-procedure ol { margin: 0; padding-left: 22px; }
+#pannes-procedure li { margin: 0 0 6px; line-height: 1.35; }
+#pannes-procedure .pannes-avis { margin: 0 0 8px; font-size: 13px; color: #ffd8a8; }
+#pannes-procedure .pannes-source { margin: 8px 0 0; font-size: 11px; color: #9fb2c4; }
+#pannes-procedure .pannes-commande {
+  min-height: 40px;
+  margin: 4px 0;
+  padding: 6px 12px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: bold;
+  color: #fff;
+  background: linear-gradient(90deg, #b8541d, #86391a);
+  border: 1px solid #d6803d;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
 /* Fenêtres Multijoueur et Initiation : même thème que le menu principal et les Paramètres (bleu nuit) */
 #multi-dialog,
 #initiation-dialog {
