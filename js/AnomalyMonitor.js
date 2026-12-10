@@ -10,6 +10,7 @@
 import { THRESHOLDS, KINDS } from './AnomalyThresholds.js';
 
 const G = 9.80665;
+const MEMORY_SERIES = 16;   // configurations du rendu suivies à la fois par le détecteur de fuite (voir memory)
 const round = (x, n = 2) => (Number.isFinite(x) ? Math.round(x * 10 ** n) / 10 ** n : x);
 
 class AnomalyMonitor {
@@ -27,7 +28,10 @@ class AnomalyMonitor {
         // performance
         this._settleUntil = 0;
         this._fps = [];               // [t (s), i/s] des images jugées
-        this._memory = [];            // [t (s), js (Mo), gpu (Mo)]
+        this._memorySeries = new Map();   // configuration du rendu -> { samples: [temps dans la configuration (s), js (Mo), gpu (Mo)], clock, used }
+        this._memory = [];            // mesures de la configuration en cours (série de la dernière mesure)
+        this._memoryKey = null;       // configuration de la dernière mesure, et son instant (s)
+        this._memoryAt = 0;
         this._churn = [];             // instants (s) des changements de résolution ou de préréglage
         // rendu
         this._frames = [];            // vignettes des dernières images consécutives (3 au plus)
@@ -115,29 +119,55 @@ class AnomalyMonitor {
         if (judged && this._seconds() >= this._settleUntil && ms > this.t.longTask.ms) this.report('tache-longue', { ms: Math.round(ms) });
     }
 
-    // Mémoire (Mo) : js (tas JavaScript utilisé, null si inconnu), gpu (inventaire WebGL) ; toutes les leak.every s
-    memory({ js = null, gpu = null } = {}) {
+    // Mémoire (Mo) : js (tas JavaScript utilisé, null si inconnu), gpu (inventaire WebGL) ; toutes les leak.every s.
+    // key : configuration du rendu au moment de la mesure (réglages de qualité, taille de l'image rendue : simulator.js).
+    // Une fuite se juge à configuration égale : chaque configuration a sa série de mesures, sur son propre temps (celui
+    // passé dans cette configuration ; le temps passé dans une autre n'y compte pas). Avant le 10/12/2026, une seule
+    // série : l'écart légitime entre deux préréglages (cibles de rendu, cartes d'ombres : +94 à +112 Mo de Moyen à Haut,
+    // +285 Mo de Moyen à Ultra, F-15 sur Provence en 1920 × 1080) était pris pour une fuite dès que le préréglage montait
+    // dans la fenêtre (rapport v650 : « fuite-memoire-gpu » de 100,5 Mo, préréglage passé par Moyen, Bas, Ultra et
+    // Haut). Une fuite à chaque changement de préréglage reste relevée : au retour dans une configuration, ses mesures
+    // d'avant le départ servent de référence
+    memory({ js = null, gpu = null, key = '' } = {}) {
         const t = this._seconds(), l = this.t.leak;
-        this._memory.push([t, js, gpu]);
+        let series = this._memorySeries.get(key);
+        if (!series) {
+            // (configurations gardées : les MEMORY_SERIES dernières utilisées ; fenêtre redimensionnée à la main…)
+            if (this._memorySeries.size >= MEMORY_SERIES) {
+                const oldest = [...this._memorySeries].reduce((a, b) => (b[1].used < a[1].used ? b : a));
+                this._memorySeries.delete(oldest[0]);
+            }
+            series = { samples: [], clock: 0, used: t };
+            this._memorySeries.set(key, series);
+        }
+        if (this._memoryKey === key) series.clock += t - this._memoryAt;
+        this._memoryKey = key;
+        this._memoryAt = t;
+        series.used = t;
+        const m = this._memory = series.samples, c = series.clock;
+        m.push([c, js, gpu]);
         // (gardée : la dernière mesure d'avant la fenêtre, pour qu'elle soit couverte en entier)
-        while (this._memory.length > 2 && this._memory[1][0] <= t - l.window) this._memory.shift();
-        if (t - this._memory[0][0] < l.window) return;
-        const n = this._memory.length, q = Math.max(1, Math.floor(n / 4));
+        while (m.length > 2 && m[1][0] <= c - l.window) m.shift();
+        if (c - m[0][0] < l.window) return;
+        const n = m.length, q = Math.max(1, Math.floor(n / 4));
         for (const [index, kind, limit] of [[1, 'fuite-memoire-js', l.js], [2, 'fuite-memoire-gpu', l.gpu]]) {
-            const head = this._memory.slice(0, q).map((s) => s[index]), tail = this._memory.slice(n - q).map((s) => s[index]);
+            const head = m.slice(0, q).map((s) => s[index]), tail = m.slice(n - q).map((s) => s[index]);
             if (![...head, ...tail].every(Number.isFinite)) continue;
             const ceiling = Math.max(...head), floor = Math.min(...tail);
             if (floor - ceiling > limit) {
-                this.report(kind, { debut: round(ceiling, 1), fin: round(floor, 1), hausse: round(floor - ceiling, 1), secondes: round(t - this._memory[0][0], 0) });
-                this._memory.length = 0;
+                this.report(kind, { debut: round(ceiling, 1), fin: round(floor, 1), hausse: round(floor - ceiling, 1), secondes: round(c - m[0][0], 0) });
+                m.length = 0;
                 return;
             }
         }
     }
 
-    // Autre appareil, autre départ : mémoire de référence oubliée (un F-15 pèse plus qu'un Cessna : pas une fuite)
+    // Autre appareil, autre départ : mémoire de référence oubliée (un F-15 pèse plus qu'un Cessna : pas une fuite), pour
+    // toutes les configurations
     resetMemory() {
-        this._memory.length = 0;
+        this._memorySeries.clear();
+        this._memory = [];
+        this._memoryKey = null;
     }
 
     // Changement de résolution ou de préréglage (kind : 'resolution' | 'preset')

@@ -18,6 +18,7 @@ export const THRESHOLDS = {
     leak: { every: 10, window: 300, js: 96, gpu: 96 },
                                    // fuite : mesure toutes les 10 s ; sur 300 s, le plancher du dernier quart dépasse le
                                    // plafond du premier quart de plus de 96 Mo (JS : tas utilisé ; GPU : inventaire WebGL)
+                                   // à configuration du rendu égale (réglages de qualité, taille de l'image : une série par configuration)
     churn: { window: 30, count: 4 },
                                    // changements de résolution ou de préréglage en rafale : plus de 4 en 30 s
 

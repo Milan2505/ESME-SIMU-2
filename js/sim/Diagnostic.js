@@ -8,6 +8,10 @@ import { instantSnapshot, downloadJson, posteInfo } from '../Diagnostic.js';
 import { THRESHOLDS } from '../AnomalyThresholds.js';
 import { browserName } from '../AnomalyReport.js';
 import { ReportSender } from '../ReportSender.js';
+import { PRESETS } from '../Settings.js';
+
+// Réglages de qualité (ceux que fixe un préréglage, sans la limite d'images par seconde : sans effet sur la mémoire)
+const QUALITY_KEYS = Object.keys(PRESETS.haut).filter((key) => key !== 'label' && key !== 'fps');
 
 export function installDiagnostic(S) {
     // --- Diagnostic en temps réel (03/12/2026) ------------------------------------------------------------------------
@@ -125,13 +129,23 @@ export function installDiagnostic(S) {
         anomalyCost.ms += performance.now() - start;
     }
 
+    // Configuration du rendu dont dépend légitimement la mémoire : réglages de qualité (ceux des préréglages : ombres,
+    // anticrénelage, lissage temporel, nuages, détail du sol, décor…) et taille de l'image rendue (résolution
+    // automatique, fenêtre). Le détecteur de fuite compare les mesures à configuration égale (AnomalyMonitor.memory)
+    const memorySize = new THREE.Vector2();
+    function memoryKey() {
+        const values = S.settings.values;
+        S.renderer.getDrawingBufferSize(memorySize);
+        return `${QUALITY_KEYS.map((key) => values[key]).join('|')}|${memorySize.x}x${memorySize.y}`;
+    }
+
     // Mémoire (toutes les THRESHOLDS.leak.every s, en vol) : tas JavaScript (Chrome) et inventaire WebGL
     function anomalyMemory(phase, mb) {
         const now = performance.now();
         if (phase !== 'vol' || S.replay || now - anomalyMemoryAt < S.anomalies.t.leak.every * 1000 - 50) return;
         anomalyMemoryAt = now;
         const js = performance.memory?.usedJSHeapSize ? performance.memory.usedJSHeapSize / 1048576 : null;
-        S.anomalies.memory({ js, gpu: (mb.textures ?? 0) + (mb.geometries ?? 0) + (mb.renderTargets ?? 0) });
+        S.anomalies.memory({ js, gpu: (mb.textures ?? 0) + (mb.geometries ?? 0) + (mb.renderTargets ?? 0), key: memoryKey() });
     }
 
     function anomalyLongTask(ms) {
