@@ -108,7 +108,8 @@ test('simulator.js : préchargements en vol marqués arrière-plan, marque retir
     for (const line of ['remotePlayers.onJetNeeded = () => preloadInBackground(\'f15\');', 'remotePlayers.onHeliNeeded = () => preloadInBackground(\'r44\');']) {
         assert.ok(src.includes(line), line);
     }
-    assert.match(src, /if \(!isTablet\(\)\) \{\s*preloadInBackground\('f15'\);\s*preloadInBackground\('r44'\);/);
+    // (F-15 préchargé en multijoueur sur tous les appareils, R44 sauf tablettes : chantier f15-telephone)
+    assert.match(src, /preloadInBackground\('f15'\);\s*if \(!isTablet\(\)\) preloadInBackground\('r44'\);/);
     assert.match(src, /setBackground\(AIRCRAFT_ASSETS\[type\], false\);\s*if \(type === 'f15'\) await setupJet\(\);/);
     // (échec : promesse oubliée, l'appareil demandé ensuite est rechargé)
     assert.match(src, /\.catch\(\(error\) => \{\s*heliLoading = null;\s*throw error;/);
