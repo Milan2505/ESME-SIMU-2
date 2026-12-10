@@ -552,6 +552,16 @@ Prises à la relecture du plan par le critique (06/12/2026 ; chaque défaut vér
   l'ACS IFR (FAA-S-ACS-8), qui traite le panneau partiel pour un pilote qualifié IFR.
 - Diagnostic continu avec panne : test Node (`anomalies.test.js`, sous-étape 1c ou 1d) et vérification e2e (3c).
 
+Prise à l'étape 1d (10/12/2026) :
+
+- Décrochage dissymétrique : le plan disait « l'aile au moins de volet décroche la première (incidence de décrochage
+  plus basse sans volet) ». Contraire aux données des deux modèles : `Cessna172.js` `flapStallAlpha` (« volets à fond :
+  l'aile décroche 2° plus tôt », 13° -> 11°), comme l'aérodynamique des volets à fente (CLmax plus haut, incidence de
+  décrochage plus basse). Chaque demi-aile décroche donc à l'incidence de son volet et la demi-aile au volet SORTI
+  décroche la première (testé : `tests/flaps-split.test.js`) ; avant le décrochage, roulis vers l'aile qui a le moins
+  de volet (AFH p. 18-11) ; au décrochage, l'aile au volet sorti perd sa portance et tombe. Aucune donnée n'a été
+  changée pour suivre le plan.
+
 ## Non relu
 
 Valeurs à marquer « non relu » dans le code tant que leur source primaire n'est pas relue (liste tenue au fil du lot ;
@@ -622,6 +632,20 @@ Ajouts de l'étape 1c (marqués « non relu » dans le code) :
 - `InstrumentReadings.js` : `PITOT_DEICE_TIME` 30 s de réchauffe tenue pour dégager la glace (compte remis à zéro quand
   la réchauffe est coupée).
 
+Ajouts de l'étape 1d (marqués « non relu » dans le code) :
+
+- `Cessna172.js` : `flapSplitArm` 1,65 m (centre de la portance en plus d'un volet, pris à 0,3 demi-envergure : volets
+  de l'emplanture à l'aileron, géométrie non relue) ; `flapSplitYaw` 0,14 rad/s (modèle simplifié : lacet vers le volet
+  sorti, ~3,3° de dérapage tenu, celui de la traînée du volet au modèle réaliste par Cnβ du c172p) ; partage de
+  `flapLift` / `flapDrag` (sans source) moitié par demi-aile. Mesuré au banc à 70 KIAS, un volet à 30° : ailerons à
+  0,79 (simplifié) et 0,89 (réaliste) de leur débattement, ailes à plat (AFH p. 18-11 : « nearly full aileron »).
+- `RigidBodyModel.js` : avertisseur sous volets dissymétriques réglé comme sans panne sur l'avion entier (CL au-delà du
+  CLmax atteint quand la première demi-aile décroche / `warnLift`) : 6,9 kt avant le premier décollement à 1 kt/s
+  (POH p. 4-17 : 5 à 10 kt, appliqué à cette configuration par choix) ; tables c172p de l'aile décrochée (`ClbStall`,
+  `ClrStall`, `CnSpin`, `ClDaStall`) indexées sur l'incidence de décrochage moyenne (pas par demi-aile).
+- Côté de la prise d'air de l'avertisseur du vrai 172 (bord d'attaque d'une seule aile) et effet des volets sur elle :
+  non relus, pas modélisés.
+
 ## État
 
 À cocher par chaque étape ; notes de reprise en dessous (ce qui est fait, commits, ce qui reste, pièges rencontrés).
@@ -633,7 +657,7 @@ Ajouts de l'étape 1c (marqués « non relu » dans le code) :
 - [x] Étape 1a. Noyau et électricité (alternateur, batterie, 28 V, radios, transpondeur)
 - [x] Étape 1b. Dépression, gyros, moteur (et panne moteur des leçons)
 - [x] Étape 1c. Pitot-statique, lectures des instruments, capteurs du KAP 140, carnet
-- [ ] Étape 1d. Volets (bloqués, dissymétriques)
+- [x] Étape 1d. Volets (bloqués, dissymétriques)
 - [ ] Étape 2. F-15C et R44
 - [ ] Étape 3a. Procédures, réactions, fenêtre
 - [ ] Étape 3b. Carnet, débriefing, rejeu
@@ -750,3 +774,40 @@ Notes de reprise :
   retard (`VSI_TAU`) en plus du lissage de la cabine ; (3) une remise en état de `pitot` ou `static` rend aussitôt la
   lecture vraie (contournement) ; (4) les toupies sont avancées par `InstrumentReadings.update` : ne plus appeler
   `gyros.update` ailleurs (double avance).
+- 10/12/2026 : étape 1d faite. Commit : f6c0afa (code et tests) ; ce commit de notes. Fait : `Systems.js` (`flapsPowered`
+  faux sous `flapsJam` ; getter `flapJammedSide` sous `flapsSplit`, 0 gauche, 1 droite, `params.side` = côté du volet
+  FIGÉ, défaut du catalogue : gauche), copié dans le modèle par `systemsTick` (`simulator.js`, une ligne ;
+  `tools/verifier-installations.mjs` vert). `FlightModel.js` : `flapsSide` (null par défaut), `flapJammedSide`,
+  `_moveFlaps` (partagé par les deux modèles : volet figé, l'autre suit le levier, `flaps` = moyenne ; remise en état :
+  ils se rejoignent puis `flapsSide = null` ; `flaps` posé de l'extérieur : les deux repartent de là, `_flapSides()`
+  rend null si la moyenne ne correspond plus, d'où rien à faire au rejeu), `stallAlpha(flaps)`,
+  `_liftCoefficient(alpha, stalled, flaps)`, décrochage par demi-aile `_splitStall` (aile qui tombe : celle qui a
+  décroché seule, mêmes tirages), part du volet au bras `flapSplitArm`, lacet `flapSplitYaw`, `nearStall` sur la
+  première demi-aile. `RigidBodyModel.js` : `stallAlpha`, `warningAlpha`, `_attachedLift`, `_liftCoefficient` avec un
+  braquage ; décollement de chaque demi-aile à l'incidence de son volet ; Cl de la différence de portance des deux
+  demi-ailes (volet et décollement qu'il avance) à l'incidence de l'avion, effacé aux grandes incidences comme le
+  mélange CLpost ; Cn de la traînée du volet ; avertisseur `_firstWarningAlpha` ; buffet de la demi-aile la plus proche
+  de son CLmax. Tests : `tests/flaps-split.test.js` (nouveau, 10 cas : empreinte SHA-256 de deux vols complets sans
+  panne identique à celle du commit 975df2b, `tests/helpers/flaps-fingerprint.js` ; volet figé et remise en état ;
+  roulis et lacet ; 70 KIAS compensable ; décrochage dissymétrique dans les deux sens), `tests/failures-c172.test.js`
+  (flapsJam, flapsSplit par Systems et Failures, modèle branché comme `systemsTick`), `tests/anomalies.test.js` (levier
+  sorti à 30° sous les deux pannes de volets) ; `npm run check` vert (679 tests). Changements sans panne : aucun
+  (empreintes au bit près ; perf-c172, flight-regression, decrochage-realiste, flying-qualities, frame-rate,
+  interpolation verts sans changement). Fichiers de `npm run test:initiation` touchés : `js/FlightModel.js`,
+  `js/RigidBodyModel.js`, `js/Cessna172.js` (ajout de deux constantes) -> `npm run test:initiation` (chef de séance) ;
+  `simulator.js` touché -> check:full (chef de séance).
+  Reste pour la suite : (1) animation : le modèle 3D du Cessna n'a qu'une pièce `flaps` pour les deux volets (pivot
+  `flapLeft` seul, `C172Model.js`) : les volets restent montrés au braquage moyen ; montrer chaque volet demande de
+  couper la pièce en deux au chargement (`C172Model.js`, rendu -> check:full) : non fait ; (2) carnet et rejeu (3b) :
+  `flapsSide` n'est pas enregistré (le rejeu montre `flaps`, la moyenne, et le modèle ignore alors `flapsSide`) ;
+  (3) courant du moteur des volets (AFH p. 18-13 : il consomme beaucoup) non compté dans `loadAmps` : aucun chiffre
+  relu (seul le disjoncteur FLAP de 10 A, POH p. 7-10, OCR) et le compter changerait l'autonomie sans panne ;
+  (4) fenêtre (3a) : libellé du paramètre `side` à écrire « volet figé : gauche / droit » ; procédure AFH p. 18-11
+  (rentrer, contrer) déjà au plan.
+  Pièges : (1) l'ordre des multiplications de la portance d'une demi-aile ne doit pas changer (au bit près : un
+  regroupement des facteurs change l'empreinte) ; (2) au banc, un modèle sans pilote qui vole 15 s volets en mouvement
+  à 300 m peut s'écraser et figer tout ensuite (`step` ne fait plus rien) : bancs des volets à 1 500 m ; (3) la panne
+  agit au pas suivant son déclenchement (copie dans le modèle après le pas des systèmes, comme `systemsTick`) : un pas
+  de mouvement des volets en plus, à attendre dans les tests ; (4) avec un volet à 30° et sans palonnier, le modèle
+  réaliste ne tient pas les ailes à 70 KIAS (lacet inverse des ailerons à fond, Cnδa) : le pilote coordonne au
+  palonnier (AFH : commandes croisées) ; le test de compensation coordonne.
