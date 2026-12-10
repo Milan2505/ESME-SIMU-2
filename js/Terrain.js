@@ -34,8 +34,12 @@ const TILE = 1000;
 const LOD_DISTANCES = [1600, 3200, 6000];
 const MIN_SEGMENTS = 4;
 const SKIRT = 25;
-const BUILD_PER_FRAME = 3;
-const BUILD_AT_ONCE = 9;     // reconstruction complète (départ, saut de caméra) : dalles faites en entier tout de suite   // dalles (re)construites au plus par image : pas d'à-coup en vol
+// Dalles (re)construites au plus par image, comptées en dalles de pleine finesse (une dalle de demi-finesse a quatre fois
+// moins de points : un quart) : pas d'à-coup en vol. Une seule depuis le 10/12/2026 (avant : trois dalles par image,
+// quelle que soit leur finesse ; 8 ms chacune en « Ultra » sur un portable branché au secteur, 40 ms les trois sur
+// batterie : « relief, aérodromes, décor » en tête des images longues du relevé F9 du 10/12/2026)
+const BUILD_PER_FRAME = 1;
+const BUILD_AT_ONCE = 9;     // reconstruction complète (départ, saut de caméra) : dalles faites en entier tout de suite
 // Lacs : rive à 1,4 × le rayon au plus (sol relevé au-dessus de l'eau entre 1,25 et 1,4) ; profondeur au centre (m)
 const LAKE_RIM = 1.4;
 const LAKE_DEPTH = 8;   // (assez creux : vu de loin, la précision de profondeur ne confond pas le fond et l'eau)
@@ -243,6 +247,8 @@ class Terrain {
             for (const geometry of t.cache.values()) geometry.dispose();
             t.cache.clear();
             t.keep?.clear();
+            t.old?.dispose();
+            t.old = null;
             t.level = -1;
             t.mesh.visible = false;
         }
@@ -258,18 +264,36 @@ class Terrain {
         const full = Math.max(MIN_SEGMENTS, Math.round(segments * TILE / 6000));
         if (full === this._fullSegments) return;
         this._fullSegments = full;
+        // Sol déjà affiché (réglage changé au menu ou en vol, par le joueur ou par la qualité automatique) : chaque dalle
+        // garde à l'écran son maillage d'avant (old) jusqu'à ce que le nouveau soit construit, au rythme ordinaire de
+        // update (les plus proches d'abord). Avant le 10/12/2026 : 9 dalles refaites d'un coup, plus une version
+        // grossière de toutes les autres, dans l'image du changement (image de 120 ms sur secteur et de plus de 350 ms
+        // processeur ralenti 3 fois, au moment même où la qualité automatique baisse parce que la machine peine)
+        const shown = this._tiles.some((t) => t.level >= 0 || t.old);
         for (const t of this._tiles) {
-            for (const geometry of t.cache.values()) geometry.dispose();
+            const displayed = t.level >= 0 && t.mesh.visible ? t.cache.get(t.level) : null;
+            for (const geometry of t.cache.values()) if (geometry !== displayed) geometry.dispose();
+            if (displayed) {
+                t.old?.dispose();
+                t.old = displayed;
+            } else if (t.old && !t.mesh.visible) {
+                t.old.dispose();
+                t.old = null;
+            }
             t.cache.clear();
             t.keep?.clear();   // (finesses gardées : à refaire, voir prebuild)
             t.level = -1;
         }
-        this.update(this._viewer, this._range, true);
+        // Rien d'affiché encore (mise en route) : dalles autour de la caméra faites tout de suite
+        if (shown) this._pending = true;
+        else this.update(this._viewer, this._range, true);
     }
 
     // Chaque image : finesse de chaque dalle selon sa distance à viewer ; range : distance de dessin (brouillard)
-    // all : tout reconstruire sans limite (au départ, changement de réglage) ; perFrame : dalles construites au plus dans
-    // cette image. Menu principal : aucune (0), elles le sont en arrière-plan, une par tranche (_buildInBackground) ; avant,
+    // all : reconstruire tout de suite les BUILD_AT_ONCE dalles les plus proches (au départ, saut de caméra) ; perFrame :
+    // dalles construites au plus dans cette image, comptées en dalles de pleine finesse (voir BUILD_PER_FRAME ; une dalle
+    // qui dépasse ce qui reste attend l'image suivante, sauf si rien n'a encore été construit dans celle-ci).
+    // Menu principal : aucune (0), elles le sont en arrière-plan, une par tranche (_buildInBackground) ; avant,
     // trois d'un coup dans l'image pendant le survol (~12 ms chacune : images de 50 à 60 ms, relevé du 29/11/2026)
     // Ombre du relief lointain (éclairage complet, ombres actives) : carte de hauteurs de RELIEF_N × RELIEF_N points sur
     // RELIEF_SIZE m autour de la caméra, remplie par tranches de RELIEF_ROWS rangées par image (heightAt), refaite quand la
@@ -322,24 +346,31 @@ class Terrain {
         this._viewer.copy(viewer);
         this._range = range;
         this._pending = false;
-        let budget = all ? BUILD_AT_ONCE : perFrame;
+        const allowed = all ? BUILD_AT_ONCE : perFrame;
+        let budget = allowed;
         // (perFrame nul : au plus deux versions grossières de dalles jamais affichées par image ; les autres aux suivantes)
         let coarse = perFrame === 0 && !all ? 2 : Infinity;
         // Les plus proches d'abord (la dalle sous l'avion est prête en premier)
         const order = this._tiles.map((t) => [t, this._distance(t, viewer)]).sort((a, b) => a[1] - b[1]);
         for (const [t, d] of order) {
             const visible = d < range + TILE * 0.75;
-            t.mesh.visible = visible && t.level >= 0;
+            // (old : maillage d'avant un changement de finesse, gardé à l'écran en attendant le nouveau ; voir setDetail)
+            if (!visible && t.old) {
+                t.old.dispose();
+                t.old = null;
+            }
+            t.mesh.visible = visible && (t.level >= 0 || !!t.old);
             if (!visible) continue;
             let level = LOD_DISTANCES.findIndex((limit) => d < limit);
             if (level < 0) level = LOD_DISTANCES.length;
             if (level === t.level) continue;
             if (!t.cache.has(level)) {
                 // Pas de budget : on garde la finesse actuelle (ou une plus grossière déjà prête) pour l'instant
-                if (budget <= 0) {
+                const cost = 0.25 ** level;
+                if (budget <= 0 || (cost > budget && budget < allowed)) {
                     this._pending = true;   // à finir aux images suivantes
                     if (perFrame === 0 && !all) this._buildInBackground();
-                    if (t.level < 0) {
+                    if (t.level < 0 && !t.old) {
                         // Rien d'affiché : la version la plus grossière (vite faite), plutôt qu'un trou dans le sol
                         let any = [...t.cache.keys()].sort((a, b) => b - a)[0];
                         if (any === undefined && coarse-- <= 0) continue;
@@ -351,7 +382,7 @@ class Terrain {
                     }
                     continue;
                 }
-                budget--;
+                budget -= cost;
                 t.cache.set(level, this._createTile(t, Math.max(MIN_SEGMENTS, this._fullSegments >> level)));
             }
             this._show(t, level);
@@ -426,6 +457,8 @@ class Terrain {
                 tile.cache.delete(k);
             }
         }
+        tile.old?.dispose();
+        tile.old = null;
         tile.level = level;
         tile.mesh.geometry = tile.cache.get(level);
         tile.mesh.visible = true;
