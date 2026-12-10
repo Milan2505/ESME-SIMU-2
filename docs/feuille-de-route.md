@@ -659,15 +659,24 @@ Rapports v650 enquêtés le 10/12/2026 (F-15 sur Provence, préréglages changé
   texture de profondeur qui existe (`blitFramebuffer` : « Attachments are not all the same size »). Corrigé : cible de
   la scène et texture de profondeur toujours refaites ensemble (`Graphics._resetSceneTarget`), profondeur rendue par
   `HudPass` après son dessin.
-- « fuite-memoire-gpu » de 100,5 Mo : pas de fuite à préréglage égal (F-15 sur Provence, trois tours Haut, Moyen, Bas,
-  Ultra : mêmes cibles de rendu à chaque retour ; Moyen tenu 6 min en vol : +11 Mo, des dalles de relief), mais +94 à
-  +112 Mo légitimes de Moyen à Haut, que le détecteur, qui ignorait le préréglage, prenait pour une fuite (mode réel,
-  même poste, sur la piste : 907,6 Mo en Moyen, 1 001,9 à 1 010,3 Mo en Haut ; rapport : 904,6 puis 1 005,1 Mo). Il
-  juge maintenant à configuration du rendu égale (une série de mesures par configuration : réglages de qualité et
-  taille de l'image ; seuils inchangés). Trouvé en chemin : cartes
-  d'ombres et cibles de rendu d'un effet coupé gardées en mémoire (cibles de rendu en Bas, 1440 × 696 : 94 Mo après
-  Haut, 318 Mo après Ultra, 30 Mo pour un Bas choisi dès le départ) : rendues à la carte graphique (30 Mo partout).
-- Tests : `e2e/prereglages-vol.spec.js`, `cible-scene.test.js`, `cibles-effets.test.js`, `anomalies.test.js`.
+- Trouvé en chemin : cartes d'ombres et cibles de rendu d'un effet coupé gardées en mémoire (cibles de rendu en Bas,
+  1440 × 696 : 94 Mo après Haut, 318 Mo après Ultra, 30 Mo pour un Bas choisi dès le départ) : rendues à la carte
+  graphique (30 Mo partout ; `Graphics.releaseTargets`, `setShadows`).
+- Tests : `e2e/prereglages-vol.spec.js`, `cible-scene.test.js`, `cibles-effets.test.js`.
+- **Ouvert** : « fuite-memoire-gpu » de 100,5 Mo, fausse alerte au changement de préréglage, démontrée, pas corrigée.
+  Pas de fuite à préréglage égal (F-15 sur Provence, trois tours Haut, Moyen, Bas, Ultra : mêmes cibles de rendu à
+  chaque retour ; Moyen tenu 6 min en vol : +11 Mo, des dalles de relief), mais +94 à +112 Mo légitimes de Moyen à Haut
+  (seuil : 96 Mo), que le détecteur, qui ignore le préréglage, prend pour une fuite (mode réel, même poste, sur la
+  piste : 907,6 Mo en Moyen, 1 001,9 à 1 010,3 Mo en Haut ; rapport : 904,6 puis 1 005,1 Mo). Essai rejeté le
+  10/12/2026 (commits 0c9afee et a2e5707, annulés) : une série de mesures par configuration du rendu (réglages de
+  qualité et taille de l'image) ne relevait plus de vraies fuites. Cas qu'un correctif devra continuer à relever
+  (simulation de la vérification indépendante, mesures toutes les 10 s ; délai du détecteur actuel, puis de l'essai
+  rejeté) : fuite de 1 Mo/s avec 3 préréglages de 200 s en boucle (310 s, puis jamais en 2 h) ; 60 Mo par cran de
+  résolution, 4 ou 5 crans de 100 s en boucle (310 s, puis jamais) ; 110 Mo par changement de préréglage, séjours de
+  360 s (780 s, puis jamais) ; 1 Mo/s avec la résolution automatique errant sur 6 crans, séjours de 20 à 60 s (310 s,
+  puis 340 à 2 080 s). Piste, pas encore mise en œuvre : une série unique, indépendante de la configuration, pour
+  textures + géométries (643 à 659 Mo sur les 8 étapes de `e2e/prereglages-vol.spec.js`), et les cibles de rendu seules
+  jugées par configuration, avec un test de fuite sous résolution changeante relevée dans un délai borné.
 - **Ouvert** : « erreur-webgl » 1280 (INVALID_ENUM) au chargement, une seule session (GTX 1660 Ti, Chrome 154, Ville,
   C172) : pas reproduite sur RTX 5070 Ti (chaque appel WebGL vérifié depuis la création du contexte, mode test puis mode
   réel : aucune erreur sur 0,8 million d'appels). Piste non vérifiée pour le 1281 ci-dessus :

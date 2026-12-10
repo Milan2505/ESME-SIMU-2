@@ -30,7 +30,7 @@ paths:
   passe finale : vignette 32 × 18 de l'image linéaire, texelFetch, NaN et infini lus sur les bits, 4 images par
   relecture asynchrone ; scintillement = dérivée seconde de la luminance à caméra stable, rotation et défilement du sol sous 0,6° par image). Branchements dans simulator.js
   (« Diagnostic en temps réel ») : physique dans beforeTick / afterTick, images et secondes dans drawFrame / updatePerf,
-  mémoire avec le journal (en vol ; fuite jugée à configuration du rendu égale : une série de mesures par configuration, clé `memoryKey` = réglages de qualité et taille de l'image rendue), Net.js (`reseau-fini` : durée), Multiplayer (`rejected`, `stateCounts`),
+  mémoire avec le journal (en vol), Net.js (`reseau-fini` : durée), Multiplayer (`rejected`, `stateCounts`),
   RemotePlayers (`onStep`), VolumetricClouds (`onHistoryReset`, raison), Graphics (`onPixelRatio`, `temporalResetAt`),
   CDN (`signalCdnFailure` : Scenery, RadioVoices ; gravité facultative du service). Aucun rapport envoyé par un navigateur piloté hors du mode test (`navigator.webdriver` : bancs de tools/). Performance jugée seulement en vol, page visible, temps réel (×1).
   Anomalie : `Journal.anomaly` (persistant), voyant `#anomalies-voyant` (réglage `anomalyIndicator`), liste du panneau P,
