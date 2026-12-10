@@ -730,7 +730,7 @@ Ajouts de l'étape 3a (marqués « non relu » dans le code, `FailureReactions.j
 - [x] Étape 2. F-15C et R44
 - [x] Étape 3a. Procédures, réactions, fenêtre
 - [x] Étape 3b. Carnet, débriefing, rejeu
-- [ ] Étape 3c. Tests de bout en bout
+- [x] Étape 3c. Tests de bout en bout
 - [ ] Étape 4. Leçon « Pannes », manuel, feuille de route, cartes
 - [ ] Chef de séance : `npm run test:initiation`, `npm run check:full`, rebase sur origin/main, `tools/version.sh`,
       `npm run fusion -- chantier/lot-11-pannes`
@@ -1016,3 +1016,43 @@ Notes de reprise :
   tant que `replay(null)` n'est pas appelé : à appeler à toute sortie du rejeu (fait dans `stopReplay` ; la remise d'un
   vol par `startFailures` -> `reset` le fait aussi) ; (4) au rejeu, `S.failures.failed(id)` répond pour l'instant rejoué,
   pas pour le vol en cours (fenêtre Pannes grisée hors vol de toute façon).
+- 10/12/2026 : étape 3c faite. Commit : bcb97be (tests e2e, correctif de la panne des leçons et son test Node) ; ce
+  commit de notes. Fait : `tests/e2e/pannes.spec.js` (5 tests, vrais boutons, attentes en temps simulé) : (1) Cessna :
+  Pitot (glace) armé au sol par Commandes > Pannes « à 500 ft en passant au-dessus » (cause `altitude`), montée au KAP 140
+  (VS 700 ft/min) : IAS lue 65,8 -> 105,8 kt pour +305 ft, vraie ~65 -> 69 kt ; PITOT HT -> réaction `pitotHeat`, fin
+  `rechauffe` ; alternateur « maintenant » -> voyant LOW VOLTAGE, ≤ 24 V, ampèremètre < 0, tension qui baisse ;
+  procédure (titre, étapes, source) ; Remettre en état ; dépression ; moteur (arrêt `panne`, geste `glideSpeed` sous
+  KAP 140 en ALT) ; `__sim.anomalies.entries` : 0 entrée ; fin du vol, touche R (bouton Réinitialiser), Mes vols :
+  `#debrief-pannes` (Premier geste Pitot et moteur, alternateur « non relevé », dépression « aucun geste attendu », arrêt) ;
+  rejeu depuis la ligne de l'alternateur : `failed(id)` comparé aux événements du carnet et lectures comparées à
+  `sampleAt` (champs « Lu ») 3 s avant et après chaque début de panne, après ×8, après deux flèches gauches, et à un même
+  instant par deux chemins (identiques) ; sortie : aucune panne, lectures nulles ; (2) givrage forcé (banc
+  `anomalies-commun.js`, 4 500 ft, ×16) : glace +0,27 en 240 s (taux `ICING_TIME[3]`), régime 2 016 -> 1 934 tr/min (seuil
+  du test : 50 tr/min) ; (3) vol sans panne : en-tête du CSV = `FIELDS`, aucun événement de panne, `#debrief-pannes`
+  caché ; F-15 `jetEngine` gauche (procédure non publique) ; R44 `clutch` (voyant, `.pannes-commande` tire le
+  disjoncteur, voyant éteint) ; (4) multijoueur à deux (deux pages, relais local, observateur MQTT) : chez Bob ni panne ni
+  événement, alternateur et moteur intacts, Alice suivie ; aucun champ nouveau dans les messages d'état d'Alice après ses
+  pannes ; (5) leçon panne-decollage, touche R après la panne. `parcours.spec.js` (tablette : tuile SOL > AVION >
+  PANNES…), `parcours-iphone.spec.js` (fenêtre ouverte, `overBudget()` vide, contexte gardé).
+  Défaut trouvé et corrigé : touche R (ou remise après un crash) pendant une leçon de panne moteur : pannes remises à
+  zéro (note 1b), moteur reparti, l'étape « Panne moteur ! » (`c.engineFailed`) ne finissait plus (vu dans la vraie
+  page). `lessonEngineFailure` (Failures.js) garde la panne voulue par la leçon (`restoreLessonFailure`, appelé à la fin
+  de `startFailures`, `forgetLessonFailure` au début et à la fin de la leçon, `Lessons.js` ; accesseur `S.lessonFailure`),
+  comme le drapeau d'avant le lot 11. Test Node ajouté (`tests/lessons-engine-failure.test.js`) ; `npm run check` vert
+  (724 tests) ; `tools/verifier-installations.mjs` vert.
+  Lancements e2e (un à la fois, sous le verrou GPU par un lanceur du dossier temporaire de session qui appelle
+  `prendreVerrouGpu` puis `npx playwright test`, carte graphique RTX 5070 Ti) : pannes.spec.js 5/5 en 1,2 min (premier
+  essai : 4 défauts du banc corrigés, code de partie invalide `PANNE1` (chiffre 1 refusé), glace naturelle de la météo
+  du mode test, carte de fin de vol seulement après un envol et 20 s, `#debrief-fermer` caché dans le volet « vol »),
+  lecon-panne-decollage + lecon-panne-campagne 2/2 en 55 s, carnet.spec.js 1/1 en 29 s, parcours.spec.js 6/6 en 55 s,
+  parcours-iphone.spec.js (webkit-iphone) 1/1 en 46 s.
+  Fichiers de `npm run test:initiation` touchés : aucun (`Failures.js`, `Lessons.js`, `simulator.js` hors liste) ;
+  `simulator.js` touché -> check:full (chef de séance).
+  Reste : étape 4 (cartes `.claude/rules/tests.md` : `pannes.spec.js`, `S.lessonFailure`). Non vérifié en e2e : fenêtre
+  grisée pendant une leçon (`#pannes-avis`), périphérique `failuresWindow`, déclencheurs `delay` / `speed` / `random`
+  (couverts au banc Node).
+  Pièges : (1) sans `actionTimeout`, un bouton jamais visible n'échoue qu'au délai du test (60 min) : `test.use({
+  actionTimeout: 120_000 })` dans pannes.spec.js ; (2) le menu Commandes reste ouvert après Réinitialiser : déplier
+  seulement s'il est replié (`commandButton`) ; (3) deux pages au même départ en vol se percutent : altitudes
+  différentes ; (4) Playwright ne remplit pas un curseur `range` : valeur posée puis `input` et `change` ; (5) d'autres
+  sessions prennent le verrou GPU (lot-15) : attendre, le lanceur le fait.
