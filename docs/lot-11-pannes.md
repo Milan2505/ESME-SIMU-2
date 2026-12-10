@@ -612,6 +612,16 @@ Ajouts de l'étape 1b (marqués « non relu » dans le code) :
   (0,75 et 0,5 ; rugosité 0,3 et 0,6 ; creux des ratés 0,2 par unité de rugosité) ; rugosité d'une magnéto en panne
   (0,2) ; reprise sans démarreur, clé remise sur une bonne magnéto, au-dessus de 300 tr/min d'hélice.
 
+Ajouts de l'étape 1c (marqués « non relu » dans le code) :
+
+- `PitotStatic.js` : table de la prise de secours (POH fig. 5-1 feuille 2 p. 5-9, OCR ManualsLib, scan non relu :
+  correspondance colonnes et conditions déduite de l'ordre des en-têtes), prolongée hors de la table (écart
+  proportionnel à la vitesse sous le premier point, écart du dernier point au-delà) ; écart de l'altimètre et du vario
+  sur prise de secours tiré de la même table (dépression de la cabine) ; retard du vario lu sur les pressions
+  `VSI_TAU` 2 s.
+- `InstrumentReadings.js` : `PITOT_DEICE_TIME` 30 s de réchauffe tenue pour dégager la glace (compte remis à zéro quand
+  la réchauffe est coupée).
+
 ## État
 
 À cocher par chaque étape ; notes de reprise en dessous (ce qui est fait, commits, ce qui reste, pièges rencontrés).
@@ -622,7 +632,7 @@ Ajouts de l'étape 1b (marqués « non relu » dans le code) :
 - [x] Plan relu (défauts du critique traités, section « Décisions »)
 - [x] Étape 1a. Noyau et électricité (alternateur, batterie, 28 V, radios, transpondeur)
 - [x] Étape 1b. Dépression, gyros, moteur (et panne moteur des leçons)
-- [ ] Étape 1c. Pitot-statique, lectures des instruments, capteurs du KAP 140, carnet
+- [x] Étape 1c. Pitot-statique, lectures des instruments, capteurs du KAP 140, carnet
 - [ ] Étape 1d. Volets (bloqués, dissymétriques)
 - [ ] Étape 2. F-15C et R44
 - [ ] Étape 3a. Procédures, réactions, fenêtre
@@ -698,3 +708,45 @@ Notes de reprise :
   (3) `Gyros.update` ne tire au hasard qu'à la perte de dépression (pas à chaque pas) : même suite à toute cadence pour
   une même graine ; (4) la reprise de la magnéto (hélice > 300 tr/min) se fait dans `Systems._engineFailures`, appelée
   seulement avec un module de pannes branché.
+- 10/12/2026 : étape 1c faite. Commit : 120626f (code et tests) ; ce commit de notes. Fait : `js/PitotStatic.js` (pur :
+  pannes `pitot` et `static`, prise de secours `switches.altStatic` d'après la table du POH fig. 5-1 f. 2 ; contournement
+  sans panne ni prise de secours : aucune pression calculée) ; `js/InstrumentReadings.js` (pur : filtre unique ; avance
+  les toupies de `Gyros.js` à la place de l'ancien `gyros.update` de `systemsTick`, mêmes arguments, et les expose par
+  `instrumentReadings.gyros`, même interface `healthy` / `indicate`, horizon ou conservateur bloqué compris ; instrument
+  bloqué `asi`, `alt`, `vsi`, `ai`, `dg`, `tach` ; givre du Pitot dégagé par PITOT HT tenue 30 s, événement `fin` de
+  cause `'rechauffe'` ; `sampleFields` pour le carnet ; `replay(sample)` ; fonctions pures `autopilotSensorValues` et
+  `trueSensorValues`) ; `Atmosphere.js` : ajouts `impactPressure`, `casFromImpact`, `impactFromCas` (tasToCas
+  inchangé). Branchements : `simulator.js` (lectures avancées dans `systemsTick`, Cessna seul ; remises par
+  `startFailures` ; `liveReadings()` null au rejeu ; `autopilotSensors` : altitude et vario sur la statique du KAP 140,
+  cap du conservateur par `instrumentReadings.gyros`, roulis, assiette, ias, tas vrais ; moniteur : `trueSensors` ;
+  dépendance `altimeterFt` de l'initiation = altimètre lu ; accesseur `S.instrumentReadings`), `HudState` (cabine et
+  HUD extérieur : IAS, altimètre, vario, compte-tours lus ; `trueSpeed` pour la pluie du pare-brise ; `tachRpm`),
+  `Cockpit.js` (compte-tours bloqué, pluie sur l'IAS vraie), `Logbook.flightSample` (champs « Lu »). Tests :
+  `tests/pitot-static.test.js`, `tests/instrument-readings.test.js` (nouveaux), `tests/atmosphere.test.js`,
+  `tests/anomalies.test.js` (24 cas : chaque panne du catalogue C172, les 6 instruments, Pitot « insectes » en descente
+  jusqu'à la pression d'impact nulle, statique avec prise de secours) ; `npm run check` vert (667 tests).
+  Changements sans panne : aucun (lectures null, valeurs des lecteurs au bit près, testé ; ordre et arguments des
+  toupies inchangés). Fichiers de `npm run test:initiation` touchés : `js/Atmosphere.js` (ajout seul de trois fonctions,
+  aucun calcul existant changé) ; `Initiation.js` non touché (l'altimètre lu lui arrive par la dépendance `altimeterFt`
+  de `simulator.js`, le cap du conservateur par `dgHeading`, comme avant). `simulator.js`, `HudState`, `Cockpit.js`
+  touchés -> check:full (chef de séance).
+  Écarts au plan (choix de 1c) : lectures en unités des lecteurs d'avant (m/s, m, m/s, tr/min) et null = « valeur
+  vraie » au lieu de `iasKt` / `altimeterFt` / `vsFpm` toujours remplis (seul moyen d'avoir les valeurs au bit près par
+  image : la cabine et le HUD lisent des valeurs interpolées à chaque image, les lectures en panne viennent du pas de
+  physique) ; `PitotStatic.update(dt, truth, { pitot, static, altStatic })` prend la CAS et l'IAS du modèle (pas la TAS)
+  et applique l'erreur de position comme une erreur de la prise statique ; un altimètre ou un vario bloqué au tableau ne
+  touche pas le KAP 140 (sa propre prise statique) ; le HUD extérieur garde le cap vrai (il ne montrait pas le
+  conservateur avant le lot 11).
+  Reste pour la suite : (1) étape 3b : `FlightRecorder.record` ne garde que `FIELDS` : les champs « Lu » écrits par
+  `flightSample` sont perdus tant que 3b ne les ajoute pas (colonnes facultatives, absentes du CSV sans panne,
+  interpolées par `sampleAt`, cap par le plus court chemin) ; brancher `instrumentReadings.replay(sample)` dans
+  `Logbook.applySample` et `replay(null)` à la fin du rejeu, puis donner `instrumentReadings.gyros` à la cabine au rejeu
+  (aujourd'hui `HudState` passe `gyros: null` et les lectures vraies au rejeu) ; (2) étape 4 : `Initiation._context`
+  (`c.readings`, `c.failures`, `c.trueIas`) pas encore ajouté (pas nécessaire en 1c : `c.speedKt` reste l'IAS vraie,
+  `c.altitudeFt` et `c.dg` sont déjà les lectures) ; (3) étape 3c : `__sim.state` ne montre pas encore les lectures
+  (IAS lue) : passer par `S.instrumentReadings.readings`.
+  Pièges : (1) un accesseur du bloc S doit être de la forme `get x() { return y; }` (`tools/verifier-installations.mjs`) :
+  d'où `S.instrumentReadings` et le test du rejeu dans `HudState` ; (2) le vario lu sur les pressions a son propre
+  retard (`VSI_TAU`) en plus du lissage de la cabine ; (3) une remise en état de `pitot` ou `static` rend aussitôt la
+  lecture vraie (contournement) ; (4) les toupies sont avancées par `InstrumentReadings.update` : ne plus appeler
+  `gyros.update` ailleurs (double avance).
