@@ -15,6 +15,7 @@ export function installAtcWindow(S) {
     // Fenêtre radio : déplaçable n'importe où sur l'écran (glisser sa barre de titre), position gardée
     makeDraggable(atcPanel, atcPanel.querySelector('.carte-entete'), 'esme-fenetre-radio');
     const atcButton = document.getElementById('atc-bouton');
+    let atcButtonLabel = null;   // libellé écrit dans la case de la barre (voir setAtcButtonLabel)
     const atcJournal = document.getElementById('atc-journal');
     const atcChoices = document.getElementById('atc-choix');
     const atcSubtitle = document.getElementById('atc-sous-titre');
@@ -170,7 +171,13 @@ export function installAtcWindow(S) {
     }
 
     // Case de la barre : « Tour · 118.300 » (fréquence cachée sur écran étroit, voir .long)
+    // (écrit seulement quand il change : renderAtc passe ici à chaque événement de la radio, et toute écriture dans une
+    // case de la barre du haut la fait remesurer en entier, fitMenuBar dans SpawnChoice.js : mise en page forcée de 6 à
+    // 9 ms, relevée 22 fois dans la première minute de vol le 10/12/2026 alors que le libellé ne changeait pas)
     function setAtcButtonLabel(station, frequency) {
+        const label = `${station} · ${frequency}`;
+        if (label === atcButtonLabel) return;
+        atcButtonLabel = label;
         const long = document.createElement('span');
         long.className = 'long';
         long.textContent = ` · ${frequency}`;

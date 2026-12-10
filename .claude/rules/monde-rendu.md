@@ -61,4 +61,9 @@ paths:
   `tools/provence-reperes.mjs`) repris par l'initiation (`Initiation.circuitFor`, `circuitGeometry`). Leçons du lot 6 :
   carte Campagne seulement (boutons grisés sur Provence : départs, VOR et ILS d'ESME). Mesure des i/s en vol sur la vraie
   carte graphique, Campagne contre Provence : `tools/mesure-vol.mjs` (sous le verrou e2e ; `--profil=N` : fonctions les plus
-  coûteuses, `--objets` : objets de la scène). Wardog grisé sur Provence (un seul aérodrome).
+  coûteuses, `--objets` : objets de la scène). Première minute de vol d'un joueur ordinaire (hors mode test : arbres,
+  qualité automatique, fenêtre 851 × 985 à 1,5 point par pixel, temps réel ; images de plus de 50 et 100 ms, physique
+  perdue, alimentation du poste, `--cpu=N` processeur ralenti, `--profil`, `--copie=` pour la référence) :
+  `tools/mesure-premier-vol.mjs` (sous le verrou e2e ; un portable sur batterie fait des images 2 à 3 fois plus longues :
+  toujours noter l'alimentation). Répartition des arbres (Scenery.update, Node) : `tools/mesure-repartition-arbres.mjs`.
+  Wardog grisé sur Provence (un seul aérodrome).
