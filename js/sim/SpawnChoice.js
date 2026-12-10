@@ -391,6 +391,8 @@ export function installSpawnChoice(S) {
         if (S.replay && !document.querySelector('dialog[open]')) { S.logbook.stopReplay(); return; }
         if (S.game.inMenu || S.game.inHangar || !spawnDialog.hidden || !airportPanel.hidden || document.querySelector('dialog[open]')) return;
         if (S.menus.some((menu) => menu.contains(S.menuContent.get(menu)) && !S.menuContent.get(menu).hidden)) return;   // Échap referme d'abord le menu
+        // … puis le panneau P (fluidité, journal, anomalies), avant de cacher la barre
+        if (!S.perfPanel.hidden) { S.settings.set('perf', false); return; }
         const visible = !S.simulatorElement.classList.contains('barre');
         setMenuBar(visible);
         if (!visible) showEscapeHint();   // barre cachée : rappel pour la retrouver

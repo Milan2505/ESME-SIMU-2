@@ -554,6 +554,17 @@ img{margin: 0px;
   #perf-journal.alerte {
     color: #fc6;
   }
+  /* Fermeture à la souris (le panneau est ouvert à la souris par le voyant des anomalies) */
+  #perf-fermer {
+    pointer-events: auto;
+    float: right;
+    margin: 0 0 4px 8px;
+    padding: 0 6px;
+    font: inherit;
+    font-size: 14px;
+    line-height: 1.2;
+    cursor: pointer;
+  }
   #perf-copier {
     pointer-events: auto;
     margin-top: 4px;

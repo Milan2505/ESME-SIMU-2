@@ -3384,6 +3384,9 @@ const perfText = document.getElementById('perf-texte');
         box.classList.toggle('alerte', previous.fin?.raison === 'arret-brutal');
         box.hidden = false;
     }
+    // (fermé à la souris : ouvert à la souris par le voyant des anomalies, il ne se fermait que par la touche P ; Milan,
+    // 07/12/2026 : « le journal ouvert, on ne peut plus le refermer ». Aussi par Échap : voir SpawnChoice.js)
+    document.getElementById('perf-fermer').addEventListener('click', () => settings.set('perf', false));
     document.getElementById('perf-copier').addEventListener('click', (event) => {
         window.esmeJournal();
         event.currentTarget.textContent = 'Journal copié ✓';

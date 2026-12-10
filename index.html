@@ -328,7 +328,7 @@
 	</div>
 	<div id="nom-vue" aria-live="polite"></div>
 	<!-- Panneau P : fluidité, mémoire de l'instant, session précédente du journal (Journal.js) et bouton pour le copier -->
-	<pre id="perf" hidden><span id="perf-texte"></span><span id="perf-journal" hidden></span><span id="perf-anomalies" hidden></span>
+	<pre id="perf" hidden><button type="button" id="perf-fermer" title="Fermer (touche P ou Échap)" aria-label="Fermer le panneau">×</button><span id="perf-texte"></span><span id="perf-journal" hidden></span><span id="perf-anomalies" hidden></span>
 <button type="button" id="perf-copier" title="Copie le journal des sessions (étapes, mémoire, pertes de contexte) pour le transmettre">Copier le journal</button> <button type="button" id="perf-rapport" title="Enregistre un fichier avec les anomalies relevées, le journal et les instantanés, à transmettre aux développeurs">Envoyer le rapport</button></pre>
 	<button type="button" id="anomalies-voyant" hidden></button>
 	<div id="rapports-proposition" hidden><span>Le jeu a relevé une anomalie. Envoyer automatiquement les rapports d'anomalies aux développeurs ? Anonymes : données techniques seulement (version, appareil, carte, réglages), ni pseudo, ni partie, ni image. Modifiable dans Paramètres &gt; Diagnostic.</span>
