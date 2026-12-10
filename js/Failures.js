@@ -264,11 +264,22 @@ function activeAt(events, t) {
 // Panne moteur des leçons du lot 6 (outils failEngine / restoreEngine d'Initiation.js, c.engineFailed) : la panne totale
 // « engine » du module (lot 11, étape 1b ; avant : drapeau lessonEngineFailed de js/sim/Lessons.js appliqué dans
 // simulator.js, updateAutopilot). Même effet, appliqué par Systems.update : moteur arrêté, démarreur sans effet tant que
-// la panne dure. Dépendances setEngineFailure(on) et engineFailed() d'Initiation, données par simulator.js
+// la panne dure. Dépendances setEngineFailure(on) et engineFailed() d'Initiation, données par simulator.js.
+// Panne voulue par la leçon, gardée jusqu'à la fin de la leçon comme le drapeau d'avant : une remise au départ pendant la
+// leçon (touche R, après un crash : simulator.js, startFailures -> Failures.reset, nouveau vol sans panne) la repose
+// (restoreLessonFailure, appelé par startFailures) ; sans elle, l'étape « Panne moteur ! » des leçons panne-decollage et
+// panne-campagne, qui attend c.engineFailed, ne finissait plus (relevé le 10/12/2026 dans la vraie page,
+// tests/e2e/pannes.spec.js). forgetLessonFailure : début et fin de leçon (js/sim/Lessons.js)
 function lessonEngineFailure(failures) {
+    let wanted = false;
     return {
-        setEngineFailure: (on) => { if (on) failures.trigger('engine', {}, 'lecon'); else failures.repair('engine', 'lecon'); },
+        setEngineFailure: (on) => {
+            wanted = Boolean(on);
+            if (on) failures.trigger('engine', {}, 'lecon'); else failures.repair('engine', 'lecon');
+        },
         engineFailed: () => failures.failed('engine'),
+        restoreLessonFailure: () => { if (wanted && !failures.failed('engine')) failures.trigger('engine', {}, 'lecon'); },
+        forgetLessonFailure: () => { wanted = false; },
     };
 }
 

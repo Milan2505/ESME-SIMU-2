@@ -1,6 +1,7 @@
 // Parcours complet, profil iPhone (projet webkit-iphone : WebKit, iPhone 13, banc tests/e2e/webkit-iphone.js) : menu et
 // réglages, hangar et livrées, vol de chaque appareil, retour au menu, initiation, Mes vols ; zéro erreur (console, page,
-// boucle d'images) et aucune perte du contexte WebGL à chaque étape. La mémoire sous le budget : iphone.spec.js.
+// boucle d'images) et aucune perte du contexte WebGL à chaque étape. La mémoire sous le budget : iphone.spec.js ; ici,
+// seulement avec la fenêtre Commandes > Pannes ouverte en vol (lot 11).
 import { test, expect } from '@playwright/test';
 import { iphoneInit } from './webkit-iphone.js';
 import { AIRCRAFT, journey, waitPhase, waitSimSeconds } from './parcours-commun.js';
@@ -23,6 +24,16 @@ test('parcours complet · iPhone : menu, réglages, hangar, livrées, trois appa
         await j.backToHangar();
     }
     await j.departAndFly('c172', 4);
+    // Commandes > Pannes (lot 11) : fenêtre ouverte (DOM seul), sous le budget mémoire de l'iPhone
+    await click('#commandes .menu-titre');
+    await click('#pannes');
+    await expect(page.locator('#pannes-dialog')).toBeVisible();
+    await expect(page.locator('#pannes-dialog .pannes-ligne[data-panne="alternator"]')).toBeVisible();
+    expect((await sim(() => window.__sim.overBudget())).map((o) => `${o.poste} ${Math.round(o.octets / 2 ** 20)} Mo > ${Math.round(o.max / 2 ** 20)} Mo`), 'pannes : sous le budget iPhone').toEqual([]);
+    await click('#pannes-fermer');
+    await expect(page.locator('#pannes-dialog')).toBeHidden();
+    await contextKept('pannes');
+    await noErrors('iPhone : pannes');
     await j.quitToMenu();
     await click('#mp-initiation');
     await click('#initiation-dialog [data-niveau="1"]');

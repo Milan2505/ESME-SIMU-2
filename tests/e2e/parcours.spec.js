@@ -4,7 +4,8 @@
 //   hangar et livrées des trois appareils, vol enregistré, carnet (fin de vol, débriefing, rejeu 3D), profil, Mes vols,
 //   multijoueur avec un second joueur simulé (relais local, tests/e2e/relais-local.js) ;
 // - chaque carte (Campagne, Ville, Mer, Provence) avec chaque appareil (Cessna, F-15, R44) : départ, vol, hangar ;
-// - profil tablette (iPad en paysage, écran tactile) : menu, hangar, vol aux commandes tactiles, initiation.
+// - profil tablette (iPad en paysage, écran tactile) : menu, hangar, vol aux commandes tactiles, tuile PANNES… de la
+//   tablette (fenêtre des pannes, lot 11), initiation.
 // Le profil iPhone (WebKit) : parcours-iphone.spec.js.
 import { test, expect, devices } from '@playwright/test';
 import { AIRCRAFT, MAPS, journey, startSecondPlayer, LOADING, simWait, waitPhase, waitSimSeconds } from './parcours-commun.js';
@@ -146,7 +147,7 @@ test.describe('profil tablette', () => {
     const { defaultBrowserType, ...ipad } = devices['iPad Pro 11 landscape'];
     void defaultBrowserType;
     test.use({ ...ipad });
-    test('parcours complet · tablette : menu, hangar, vol aux commandes tactiles, initiation', async ({ page }) => {
+    test('parcours complet · tablette : menu, hangar, vol aux commandes tactiles, pannes, initiation', async ({ page }) => {
         const j = journey(page, { touch: true });
         const { sim, click, noErrors } = j;
         await j.open('&carte=campagne');
@@ -157,6 +158,15 @@ test.describe('profil tablette', () => {
         await j.liveries('c172');
         await j.departAndFly('c172');
         await expect(page.locator('#tactile')).toBeVisible();
+        // Tablette : SOL > AVION > PANNES… ouvre la fenêtre des pannes (lot 11)
+        await click('#tablette-ui [data-principal="sol"]');
+        await click('#tablette-ui [data-categorie="avion"]');
+        await click('#tablette-ui [data-tuile="pannes"]');
+        await expect(page.locator('#pannes-dialog')).toBeVisible();
+        await expect(page.locator('#pannes-dialog .pannes-ligne[data-panne="alternator"]')).toBeVisible();
+        await click('#pannes-fermer');
+        await expect(page.locator('#pannes-dialog')).toBeHidden();
+        await noErrors('tablette : pannes');
         await j.backToHangar();
         await j.departAndFly('r44');
         await j.quitToMenu();

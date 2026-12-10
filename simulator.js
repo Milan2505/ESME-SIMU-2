@@ -288,6 +288,7 @@ const S = {
     get landingLight() { return landingLight; },
     get layoutTouchOverlays() { return touchPanels.layoutTouchOverlays; },
     get leaveHangar() { return spawnUi.leaveHangar; },
+    get lessonFailure() { return lessonFailure; },
     get lessonProgress() { return lessons.lessonProgress; },
     get lessonRealistic() { return lessonRealistic; }, set lessonRealistic(v) { lessonRealistic = v; },
     get LEVERS() { return views.LEVERS; },
@@ -985,6 +986,8 @@ const failureTruth = { heightFt: 0, iasKt: 0, onGround: true };   // valeurs vra
 // carnet (logbook.noteReaction : événement 'reaction') ; remis à chaque départ avec les pannes. Aucune pénalité
 const failureReactions = new FailureReactions({ aircraft: null });
 failures.onEvent((event) => failureReactions.handle(event));
+// Panne moteur des leçons du lot 6 (dépendances de l'initiation ; gardée à la remise au départ pendant la leçon)
+const lessonFailure = lessonEngineFailure(failures);
 function startFailures(groundY) {
     failures.random = TEST_MODE ? seededRandom(FAILURE_SEED) : Math.random;
     gyroRandom = TEST_MODE ? seededRandom(GYRO_SEED) : Math.random;
@@ -992,6 +995,8 @@ function startFailures(groundY) {
     failureReactions.reset(failures.aircraft);
     failuresGroundY = groundY;
     instrumentReadings.reset();
+    // (leçon en cours, touche R ou après un crash : sa panne moteur reposée, comme le drapeau d'avant le lot 11)
+    lessonFailure.restoreLessonFailure();
 }
 // Toupies de l'horizon et du conservateur du Cessna (Gyros.js, lot 11) : avancées au pas de la physique dans systemsTick,
 // remises au départ (SpawnChoice, applySpawnState : lancées sur la piste, arrêtées au parking) ; lues par la cabine
@@ -3271,7 +3276,8 @@ var initiation = new Initiation({
     startLesson: (setup) => lessons.startLessonSetup(setup),
     endLesson: () => lessons.endLessonSetup(),
     // (panne moteur des leçons : panne totale « engine » du module des pannes, lot 11 ; setEngineFailure, engineFailed)
-    ...lessonEngineFailure(failures),
+    setEngineFailure: lessonFailure.setEngineFailure,
+    engineFailed: lessonFailure.engineFailed,
     navState: () => ({ vor: nav.vor.state, obs: nav.vor.course, nav1: nav.navReceiver(avionics.nav1.active, avionics.powered(systems).navcom1, nav.vor, true), ils: nav.ils.state }),
     reviewFlight: () => (recorder.recording ? reviewFlight(recorder.flight, { runways: airport.allRunways }) : []),
     pilotInput: () => {

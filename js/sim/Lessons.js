@@ -13,7 +13,8 @@ export function installLessons(S) {
     const LESSON_FT = 0.3048, LESSON_KT = 0.514444;
     let lessonSaved = null;            // chargement et vent d'avant la leçon, rendus à la fin
     // (panne moteur de la leçon : panne totale « engine » du module des pannes, S.failures, depuis le lot 11 ; moteur arrêté,
-    // démarreur sans effet ; toutes les pannes remises en état à la fin de la leçon)
+    // démarreur sans effet ; gardée jusqu'à la fin de la leçon, remise au départ comprise (S.lessonFailure, Failures.js
+    // lessonEngineFailure) ; toutes les pannes remises en état à la fin de la leçon)
     // Chargement utilitaire (POH 172P p. 2-8 et fig. 6-5 : 2 100 lb au plus, banquette arrière et soute vides) : moniteur et
     // élève à l'avant, carburant réduit jusqu'à tenir dans le domaine utilitaire (WeightBalance.js, computeLoad().utility)
     function utilityLoad() {
@@ -24,6 +25,7 @@ export function installLessons(S) {
         return { ...S.currentLoad, pilot: 80, copilot: 80, rear: 0, baggage: 0, fuelLeft: 20, fuelRight: 20 };
     }
     function startLessonSetup(setup = {}) {
+        S.lessonFailure.forgetLessonFailure();   // (nouvelle leçon : aucune panne voulue avant la sienne)
         S.multiplayer.leave();
         S.logbook.endFlight('leçon', { propose: false });
         lessonSaved ??= { load: { ...S.currentLoad }, wind: S.wind.local };
@@ -53,7 +55,7 @@ export function installLessons(S) {
             : S.airport.spawns.find((sp) => sp.id === `rwy${rw.name}`) ?? S.airport.spawns.find((sp) => !sp.cold) ?? S.airport.spawns[0];
         S.spawnUi.spawnAt(spawn);
         // (après le départ, qui remet les pannes à zéro : moteur en panne dès le début de la leçon)
-        if (setup.engine === false) S.failures.trigger('engine', {}, 'lecon');
+        if (setup.engine === false) S.lessonFailure.setEngineFailure(true);
         if (place === 'air') {
             // Position : le long de l'axe (along, m, > 0 vers le bout de piste), à gauche (lateral, m) ; ou finale (distanceNm,
             // plan de 3° qui passe à 50 ft au seuil : OACI annexe 14, hauteur du repère ILS ~15 m), vent arrière (travers du seuil,
@@ -99,6 +101,7 @@ export function installLessons(S) {
     // Fin d'une leçon du registre : modèle de vol du réglage (au prochain départ), chargement et vent d'avant, moteur rendu
     function endLessonSetup() {
         S.lessonRealistic = false;
+        S.lessonFailure.forgetLessonFailure();
         S.failures.repairAll('lecon');
         // Aide « protection décrochage » coupée par les leçons décrochages et vrille : rendue telle que dans les réglages,
         // même si l'élève quitte la leçon avant sa fin
