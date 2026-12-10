@@ -575,6 +575,21 @@ Prise à l'étape 1d (10/12/2026) :
   de volet (AFH p. 18-11) ; au décrochage, l'aile au volet sorti perd sa portance et tombe. Aucune donnée n'a été
   changée pour suivre le plan.
 
+Prises à l'étape 3a (10/12/2026) :
+
+- F-15, geste de la panne jetEngine : le plan disait « manette du côté éteint au ralenti » ; le jeu n'a qu'une manette
+  des gaz pour les deux réacteurs. Geste relevé : ENG MASTER du côté éteint sur OFF (arrêt carburant de ce côté) ou
+  rallumage lancé (ENG CRANK de ce côté), non relu.
+- Gestes « recyclés » (C172 : MASTER coupé puis remis ; R44 : ALT coupé puis remis) relevés au retour sur ON ; C172
+  « AVIONICS OFF » : les deux interrupteurs avionique du jeu (AVIONIQUE 1 et 2) sur OFF (le 172P de 1981 n'en a qu'un).
+- Geste déjà en place au début de la panne (réchauffe déjà mise…) : relevé au premier relevé, `already: true`.
+- Fenêtre : un appui sur une panne déplie ses réglages (une à la fois) ; procédure affichée hors de la fenêtre (petite
+  fenêtre déplaçable sur l'écran de vol), la fenêtre des pannes se referme ; « Une panne au hasard » gardée secrète
+  jusqu'à ce qu'elle parte ; fenêtre grisée hors vol aussi (les pannes sont remises à zéro à chaque départ).
+- Disjoncteur CLUTCH du R44 : pas de commande en cabine (aucun modèle 3D touché) ; tuile DISJ. CLUTCH de la tablette
+  (catégorie R44) et bouton sous la procédure de la panne clutch (ordinateur), `heliCommand('clutchBreaker')`.
+- Batterie et transpondeur du Cessna : aucune check-list dans les sources ; procédure « conseil du jeu », non relue.
+
 ## Non relu
 
 Valeurs à marquer « non relu » dans le code tant que leur source primaire n'est pas relue (liste tenue au fil du lot ;
@@ -681,6 +696,15 @@ Ajouts de l'étape 2, R44 (marqués « non relu » dans le code, `R44Systems.js`
   ralenti, section 2) ; aiguille de pression d'huile d'avant le lot 11 (`R44Model.js`, ~75 psi au-delà de 2 000 tr/min,
   non relue) gardée et multipliée par la pression restante.
 
+Ajouts de l'étape 3a (marqués « non relu » dans le code, `FailureReactions.js`, `FailureProcedures.js`) :
+
+- Seuils des gestes relevés (ce qui distingue un geste d'un tremblement de la commande) : gaz réduits de 10 % de la
+  course (ou ralenti 2 %), mixture touchée 5 %, collectif du R44 baissé de 10 % (ou en bas 5 %), ailerons contrés au
+  tiers (plan), demi-cran de volets ; tolérance de ±5 kt autour de 65 KIAS (panne moteur du Cessna).
+- F-15 : tous les gestes et conseils (procédures non publiques) ; Cessna batterie et transpondeur : conseils du jeu.
+- Étapes des procédures marquées « (jeu) » : pas dans la source citée (ex. volets bloqués : levier ramené sur la
+  position des volets ; Pitot : voler à l'assiette et à la puissance connues).
+
 ## État
 
 À cocher par chaque étape ; notes de reprise en dessous (ce qui est fait, commits, ce qui reste, pièges rencontrés).
@@ -694,7 +718,7 @@ Ajouts de l'étape 2, R44 (marqués « non relu » dans le code, `R44Systems.js`
 - [x] Étape 1c. Pitot-statique, lectures des instruments, capteurs du KAP 140, carnet
 - [x] Étape 1d. Volets (bloqués, dissymétriques)
 - [x] Étape 2. F-15C et R44
-- [ ] Étape 3a. Procédures, réactions, fenêtre
+- [x] Étape 3a. Procédures, réactions, fenêtre
 - [ ] Étape 3b. Carnet, débriefing, rejeu
 - [ ] Étape 3c. Tests de bout en bout
 - [ ] Étape 4. Leçon « Pannes », manuel, feuille de route, cartes
@@ -877,3 +901,44 @@ Notes de reprise :
   après l'arrêt du moteur, le moteur qui ralentit entraîne encore le rotor un instant (inertie) : la roue libre se juge
   une fois le moteur sous le régime du rotor ; (5) la vibration du cyclique est un sinus déterministe (aucun tirage :
   `model.random` non touché, mêmes suites de rafales et d'anneaux tourbillonnaires).
+- 10/12/2026 : étape 3a faite. Commit : 8967560 (code et tests) ; ce commit de notes. Fait : `js/FailureProcedures.js`
+  (pur : `PROCEDURES[appareil][id]`, `procedureFor`, `READINGS`, `READING_LABELS` ; titre et étapes fr / en, source
+  avec page, degré de lecture relu / OCR / non relu, `publicProcedure` faux pour le F-15, `controls` : commandes du jeu
+  proposées sous la procédure, R44 clutch -> `clutchBreaker`) ; `js/FailureReactions.js` (pur : `GESTURES[appareil][id]`
+  geste ou null, `gestureFor`, `NO_GESTURE`, `observe(appareil, { systems, model, avionics, iasKt })`, classe
+  `FailureReactions` : `start` / `stop` / `handle(event)` / `update(t, état)` -> `{ t, id, gesture, delay, already }`,
+  `records`, `reset`) ; `js/FailuresWindow.js` (`FailuresWindow`, `ProcedurePanel`, parties pures `buildTrigger`,
+  `describeArmed`, `formatDuration`, `paramName`, `paramValue`) ; `js/sim/FailuresUi.js` (`installFailuresUi(S)` juste
+  après `installPeripherals` : `failuresWindow`, `procedure`, `openFailures`, `toggleFailures`, `repairAll` ; accesseur
+  `S.failuresUi`) ; `index.html` (bouton `#pannes` du menu Commandes, `<dialog id="pannes-dialog">`, panneau
+  `#pannes-procedure` dans `#simulator`) ; `css/04-fenetres.css` (règles `pannes-*`) ; tablette (`PANNES…` en SOL >
+  AVION, `DISJ. CLUTCH` en SYSTÈMES > R44) ; `R44Systems.toggle('clutchBreaker')` et `heliCommand('clutchBreaker')`
+  (PilotKeys) ; périphériques `failuresWindow` (ouvre / ferme, même fenêtre ouverte) et `repairAll` (GamepadMapping,
+  Peripherals) ; `window.__sim.failures` (catalog, arm, trigger, repair, repairAll, failed, active, armed, events, time,
+  openWindow, windowOpen, procedureShown). Tests : `tests/failure-procedures.test.js`, `tests/failure-reactions.test.js`,
+  `tests/failures-window.test.js` (nouveaux), `tests/gamepads.test.js` (ajout) ; `npm run check` vert (712 tests) ;
+  `tools/verifier-installations.mjs` vert. Page chargée dans Chromium par un script jetable (hors dépôt, pas un test) :
+  fenêtre par le vrai bouton du menu Commandes, alternateur « maintenant », Pitot « après 5 s » cause insectes, volet
+  figé gauche / droit, anglais, procédure, tout remettre en état, R44 et disjoncteur CLUTCH par la procédure, profil
+  étroit tactile (390 px) : zéro erreur console, zéro erreur de boucle. Changements sans panne : aucun (aucun fichier
+  du modèle de vol touché). Fichiers de `npm run test:initiation` touchés : aucun ; `index.html`, `css/`,
+  `simulator.js` touchés -> check:full (chef de séance).
+  Reste pour la suite : (1) 3b : brancher `FailureReactions` (une instance par vol, `reset` dans `startFailures`,
+  `failures.onEvent((e) => reactions.handle(e))`, `reactions.update(failures.time, observe(type, { systems, model:
+  controls.model, avionics, iasKt: vraie }))` dans `systemsTick` après `failures.tick`), écrire au carnet
+  `event(t, 'reaction', …)`, libellé du geste (`gestureFor(…).label`) et `NO_GESTURE` au débriefing ; (2) 3c, à
+  tester dans la vraie page : Commandes > Pannes par les vrais boutons (`#commandes .menu-titre` puis `#pannes` ; barre
+  affichée après le départ), lignes `[data-panne="id"]` (`.pannes-nom` déplie, `select[name="declencheur"]`,
+  `input[name="valeur"]`, `select[name="sens"]`, `select[name=<paramètre>]`, `.pannes-armer`, `.pannes-desarmer`,
+  `.pannes-reparer`, `.pannes-procedure`, `.pannes-etat`), `#pannes-tout-reparer`, `[data-pannes-langue]`, procédure
+  `#pannes-procedure` (`.pannes-commande` : disjoncteur CLUTCH) ; fenêtre grisée pendant une leçon (`#pannes-avis`,
+  classe `pannes-verrou`) et hors vol ; tuile PANNES… dans le profil iPad ; iPhone (WebKit) : fenêtre ouverte sous le
+  budget mémoire ; multijoueur : rien de nouveau envoyé ; F-15 et R44 : une panne chacun par la fenêtre ; zéro erreur
+  console ; périphérique simulé : bouton `failuresWindow` ouvre puis referme.
+  Pièges : (1) règles générales de la page (`p` en retrait et justifié, `li` bleu : `css/01-page-vol.css`) : remises
+  à zéro pour la fenêtre et la procédure ; (2) le panneau de procédure restait par-dessus le hangar : refermé dès
+  qu'on n'est plus en vol (`shownWhen`, deux fois par seconde tant qu'il est montré) ; (3) Échap replie la barre de
+  menus : pour ouvrir Commandes, cliquer `#commandes .menu-titre` sans Échap ; (4) une `dialog` ouverte coupe le
+  pilotage aux périphériques (`updateGamepads`) : seule la fonction `failuresWindow` est lue avant ce test, pour
+  refermer la fenêtre ; (5) chemins Git Bash : passer `C:/…` aux scripts Node, pas `"$PWD"` ; (6) une commande Bash
+  entre guillemets doubles avec des accents graves (Markdown) fait des substitutions : scripts d'aide par fichier.
