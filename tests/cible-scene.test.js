@@ -4,7 +4,10 @@
 // n'était pas libérée, ou était recréée à sa taille d'avant par le HUD du F-15 qui la lisait encore ; rattachée à une
 // cible d'une autre taille (résolution automatique changée entretemps), three.js 0.174 ne refait pas son stockage :
 // cible incomplète (« Attachments are not all the same size »), plus de scène à l'écran. Ici, sans carte graphique, les
-// objets WebGL sont simulés comme three.js les gère ; dans le vrai jeu : tests/e2e/prereglages-vol.spec.js.
+// objets WebGL sont simulés comme three.js les gère, et les réglages sont appliqués dans l'ordre du jeu (applySettings,
+// js/sim/SettingsUi.js : résolution, échantillonnage, puis lissage temporel). L'ordre compte : l'échantillonnage changé
+// libère la cible avant que la profondeur y soit rattachée, la profondeur recréée entretemps n'est donc pas libérée avec
+// elle. Dans le vrai jeu : tests/e2e/prereglages-vol.spec.js.
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { DepthTexture, WebGLRenderTarget } from 'three';
@@ -28,11 +31,24 @@ async function bench() {
     const g = Object.create(Graphics.prototype);
     Object.assign(g, {
         composer: { renderTarget1: target, setPixelRatio(r) { target.setSize(css.width * r, css.height * r); }, setSize() {} },
-        renderer: { getPixelRatio: () => ratio, setPixelRatio(r) { ratio = r; } },
+        renderer: { getPixelRatio: () => ratio, setPixelRatio(r) { ratio = r; }, capabilities: { isWebGL2: true } },
         _depthTexture: depth, maxSamples: 4, _cssSize: css, autoResolution: true,
-        ao: { enabled: false }, clouds3d: { enabled: false }, taa: { enabled: false },
+        // (résolution automatique de 1 à 1,5, comme sur un écran à densité 1,5)
+        maxPixelRatio: 1.5, pixelBudget: Infinity, _quality: { goodSeconds: 0, holdUntil: 0 },
+        allowTemporalAA: true, halfFloat: true,
+        ao: { enabled: false }, clouds3d: { enabled: false },
+        taa: { enabled: false, targets: [], reset() {}, quad: { material: { uniforms: { uAO: { value: 0 } } } } },
+        final: { uniforms: { uAO: { value: 0 } } },
         _updateCloudResolution() {},
     });
+    // Préréglage appliqué comme applySettings (js/sim/SettingsUi.js) : résolution (automatique : remise au plus haut),
+    // échantillonnage, lissage temporel. Ici, seul le lissage temporel lit la profondeur (occlusion ambiante et nuages
+    // volumiques coupés)
+    const apply = ({ antialias, taa }) => {
+        g.setResolution('auto');
+        g.setAntialias(antialias);
+        g.setTemporalAA(taa);
+    };
     const storage = new Map();   // objet WebGL simulé -> taille de son stockage
     const create = (object, size) => {
         storage.set(object, size);
@@ -59,41 +75,53 @@ async function bench() {
     };
     // Cible complète : profondeur attachée de la même taille que la couleur (sinon INVALID_FRAMEBUFFER_OPERATION)
     const complete = () => !target.depthTexture || storage.get(target.depthTexture) === storage.get(target);
-    return { g, target, depth, draw, sample, storage, complete };
+    return { g, target, depth, draw, sample, storage, complete, apply };
 }
 
-test('préréglage sans profondeur puis avec, résolution changée entretemps : cible de la scène complète', async () => {
-    const { g, target, depth, draw, sample, storage, complete } = await bench();
+// Préréglages de js/Settings.js, pour ce qui touche à la cible de la scène
+const HAUT = { antialias: 4, taa: true }, BAS = { antialias: 0, taa: false }, ULTRA = { antialias: 4, taa: true };
+
+test('Haut, résolution baissée, Bas, Ultra, réglages appliqués dans l\'ordre du jeu : cible de la scène complète', async () => {
+    const { g, target, depth, draw, sample, storage, complete, apply } = await bench();
     // Haut : lissage temporel, profondeur attachée ; résolution automatique baissée d'un cran
-    g.taa.enabled = true;
-    g._updateDepth();
+    apply(HAUT);
     assert.equal(target.depthTexture, depth);
     draw();
     g.setPixelRatio(1);
     draw();
-    assert.equal(storage.get(depth), '960 x 464');
+    assert.equal(storage.get(target), '960 x 464');
     assert.ok(complete());
-    // Bas (Settings puis Graphics : résolution remise au plus haut, puis lissage temporel coupé) : profondeur détachée et
-    // libérée
-    g.setPixelRatio(1.5);
-    g.taa.enabled = false;
-    g._updateDepth();
+    // Bas : résolution remise au plus haut, sans échantillonnage, sans lissage temporel : profondeur détachée
+    apply(BAS);
     assert.equal(target.depthTexture, null);
-    assert.ok(!storage.has(depth), 'profondeur détachée : libérée');
     draw();
-    // Lue par un shader pendant qu'elle est détachée (HUD du F-15, avant le correctif de HudPass) : à la taille de la cible
+    assert.equal(storage.get(target), '1440 x 696');
+    // Lue par un shader pendant qu'elle est détachée (HUD du F-15 dessiné par OverlayPass, avant le correctif de HudPass)
     sample(depth);
-    assert.equal(storage.get(depth), '1440 x 696');
-    // Ultra : profondeur rattachée
-    g.taa.enabled = true;
-    g._updateDepth();
+    // Ultra : l'échantillonnage libère la cible (la profondeur n'y est pas encore attachée), puis le lissage temporel
+    // rattache la profondeur
+    apply(ULTRA);
     draw();
     assert.equal(target.depthTexture, depth);
-    assert.equal(storage.get(depth), storage.get(target));
-    assert.ok(complete(), `couleur ${storage.get(target)}, profondeur ${storage.get(depth)}`);
+    // Le symptôme des rapports : profondeur d'une autre taille que la couleur (avant : 960 x 464 contre 1440 x 696)
+    assert.ok(complete(), `cible de la scène incomplète : couleur ${storage.get(target)}, profondeur ${storage.get(depth)}`);
+    assert.equal(storage.get(depth), '1440 x 696');
 });
 
-test('profondeur détachée sans changement d\'échantillonnage, résolution changée, rattachée : cible complète', async () => {
+test('profondeur lue par un shader pendant qu\'elle est détachée : à la taille de la cible', async () => {
+    const { g, depth, draw, sample, storage, apply } = await bench();
+    apply(HAUT);
+    draw();
+    g.setPixelRatio(1);
+    draw();
+    apply(BAS);
+    assert.ok(!storage.has(depth), 'profondeur détachée : libérée');
+    draw();
+    sample(depth);
+    assert.equal(storage.get(depth), '1440 x 696');
+});
+
+test('profondeur détachée sans changement d\'échantillonnage : rendue à la carte graphique, cible complète quand elle revient', async () => {
     const { g, target, depth, draw, storage, complete } = await bench();
     // Réglages un par un (« Personnalisé ») : nuages volumiques seuls, coupés, résolution baissée, remis
     g.clouds3d.enabled = true;
