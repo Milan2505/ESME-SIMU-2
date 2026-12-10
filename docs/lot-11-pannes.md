@@ -693,7 +693,7 @@ Ajouts de l'étape 2, R44 (marqués « non relu » dans le code, `R44Systems.js`
 - [x] Étape 1b. Dépression, gyros, moteur (et panne moteur des leçons)
 - [x] Étape 1c. Pitot-statique, lectures des instruments, capteurs du KAP 140, carnet
 - [x] Étape 1d. Volets (bloqués, dissymétriques)
-- [ ] Étape 2. F-15C et R44
+- [x] Étape 2. F-15C et R44
 - [ ] Étape 3a. Procédures, réactions, fenêtre
 - [ ] Étape 3b. Carnet, débriefing, rejeu
 - [ ] Étape 3c. Tests de bout en bout
@@ -850,3 +850,30 @@ Notes de reprise :
   étape 2b (R44 : engine, hydraulic, governor, clutch, alternator, oilPressure ; tests/failures-r44.test.js ; empreinte
   par tests/helpers/aircraft-fingerprint.js), puis 3a, 3b, 3c, 4, et le chef de séance (test:initiation, check:full,
   rebase, version.sh, fusion).
+- 10/12/2026 : étape 2b (R44) faite, étape 2 cochée. Commit : 273fd6a (code, tests, mesures, « Non relu », feuille de
+  route) ; ce commit de notes. Fait : catalogue R44 de `js/Failures.js` (`engine`, `governor`, `clutch`, `hydraulic`,
+  `alternator`, `oilPressure`, mêmes id que le Cessna ou le F-15 pour `engine`, `alternator`, `oilPressure`,
+  `hydraulic` : entrées à part, une par appareil) ; `AIRCRAFT_LOOP.r44.failures = 'r44'` et `buffet` (secousses de la
+  cabine sous la panne hydraulique) ; message à l'arrêt (`heliSystems` `stop`, `stopReason` `'panne'` ou `'huile'`).
+  `R44Systems.js` : `_failed(id)`, `stopReason`, `_stop(reason)`, `hydraulics`, `controlAuthority` (copiée dans le
+  modèle par la ligne de `systemsTick` posée à l'étape 2a, rien à ajouter), `oilPressure`, `oilDamage`, `oilPsi`,
+  `clutchBreaker` (disjoncteur CLUTCH : enfoncé par défaut, tiré = ni vérin ni voyant), voyants CLUTCH, ALT et OIL par
+  les pannes, démarrage refusé (messages des pannes en tête de `_startFailure`). `HeliModel.js` : `_hardControls`
+  (cyclique borné puis × `controlAuthority`, vibration, `buffet`), appelé seulement si `controlAuthority !== 1`.
+  `R44Model.js` : manomètre d'huile lu dans `oilPsi`. Tests : `tests/failures-r44.test.js` (10 cas) ; `npm run check`
+  vert (697 tests). Changements sans panne : aucun (empreinte du vol R44 au banc identique à celle de ea61af4, module de
+  pannes branché ou non ; heli-model, r44-systems, perf-c172, flight-regression, failures-f15 verts sans changement).
+  Fichiers de `npm run test:initiation` touchés : aucun (`HeliModel.js` n'est pas dans la liste) ; `simulator.js` et
+  `R44Model.js` (cabine) touchés -> check:full (chef de séance) ; `tools/verifier-installations.mjs` vert.
+  Reste pour la suite : (1) 3a : aucune commande en cabine pour le disjoncteur CLUTCH (`clutchBreaker`), le geste
+  « disjoncteur CLUTCH tiré » des réactions en dépend (à brancher dans `R44Model.js` ou la fenêtre, rendu -> check:full)
+  ; procédures du R44 : POH p. 3-2 (moteur), 3-7 (régulateur, hydraulique), 3-8 (OIL), 3-9 (CLUTCH), 3-10 (ALT) ;
+  (2) 3b : `stopReason` du R44 et pannes au carnet comme pour les autres appareils ; (3) feuille de route : écarts du
+  modèle de l'hélicoptère relevés (autorotation collectif en bas ~134 %, lacet tardif), hors lot.
+  Pièges : (1) le hook `commit-msg` réécrit (zone `divers`, titre coupé) toute première ligne de plus de 100
+  caractères : titre court ; (2) l'autorité est copiée après le pas des systèmes : prise par le modèle au pas suivant
+  la panne (un pas à attendre dans les tests) ; (3) l'embrayé interdit déjà tout démarrage en vol (`_startFailure` :
+  « Embrayé : débrayez ») : le refus de rallumage par la panne ne se voit qu'au sol, débrayé (test au sol) ; (4) juste
+  après l'arrêt du moteur, le moteur qui ralentit entraîne encore le rotor un instant (inertie) : la roue libre se juge
+  une fois le moteur sous le régime du rotor ; (5) la vibration du cyclique est un sinus déterministe (aucun tirage :
+  `model.random` non touché, mêmes suites de rafales et d'anneaux tourbillonnaires).
