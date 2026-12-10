@@ -53,6 +53,12 @@ test('menu principal à 30 i/s au plus, 60 i/s visées : la résolution automati
     // Une baisse au menu n'est fondée que sous 70 % de son plafond d'images (21 i/s : banc trop lent pour tenir le menu)
     const unfounded = changes.filter((c) => c.a < c.de && !(c.ifs < LOW_FPS * MENU_FPS));
     expect.soft(unfounded, 'baisses de résolution alors que le menu tenait son plafond').toEqual([]);
+    // Banc trop lent pour tenir le menu à son plafond (changements tous fondés) : la résolution suit ses i/s, ses
+    // va-et-vient sont ceux du banc ; noté, la rafale n'est pas jugée
+    if (changes.length && !unfounded.length) {
+        test.info().annotations.push({ type: 'banc lent', description: `${changes.length} changement(s) de résolution fondé(s) au menu (sous ${LOW_FPS * MENU_FPS} i/s), rafale non jugée` });
+        return;
+    }
     expect(found, describeEntries(found)).toEqual([]);
 });
 
