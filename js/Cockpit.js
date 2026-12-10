@@ -39,6 +39,10 @@ import { repairObjectNormals } from './Normals.js';   // (normales nulles : poin
 // Repère : origine à hauteur des yeux sur l'axe de l'avion, -z vers l'avant.
 const CABIN_LIGHT = new Vector3(0, 0.2, -0.15);   // plafonnier avant (dessous de la console, au milieu ; repère cabine)
 const CABIN_LIGHT_INTENSITY = 3.5;   // plafonnier réglé à fond
+// Projecteur rouge de la console de plafond (lot 15) : éclaire le tableau et la cabine en rouge la nuit (vision de nuit
+// gardée), réglé par le rhéostat des instruments (« non relu » : POH 172P section 7, éclairage de la cabine)
+const FLOOD_LIGHT_INTENSITY = 1.6;
+const DOME_COLOR = new Color(0xffe6c4), FLOOD_COLOR = new Color(0xff2a10);
 const OVERHEAD = { length: 0.26, width: 0.1, depth: 0.018, lampX: 0.07, scale: 0.45 };   // console de plafond (m, avant réduction) ; lampe côté droit
 const PEDAL_BRAKE_TRAVEL = 0.035;   // freins (touche B) : les pédales s'enfoncent de 3,5 cm vers l'avant...
 const PEDAL_BRAKE_TILT = 0.3;       // ... et leur haut bascule de ~17° (rad)
@@ -987,11 +991,14 @@ class Cockpit {
         // Plafonnier avant : réglé à la lampe (bague tournée avec le réglage), circuit alimenté. La lumière elle-même
         // n'existe que quand il fait sombre (de jour, elle n'éclairerait rien de visible et coûterait à chaque image)
         const dome = sys.domeLighting ?? 0;
-        const cabinLit = dome > 0 && this._night > 0.3;
+        const flood = this._night > 0.3 ? (sys.panelLighting ?? 0) : 0;
+        const cabinLit = (dome > 0 || flood > 0) && this._night > 0.3;
         // (présente dès qu'il fait sombre, allumée ou non : nombre de lumières constant, pas de recompilation des
         // shaders de toute la scène à chaque tour de la bague)
         this._cabinLight.visible = this._night > 0.3;
-        this._cabinLight.intensity = cabinLit ? CABIN_LIGHT_INTENSITY * dome : 0;
+        this._cabinLight.intensity = cabinLit ? CABIN_LIGHT_INTENSITY * dome + FLOOD_LIGHT_INTENSITY * flood : 0;
+        // (une seule lumière pour le plafonnier blanc et le projecteur rouge : couleur mêlée selon leurs intensités)
+        if (cabinLit) this._cabinLight.color.copy(DOME_COLOR).lerp(FLOOD_COLOR, FLOOD_LIGHT_INTENSITY * flood / (CABIN_LIGHT_INTENSITY * dome + FLOOD_LIGHT_INTENSITY * flood));
         this._domeBezel.rotation.y += (-(sys.domeLight ?? 0) * Math.PI * 1.5 - this._domeBezel.rotation.y) * k;
         // Verre : allumé (selon le réglage), ou translucide de jour (éclairé par la cabine), sombre la nuit lampe éteinte
         this._cabinLens.emissiveIntensity = dome > 0 ? 0.6 + 1.4 * dome : this._night < 0.3 ? 0.4 : 0;

@@ -43,6 +43,7 @@ export const FUNCTIONS = [
 	// (lot 11 : pannes programmables, fenêtre Commandes > Pannes ; grisées pendant une leçon)
 	{ id: 'failuresWindow', label: 'Fenêtre des pannes', hint: 'ouvrir / fermer', kind: 'button', aircraft: ALL },
 	{ id: 'repairAll', label: 'Pannes : tout remettre en état', kind: 'button', aircraft: ALL },
+	{ id: 'ptt', label: 'Alternat radio', hint: 'parler ; coups d\'alternat : balisage de nuit', kind: 'button', aircraft: ALL },
 	{ id: 'look', label: 'Regard libre', hint: 'chapeau chinois', kind: 'hat', aircraft: ALL },
 ];
 const BY_ID = new Map( FUNCTIONS.map( ( f ) => [ f.id, f ] ) );

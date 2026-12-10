@@ -80,3 +80,33 @@ test('PCL : 3 coups en 5 s : 2/4 ; 5 coups : 4/4 ; 7 coups : éteint ; autre nom
     pcl.click(500); pcl.click(501); pcl.click(507); pcl.click(508);
     assert.equal(pcl.update(520), 0);
 });
+
+test('tour de piste de nuit (Initiation.js) : éclairage des instruments après la batterie, balisage avant le roulage', async () => {
+    const { buildSteps } = await import('../js/Initiation.js');
+    const day = buildSteps(1, 'fr').map((s) => s.title);
+    const steps = buildSteps(1, 'fr', {}, { night: true });
+    const night = steps.map((s) => s.title);
+    assert.equal(night.length, day.length + 2);
+    assert.ok(!day.includes('Allumer le balisage') && !day.includes('Éclairage des instruments'));
+    assert.equal(night.indexOf('Éclairage des instruments'), night.indexOf('Batterie : master BAT') + 1);
+    assert.ok(night.indexOf('Allumer le balisage') < night.indexOf('Demander le roulage'));
+    assert.ok(night.indexOf('Allumer le balisage') > night.indexOf('Feux de navigation'));
+    // Conditions : balisage en pleine brillance (5 coups) ; rhéostat à 40 % au moins
+    const pcl = steps.find((s) => s.title === 'Allumer le balisage');
+    assert.equal(pcl.done({ runwayLit: 0.5 }), false);
+    assert.equal(pcl.done({ runwayLit: 1 }), true);
+    const panel = steps.find((s) => s.title === 'Éclairage des instruments');
+    assert.equal(panel.done({ sys: { panelLights: 0.2 } }), false);
+    assert.equal(panel.done({ sys: { panelLights: 0.7 } }), true);
+});
+
+test('PCL : série en cours visible (pending) jusqu\'à son jugement', async () => {
+    const { PilotLighting } = await import('../js/RunwayLights.js');
+    const pcl = new PilotLighting();
+    assert.equal(pcl.pending, false);
+    for (let i = 0; i < 5; i++) pcl.click(10 + i * 0.3);
+    assert.equal(pcl.pending, true);
+    pcl.update(16);
+    assert.equal(pcl.pending, false);
+    assert.equal(pcl.level, 1);
+});

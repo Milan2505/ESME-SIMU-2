@@ -77,6 +77,9 @@ export function installPeripherals(S) {
         if (edges.pressed.has('view')) S.toggleView();
         if (edges.pressed.has('camera')) S.stepExteriorCamera(1);   // (lot 16 : comme la touche F2)
         if (edges.pressed.has('repairAll')) S.failuresUi.repairAll();
+        // Alternat (lot 15 : comme la touche N) : parler à la radio ; chaque appui compte pour le balisage allumé par le pilote
+        if (edges.pressed.has('ptt')) { S.pressMic(); S.radio.setTalking(true); }
+        if (edges.released.has('ptt')) S.radio.setTalking(false);
         S.aircraftLoop().pad?.({ edges, axes, lever, crashed });   // (poignée du R44 ; tir, armes, train, aérofrein du F-15)
         if (padFiring && edges.released.has('fire')) { padFiring = false; S.combat.pullTrigger(false); }
         // Regard libre : comme la souris (la tête en cabine, l'orbite en vue extérieure)

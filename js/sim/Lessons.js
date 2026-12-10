@@ -177,7 +177,7 @@ export function installLessons(S) {
             const lang = initiationDialog.querySelector('[data-langue-lecon].actif')?.dataset.langueLecon ?? 'fr';
             try { localStorage.setItem('initiation-langue', lang); } catch { /* stockage indisponible */ }
             const id = button.dataset.niveau;
-            const level = id === 'ap' ? 'ap' : /^\d+$/.test(id) ? Number(id) : id, cameraGuide = S.$('initiation-camera').checked;
+            const level = /^\d+$/.test(id) ? Number(id) : id, cameraGuide = S.$('initiation-camera').checked;
             // La leçon se fait sur le Cessna, même si un autre appareil est encore en chargement (voir setAircraftType)
             S.setAircraftType('c172');
             S.enterGame(() => {

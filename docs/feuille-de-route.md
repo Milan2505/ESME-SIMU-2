@@ -773,6 +773,37 @@ sessions), enquêtés le 10/12/2026 (`docs/diagnostics/2026-12-10.md`) :
   échantillon) : `Mesh InstancedBufferGeometry / ShaderMaterial` en cabine vers +37 s (nuages ou particules) et
   `petalesL` du F-15 à +13 s en multijoueur.
 
+### Lot 15. Vol de nuit (10/12/2026, fait ; consigne : `docs/consignes/02-programme-des-lots.md`)
+
+- **Balisage** (`js/RunwayLights.js`, pur ; dessiné par `js/Airport.js`) : feux de bord tous les 60 m à LFMA (AIP
+  AD 2 LFMA.14 : LIL, blanc, jaune sur les 600 derniers mètres, rouge avant les seuils décalés de 232 m et 123 m), barres
+  de seuil vertes et d'extrémité rouges, couleur selon le côté d'où on les voit (shader des points) ; PAPI éteint avec
+  le balisage ; feux de taxiway bleus.
+- **PCL** (AIP AD 2 LFMA.23.2) : 3 coups d'alternat sur la fréquence de la tour : brillance 2/4 ; 5 : 4/4 ; 7 :
+  extinction ; touche N (et bouton de la radio de la tablette), COM 1 ou COM 2 selon le micro, radio alimentée. Tour
+  fermée la nuit : balisage éteint jusqu'aux coups, rappel affiché à la tombée de la nuit. Multijoueur : l'état décidé
+  est transmis aux autres joueurs (`Multiplayer.sendPcl`).
+- **Ciel daté** (`js/Ephemeris.js`, pur ; `js/NightSky.js`) : temps sidéral (Meeus 12.4), Soleil et Lune de basse
+  précision (Astronomical Almanac), phase (Meeus 48.4) ; 904 étoiles du Yale Bright Star Catalogue (magnitude ≤ 4,5,
+  `js/data/Stars.js`, `tools/etoiles.mjs`) ; Lune éclairée par le Soleil dans le shader du dôme ; lumière de nuit
+  venue de la Lune quand elle est à plus de 10°. Date : le jour même à 22 h (Paris), vu d'Aix, l'heure avance avec le
+  temps simulé.
+- **Paysage** (`js/GroundLights.js`) : fenêtres et lampadaires (sodium, LED) des rues en agglomération, un seul nuage
+  de points : bâtiments et routes réels de Provence (120 000 points, 40 000 sur iPhone), villages inventés ailleurs ;
+  Ville : fenêtres et lampadaires de `City.js` (déjà là). Éclairs : `Storm.js` (déjà là).
+- **Avion** : feux de navigation par secteurs, anticollision, strobes, phares d'atterrissage et de roulage à cône
+  (`AircraftLights.js`, déjà là) ; projecteur rouge de la console de plafond réglé par le rhéostat des instruments
+  (`Cockpit.js`, même lumière que le plafonnier).
+- **Leçon** « Tour de piste de nuit » (`Initiation.js`, niveau 1) : le tour de piste de l'initiation, de nuit, avec
+  l'éclairage des instruments et le balisage allumé par le pilote.
+Tests : `tests/runway-lights.test.js`, `tests/ephemeris.test.js` (exemples de Meeus), `tests/ground-lights.test.js`,
+`tests/e2e/nuit.spec.js`, `tests/e2e/initiation-nuit.spec.js` (`npm run test:initiation`).
+- **Non relu** : durée de l'allumage par PCL (15 min, FAA AIM ; l'AIP ne la donne pas) et fenêtre de 5 s ; même PCL
+  appliqué aux terrains inventés ESME et AIX ; projecteur rouge du plafond (POH 172P section 7) ; proportions des
+  fenêtres allumées et des lampadaires ; Lune dessinée deux fois plus grande que vraie (lisibilité de la phase).
+- **Non fait** : feux du prolongement d'arrêt (SWY 14, 103 m, rouges) ; la Tour répond encore la nuit à la radio ;
+  Voie lactée du panorama non orientée ; clair de lune sans effet de la phase sur l'éclairage.
+
 ### Lot 16. Caméras (10/12/2026, fait ; consigne : `docs/consignes/02-programme-des-lots.md`)
 
 Caméras extérieures (`js/CameraShots.js`, pur ; posées par `js/sim/Camera.js`, choisies par `js/sim/CameraControls.js`) :
@@ -795,7 +826,7 @@ Tests : `tests/cameras.test.js`, `tests/e2e/cameras.spec.js`.
 
 ## 4. Idées plus légères (une demande chacune)
 
-- Mode « vol de nuit » avec éclairage de piste piloté par le pilote (PCL, clics radio sur la fréquence).
+- Mode « vol de nuit » avec éclairage de piste piloté par le pilote (PCL, clics radio sur la fréquence) (fait : lot 15).
 - Pannes programmables par le moniteur ou aléatoires (alternateur, dépression, magnéto, instruments bloqués, volets) (fait : lot 11).
 - Vue extérieure : caméras « tour de contrôle » et « spectateur au seuil » (fait : lot 16).
 - Interface en anglais (l'ATC est déjà bilingue).

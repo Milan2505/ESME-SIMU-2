@@ -26,7 +26,7 @@ test('test:touches : sélection (--only-changed pour les tests, specs nommant le
     assert.deepEqual(namesOf('simulator.js'), ['simulator']);
     assert.deepEqual(namesOf('js/sim/HudState.js'), ['HudState', 'Hud']);
     assert.deepEqual(ignoredSpecs(readFileSync(new URL('../playwright.config.js', import.meta.url), 'utf8')),
-        ['initiation.spec.js', 'initiation-provence.spec.js', 'chargement-robuste.spec.js', 'anomalies-vol.spec.js', 'images-vol.spec.js']);
+        ['initiation.spec.js', 'initiation-provence.spec.js', 'initiation-nuit.spec.js', 'chargement-robuste.spec.js', 'anomalies-vol.spec.js', 'images-vol.spec.js']);
     const specs = {
         'tests/e2e/a.spec.js': "import { x } from './commun.js'; test('F-15', () => window.__sim.aircraftType === 'f15');",
         'tests/e2e/b.spec.js': "test('tour', () => 'ATC'); // match, catch : pas ATC",

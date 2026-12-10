@@ -185,6 +185,7 @@ export function installTestApi(S) {
         // Thermiques (coupées en mode test) ; météo par son nom (préréglage, ou 'reel' après loadRealWeather)
         setThermals(on) { S.thermalsEnabled = Boolean(on); },
         setWeather(name) { if (S.WEATHERS[name]) S.setWeather(name); },
+        get weatherName() { return S.weatherName; },
         setMetar(text) { return S.applyRealMetar(text); },
     };
 }

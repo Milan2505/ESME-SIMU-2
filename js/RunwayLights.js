@@ -114,6 +114,11 @@ export class PilotLighting {
         return this.level;
     }
 
+    // Série de coups en cours (pas encore jugée)
+    get pending() {
+        return this._first !== null;
+    }
+
     // Allumé d'office (tour ouverte, ou départ de nuit choisi au parking prêt à voler) jusqu'à until (s)
     set(level, until = Infinity) {
         this.level = level;

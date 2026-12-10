@@ -927,6 +927,7 @@ const ATMOSPHERE_EFFECTS = {
     aucun: { turbulence: 0, thermals: 0, icing: 0, strengthCap: 1, gusts: 0, variation: 0.3, shearCap: 1 },
 };
 let atmosphereEffects = ATMOSPHERE_EFFECTS.doux;
+let weatherBeforeNight = null;   // (météo d'avant le tour de piste de nuit, rendue à la fin)
 let lastNight = 0;   // (nuit de la météo d'avant : rappel du balisage à la tombée de la nuit)
 let weatherName = 'jour';   // nom de la météo choisie (envoyé aux autres joueurs : celle du créateur donne le vent)
 const hemiLight = new THREE.HemisphereLight(COLOR_LIGHT, COLOR_GROUND_BOUNCE);
@@ -3364,6 +3365,31 @@ var initiation = new Initiation({
         avionics.baro = Math.round(wind.qnh);
         views.setCabinViewPreset(1);
         spawnUi.setMenuBar(true);
+    },
+    // Tour de piste de nuit (lot 15) : météo « Nuit » pendant la leçon (celle d'avant rendue à la fin) ; balisage
+    // d'ESME (PCL) ; geste du moniteur : fréquence de la tour sur COM 1 (COM 2 est sur la barre avionique 2, coupée pendant
+    // la leçon), cinq coups d'alternat, fréquence du Sol rendue
+    setNight: (on) => {
+        if (on) {
+            weatherBeforeNight ??= weatherName;
+            setWeather('nuit');
+        } else if (weatherBeforeNight) {
+            setWeather(weatherBeforeNight);
+            weatherBeforeNight = null;
+        }
+    },
+    runwayLighting: () => airport.main.runwayLighting ?? null,
+    activateRunwayLights: () => {
+        const tower = airport.main.aerodrome?.frequencies?.tower;
+        // (une seule série : le geste est redemandé à chaque image tant que l'étape n'est pas finie)
+        const pcl = pclFor(airport.main);
+        if (!tower || pcl.pending || pcl.level >= 1) return;
+        const mic = avionics.audio.mic, before = avionics.com1.active;
+        avionics.audio.mic = 'com1';
+        avionics.com1.active = Math.round(parseFloat(tower) * 1000);
+        for (let i = 0; i < 5; i++) pressMic();
+        avionics.com1.active = before;
+        avionics.audio.mic = mic;
     },
     // Leçons du registre (lot 6, js/lessons/index.js) : départ, fin, panne moteur, radionavigation, écarts, élève aux commandes
     endAirborne: () => { lessonRealistic = false; },   // (modèle du réglage au prochain départ)

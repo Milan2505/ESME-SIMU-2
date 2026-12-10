@@ -347,13 +347,16 @@ class Initiation {
 
     // --- Démarrage / arrêt ---------------------------------------------------------------------
     // lang : 'fr' ou 'en' (consignes, voix du moniteur et radio dans cette langue pendant la leçon)
-    // level : 1, 2 (tour de piste), 'ap' (leçon « tenir un cap et une altitude au pilote automatique », en vol), ou
-    // l'identifiant d'une leçon du registre (js/lessons/index.js : 'virages45'…)
+    // level : 1, 2 (tour de piste), 'nuit' (tour de piste de nuit, lot 15 : niveau 1, balisage allumé par le pilote),
+    // 'ap' (leçon « tenir un cap et une altitude au pilote automatique », en vol), ou l'identifiant d'une leçon du registre
+    // (js/lessons/index.js : 'virages45'…)
     start(level, cameraGuide = true, lang = 'fr') {
-        const def = typeof level === 'string' && level !== 'ap' ? lessonById(level) : null;
-        if (typeof level === 'string' && level !== 'ap' && !def) throw new Error(`Leçon inconnue : ${level}`);
+        const builtIn = level === 'ap' || level === 'nuit';
+        const def = typeof level === 'string' && !builtIn ? lessonById(level) : null;
+        if (typeof level === 'string' && !builtIn && !def) throw new Error(`Leçon inconnue : ${level}`);
         this.def = def;
-        this.lesson = def ? def.id : level === 'ap' ? 'ap' : 'circuit';
+        this.night = level === 'nuit';
+        this.lesson = def ? def.id : level === 'ap' ? 'ap' : this.night ? 'nuit' : 'circuit';
         this.level = level === 2 ? 2 : 1;
         this.cameraGuide = cameraGuide;
         this.lang = lang === 'en' ? 'en' : 'fr';
@@ -374,7 +377,7 @@ class Initiation {
         this.tools = def ? this._tools() : null;
         this._showGrade(null);
         this.site = this._site();
-        this.steps = def ? this._buildLesson(def) : this.lesson === 'ap' ? buildAutopilotSteps(this.lang) : buildSteps(this.level, this.lang, this.site);
+        this.steps = def ? this._buildLesson(def) : this.lesson === 'ap' ? buildAutopilotSteps(this.lang) : buildSteps(this.level, this.lang, this.site, { night: this.night });
         this.index = -1;
         this._runway = null;   // piste du décollage, fixée à l'alignement : tout le tour de piste s'y rapporte
         this._owed = [];       // messages radio d'étapes passées sans avoir été faits (voir _owe)
@@ -388,6 +391,7 @@ class Initiation {
             this._runway = info.runway ?? null;
         } else if (this.lesson === 'ap') this.startAirborne();
         else this.startCold();
+        if (this.night) this.setNight?.(true);   // (nuit : météo « Nuit », rendue à la fin)
         this.ui.panel.hidden = false;
         this._next();
         this.onChange?.();
@@ -402,6 +406,7 @@ class Initiation {
             this.setEngineFailure?.(false);
             this.endLesson?.();   // modèle de vol, chargement et vent d'avant la leçon rendus
         } else if (this.lesson === 'ap') this.endAirborne?.();
+        if (this.night) this.setNight?.(false);
         this.voices.stopInstructor();
         this.voices.student = false;   // hors leçon : voix de pilote habituelle
         this.atc.pilotLabel = null;     // hors leçon : c'est le joueur qui parle (« VOUS »)
@@ -676,6 +681,7 @@ class Initiation {
             throttle: this.controls.getThrottle(), rpm: this.systems.rpm, roll: this.controls.getRoll(),
             airborne: Boolean(s?.airborne), position: this.aircraft.position, index: this.index,
             atcOpen: !document.getElementById('atc').hidden,
+            runwayLit: this.runwayLighting?.() ?? null,   // (balisage de l'aérodrome de la leçon : 0, 0,5 ou 1 ; PCL, lot 15)
         };
         c.lead = (c.speedKt / KT) * TURN_LEAD;   // m parcourus pendant la consigne de virage
         // Leçons du lot 6 : attitude, vario, facteur de charge, route, radionavigation (NAV 1), panne moteur
@@ -783,7 +789,7 @@ class Initiation {
             }
             if (this._crashed) {
                 const radioLang = this._radioLang;   // (langue de la radio d'avant la leçon, rendue à la fin)
-                this.start(this.lesson === 'ap' ? 'ap' : this.level, this.cameraGuide, this.lang);
+                this.start(this.lesson === 'ap' ? 'ap' : this.night ? 'nuit' : this.level, this.cameraGuide, this.lang);
                 this._radioLang = radioLang;
                 return;
             }
@@ -1303,7 +1309,8 @@ const alongDeparture = (c) => {
 //   urgent (en vol : on n'attend pas la fin de la phrase), praise, frame (toutes les cibles dans la même vue),
 //   lookOutWhen (c) : commande faite, la caméra revient à la vue du pilote }
 // site (Initiation._site) : tour de piste publié de l'aérodrome (carte « Provence ») ; {} : ESME, consignes d'origine
-function buildSteps(level, lang = 'fr', site = {}) {
+// night (lot 15) : tour de piste de nuit : éclairage des instruments et balisage allumé par le pilote (PCL) en plus
+function buildSteps(level, lang = 'fr', site = {}, { night = false } = {}) {
     const L1 = level === 1;
     // Hauteurs du circuit (ft au-dessus du terrain) et altitudes dites (QNH sur la carte « Provence ») : H = 1000 à ESME
     const H = site.height ?? 1000;
@@ -1369,6 +1376,14 @@ function buildSteps(level, lang = 'fr', site = {}) {
         say: T("On met l'avion sous tension. Cliquez sur la moitié droite de l'interrupteur rouge MASTER, marquée BAT.",
             "Let's power up the aeroplane. Click the right half of the red MASTER switch, marked BAT."),
         why: T('La batterie alimente le démarreur, la radio et les instruments électriques.', 'The battery powers the starter, the radio and the electric instruments.') });
+    if (night) {
+        add(P, { title: T('Éclairage des instruments', 'Instrument lighting'), target: 'panelLights', done: (c) => c.sys.panelLights >= 0.4,
+            act: (c) => c.sys.setPanelLights(0.7),
+            say: T("Il fait nuit : montez l'éclairage des instruments, le rhéostat sous le tableau, touche L (Maj + L pour baisser) ou la molette. Assez pour lire les aiguilles, pas plus : un tableau trop brillant éblouit et cache le dehors.",
+                "It is night: turn up the instrument lighting, the dimmer below the panel, L key (Shift + L to dim) or the mouse wheel. Enough to read the needles, no more: a panel that is too bright dazzles you and hides the outside."),
+            why: T("L'œil met une demi-heure à s'habituer au noir et le perd en un instant devant une lumière vive : le projecteur rouge du plafond éclaire la cabine sans gâcher la vision de nuit.",
+                'The eye takes half an hour to adapt to darkness and loses it in an instant to a bright light: the red overhead flood light lights the cabin without spoiling night vision.') });
+    }
     add(P, { title: T('Feu anticollision', 'Beacon'), target: 'switch:beacon', done: (c) => c.sys.switches.beacon,
         say: T("Allumez le feu anticollision : l'interrupteur BCN, dans la rangée du bas.", 'Switch on the anti-collision beacon: the BCN switch, in the bottom row.'),
         why: T('Ce feu rouge tournant prévient les personnes autour que le moteur va démarrer.', 'This rotating red light warns people around that the engine is about to start.') });
@@ -1448,6 +1463,17 @@ function buildSteps(level, lang = 'fr', site = {}) {
     add(P, { title: T('Transpondeur', 'Transponder'), target: 'xpdr:mode', done: (c) => c.avionics.xpdr.mode === 'ALT',
         say: T('Passez le transpondeur sur ALT : cliquez sur la droite de son sélecteur, deux fois.', 'Set the transponder to ALT: click the right side of its selector twice.'),
         why: T('Le transpondeur répond au radar en donnant notre code et notre altitude.', 'The transponder answers the radar with our code and our altitude.') });
+
+    // Nuit : tour fermée, balisage éteint ; le pilote l'allume à la radio (PCL : 3, 5 ou 7 coups d'alternat sur la
+    // fréquence de la tour, AIP AD 2 LFMA.23.2 ; durée de 15 min non relue pour la France)
+    if (night) {
+        add(P, { title: T('Allumer le balisage', 'Turn on the runway lights'), target: 'html:#atc-bouton', camera: 'none',
+            done: (c) => (c.runwayLit ?? 0) >= 1, act: (c, t) => t.activateRunwayLights?.(),
+            say: T("La nuit, la tour est fermée et le balisage de la piste est éteint. On l'allume nous-mêmes à la radio : affichez la fréquence de la tour sur COM 1, faites cinq coups d'alternat en moins de cinq secondes, touche N, puis revenez sur la fréquence du Sol. Les feux s'allument en pleine brillance pour un quart d'heure ; trois coups : brillance réduite ; sept : extinction.",
+                "At night the tower is closed and the runway lights are off. We turn them on ourselves by radio: set the tower frequency on COM 1, make five clicks within five seconds, N key, then go back to the Ground frequency. The lights come on at full intensity for a quarter of an hour; three clicks: low intensity; seven: off."),
+            why: T("Feux blancs le long de la piste, jaunes sur les 600 derniers mètres, verts au seuil vus de l'approche, rouges au bout ; le PAPI indique le plan.",
+                'White lights along the runway, yellow over the last 600 metres, green at the threshold seen from the approach, red at the end; the PAPI shows the glide path.') });
+    }
 
     // --- Roulage --------------------------------------------------------------------------------------
     P = 'taxi';
@@ -1590,8 +1616,10 @@ function buildSteps(level, lang = 'fr', site = {}) {
             `${published(c) && lmName('prison') ? `We are past ${lmName('prison')}. ` : ''}Turn ${hand(c)} now, following the frames: heading ${capSay(turned(c, 90))}, with 20 degrees of bank. ${bankKey(c)} key to bank, and a little S to hold the nose up. Keep climbing to ${A(H)} feet.`) });
     add(P, { id: 'climbChecks', title: T(`${A(H - 100)} pieds : volets, phare`, `${A(H - 100)} feet: flaps, light`), camera: 'none', urgent: true, auto: 25,
         parts: [['flaps:lever', (c) => c.flaps === 0], ['switch:land', (c) => !c.sys.switches.land]],
-        // En vent traversier, virage fini (un avion qui monte bien passe 880 ft pendant le virage : il ne saute pas ce virage)
-        wait: (c) => c.aal > H - 120 && c.lateral > 100 && headingDiff(c.heading, turned(c, 90)) < 30, waiting: T('Continuez la montée à 75 nœuds.', 'Keep climbing at 75 knots.'),
+        // En vent traversier, virage fini (un avion qui monte bien passe 880 ft pendant le virage : il ne saute pas ce virage).
+        // Même seuil que la fin du virage (20°) : à 30°, de nuit (air froid, meilleure montée), cette étape commençait avant
+        // que le virage soit validé (tests/e2e/initiation-nuit.spec.js, 11/12/2026)
+        wait: (c) => c.aal > H - 120 && c.lateral > 100 && headingDiff(c.heading, turned(c, 90)) < 20, waiting: T('Continuez la montée à 75 nœuds.', 'Keep climbing at 75 knots.'),
         done: after900,
         say: T(`${A(H - 100)} pieds : rentrez les volets, touche T. Puis éteignez le phare d'atterrissage, LAND.`,
             `${A(H - 100)} feet: retract the flaps, T key. Then switch off the LAND light.`),
