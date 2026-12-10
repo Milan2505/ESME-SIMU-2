@@ -49,7 +49,9 @@ async function monitored(hysteresis) {
         resolutionRules: hysteresis ? RESOLUTION_RULES.hysteresis : RESOLUTION_RULES.standard,
         autoResolution: true, targetFps: 60, maxPixelRatio: 1.5, _cssSize: { width: 851, height: 985 },
         renderer: { getPixelRatio: () => ratio, setPixelRatio: (r) => { ratio = r; } },
-        composer: { setPixelRatio() {} },
+        // (cible de la scène et texture de profondeur de même taille : Graphics._resizeDepth n'a rien à refaire)
+        composer: { setPixelRatio() {}, renderTarget1: { width: 1, height: 1 } },
+        _depthTexture: { image: { width: 1, height: 1 } },
         onPixelRatio: (next) => {
             changes.push({ t: +(clock / 1000).toFixed(1), ratio: +next.toFixed(2) });
             monitor.churn('resolution');

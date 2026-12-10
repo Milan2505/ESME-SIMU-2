@@ -1,1 +1,87 @@
-{}
+{
+ "rapport|pas-manques|ordinateur": {
+  "premiere": "2026-12-10",
+  "derniere": "2026-12-10",
+  "statut": "ouverte"
+ },
+ "rapport|image-longue|ordinateur": {
+  "premiere": "2026-12-10",
+  "derniere": "2026-12-10",
+  "statut": "ouverte"
+ },
+ "rapport|tache-longue|ordinateur": {
+  "premiere": "2026-12-10",
+  "derniere": "2026-12-10",
+  "statut": "ouverte"
+ },
+ "rapport|resolution-rafale|ordinateur": {
+  "premiere": "2026-12-10",
+  "derniere": "2026-12-10",
+  "statut": "ouverte"
+ },
+ "rapport|erreur-webgl|ordinateur": {
+  "premiere": "2026-12-10",
+  "derniere": "2026-12-10",
+  "statut": "ouverte"
+ },
+ "rapport|resolution-rafale|téléphone iOS": {
+  "premiere": "2026-12-10",
+  "derniere": "2026-12-10",
+  "statut": "ouverte"
+ },
+ "rapport|cdn-indisponible|ordinateur": {
+  "premiere": "2026-12-10",
+  "derniere": "2026-12-10",
+  "statut": "corrigee"
+ },
+ "rapport|pas-manques|téléphone iOS": {
+  "premiere": "2026-12-10",
+  "derniere": "2026-12-10",
+  "statut": "ouverte"
+ },
+ "rapport|fuite-memoire-gpu|ordinateur": {
+  "premiere": "2026-12-10",
+  "derniere": "2026-12-10",
+  "statut": "ouverte"
+ },
+ "rapport|pas-manques|tablette iOS": {
+  "premiere": "2026-12-10",
+  "derniere": "2026-12-10",
+  "statut": "ouverte"
+ },
+ "rapport|sortie-nan|téléphone iOS": {
+  "premiere": "2026-12-10",
+  "derniere": "2026-12-10",
+  "statut": "corrigee"
+ },
+ "rapport|image-longue|téléphone iOS": {
+  "premiere": "2026-12-10",
+  "derniere": "2026-12-10",
+  "statut": "ouverte"
+ },
+ "rapport|sortie-nan|tablette iOS": {
+  "premiere": "2026-12-10",
+  "derniere": "2026-12-10",
+  "statut": "corrigee"
+ },
+ "rapport|resolution-rafale|tablette iOS": {
+  "premiere": "2026-12-10",
+  "derniere": "2026-12-10",
+  "statut": "ouverte"
+ },
+ "rapport|scintillement|téléphone iOS": {
+  "premiere": "2026-12-10",
+  "derniere": "2026-12-10",
+  "statut": "ouverte"
+ },
+ "rapport|fichier-echec|ordinateur": {
+  "premiere": "2026-12-10",
+  "derniere": "2026-12-10",
+  "statut": "corrigee"
+ },
+ "f9|esme-rapport-653-2026-12-10-07-07-11.json": {
+  "premiere": "2026-12-10",
+  "derniere": "2026-12-10",
+  "statut": "ouverte"
+ }
+}

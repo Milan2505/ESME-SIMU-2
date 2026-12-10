@@ -683,6 +683,37 @@ Rapports v650 enquêtés le 10/12/2026 (F-15 sur Provence, préréglages changé
   `program.isReady()` appelé sur un programme détruit (`js/sim/Warmup.js`, `js/sim/WorldLoading.js`), `getProgramParameter`
   d'un objet supprimé rendant INVALID_VALUE dans Chrome.
 
+Rapport v653 du 10/12/2026 (Campagne, C172, Ultra automatique, portable sur batterie) et `resolution-rafale` (7
+sessions), enquêtés le 10/12/2026 (`docs/diagnostics/2026-12-10.md`) :
+- Corrigé : finesse du relief changée en vol sans tout refaire dans l'image, une dalle de pleine finesse par image
+  (`js/Terrain.js`) ; répartition des arbres sans objet ni angle par arbre (`js/Scenery.js`) ; bouton de la tour écrit
+  seulement s'il change (`js/sim/AtcWindow.js`) ; résolution automatique jugée contre le plafond d'images du moment
+  (menu à 30 i/s : plus de descente au plancher en 24 s), `setResolution` seulement quand un réglage de qualité change.
+- **Ouvert** : images de « rendu » de 54 à 93 ms en vol sur batterie (RTX 5070 Ti Laptop), part principale des 114
+  `image-longue` du rapport ; aucune correction ne la touche. Coût de base du rendu relevé par l'enquête : ~23 appels à
+  `renderer.render` et 750 appels de dessin par image, `updateMatrixWorld` en tête du profil.
+- **Ouvert** : une dalle de pleine finesse est encore construite dans l'image toutes les 3 à 20 s (12 à 14 ms sur
+  secteur sur le relief réel de Campagne, davantage sur un poste lent) ; après un changement de préréglage en vol, une
+  trentaine d'images de suite alourdies de 8 à 24 ms (coût des dalles grossières sous-estimé par le budget). Piste :
+  construire une dalle hors de l'image ou par tranches.
+- **Ouvert** : `pas-manques` dans les deux premières minutes du vol (10 sessions depuis la 587, dont 5 à 0-2 kt et
+  deux sur la carte Mer, sans dalles) : l'image d'entrée en vol est comptée (`AnomalyMonitor.missed` n'a pas de délai de
+  stabilisation, `frame` en a 3 s). Non modifié : aucune mesure sur ces appareils.
+- **Ouvert** : quand la qualité automatique baisse le préréglage, `setResolution` remet la résolution au plafond,
+  qui redescend ensuite de 5 crans (environ 22 s de plus sous 42 i/s sur un appareil que le jeu vient de juger trop
+  lent ; simulation de la vérification indépendante).
+- **Ouvert** : depuis la correction du menu, la résolution remonte pendant le menu (jugée contre 30 i/s) et un
+  appareil lent paie la descente au début du vol (vol, 90 s de menu, vol : 44 s sous 42 i/s contre 25 avant ; premier
+  vol après 30 s de menu : 25 s contre 0, où le vol commençait au plancher pour tous). Piste : geler la remontée tant
+  que le plafond d'images est sous la cible.
+- **Ouvert** : `resolution-rafale` de la v653 à 261 s de vol, inexpliquée (le rapport ne garde pas l'historique de la
+  résolution). Essai rejeté le 10/12/2026 : ne plus compter les crans dans le même sens rendait muets un appareil
+  durablement entre 20 et 42 i/s (seul signal du diagnostic pour ce cas) et une remise au plafond toutes les 30 s.
+- **Ouvert** (outillage) : `tools/diagnostic.mjs lire` et le relevé de nuit ne lisent que `esme-diagnostic-*.json` ;
+  le fichier « Envoyer le rapport » du panneau P (`esme-rapport-<version>-<date>.json`) n'est pas lu.
+  `tools/mesure-premier-vol.mjs` : le pilote s'écrase encore dans certains essais sans que l'outil le signale, et une
+  seule mesure par condition ne permet pas de citer un gain.
+
 ## 4. Idées plus légères (une demande chacune)
 
 - Mode « vol de nuit » avec éclairage de piste piloté par le pilote (PCL, clics radio sur la fréquence).

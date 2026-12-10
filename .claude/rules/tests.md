@@ -70,6 +70,7 @@ Dryden branché), `metar.test.js`, `land-cover.test.js` (occupation du sol Prove
 `scenery-repartition.test.js` (répartition des arbres refaite en vol : même résultat que la règle d'origine, ni angle ni objet par arbre),
 `terrain-dalles.test.js` (dalles du relief : une de pleine finesse par image en vol, finesse changée sans reconstruction d'un coup ni trou dans le sol),
 `e2e/barre-vol.spec.js` (barre du haut pas remesurée par les événements de la radio),
+`resolution-auto.test.js` et `e2e/resolution-auto.spec.js` (résolution automatique jugée contre le plafond d'images du moment : menu à 30 i/s sans baisse, menu vraiment trop lent toujours suivi, descente d'un appareil lent toujours relevée ; touche P sans remise au plafond),
 `obj-worker.test.js` (OBJ lus par le worker identiques à l'OBJLoader),
 
 `helpers/c172-perf.js` (procédures de mesure), `*.test.js` (node --test), `gpu-detect.test.js` (choix du rendu des tests e2e), `e2e/gpu-detect.js` (carte graphique ou SwiftShader), `e2e/server.js` (serveur local, CDN remplacé
