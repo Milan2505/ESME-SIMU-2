@@ -590,6 +590,15 @@ Ajouts de l'étape « plan » (valeurs que les étapes suivantes devront marquer
 - Délai de 60 s du critère « PITOT HT » de la leçon ; page de l'ACS FAA-S-ACS-6C (Area VIII) pour les tolérances
   ±200 ft, ±20°, ±10 kt, à relever par l'étape 4.
 
+Ajouts de l'étape 1a (marqués « non relu » dans le code) :
+
+- `Systems.js` : tensions `ALTERNATOR_VOLTS` 28,2 V (+0,4 V batterie vide), `BATTERY_VOLTS_FULL` 24 V,
+  `BATTERY_VOLTS_EMPTY` 20 V ; capacité utile `BATTERY_AH` 4,8 Ah (réglée pour les ordres de grandeur de l'AFH et de
+  l'IFH, pas la capacité nominale) ; courants `AMPS` (base 4 A, feux, phares 3,6 A, avionique 3 et 2 A, démarreur
+  100 A ; réchauffe Pitot 6 A = calibre de son disjoncteur, POH p. 7-32, OCR) ; ampèremètre ±60 A ; recharge
+  `BATTERY_CHARGE` (inchangée).
+- `ATC.js` : `NO_REPLY_GRACE` 10 s avant que le contrôleur signale un transpondeur sans réponse.
+
 ## État
 
 À cocher par chaque étape ; notes de reprise en dessous (ce qui est fait, commits, ce qui reste, pièges rencontrés).
@@ -598,7 +607,7 @@ Ajouts de l'étape « plan » (valeurs que les étapes suivantes devront marquer
 - [x] Sources des pannes (`docs/lot-11-sources.md`, adff044)
 - [x] Plan (ce fichier)
 - [x] Plan relu (défauts du critique traités, section « Décisions »)
-- [ ] Étape 1a. Noyau et électricité (alternateur, batterie, 28 V, radios, transpondeur)
+- [x] Étape 1a. Noyau et électricité (alternateur, batterie, 28 V, radios, transpondeur)
 - [ ] Étape 1b. Dépression, gyros, moteur (et panne moteur des leçons)
 - [ ] Étape 1c. Pitot-statique, lectures des instruments, capteurs du KAP 140, carnet
 - [ ] Étape 1d. Volets (bloqués, dissymétriques)
@@ -615,3 +624,27 @@ Notes de reprise :
 - 06/12/2026 14 h 35 (arrêt du PC) : étude faite (carte, sources) ; workflow arrêté pendant le plan.
 - 06/12/2026 : plan écrit. Prochaine étape : étape 1, en commençant par `js/Failures.js` et `tests/failures.test.js`.
 - 06/12/2026 : plan relu (18 défauts du critique, tous vérifiés et retenus). Prochaine étape : 1a.
+- 10/12/2026 : étape 1a faite. Commits : 3348049 (premier jet, interrompu), ef7f976 (relu contre le plan, terminé,
+  branché). Fait : `js/Failures.js` (catalogue C172 complet, déclencheurs, événements, `activeAt`) ; branchement dans
+  `simulator.js` (un seul objet `failures`, `systems.failures` des trois appareils, `startFailures(groundY)` appelé
+  par `applySpawnState` de `js/sim/SpawnChoice.js` à chaque départ et après la touche R, qui finit le vol ; catalogue
+  par `AIRCRAFT_LOOP[type].failures`, `'c172'` seul pour l'instant ; `failures.tick` dans `systemsTick` avant
+  `systems.update`, pas nul sans physique ; graine `FAILURE_SEED` en mode test ; `S.failures`, `S.startFailures`) ;
+  alternateur, batterie (charge d'avant rendue à la remise en état), 28 V, autonomie selon la charge (tout allumé
+  ~11 min, délesté ~41 min), ampèremètre (`Systems.amps`, `ammeterNeedle`, lu par `Cockpit.js`) ; `Avionics.powered`
+  `com1` / `com2` / `xpdr` ; écran COM éteint sous la panne (`Panel172._displayState`, `com1Powered` de
+  `NavRadios`) ; contrôle par la COM du micro et `ATC.setTransponderReply` (`AtcWindow.syncRadios`). Tests :
+  `tests/failures.test.js`, `tests/failures-c172.test.js`, `tests/atc-transponder.test.js` ; `npm run check` vert
+  (637 tests). Changement sans panne de plus que le 28 V : ampèremètre sur batterie seule en décharge selon la charge
+  (0,38 du cadran fixe avant), et autonomie de la batterie moteur arrêté MASTER sur ON (~22 min feux et avionique
+  allumés, 43 min avant) : suite de l'autonomie selon la charge annoncée au plan.
+  Reste pour la suite : rien de l'étape 1a ; `Cockpit.js`, `Panel172.js`, `simulator.js` touchés -> check:full
+  (chef de séance). Pièges : (1) l'horloge des événements est `Failures.time` (somme des pas de physique), pas
+  `S.flightClock` du carnet, qui avance aussi pendant un crash : l'étape 3b doit les accorder (passer l'horloge du
+  carnet dans `truth` ou noter l'écart) ; (2) `applySpawnState` est aussi rappelé par l'événement `reset` de
+  `controls` alors que l'avion peut être en l'air (départ en vol) : la hauteur du sol vient de `spawnAt`
+  (`spawnGroundY`), jamais de la position au moment de l'appel ; (3) la consommation des moteurs des volets (AFH
+  p. 18-13) n'est pas comptée dans `loadAmps` (Systems ne voit pas les volets bouger) : à ajouter avec l'étape 1d si
+  utile ; (4) `Radio.js` (voix entre joueurs) ne dépend d'aucune alimentation ni panne : laissé tel quel (rien de
+  nouveau envoyé en multijoueur). Aucun fichier de la liste de `npm run test:initiation` touché à l'étape 1a sauf
+  `js/ATC.js` (commit 3348049 : `setTransponderReply` et le rappel du contrôleur).
