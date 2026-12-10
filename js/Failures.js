@@ -61,6 +61,20 @@ const CATALOG = [
     { id: 'hydraulic', aircraft: ['f15'], group: 'hydraulique', label: { fr: 'Hydraulique', en: 'Hydraulics' },
         params: { circuit: ['pc1', 'pc2', 'utility', 'all'] },
         source: 'NASA TM-4590 p. 4 du PDF, TM-4320 p. 3-4 (relu) ; circuits PC-1 / PC-2 / UTILITY et autorité des gouvernes : non relu' },
+    // --- Robinson R44 II (lot 11, étape 2 ; effets : R44Systems.js, autorité du cyclique : HeliModel.js). POH R44 II
+    //     (RTR 462, PDF de l'éditeur) relu ; formes, délais et facteurs non relus (docs/lot-11-sources.md, section 3) ---
+    { id: 'engine', aircraft: ['r44'], group: 'moteur', label: { fr: 'Moteur (panne totale)', en: 'Engine failure' },
+        source: 'POH R44 II p. 3-1, 3-2, 3-10 (relu)' },
+    { id: 'governor', aircraft: ['r44'], group: 'moteur', label: { fr: 'Régulateur (emballé)', en: 'Governor malfunction' },
+        source: 'POH R44 II p. 3-7, 7-6 (relu) ; forme de la panne (poignée poussée vers la survitesse) : non relu' },
+    { id: 'clutch', aircraft: ['r44'], group: 'transmission', label: { fr: 'Embrayage (courroies)', en: 'Clutch (drive belts)' },
+        source: 'POH R44 II p. 3-1, 3-9, 7-9 (relu) ; patinage des courroies : non relu' },
+    { id: 'hydraulic', aircraft: ['r44'], group: 'hydraulique', label: { fr: 'Hydraulique', en: 'Hydraulics' },
+        source: 'POH R44 II p. 3-7 (relu) ; autorité du cyclique et vibration : non relu' },
+    { id: 'alternator', aircraft: ['r44'], group: 'electricite', label: { fr: 'Alternateur', en: 'Alternator' },
+        source: 'POH R44 II p. 3-10, 7-12 (relu)' },
+    { id: 'oilPressure', aircraft: ['r44'], group: 'moteur', label: { fr: 'Pression d\'huile', en: 'Oil pressure' },
+        source: 'POH R44 II p. 3-8 (relu) ; délai de serrage : non relu' },
 ];
 
 const KINDS = ['now', 'delay', 'altitude', 'speed', 'random'];

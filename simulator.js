@@ -546,6 +546,8 @@ const AIRCRAFT_LOOP = {
         hud: () => ({ n2: jetSystems.engines.map((e) => e.n2), ab: jetSystems.afterburner }),
         cockpit: () => ({ jet: hudState.jetCockpitState() }) },
     r44: { beforeTick: (dt) => heliTick(dt), frame: () => updateHeli(), flaps: false, key: (...a) => pilotKeys.heliKey(...a), skids: true, reset: () => spawnUi.heliReset(), body: () => heliFrame,
+        // (pannes programmables : catalogue du R44, Failures.js ; buffet : commandes qui vibrent sous la panne hydraulique)
+        failures: 'r44', buffet: () => heliModel.buffet ?? 0,
         liveries: { list: R44_LIVERIES, valid: isR44Livery, fallback: R44_DEFAULT_LIVERY, key: 'livree-r44',
             paint: (id) => { if (heliCockpit.ready) paintR44(heliCockpit.model, id); } },
         pad: ({ axes, lever }) => { if (!game.choosingSpawn) lever('grip', axes.grip, (v) => heliSystems.setGrip(v)); },
@@ -1342,6 +1344,12 @@ jetSystems.addEventListener('start', ({ detail }) => { if (systems === jetSystem
 // permet ou une fois remise en état
 jetSystems.addEventListener('stop', ({ detail }) => {
     if (systems === jetSystems && detail.reason === 'panne' && !controls.isCrashed()) views.showViewLabel(`Réacteur ${detail.side ? 'droit' : 'gauche'} éteint (panne)`);
+});
+// Pannes programmées (lot 11) : moteur arrêté (POH R44 II p. 3-2 : collectif en bas, autorotation), serré faute d'huile
+heliSystems.addEventListener('stop', () => {
+    if (systems !== heliSystems || controls.isCrashed()) return;
+    if (heliSystems.stopReason === 'panne') views.showViewLabel('Moteur arrêté (panne) : collectif en bas, autorotation');
+    else if (heliSystems.stopReason === 'huile') views.showViewLabel('Moteur arrêté : serré, faute d’huile. Collectif en bas, autorotation');
 });
 heliSystems.addEventListener('start', () => {
     if (systems !== heliSystems) return;

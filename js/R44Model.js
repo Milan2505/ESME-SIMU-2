@@ -531,7 +531,8 @@ class R44Cockpit {
             'sim/model/r44/torque-pct': powered ? (sys.enginePercent ?? 0) : 0,
             'engines/engine/itt-norm': powered ? MathUtils.clamp(((sys.manifoldPressure ?? 0) - 10) / 25, 0, 1) : 0,
             'engines/engine/running': sys.running,
-            'engines/engine/oil-pressure-psi': powered && sys.running ? 25 + 50 * Math.min(1, sys.rpm / 2000) : 0,
+            // (R44Systems.oilPsi : même aiguille qu'avant le lot 11, qui tombe sous la panne de pression d'huile)
+            'engines/engine/oil-pressure-psi': powered ? sys.oilPsi ?? 0 : 0,
             'engines/engine/oil-temperature-degC': powered ? sys.oilTemp ?? 15 : 0,
             'engines/engine/fuel-pressure-psi': powered && (sys.running || sys.fuelPumpRunning) ? 6 + (sys.running ? 1.5 : 0) : 0,
             'consumables/fuel/tank/level-norm': powered ? sys.fuel[0] / 29.5 : 0,

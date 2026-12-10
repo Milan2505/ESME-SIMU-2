@@ -258,6 +258,19 @@ Feu réacteur : pas dans le catalogue (décision : aucune procédure relue ; le 
 | `alternator` | `alternatorOn` faux ; voyant ALT ; batterie seule ; compte-tours gardés par leur ligne protégée | R44 p. 3-10, 7-12 |
 | `oilPressure` | voyant OIL ; moteur qui serre après un délai | R44 p. 3-8 ; délai : non relu |
 
+**Mesures du R44 (étape 2b, 10/12/2026, `tests/failures-r44.test.js`, écrites dans sa sortie, non exigées)** : banc
+HeliModel + R44Systems, départ à 1 500 m, aide au stationnaire, cyclique réglé sur l'anémomètre, relevé de 30 à 50 s
+après la panne. Autorotation à 70 KIAS **collectif tout en bas : rotor à 134-135 %** (POH R44 II p. 3-2 : 97-108 % ;
+trait rouge 108 %, section 2), ~2 600 ft/min ; collectif réglé pour 102 % : collectif ~0,20, ~1 600 ft/min. Points du
+POH p. 3-3 (rotor ~90 %) : 55 KIAS, ~1 150 ft/min, finesse 4,8 (POH ~1 350 ft/min, ~4) ; 90 KIAS, ~1 950 ft/min,
+finesse 4,7 (POH ~4,7). Écart (survitesse du rotor collectif en bas ; cause non cherchée, modèle du rotor non réglé dans ce
+lot) inscrit à la feuille de route (« Suite possible » du lot 1), hors de ce lot. Panne moteur collectif
+tenu : lacet du nez à gauche, mais **tardif** (~1° à 3 s, ~14° à 6 s, quand le rotor ralentit) : `HeliModel` applique
+au fuselage le couple aérodynamique du rotor, pas le couple transmis par le moteur ; le vrai lacet est immédiat (POH
+p. 3-1) ; même inscription. Régulateur emballé : ~113 % de rotor en 20 s sans pilote. Embrayage en panne, collectif
+0,75 : moteur 102,8 %, rotor 82,3 % (sans panne : 86,4 / 85,6 %) ; croisière : aucun patinage. Huile : moteur serré
+239 s après la panne en croisière (charge ~0,7).
+
 **Tests** : `tests/failures-f15.test.js` (poussée d'un seul réacteur ≈ moitié à régime égal, voyants L ENG OUT et GEN,
 HYD et MASTER CAUTION, autorité 1 / 0,6 / 0,1, entrées d'air en secours sans pression ; génératrice : `generatorOn`
 et voyant du côté ; F-15 sans panne inchangé) ;
@@ -654,6 +667,19 @@ Ajouts de l'étape 2, F-15 (marqués « non relu » dans le code, `JetSystems.js
   l'autorité à 1 (comportement d'avant gardé).
 - Réacteur éteint par la panne : rallumage au JFS en vol (même lancement qu'au sol : JFS prêt, ENG CRANK, allumage à
   18 % de N2) ; enveloppe de rallumage en vol (altitude, vitesse, moulinet) non relue, pas modélisée.
+
+Ajouts de l'étape 2, R44 (marqués « non relu » dans le code, `R44Systems.js`, `HeliModel.js`) :
+
+- Régulateur en panne : il pousse la poignée vers l'ouverture à 0,1 de sa course par seconde (`GOV_RUNAWAY_RATE` ; le
+  pilote la tourne à 0,35 par s aux touches : il le surmonte) ; actif comme le régulateur sain (au-dessus de 80 % moteur).
+- Embrayage en panne : capacité des courroies × 0,7 (`CLUTCH_FAILED_CAPACITY`), patinage au-delà de ~3 500 N·m au rotor.
+- Hydraulique : autorité du cyclique 0,6 (`HYD_AUTHORITY`, déjà listé) ; vibration ±0,03 de la course du cyclique à
+  8 Hz, buffet de la cabine 0,3 (`HYD_SHAKE`, `HYD_SHAKE_HZ`, `HYD_BUFFET`) ; collectif et palonniers inchangés (non
+  modélisé : le POH ne dit pas quelles commandes sont assistées dans le texte relu).
+- Huile : pression qui tombe en 3 s, serrage après 900 s à charge nulle, 180 s à pleine charge (valeurs du Cessna,
+  `Systems.js`, reprises) ; voyant OIL à 25 psi (seuil du manocontact non chiffré, p. 7-25 ; pris au minimum du POH au
+  ralenti, section 2) ; aiguille de pression d'huile d'avant le lot 11 (`R44Model.js`, ~75 psi au-delà de 2 000 tr/min,
+  non relue) gardée et multipliée par la pression restante.
 
 ## État
 

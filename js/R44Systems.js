@@ -28,9 +28,39 @@ const GPH_FULL = 17;                  // gal/h à pleine puissance
 const BATTERY_LIFE = 1500;            // s sur la batterie seule
 const KEY = ['OFF', 'R', 'L', 'BOTH', 'START'];
 
+// Pannes programmables (lot 11, étape 2 ; catalogue : Failures.js : engine, governor, clutch, hydraulic, alternator,
+// oilPressure). POH R44 II (RTR 462, PDF de l'éditeur) relu, pages citées à chaque panne ; formes, délais et facteurs
+// non relus (liste « Non relu » de docs/lot-11-pannes.md). Sans panne (failures null au banc, aucune panne active en
+// jeu) : aucun calcul changé (empreinte au bit près, tests/failures-r44.test.js).
+// - engine : moteur arrêté (stopReason 'panne'), roue libre : le rotor ralentit, klaxon et voyant LOW RPM sous 97 %
+//   (POH p. 3-1, 3-2, 3-10, relu) ; démarreur sans effet tant que la panne dure (rallumage en vol : POH p. 3-3, refusé
+//   ici tant que la panne dure, décision du lot) ;
+// - governor : le régulateur pousse la poignée vers l'ouverture (survitesse) au taux de son embrayage à friction ; le
+//   pilote le surmonte à la poignée, puis le coupe (voyant GOV OFF) et finit en manuel (POH p. 3-7, 7-6, relu) ;
+// - clutch : voyant CLUTCH allumé en permanence (le vérin cherche à retendre ; POH p. 3-9 : plus de 10 s, tirer le
+//   disjoncteur CLUTCH, se poser) ; courroies détendues : elles patinent sous forte charge (le rotor perd des tours, le
+//   moteur en prend : POH p. 3-1) ;
+// - hydraulic : plus de pression (hydraulics faux) ; commandes dures et retour vibrant (POH p. 3-7, relu) : autorité du
+//   cyclique réduite, controlAuthority, copiée dans HeliModel par simulator.js (systemsTick) ;
+// - alternator : alternatorOn faux, voyant ALT, batterie seule (POH p. 3-10, 7-12, relu) ; les compte-tours restent
+//   alimentés (ligne protégée, p. 7-12 : ceux du jeu ne dépendent d'aucune alimentation) ;
+// - oilPressure : pression qui tombe, voyant OIL (POH p. 3-8, relu), moteur qui serre après un délai (stopReason 'huile').
+const GOV_RUNAWAY_RATE = 0.1;         // part de la course de la poignée par s, poussée par le régulateur en panne (non relu ;
+                                      // le pilote la tourne à 0,35 par s aux touches : il le surmonte, POH p. 7-6)
+const CLUTCH_FAILED_CAPACITY = 0.7;   // part de la capacité des courroies laissée par la panne d'embrayage (non relu ; mesuré :
+                                      // ~2 700 N·m au rotor en croisière à 60 kt, ~3 600 en stationnaire ou en montée plein
+                                      // collectif, capacité 5 000 -> 3 500 : patinage sous forte charge seulement)
+const HYD_AUTHORITY = 0.6;            // autorité du cyclique sans hydraulique (non relu ; le POH dit « commandes dures »)
+const OIL_PRESSURE_DECAY = 3;         // s : pression d'huile qui tombe à 0 après la panne (non relu, comme Systems.js)
+const OIL_SEIZE_TIME_IDLE = 900;      // s jusqu'au serrage à charge nulle (non relu, comme Systems.js)
+const OIL_SEIZE_TIME_FULL = 180;      // s à pleine charge (non relu, comme Systems.js)
+const OIL_PSI_LIGHT = 25;             // psi : voyant OIL (manocontact, POH p. 7-25 : seuil non chiffré, non relu ; pris au
+                                      // minimum du POH, 25 psi au ralenti, section 2, relu)
+
 class R44Systems extends EventTarget {
     constructor() {
         super();
+        this.failures = null;             // pannes programmables (Failures.js), posées par simulator.js ; null : aucune
         this.reset();
     }
 
@@ -60,6 +90,12 @@ class R44Systems extends EventTarget {
         this._time = 0;
         this._load = 0;
         this._governorIntegral = 0;
+        // Pannes (lot 11) : disjoncteur CLUTCH (enfoncé ; tiré : ni vérin ni voyant, POH p. 7-9), pression d'huile (1 ->
+        // 0), dégâts du moteur sans huile (0 -> 1 : serré), raison du dernier arrêt ('panne', 'huile' ou null)
+        this.clutchBreaker = true;
+        this.oilPressure = 1;
+        this.oilDamage = 0;
+        this.stopReason = null;
         this._changed();
     }
 
@@ -137,7 +173,29 @@ class R44Systems extends EventTarget {
     }
 
     get alternatorOn() {
-        return this.switches.alternator && this.running && this.engineRpm > ENGINE_100 * 0.6;
+        return this.switches.alternator && this.running && this.engineRpm > ENGINE_100 * 0.6 && !this._failed('alternator');
+    }
+
+    // Panne programmable active (Failures.js) ; false sans module de pannes
+    _failed(id) {
+        return this.failures?.failed(id) ?? false;
+    }
+
+    // Pression hydraulique (servos des commandes) : perdue seulement par la panne (POH p. 3-7) ; pas d'interrupteur HYD
+    // ni de voyant au tableau du jeu
+    get hydraulics() {
+        return !this._failed('hydraulic');
+    }
+
+    // Autorité du cyclique (HeliModel.controlAuthority, 1 = intacte) : réduite sous la panne hydraulique
+    get controlAuthority() {
+        return this.hydraulics ? 1 : HYD_AUTHORITY;
+    }
+
+    // Pression d'huile (psi) : aiguille d'avant le lot 11 (R44Model.js, non relu : ~75 psi au-delà de 2 000 tr/min),
+    // multipliée par la pression restante (1 sans panne : même valeur)
+    get oilPsi() {
+        return this.running ? (25 + 50 * Math.min(1, this.rpm / 2000)) * this.oilPressure : 0;
     }
 
     get volts() {
@@ -232,13 +290,15 @@ class R44Systems extends EventTarget {
         return {
             lowRpm,
             lowRpmHorn: lowRpm && this.collective > 0.03,   // (coupé collectif tout en bas)
-            clutch: powered && this.clutchMoving,
+            // (panne d'embrayage : allumé en permanence, le vérin cherche à retendre ; disjoncteur tiré : éteint)
+            clutch: powered && this.clutchBreaker && (this.clutchMoving || this._failed('clutch')),
             starter: powered && this.cranking,
             alt: powered && !this.alternatorOn,
             brake: powered && this.rotorBrake,
             lowFuel: powered && this.fuel[0] < 3,
             govOff: powered && !this.switches.governor,
-            oil: powered && (!this.running || this.rpm < 1000),
+            // (sans panne, oilPsi ≥ 50 dès 1 000 tr/min : le seuil de pression ne change rien)
+            oil: powered && (!this.running || this.rpm < 1000 || this.oilPsi < OIL_PSI_LIGHT),
         };
     }
 
@@ -256,12 +316,15 @@ class R44Systems extends EventTarget {
             const mixture = this.mixture > 0.6 ? 1 : this.mixture / 0.6;
             combustion = Q_MAX * admission * mixture * (this.key === 1 || this.key === 2 ? 0.96 : 1);
         }
-        const starter = this.cranking ? STARTER_TORQUE * Math.max(0, 1 - w / 60) : 0;
+        // (moteur serré faute d'huile : le démarreur ne le fait plus tourner)
+        const starter = this.cranking && this.oilDamage < 1 ? STARTER_TORQUE * Math.max(0, 1 - w / 60) : 0;
         // Frottements et pompage (compressions à l'arrêt : le moteur s'arrête vite)
         const friction = w > 0.01 ? 18 + 0.0018 * w * w + (this.running ? 0 : 25) : 0;
-        // Courroies : glissent tant qu'elles ne sont pas tendues ; roue libre (le rotor n'entraîne jamais le moteur)
+        // Courroies : glissent tant qu'elles ne sont pas tendues ; roue libre (le rotor n'entraîne jamais le moteur).
+        // Panne d'embrayage : courroies détendues, capacité réduite (patinage sous forte charge)
         const slip = w / RATIO - rotorSpeed;
-        const capacity = CLUTCH_CAPACITY * this.clutch ** 4;
+        let capacity = CLUTCH_CAPACITY * this.clutch ** 4;
+        if (this._failed('clutch')) capacity *= CLUTCH_FAILED_CAPACITY;
         const belt = slip > 0 ? Math.min(capacity, BELT_STIFFNESS * this.clutch * slip) : 0;
         const net = combustion + starter - friction - belt / RATIO;
         this.engineSpeed = Math.max(0, w + net / ENGINE_INERTIA * dt);
@@ -290,23 +353,41 @@ class R44Systems extends EventTarget {
             this._cranked += delta;
             if (this.rpm > 180 && this._cranked > 1.3 && !this._startFailure()) {
                 this.running = true;
+                this.stopReason = null;
                 this.dispatchEvent(new Event('start'));
             }
         } else if (!this.cranking) this._cranked = 0;
-        // Arrêt : clé sur OFF, mixture coupée, panne sèche, moteur calé (trop chargé)
+        // Pannes : pression d'huile qui tombe, moteur qui s'use jusqu'au serrage (plus vite à forte charge)
+        if (this._failed('oilPressure')) {
+            this.oilPressure = Math.max(0, this.oilPressure - delta / OIL_PRESSURE_DECAY);
+            if (this.running && this.oilPressure === 0) {
+                const rate = 1 / OIL_SEIZE_TIME_IDLE + (1 / OIL_SEIZE_TIME_FULL - 1 / OIL_SEIZE_TIME_IDLE) * this._load;
+                this.oilDamage = Math.min(1, this.oilDamage + rate * delta);
+            }
+        } else if (this.oilPressure !== 1 || this.oilDamage !== 0) {
+            this.oilPressure = 1;
+            this.oilDamage = 0;
+        }
+        // Arrêt : clé sur OFF, mixture coupée, panne sèche, moteur calé (trop chargé) ; pannes : moteur, serrage
         if (this.running) {
             if (this.key === 0 || this.mixture < 0.1 || !this.fuelAvailable) this._stop();
             else if (this.rpm < 350 && !this.cranking) this._stop();
+            else if (this._failed('engine')) this._stop('panne');
+            else if (this.oilDamage >= 1) this._stop('huile');
         }
-        // Embrayage : le vérin tend (ou détend) les courroies, batterie nécessaire
-        if (this.busPowered) {
+        // Embrayage : le vérin tend (ou détend) les courroies, batterie et disjoncteur CLUTCH nécessaires
+        if (this.busPowered && this.clutchBreaker) {
             const target = this.switches.clutch ? 1 : 0;
             const before = this.clutch;
             this.clutch += Math.max(-delta / 6, Math.min(delta / CLUTCH_TIME, target - this.clutch));
             if ((before < 1 && this.clutch >= 1) || (before > 0 && this.clutch <= 0)) this._changed();
         }
         // Régulateur : au-dessus de 80 % moteur, poignée tournée pour tenir 102 % (rotor) ; coupé, la poignée reste là
-        if (this.switches.governor && this.busPowered && this.running && this.enginePercent > 80) {
+        // Panne : il pousse la poignée vers l'ouverture (survitesse), le pilote le surmonte à la poignée, puis le coupe
+        if (this.switches.governor && this.busPowered && this.running && this.enginePercent > 80 && this._failed('governor')) {
+            this._governorIntegral = 0;
+            this.grip = Math.min(1, this.grip + GOV_RUNAWAY_RATE * delta);
+        } else if (this.switches.governor && this.busPowered && this.running && this.enginePercent > 80) {
             const error = 102 - this.enginePercent;
             this._governorIntegral = Math.max(-0.6, Math.min(0.6, this._governorIntegral + error * 0.02 * delta));
             this.grip = Math.max(0, Math.min(1, this.grip + (error * 0.06 + this._governorIntegral * 0.2) * delta));
@@ -330,6 +411,9 @@ class R44Systems extends EventTarget {
     }
 
     _startFailure() {
+        // Pannes (lot 11) : rallumage refusé tant que la panne dure, quoi que fasse le pilote
+        if (this.oilDamage >= 1) return 'Moteur serré faute d\'huile : il ne repartira pas';
+        if (this._failed('engine')) return 'Le moteur ne part pas : panne moteur';
         if (!this.switches.masterBat) return 'Démarreur sans effet : MASTER BATT coupé';
         if (this.battery <= 0.05) return 'Batterie à plat';
         if (this.mixture < 0.6) return 'Mixture tirée : poussez la commande rouge (riche)';
@@ -340,8 +424,10 @@ class R44Systems extends EventTarget {
         return null;
     }
 
-    _stop() {
+    // reason : 'panne', 'huile' (pannes programmables) ou null
+    _stop(reason = null) {
         this.running = false;
+        this.stopReason = reason;
         this.dispatchEvent(new Event('stop'));
     }
 

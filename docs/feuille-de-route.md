@@ -190,7 +190,7 @@ montée progressive des commandes (`js/InputRamp.js`, `tests/keyboard-pilot.test
   0 %, la sortie PARE de fin moins éprouvée) ; son de l'avertisseur, buffet, tremblements de la caméra et du manche
   sans test automatique propre (les e2e montrent seulement qu'ils ne cassent rien).
 
-**Suite possible** : même travail pour le F-15 (`F15.js` : CL et CD en fonction du Mach, commandes électriques comme vraie loi de pilotage) et vérification du R44 contre son manuel (le header de `HeliModel.js` est déjà de bonne facture : théorie de l'élément de pale).
+**Suite possible** : même travail pour le F-15 (`F15.js` : CL et CD en fonction du Mach, commandes électriques comme vraie loi de pilotage) et vérification du R44 contre son manuel (le header de `HeliModel.js` est déjà de bonne facture : théorie de l'élément de pale). Écarts relevés au lot 11 (10/12/2026, `tests/failures-r44.test.js`, valeurs écrites dans sa sortie) : en autorotation à 70 KIAS collectif tout en bas, le rotor monte à ~134 % (POH R44 II p. 3-2 : 97-108 %, trait rouge 108 %) ; à la panne moteur, le lacet du nez à gauche (POH p. 3-1) n'arrive qu'avec le ralentissement du rotor (~14° en 6 s collectif tenu) : `HeliModel` applique au fuselage le couple aérodynamique du rotor au lieu du couple transmis par le moteur. Les points du POH p. 3-3 (finesse ~4 à 55 KIAS, ~4,7 à 90 KIAS, rotor 90 %) donnent 4,8 et 4,7.
 
 ---
 

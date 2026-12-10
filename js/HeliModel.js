@@ -25,6 +25,12 @@ const deg = MathUtils.degToRad;
 const HELI_PITCH_RANGE = deg( 30 );
 const HELI_ROLL_RANGE = deg( 45 );
 const HELI_YAW_RATE = deg( 75 );    // par s (avant : 45°/s)
+// Panne hydraulique (lot 11, R44Systems.controlAuthority < 1) : commandes dures et retour vibrant (POH R44 II p. 3-7,
+// relu, sans chiffre) : autorité du cyclique réduite (facteur de R44Systems), vibration du cyclique et de la cabine
+// (amplitude et fréquence : non relu). Le collectif et les palonniers ne changent pas (non modélisé)
+const HYD_SHAKE = 0.03;             // part de la course du cyclique
+const HYD_SHAKE_HZ = 8;
+const HYD_BUFFET = 0.3;             // secousses de la cabine (buffet, 0 -> 1 : simulator.js, comme celui du Cessna)
 
 // Caractéristiques : repère du modèle 3D (x à droite, y en haut, z vers l'arrière, mètres ; origine celle du modèle
 // FlightGear, ~2,2 m en arrière du mât)
@@ -134,6 +140,8 @@ class HeliModel extends FlightModel {
 		this._trimRoll = 0;
 		this._trimYaw = 0;
 		this._shake = 0;
+		this.buffet = 0;                    // vibrations des commandes (panne hydraulique) : 0 -> 1
+		this._hydraulicTime = 0;            // (phase de la vibration)
 	}
 
 	// Rotor à son régime de vol (départ en vol, ou au sol moteur tournant)
@@ -232,6 +240,9 @@ class HeliModel extends FlightModel {
 		this.collective = MathUtils.lerp( A.collectiveMin, A.collectiveMax, MathUtils.clamp( this.throttle, 0, 1 ) );
 		let cyclicPitch = input.pitch, cyclicRoll = input.roll, pedal = input.yaw;
 		if ( this.assists.heliStability ) [ cyclicPitch, cyclicRoll, pedal ] = this._stabilize( dt, input, speed );
+		// Panne hydraulique (controlAuthority < 1, posée par simulator.js d'après R44Systems) ; 1 : rien de calculé
+		if ( this.controlAuthority !== 1 ) [ cyclicPitch, cyclicRoll ] = this._hardControls( dt, cyclicPitch, cyclicRoll );
+		else if ( this.buffet !== 0 ) this.buffet = 0;
 		this.cyclic.pitch = MathUtils.clamp( cyclicPitch, - 1, 1 );
 		this.cyclic.roll = MathUtils.clamp( cyclicRoll, - 1, 1 );
 		this.pedal = MathUtils.clamp( pedal, - 1, 1 );
@@ -434,6 +445,15 @@ class HeliModel extends FlightModel {
 		const torqueFeed = - 0.3 + 0.6 * this.throttle;
 		const pedal = firm ? input.yaw : 1.6 * eYaw + this._trimYaw + torqueFeed;
 		return [ cyclicPitch, cyclicRoll, pedal ];
+	}
+
+	// Commandes sans hydraulique : débattement du cyclique réduit à controlAuthority, vibration (retour vibrant)
+	_hardControls( dt, cyclicPitch, cyclicRoll ) {
+		this._hydraulicTime += dt;
+		const a = this.controlAuthority, phase = 2 * Math.PI * HYD_SHAKE_HZ * this._hydraulicTime;
+		this.buffet = HYD_BUFFET;
+		return [ MathUtils.clamp( cyclicPitch, - 1, 1 ) * a + HYD_SHAKE * Math.sin( phase ),
+			MathUtils.clamp( cyclicRoll, - 1, 1 ) * a + HYD_SHAKE * Math.sin( phase * 0.83 ) ];
 	}
 
 	// Contacts des patins (ressort amorti le long de la normale du sol, frottement) ; atterrissage, envol, chocs
