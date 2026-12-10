@@ -270,16 +270,29 @@ function activeAt(events, t) {
 // (restoreLessonFailure, appelé par startFailures) ; sans elle, l'étape « Panne moteur ! » des leçons panne-decollage et
 // panne-campagne, qui attend c.engineFailed, ne finissait plus (relevé le 10/12/2026 dans la vraie page,
 // tests/e2e/pannes.spec.js). forgetLessonFailure : début et fin de leçon (js/sim/Lessons.js)
+// Lot 11, étape 4 : toute panne voulue par une leçon (leçon « Pannes », js/lessons/pannes.js : outils fail / repair
+// d'Initiation.js -> setFailure(id, on, params)) est gardée et reposée de même ; une panne qui finit autrement que par la
+// leçon (Pitot dégagé par la réchauffe, remise en état) n'est plus voulue : elle n'est pas reposée
 function lessonEngineFailure(failures) {
-    let wanted = false;
+    const wanted = new Map();   // id -> params des pannes voulues par la leçon en cours
+    failures.onEvent((event) => { if (event.action === 'fin') wanted.delete(event.id); });
+    const setFailure = (id, on, params = {}) => {
+        if (on) {
+            wanted.set(id, params);
+            failures.trigger(id, params, 'lecon');
+        } else {
+            wanted.delete(id);
+            failures.repair(id, 'lecon');
+        }
+    };
     return {
-        setEngineFailure: (on) => {
-            wanted = Boolean(on);
-            if (on) failures.trigger('engine', {}, 'lecon'); else failures.repair('engine', 'lecon');
-        },
+        setEngineFailure: (on) => setFailure('engine', Boolean(on)),
+        setFailure,
         engineFailed: () => failures.failed('engine'),
-        restoreLessonFailure: () => { if (wanted && !failures.failed('engine')) failures.trigger('engine', {}, 'lecon'); },
-        forgetLessonFailure: () => { wanted = false; },
+        restoreLessonFailure: () => {
+            for (const [id, params] of [...wanted]) if (!failures.failed(id)) failures.trigger(id, params, 'lecon');
+        },
+        forgetLessonFailure: () => { wanted.clear(); },
     };
 }
 

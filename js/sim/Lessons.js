@@ -111,6 +111,14 @@ export function installLessons(S) {
         S.wind.set(lessonSaved.wind ?? {});
         lessonSaved = null;
     }
+    // Geste de la démonstration du moniteur (lot 11, étape 4 : demo(c).gestures, Initiation._gestures) : interrupteur
+    // mis dans la position voulue comme par un clic dans la cabine (js/sim/CabinPointer.js : systems.toggle, son et
+    // animation par l'événement de changement des systèmes) ; rien si déjà en place
+    function setSwitch(name, value) {
+        const sys = S.systems;
+        if (!(name in sys.switches) || Boolean(sys.switches[name]) === Boolean(value)) return;
+        sys.toggle(name);
+    }
     // Panneau d'initiation : les leçons du registre, leurs objectifs et la meilleure note (progression)
     function lessonProgress() {
         return S.initiation?.progress ?? loadProgress();   // (mode test : la progression en mémoire d'Initiation)
@@ -195,5 +203,6 @@ export function installLessons(S) {
         endLessonSetup,
         lessonProgress,
         openInitiation,
+        setSwitch,
     };
 }

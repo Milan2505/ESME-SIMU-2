@@ -320,6 +320,10 @@ class Initiation {
     // Leçons du registre (lot 6, js/lessons/index.js) : startLesson(setup) -> { runway }, endLesson(), setEngineFailure(on),
     //          engineFailed(), navState() -> { vor, ils }, reviewFlight() -> écarts du vol en cours (FlightReview.review),
     //          pilotInput() -> vrai si l'élève touche aux commandes, persistProgress (faux en mode test)
+    // Pannes (lot 11, étape 4 ; leçon « Pannes ») : failures (module des pannes, Failures.js, lu par c.failures),
+    //          setFailure(id, on, params) (panne voulue par la leçon : outils fail / repair), readInstruments() -> lectures
+    //          des instruments (c.readings, InstrumentReadings.lessonReadings), setSwitch(name, value) (gestes de la
+    //          démonstration : demo(c).gestures, comme un clic dans la cabine)
     constructor(deps) {
         Object.assign(this, deps);
         this.active = false;
@@ -692,6 +696,11 @@ class Initiation {
         c.realistic = Boolean(m.realistic);
         c.nav = this.navState?.() ?? null;                                     // { vor, ils } : voir simulator.js navState
         c.engineFailed = Boolean(this.engineFailed?.());
+        // Pannes (lot 11, étape 4) : c.speedKt est l'IAS VRAIE (modèle de vol) ; c.trueIas le dit pour les leçons de panne,
+        // c.readings donne ce que montrent les instruments (anémomètre bouché, toupies qui dérivent…), c.failures le module
+        c.trueIas = c.speedKt;
+        c.failures = this.failures ?? null;
+        c.readings = this.readInstruments?.() ?? null;
         c.time = this._time;
         c.lesson = this.def;
         c.plan = this.plan;
@@ -1097,6 +1106,11 @@ class Initiation {
             turned: (name) => this._tracks[name]?.total ?? 0,
             failEngine: () => this.setEngineFailure?.(true),
             restoreEngine: () => this.setEngineFailure?.(false),
+            // Pannes du module (lot 11, étape 4) : posée par la leçon (cause « lecon », reposée après la touche R, remise en
+            // état à la fin de la leçon), remise en état, état
+            fail: (id, params = {}) => this.setFailure?.(id, true, params),
+            repair: (id) => this.setFailure?.(id, false),
+            failed: (id) => Boolean(this.failures?.failed(id)),
         };
         return tools;
     }
@@ -1213,6 +1227,7 @@ class Initiation {
         let plan;
         try { plan = step.demo(this._context(), this.tools); } catch { plan = null; }
         if (!plan) return null;
+        this._gestures(plan);
         const out = this.instructor.update(dt, sensors, plan);
         if (out && out.throttle !== null && out.throttle !== undefined) this.controls.throttle = out.throttle;
         return out;
@@ -1220,6 +1235,23 @@ class Initiation {
 
     get demonstrating() {
         return Boolean(this._demo);
+    }
+
+    // Gestes de la démonstration (lot 11, étape 4) : plan.gestures = [{ at (s depuis que l'étape est dite), name
+    // (interrupteur de Systems.switches : 'avionics', 'masterBat', 'pitotHeat'…), value }], chacun fait une fois par
+    // étape, par la dépendance setSwitch (js/sim/Lessons.js : comme un clic dans la cabine). InstructorPilot.js reste pur
+    // (gouvernes, trim et gaz seulement)
+    _gestures(plan) {
+        const list = plan.gestures;
+        const state = this._state;
+        if (!list?.length || !this.setSwitch || !state?.spoken) return;
+        const done = (state.gestures ??= new Set());
+        const elapsed = this._time - (state.spokenAt ?? this._time);
+        list.forEach((gesture, i) => {
+            if (done.has(i) || elapsed < (gesture.at ?? 0)) return;
+            done.add(i);
+            this.setSwitch(gesture.name, gesture.value);
+        });
     }
 
     // Fin : bilan

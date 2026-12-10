@@ -205,4 +205,22 @@ function trueSensorValues(sensors, truth) {
     return { ...sensors, heading: truth.heading, altitude: truth.altimeter / FT, vs: truth.verticalSpeed / FT * 60, side: truth.side, throttle: truth.throttle };
 }
 
-export { InstrumentReadings, autopilotSensorValues, trueSensorValues, PITOT_DEICE_TIME, INSTRUMENTS };
+// Lectures des instruments pour les leçons (lot 11, étape 4 : Initiation._context, c.readings ; leçon « Pannes ») : ce
+// que voit l'élève au tableau, pannes comprises. instruments : InstrumentReadings (null : valeurs vraies) ; truth :
+// valeurs vraies { ias (m/s), altimeter (m, lecture sans panne), verticalSpeed (m/s), roll, pitch, heading (°, roll dans
+// le sens de PlaneControls.getRoll), dgOffset (°, recalage du conservateur, Avionics.dgOffset) } ; systems : Systems.js
+// (null : jauges absentes). Rend { iasKt, altimeterFt, vsFpm, bank (°, + = à droite), pitch (°), dg (°), suctionInHg,
+// volts, amps, lowVoltage }
+function lessonReadings(instruments, truth, systems = null) {
+    const g = instruments ? instruments.gyros.indicate(truth.roll, truth.pitch, truth.heading) : truth;
+    return {
+        iasKt: (instruments ? instruments.readIas(truth.ias) : truth.ias) / KT,
+        altimeterFt: (instruments ? instruments.readAltimeter(truth.altimeter) : truth.altimeter) / FT,
+        vsFpm: (instruments ? instruments.readVerticalSpeed(truth.verticalSpeed) : truth.verticalSpeed) / FT * 60,
+        bank: -g.roll, pitch: g.pitch, dg: ((g.heading + (truth.dgOffset ?? 0)) % 360 + 360) % 360,
+        suctionInHg: systems?.suctionInHg ?? null, volts: systems?.volts ?? null, amps: systems?.amps ?? null,
+        lowVoltage: Boolean(systems?.warnings?.volts),
+    };
+}
+
+export { InstrumentReadings, autopilotSensorValues, trueSensorValues, lessonReadings, PITOT_DEICE_TIME, INSTRUMENTS };

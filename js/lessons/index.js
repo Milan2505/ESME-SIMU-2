@@ -36,6 +36,9 @@
 //     //   demo(c) : consignes du moniteur quand il montre (bouton Montrer, et _autoDo des tests) : voir InstructorPilot.js
 //     //     ({ bank, heading, pitch, altitude, vs, speed, throttle, throttleSpeed, yaw, elevator, aileron, trim }) ;
 //     //   enter(c, initiation) : par exemple tools.failEngine() pour la panne.
+//     //   demo(c).gestures (lot 11) : gestes du moniteur pendant sa démonstration, [{ at: s depuis que l'étape est dite,
+//     //     name: interrupteur ('avionics', 'masterBat', 'masterAlt', 'pitotHeat'…), value }], chacun fait une fois par
+//     //     Initiation.js (dépendance setSwitch, comme un clic dans la cabine) ; InstructorPilot.js n'en voit rien.
 //     // Le bilan (note dite et affichée) est ajouté à la fin par Initiation.js.
 //     build(lang, tools) {
 //         const { T } = tools;
@@ -51,10 +54,15 @@
 // Outils (tools) passés à build : T(fr, en), lang, wrap(a) (-180..180), headingDiff(a, b), capSay(h), KT ;
 // measure(key, valeur) / set(key, valeur) / get(key) (this.results) ; mark(nom) / since(nom) (horloge de la leçon, s) ;
 // track(nom, cap) / turned(nom) (degrés tournés depuis track, signés : + = à droite) ; failEngine() / restoreEngine() ;
-// plan (objet libre, partagé entre les étapes) ; lesson (la définition).
+// fail(id, params) / repair(id) / failed(id) (lot 11 : pannes du module js/Failures.js, cause « lecon », reposées après la
+// touche R, toutes remises en état à la fin de la leçon) ; plan (objet libre, partagé entre les étapes) ; lesson (la
+// définition).
+// Contexte c (Initiation._context), lot 11 : c.speedKt et c.trueIas = IAS VRAIE (critères mesurés sur ce qu'a fait
+// l'avion) ; c.readings = ce que montrent les instruments (iasKt, altimeterFt, vsFpm, bank, pitch, dg, suctionInHg, volts,
+// amps, lowVoltage : InstrumentReadings.lessonReadings) ; c.failures = le module des pannes (failed(id), since(id)…).
 //
 // Leçons du lot 6, dans l'ordre du dialogue d'initiation : décrochages, virages à 45°, panne moteur, VOR, ILS, vent de
-// travers, vrille. Chaque leçon s'ajoute ici par son import :
+// travers, vrille ; puis la leçon « Pannes » du lot 11. Chaque leçon s'ajoute ici par son import :
 import decrochages from './decrochages.js';
 import virages45 from './virages45.js';
 // (panne moteur : deux leçons, au décollage puis en campagne, chacune avec son départ, sa note et sa progression)
@@ -64,6 +72,8 @@ import vor from './vor.js';
 import ils from './ils.js';
 import ventTravers from './vent-travers.js';
 import vrille from './vrille.js';
+// (lot 11 : dépression, alternateur, Pitot)
+import pannes from './pannes.js';
 
 export const LESSONS = [
     // decrochages, virages45, panne, vor, ils, ventTravers, vrille,
@@ -75,6 +85,7 @@ export const LESSONS = [
     ils,
     ventTravers,
     vrille,
+    pannes,
 ];
 
 export function lessonById(id) {

@@ -31,7 +31,7 @@ import { Systems } from './js/Systems.js';
 import { Failures, lessonEngineFailure } from './js/Failures.js';
 import { FailureReactions, observe as observeReactions } from './js/FailureReactions.js';
 import { Gyros } from './js/Gyros.js';
-import { InstrumentReadings, autopilotSensorValues, trueSensorValues } from './js/InstrumentReadings.js';
+import { InstrumentReadings, autopilotSensorValues, trueSensorValues, lessonReadings } from './js/InstrumentReadings.js';
 import { CrashEffect } from './js/CrashEffect.js';
 import { ControlSurfaces, Gear } from './js/ControlSurfaces.js';
 import { Settings, PRESETS } from './js/Settings.js';
@@ -3278,6 +3278,14 @@ var initiation = new Initiation({
     // (panne moteur des leçons : panne totale « engine » du module des pannes, lot 11 ; setEngineFailure, engineFailed)
     setEngineFailure: lessonFailure.setEngineFailure,
     engineFailed: lessonFailure.engineFailed,
+    // (leçon « Pannes », lot 11, étape 4 : pannes voulues par la leçon, module lu par c.failures, lectures des instruments
+    // pour c.readings, gestes de la démonstration)
+    failures,
+    setFailure: lessonFailure.setFailure,
+    readInstruments: () => lessonReadings(liveReadings(), { ias: controls.model.indicatedSpeed, altimeter: hudState.altimeterIndicated(),
+        verticalSpeed: controls.getVerticalSpeed(), roll: controls.getRoll() * 180 / Math.PI, pitch: Math.atan(controls.getPitchRate()) * 180 / Math.PI,
+        heading: controls.getHeading(), dgOffset: avionics.dgOffset }, systems),
+    setSwitch: (name, value) => lessons.setSwitch(name, value),
     navState: () => ({ vor: nav.vor.state, obs: nav.vor.course, nav1: nav.navReceiver(avionics.nav1.active, avionics.powered(systems).navcom1, nav.vor, true), ils: nav.ils.state }),
     reviewFlight: () => (recorder.recording ? reviewFlight(recorder.flight, { runways: airport.allRunways }) : []),
     pilotInput: () => {
