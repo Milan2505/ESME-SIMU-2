@@ -32,6 +32,18 @@ const HELI_YAW_RATE = deg( 75 );    // par s (avant : 45°/s)
 const HYD_SHAKE = 0.03;             // part de la course du cyclique
 const HYD_SHAKE_HZ = 8;
 const HYD_BUFFET = 0.3;             // secousses de la cabine (buffet, 0 -> 1 : simulator.js, comme celui du Cessna)
+// Aide au stationnaire en faible facteur de charge (lot 14, E5 ; décision D12 de docs/lot-14-r44.md) : sous HELI_LOWG_START,
+// elle passe progressivement (à HELI_LOWG_FULL, entièrement) à la sortie du POH R44 II p. 2-5 et de SN-11 (relus) :
+// cyclique ramené en arrière doucement (HELI_LOWG_AFT de sa course par seconde) pour recharger le rotor, aucun cyclique
+// latéral de l'aide tant qu'il n'est pas rechargé (cyclique latéral gardé où il était, plus ce que demande le joueur :
+// le joueur qui force le cyclique latéral le peut). Seuils et vitesse : non relus (le POH dit « gently », sans chiffre)
+const HELI_LOWG_START = 0.5;
+const HELI_LOWG_FULL = 0.25;
+const HELI_LOWG_AFT = 0.3;
+// L'aide ne mène pas d'elle-même le disque à moins de HELI_FLAP_MARGIN de la butée du balancier (teeterStop) : écart
+// disque / mât prévu (cyclique demandé + part qui ne vient pas du cyclique : recul du disque, retard du battement) borné.
+// Marge non relue (D12)
+const HELI_FLAP_MARGIN = deg( 1.5 );
 
 // Caractéristiques : repère du modèle 3D (x à droite, y en haut, z vers l'arrière, mètres ; origine celle du modèle
 // FlightGear, ~2,2 m en arrière du mât)
@@ -114,6 +126,14 @@ const R44_HELI = {
 	cyclicPitch: deg( 10 ),             // basculement du disque, cyclique à fond (avant / arrière)
 	cyclicRoll: deg( 8 ),               // (gauche / droite)
 	flapTime: 0.09,                     // s : le disque suit le cyclique et le mât
+	// Butée du balancier (lot 14, E5) : écart maxi entre le disque et le mât (rotor bipale à balancier, POH p. 1-4 relu :
+	// « free to teeter and cone ») ; au-delà, le moyeu frappe le mât (mast bumping : mât rompu, HFH p. 11-13 relu).
+	// Valeur non publiée (manuel d'entretien, non relu) : choisie (décision D11) pour que seul un cyclique latéral franc
+	// pendant un faible facteur de charge y mène (SN-11) : en vol normal, l'écart reste sous ~11,5° même aux inversions
+	// franches du cyclique sans l'aide ; pendant un faible G, le fuselage roule sous la poussée de l'anticouple sans que
+	// la traction le retienne et le disque, qui suit le cyclique avec retard (flapTime), s'écarte du mât de plus que le
+	// cyclique (mesures : docs/lot-14-r44.md, E5)
+	teeterStop: deg( 12 ),
 	// Rotor anticouple (à gauche de la queue, poussant la queue vers la droite)
 	tailRotor: new Vector3( - 0.247, 0.395, 3.609 ),
 	tailThrust: 1350,                   // N, palonniers au neutre … (x tailPitch)
@@ -140,7 +160,11 @@ const R44_HELI = {
 	skidDamping: 9000,                  // N·s/m par point
 	skidFriction: { asphalt: 0.45, grass: 0.6, water: 0.05 },
 	crashSink: 3.6,                     // m/s : au-delà, les patins cassent
-	crashBank: deg( 32 ),               // renversement (dynamic rollover) au sol
+	// Renversement (dynamic rollover) : centre de gravité au-delà du patin d'appui (géométrie des patins et de cg ; angle
+	// statique atan(1,05 / 1,34) ≈ 38° sur sol plat, non relu : géométrie du modèle 3D) ; avant le lot 14 (E5) : inclinaison
+	// fixe de 32° au sol (crashBank, non sourcée). Pales au sol : bout de pale dans le plan du disque (rayon, hauteur du
+	// moyeu, flexion et marge bladeDroop, non relue)
+	bladeDroop: 0.15,                   // m : bout de pale sous le plan du moyeu (flexion des pales, marge ; non relu)
 	vne: 130 * 0.5144,                  // (inutilisé : Vne du jour dans R44Limits.js, plaque p. 2-9)
 	obstacleMargin: 5.2,                // rayon du rotor
 	// (champs de FlightModel, sans objet ici)
@@ -170,6 +194,11 @@ const _up = new Vector3();
 const _forward = new Vector3();
 const _tangent = new Vector3();
 const _inverse = new Quaternion();
+const _turn = new Quaternion();
+const _down = new Vector3( 0, - 1, 0 );
+// Patins (sommets du polygone d'appui, vus de dessus) : avant gauche, avant droit, arrière droit, arrière gauche
+const _support = [ new Vector3(), new Vector3(), new Vector3(), new Vector3() ];
+const SUPPORT_ORDER = [ 0, 1, 3, 2 ];
 const _xAxis = new Vector3( 1, 0, 0 );
 const _zAxis = new Vector3( 0, 0, 1 );
 
@@ -198,7 +227,13 @@ class HeliModel extends FlightModel {
 		this.rotorBrake = false;
 		this.disc = new Vector3( 0, 1, 0 );   // normale au disque rotor (repère monde)
 		this.groundLoad = 1;                // part du poids sur les patins (0 -> 1)
-		this.lowG = 0;                      // s passées sous faible facteur de charge (mast bumping)
+		this.lowG = 0;                      // s passées sous 0,25 g (relevé ; plus de règle de casse depuis le lot 14, E5)
+		this.flapping = 0;                  // rad : écart entre le disque et le mât (butée du balancier : teeterStop)
+		this._tiltBack = 0;                 // basculement du disque visé qui ne vient pas du cyclique (recul, décrochages ;
+		this._tiltLeft = 0;                 // rad, vers l'arrière et vers la gauche, repère du mât) : écart prévu par l'aide
+		this._lastQuaternion = new Quaternion();   // attitude à la fin du dernier pas (attitude imposée hors du calcul)
+		this._unload = 0;                   // aide : part du mode « faible G » (0 -> 1)
+		this._lowGRoll = null;              // aide : cyclique latéral gardé pendant un faible G
 		this.assists.heliStability = true;  // aide au vol stationnaire (assiette tenue, cap tenu)
 		this._omega = new Vector3();        // vitesse angulaire (repère appareil) : x tangage, y lacet, z roulis
 		this._contact = 0;
@@ -241,6 +276,10 @@ class HeliModel extends FlightModel {
 	_resetDynamics() {
 		this._omega.set( 0, 0, 0 );
 		this.disc.set( 0, 1, 0 ).applyQuaternion( this.object.quaternion );
+		this._lastQuaternion.copy( this.object.quaternion );
+		this.flapping = this._tiltBack = this._tiltLeft = 0;
+		this._unload = 0;
+		this._lowGRoll = null;
 		this._trimPitch = this._trimRoll = this._trimYaw = 0;
 		this._heading = this._currentHeading();
 		// Route et hauteur tenues par l'aide au pilotage reprises au premier pas (avant le 01/12/2026, la route du vol
@@ -292,6 +331,11 @@ class HeliModel extends FlightModel {
 		// Air (atmosphère type et écart de température de la météo, comme FlightModel.airDensity) : rotor et moteur
 		const air = isa( object.position.y, this.temperatureOffset );
 		const rho = air.density;
+		// Attitude imposée hors du calcul sans remise à zéro (départ, leçon, vol repris) : le disque tourne avec le mât, sans
+		// quoi l'écart disque / mât serait faux au pas suivant (faux mast bumping ; lot 14, E5)
+		if ( ! q.equals( this._lastQuaternion ) ) {
+			this.disc.applyQuaternion( _turn.copy( this._lastQuaternion ).invert().premultiply( q ) ).normalize();
+		}
 		_right.set( 1, 0, 0 ).applyQuaternion( q );
 		_up.set( 0, 1, 0 ).applyQuaternion( q );
 		_forward.set( 0, 0, - 1 ).applyQuaternion( q );
@@ -343,10 +387,15 @@ class HeliModel extends FlightModel {
 			tiltPitch += back * Math.cos( flowDir ) - left * Math.sin( flowDir );
 			tiltRoll += back * Math.sin( flowDir ) + left * Math.cos( flowDir );
 		}
+		this._tiltBack = tiltPitch - this.cyclic.pitch * A.cyclicPitch;
+		this._tiltLeft = tiltRoll - this.cyclic.roll * A.cyclicRoll;
 		_target.copy( _shaft ).applyAxisAngle( _xAxis, tiltPitch ).applyAxisAngle( _zAxis, tiltRoll ).applyQuaternion( q );
 		// Le disque suit (battement) : plus lentement si le rotor tourne lentement
 		const follow = Omega > 3 ? Math.min( 1, dt / A.flapTime * Omega / omega100 ) : 1;
 		this.disc.lerp( _target, follow ).normalize();
+		// Écart disque / mât (balancier, lot 14, E5) : angle entre la normale au disque et l'arbre (butée : teeterStop)
+		_v.copy( this.disc ).applyQuaternion( _inverse );
+		this.flapping = Math.acos( MathUtils.clamp( _v.dot( _shaft ), - 1, 1 ) );
 
 		// Écoulement : composante du vent relatif perpendiculaire au disque (montée : > 0), vitesse d'avancement
 		const climb = _air.dot( this.disc );         // vitesse le long de la normale du disque (montée : > 0)
@@ -488,6 +537,7 @@ class HeliModel extends FlightModel {
 		this._omega.clampScalar( - 4, 4 );
 		_q.set( this._omega.x * dt / 2, this._omega.y * dt / 2, this._omega.z * dt / 2, 1 ).normalize();
 		q.multiply( _q ).normalize();
+		this._lastQuaternion.copy( q );
 		object.position.copy( _cg ).sub( _v.copy( A.cg ).applyQuaternion( q ) );
 
 		// Facteur de charge (traction / poids) et accélération latérale (bille)
@@ -533,9 +583,15 @@ class HeliModel extends FlightModel {
 		// (gain plus fort qu'avant, 2,2 : l'assiette demandée est prise plus vite ; amortissement relevé d'autant)
 		const kp = 2.8, kd = 1.3, ki = 0.6;
 		const ePitch = pitchTarget - pitch, eRoll = rollTarget - roll;
+		// Faible facteur de charge (lot 14, E5, D12) : part du mode « faible G » (facteur de charge du pas précédent), lissée
+		const unload = onGround ? 0 : 1 - MathUtils.smoothstep( this.loadFactor, HELI_LOWG_FULL, HELI_LOWG_START );
+		this._unload += ( unload - this._unload ) * Math.min( 1, dt * 10 );
+		if ( this._unload < 1e-3 && unload === 0 ) this._unload = 0;
+		const u = this._unload;
 		if ( ! onGround ) {
-			this._trimPitch = MathUtils.clamp( this._trimPitch + ePitch * ki * dt, - 0.6, 0.6 );
-			this._trimRoll = MathUtils.clamp( this._trimRoll + eRoll * ki * dt, - 0.6, 0.6 );
+			// (intégrateurs figés pendant un faible G : pas d'accumulation pendant que l'aide laisse le cyclique)
+			this._trimPitch = MathUtils.clamp( this._trimPitch + ePitch * ki * dt * ( 1 - u ), - 0.6, 0.6 );
+			this._trimRoll = MathUtils.clamp( this._trimRoll + eRoll * ki * dt * ( 1 - u ), - 0.6, 0.6 );
 		}
 		let cyclicPitch = kp * ePitch - kd * this._omega.x + this._trimPitch;
 		let cyclicRoll = kp * eRoll - kd * this._omega.z + this._trimRoll;
@@ -543,6 +599,26 @@ class HeliModel extends FlightModel {
 		if ( onGround ) {
 			cyclicPitch = input.pitch * 0.7;
 			cyclicRoll = input.roll * 0.7;
+		} else {
+			// L'aide ne mène pas le disque près de la butée du balancier (lot 14, E5, D12) : écart établi prévu = cyclique demandé
+			// + basculement qui ne vient pas du cyclique (recul du disque avec la vitesse, décrochages ; pas précédent) - retard du
+			// battement sur la rotation du fuselage (vitesse de rotation × constante de temps du battement), borné
+			const A = this.aircraft, limit = A.teeterStop - HELI_FLAP_MARGIN;
+			const lag = A.flapTime * this.aircraft.rotorRpm * Math.PI / 30 / Math.max( 3, this.rotorSpeed );
+			const otherBack = this._tiltBack - this._omega.x * lag, otherLeft = this._tiltLeft - this._omega.z * lag;
+			const back = cyclicPitch * A.cyclicPitch + otherBack, left = cyclicRoll * A.cyclicRoll + otherLeft;
+			const flap = Math.hypot( back, left );
+			if ( flap > limit ) {
+				cyclicPitch = ( back * limit / flap - otherBack ) / A.cyclicPitch;
+				cyclicRoll = ( left * limit / flap - otherLeft ) / A.cyclicRoll;
+			}
+			// Faible G : sortie de SN-11 (relu) : cyclique ramené en arrière doucement depuis sa position, cyclique latéral
+			// gardé (plus ce que demande le joueur)
+			if ( u > 0 ) {
+				if ( this._lowGRoll === null ) this._lowGRoll = this.cyclic.roll;
+				cyclicPitch = MathUtils.lerp( cyclicPitch, this.cyclic.pitch + HELI_LOWG_AFT * dt, u );
+				cyclicRoll = MathUtils.lerp( cyclicRoll, this._lowGRoll + input.roll, u );
+			} else this._lowGRoll = null;
 		}
 		// Lacet : vitesse de lacet visée (palonniers : ±HELI_YAW_RATE), cap tenu palonniers lâchés
 		// (appareil bien posé, rotor lent : cap pris tel quel ; dès qu'il s'allège, il est tenu)
@@ -649,17 +725,22 @@ class HeliModel extends FlightModel {
 		_up.set( 0, 1, 0 ).applyQuaternion( q );
 		// Sur le dos, ou trop penché sur les patins
 		if ( _up.y < 0 ) return this._crash( 'Hélicoptère sur le dos' );
-		if ( this.groundLoad > 0.05 && Math.acos( MathUtils.clamp( _up.y, - 1, 1 ) ) > A.crashBank ) {
-			return this._crash( 'Renversement sur un patin (dynamic rollover)' );
-		}
-		// Pales du rotor (tournant) qui touchent le sol : bout de pale devant, derrière, à gauche, à droite du moyeu
+		// Renversement (dynamic rollover ; lot 14, E5) : en appui sur les patins, centre de gravité sorti du polygone d'appui
+		// vu de dessus (au-delà du patin d'appui : le poids ne ramène plus l'appareil ; SN-9, HFH p. 11-11, relus). Avant :
+		// inclinaison fixe de 32° (non sourcée)
+		if ( this.groundLoad > 0.05 && this._overSkid() ) return this._crash( 'Renversement sur un patin (dynamic rollover)' );
+		// Pales du rotor (tournant) qui touchent le sol : bouts de pale dans le plan du disque (devant, derrière, à gauche, à
+		// droite du moyeu, et le point le plus bas), sous le plan du moyeu de bladeDroop
 		_hub.copy( A.hub ).applyQuaternion( q ).add( object.position );
 		if ( this.rotorSpeed > 5 ) {
 			_right.set( 1, 0, 0 ).applyQuaternion( q );
 			_forward.set( 0, 0, - 1 ).applyQuaternion( q );
-			for ( const [ dx, dz ] of [ [ 1, 0 ], [ - 1, 0 ], [ 0, 1 ], [ 0, - 1 ] ] ) {
-				_point.copy( _hub ).addScaledVector( _right, dx * A.radius ).addScaledVector( _forward, dz * A.radius );
-				_point.addScaledVector( this.disc, - 0.15 );   // (conicité)
+			for ( let k = 0; k < 5; k ++ ) {
+				if ( k < 4 ) _w.copy( k < 2 ? _right : _forward ).multiplyScalar( k % 2 ? - 1 : 1 );
+				else _w.copy( _down );
+				_w.addScaledVector( this.disc, - _w.dot( this.disc ) );
+				if ( _w.lengthSq() < 1e-8 ) continue;
+				_point.copy( _hub ).addScaledVector( _w.normalize(), A.radius ).addScaledVector( this.disc, - A.bladeDroop );
 				if ( _point.y < this.groundHeight( _point.x, _point.z ) + 0.1 ) return this._crash( 'Les pales du rotor ont touché le sol' );
 			}
 		}
@@ -667,12 +748,34 @@ class HeliModel extends FlightModel {
 		_point.copy( A.tailSkid ).applyQuaternion( q ).add( object.position );
 		const tailDepth = this.groundHeight( _point.x, _point.z ) - _point.y;
 		if ( tailDepth > 0.25 ) return this._crash( 'Le rotor anticouple a touché le sol' );
-		// Facteur de charge faible (poussée sur le cyclique) : le moyeu tape le mât au moindre roulis
-		if ( ! this.onGround && this.loadFactor < 0.25 && this.rotorSpeed > 5 ) {
-			this.lowG += dt;
-			if ( this.lowG > 0.6 && Math.abs( this._omega.z ) > 0.6 ) return this._crash( 'Mast bumping : le moyeu a heurté le mât (facteur de charge trop faible)' );
-		} else this.lowG = 0;
+		// Mast bumping (lot 14, E5 ; HFH p. 11-13, SN-11, relus) : le disque s'écarte du mât au-delà de la butée du
+		// balancier. En faible G, la traction ne retient plus le fuselage : il roule sous la poussée de l'anticouple pendant
+		// que le disque suit le cyclique ; un cyclique latéral franc écarte alors le disque du mât au-delà du cyclique lui-même.
+		// Avant : règle sans géométrie (moins de 0,25 g pendant 0,6 s et roulis de plus de 0,6 rad/s), jamais atteinte
+		if ( this.rotorSpeed > 5 && this.flapping > A.teeterStop ) {
+			return this._crash( 'Mast bumping : le moyeu a heurté le mât (écart du disque au-delà de la butée du balancier)' );
+		}
+		// (relevé : secondes passées sous 0,25 g en vol)
+		if ( ! this.onGround && this.loadFactor < 0.25 && this.rotorSpeed > 5 ) this.lowG += dt;
+		else this.lowG = 0;
 		// Plus de rotor en vol (régime effondré) : l'appareil tombe ; au sol, les pales s'arrêtent seules
+	}
+
+	// Centre de gravité hors du polygone d'appui des patins, vu de dessus (le long de la verticale : le poids ne ramène plus
+	// l'appareil sur ses patins). Polygone : quatre bouts des patins (skids, ordre SUPPORT_ORDER), convexe
+	_overSkid() {
+		const A = this.aircraft, object = this.object, q = object.quaternion;
+		_cg.copy( A.cg ).applyQuaternion( q ).add( object.position );
+		for ( let i = 0; i < 4; i ++ ) _support[ i ].copy( A.skids[ SUPPORT_ORDER[ i ] ] ).applyQuaternion( q ).add( object.position );
+		let sign = 0;
+		for ( let i = 0; i < 4; i ++ ) {
+			const a = _support[ i ], b = _support[ ( i + 1 ) % 4 ];
+			const cross = ( b.x - a.x ) * ( _cg.z - a.z ) - ( b.z - a.z ) * ( _cg.x - a.x );
+			if ( cross === 0 ) continue;
+			if ( sign === 0 ) sign = Math.sign( cross );
+			else if ( Math.sign( cross ) !== sign ) return true;
+		}
+		return false;
 	}
 
 	_crash( reason ) {

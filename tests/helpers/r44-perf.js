@@ -588,6 +588,70 @@ export function yawAfterFailure({ kt = 0, fail = true, massKg = 930, heightFt = 
 }
 
 // --- Faible facteur de charge (POH p. 2-5, SN-11) ---------------------------------------------------------------------
+// Poussée sur le cyclique (lot 14, E5) : palier à kt KIAS, 3 000 ft (15 s, aide en marche), puis collectif tenu et :
+// - sans l'aide (assist : false, le pilote tient le cyclique) : cyclique poussé de push (part de la course, depuis
+//   l'équilibre) pendant pushT s, puis réglé pour garder le facteur de charge vers nHold (le pilote garde la poussée) ;
+// - avec l'aide (assist : true, joueur au clavier) : assiette visée -push × 30° pendant pushT s, puis -push × 15°.
+// Réaction (response), dès que le facteur de charge passe sous 0,3 :
+// - 'lateral' : réflexe de SN-11 (relu : le pilote combat le roulis au cyclique latéral) : dès que l'appareil a roulé de
+//   seen degrés (ou 1,5 s après l'entrée en faible G), cyclique latéral à fond contre le roulis pendant 1,5 s, la poussée
+//   gardée ;
+// - 'aft' : sortie du POH p. 2-5 et de SN-11 (relus) : cyclique ramené en arrière doucement (aftRate de sa course par seconde,
+//   au plus 0,5 au-delà de l'équilibre ; aide : manche lâché), pas de cyclique latéral avant que le facteur de charge ne
+//   repasse 0,8 ; ailes remises à plat ensuite (cyclique latéral doux) ;
+// - 'none' : poussée gardée 1,5 s, ni cyclique arrière ni latéral.
+// Rend le facteur de charge mini, l'écart disque / mât maxi (°), le roulis pris pendant le faible G (°, + = à gauche ; de
+// l'entrée sous 0,3 g à 1,5 s après, ou au retour au-dessus de 0,5 g) et sa vitesse maxi (°/s, signée), le crash éventuel
+export function lowG({ massKg = 930, kt = 100, response = 'aft', assist = false, push = 1, pushT = 0.7, nHold = 0.05, seen = 10, aftRate = 0.5, seconds = 8 } = {}) {
+    const b = bench({ massKg, heightFt: 3000, ktas: kt });
+    const m = b.model, st = { base: 0.5 };
+    run(b, 15, () => { holdVs(b, 0, st); holdSpeed(b, kt, st); });
+    const trim = { pitch: m.cyclic.pitch, roll: m.cyclic.roll, yaw: m.pedal, coll: m.throttle };
+    const c = m.controls;
+    const lateralTrim = assist ? 0 : trim.roll;
+    if (assist) Object.assign(c, { pitch: 0, roll: 0, yaw: 0 });
+    else { m.assists.heliStability = false; Object.assign(c, { pitch: trim.pitch, roll: trim.roll, yaw: trim.yaw }); }
+    let crashReason = null;
+    m.addEventListener('crash', (e) => { crashReason = e.reason; });
+    const t0 = b.t;
+    let nMin = Infinity, flapMax = 0, low = null, lowBank = 0, lowEnd = null, rollLowG = 0, rateMax = 0, reloaded = null, side = 0, fight = null;
+    // (poussée gardée : cyclique réglé sur le facteur de charge ; aide : assiette visée à moitié de la poussée)
+    const keepPushing = () => {
+        if (assist) c.pitch = -push / 2;
+        else c.pitch = Math.max(-1, Math.min(1, c.pitch + 2 * (m.loadFactor - nHold) * DT));
+    };
+    run(b, seconds, () => {
+        const t = b.t - t0, n = m.loadFactor;
+        nMin = Math.min(nMin, n); flapMax = Math.max(flapMax, deg(m.flapping));
+        if (low === null && n < 0.3) { low = t; lowBank = bank(b); }
+        if (low !== null && lowEnd === null) {
+            if (Math.abs(deg(m._omega.z)) > Math.abs(rateMax)) rateMax = deg(m._omega.z);
+            if ((t - low > 0.3 && n > 0.5) || t - low >= 1.5) { lowEnd = t; rollLowG = bank(b) - lowBank; }
+        }
+        m.throttle = trim.coll;
+        if (t < pushT) { c.pitch = assist ? -push : trim.pitch - push; return; }
+        if (low === null) { keepPushing(); return; }
+        const since = t - low;
+        if (response === 'lateral') {
+            keepPushing();
+            if (fight === null && (Math.abs(bank(b) - lowBank) >= seen || since >= 1.5)) { fight = t; side = -Math.sign(bank(b) - lowBank || -1); }
+            c.roll = lateralTrim + (fight !== null && t - fight < 1.5 ? side : 0);
+            if (fight !== null && t - fight > 2.5) return false;
+        } else if (response === 'aft') {
+            if (reloaded === null && n > 0.8) reloaded = t;
+            if (assist) c.pitch = 0;
+            else if (reloaded === null) c.pitch = Math.min(trim.pitch + 0.5, c.pitch + aftRate * DT);
+            else c.pitch += Math.max(-aftRate * DT, Math.min(aftRate * DT, trim.pitch - c.pitch));
+            // (ailes remises à plat après le rechargement : cyclique latéral doux, au plus 0,3 de sa course)
+            const level = reloaded === null ? 0 : Math.max(-0.3, Math.min(0.3, -0.02 * bank(b) - 0.05 * deg(m._omega.z)));
+            c.roll = lateralTrim + (assist ? 0 : level);
+        } else {
+            keepPushing();
+            if (since > 1.5) return false;
+        }
+    });
+    return { nMin, flapMax, rollLowG, rateMax, low, fight, reloaded, crashed: m.crashed, crashReason, kias: kias(b), bank: bank(b) };
+}
 export function pushover(assist, lateral = 0) {
     const b = bench({ massKg: 930, heightFt: 3000, ktas: 100 });
     const st = { base: 0.5 };
