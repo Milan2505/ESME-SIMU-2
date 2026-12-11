@@ -136,3 +136,20 @@ test('remise au sol : ni décollage ni toucher fantôme', () => {
     assert.deepEqual(events, []);
     assert.equal(model.onGround, true);
 });
+
+// Lot 14 (E1) : les forces lisent la masse de l'instance (model.mass, comme FlightModel), plus celle de l'objet partagé
+// R44_HELI : un R44 plus lourd, même collectif, descend ; l'objet partagé n'est pas modifié
+test('masse de l\'instance : poids et facteur de charge sur model.mass, R44_HELI inchangé', () => {
+    const fly = (mass) => {
+        const f = makeHeli(), { model, object } = f;
+        object.position.set(0, 300, 0);
+        model.restart(false);
+        model.mass = mass;
+        run(f, 3);
+        return model;
+    };
+    const light = fly(R44_HELI.mass), heavy = fly(2500 * 0.45359237);
+    assert.equal(R44_HELI.mass, 930);
+    assert.ok(heavy.velocity.y < light.velocity.y - 1, `vario : ${heavy.velocity.y.toFixed(2)} contre ${light.velocity.y.toFixed(2)} m/s`);
+    assert.ok(heavy.loadFactor < light.loadFactor, `facteur de charge : ${heavy.loadFactor.toFixed(2)} contre ${light.loadFactor.toFixed(2)}`);
+});

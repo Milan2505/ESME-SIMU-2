@@ -36,7 +36,8 @@ const HYD_BUFFET = 0.3;             // secousses de la cabine (buffet, 0 -> 1 : 
 // FlightGear, ~2,2 m en arrière du mât)
 const R44_HELI = {
 	label: 'Robinson R44 Raven II',
-	mass: 930,                          // kg : à vide 685 + pilote, passager et ~2/3 du carburant
+	mass: 930,                          // kg : à vide 685 + pilote, passager et ~2/3 du carburant (masse de départ de
+	                                    // l'instance : les forces lisent this.mass, propriété de FlightModel ; lot 14)
 	cg: new Vector3( 0, - 0.3, - 2.25 ),
 	inertia: new Vector3( 1650, 1500, 600 ),   // kg·m² : tangage (x), lacet (y), roulis (z)
 	// Rotor principal : bipale, 10,06 m, 400 tr/min (100 %)
@@ -320,7 +321,7 @@ class HeliModel extends FlightModel {
 		this.rotorSpeed = Math.max( 0, Omega + ( drive - this.rotorTorque - tailTorque - friction * Math.sign( Omega ) ) / A.rotorInertia * dt );
 
 		// --- Forces (repère monde) ---
-		_force.set( 0, - A.mass * G, 0 );
+		_force.set( 0, - this.mass * G, 0 );
 		_force.addScaledVector( this.disc, thrust );
 		// Traînée du fuselage (repère appareil), et le souffle du rotor sur le dessus de la cabine
 		_f.set(
@@ -362,7 +363,7 @@ class HeliModel extends FlightModel {
 
 		// --- Intégration ---
 		_cg.copy( A.cg ).applyQuaternion( q ).add( object.position );
-		this.velocity.addScaledVector( _force, dt / A.mass );
+		this.velocity.addScaledVector( _force, dt / this.mass );
 		_cg.addScaledVector( this.velocity, dt );
 		const I = A.inertia;
 		this._omega.x += _moment.x / I.x * dt;
@@ -374,8 +375,8 @@ class HeliModel extends FlightModel {
 		object.position.copy( _cg ).sub( _v.copy( A.cg ).applyQuaternion( q ) );
 
 		// Facteur de charge (traction / poids) et accélération latérale (bille)
-		this.loadFactor = thrust / ( A.mass * G );
-		this.sideAcceleration = _f.copy( _force ).setY( _force.y + A.mass * G ).dot( _right ) / A.mass;
+		this.loadFactor = thrust / ( this.mass * G );
+		this.sideAcceleration = _f.copy( _force ).setY( _force.y + this.mass * G ).dot( _right ) / this.mass;
 		this._airborneTime += dt;
 		this._checkHazards( dt );
 	}
@@ -495,7 +496,7 @@ class HeliModel extends FlightModel {
 			moment.add( _w.crossVectors( _v, _f ) );
 			load += normalForce;
 		}
-		this.groundLoad = MathUtils.clamp( load / ( A.mass * G ), 0, 1 );
+		this.groundLoad = MathUtils.clamp( load / ( this.mass * G ), 0, 1 );
 		// Patins touchés trop vite : ils cassent (et l'appareil avec)
 		if ( contacts && ! this.onGround && impact > A.crashSink ) {
 			return this._crash( `Atterrissage trop dur (${Math.round( impact / 0.3048 * 60 )} ft/min)` );
