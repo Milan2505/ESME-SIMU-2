@@ -1,0 +1,236 @@
+# Enquête du hangar (11/12/2026) : conclusions des lectures du code
+
+Rapport du joueur : « chargement des avions dans le hangar très lent et il rentre parfois dans le sol ».
+Deux enquêtes par lecture du code (sans navigateur), rendues avant l'arrêt demandé pour le relais ; la mesure dans le navigateur (tools/mesure-hangar.mjs) n'a pas tourné (verrou GPU tenu par un autre chantier), et le contre-examen par un sceptique n'a pas été fait : **conclusions à vérifier par la mesure avant toute correction**.
+
+## Avion enfoncé dans le sol au hangar : causes trouvées par lecture du code
+
+Enquête faite par lecture seule dans C:/Users/melia/Documents/IronCraft 25/ESME-SIMU-2-chantiers/hangar (branche chantier/hangar, 0fb8c6c). Je n'ai modifié aucun fichier du projet. J'ai aussi mesuré le bas réel des trois modèles 3D avec deux scripts jetables, qui lisent les sommets des GLB :
+- C:/Users/melia/AppData/Local/Temp/claude/s/545452821307/scratchpad/glb-bas.mjs
+- C:/Users/melia/AppData/Local/Temp/claude/s/545452821307/scratchpad/glb-exact.mjs
+- C:/Users/melia/AppData/Local/Temp/claude/s/545452821307/scratchpad/nose-steer.mjs (hauteur de la roulette du Cessna selon le braquage)
+
+Hauteur de l'origine de chaque appareil au-dessus du sol (`wheelHeight`) :
+- **Cessna 172** : (1,326 − 0,637) × 1,18 = **0,813 m**
+- **F-15** : **2,046 m**
+- **R44** : **1,64 m**
+
+### 1. Changement d'appareil au hangar : le nouvel appareil reste à la hauteur de l'ancien pendant toute la préparation
+**Confiance : certaine. C'est la cause principale et elle explique le « parfois ».**
+
+**Code en cause :**
+- `simulator.js:1724-1729` : `setAircraftType` rend aussitôt visible le nouveau modèle (`airframe/jetFrame/heliFrame.visible`).
+- `simulator.js:1739` puis `1744-1745` : il change le modèle de vol, `WHEEL_HEIGHT` et `controls.minAltitude`, mais ne déplace pas `aircraft.position.y`.
+- `js/sim/SpawnChoice.js:601-605` : l'ordre est `await setAircraftType` → `await prepareAircraft()` → `openHangar()`. Seul `openHangar` (`SpawnChoice.js:533-537`) repose l'appareil.
+- Entre les deux, aucun calcul ne corrige la hauteur. La physique est arrêtée au hangar : `game.hangar()` met `choosingSpawn` à vrai, et `flightFrame` (`simulator.js:4027`) n'appelle alors pas `controls.update`. Il n'y a donc ni `_alignToGround` ni suspension.
+- La caméra du hangar suit l'origine de l'avion (`js/sim/Camera.js:191-205`) : c'est le plancher qui paraît monter autour de l'appareil.
+
+**Reproduction :** au hangar en Cessna, cliquer F-15 (ou R44). Après le téléchargement, le F-15 apparaît à la hauteur du Cessna. Il reste enfoncé jusqu'à la fin de `prepareAircraft` + `prepareHidden(combat.shieldMesh)` (`simulator.js:1705-1706`), puis remonte d'un coup quand `openHangar` le repose.
+
+**Ampleur (bas du train par rapport au plancher, négatif = enfoncé) :**
+
+| Changement | Écart | Ce qu'on voit |
+|---|---|---|
+| Cessna → F-15 | **−1,23 m** | train entier et bas du fuselage sous le plancher |
+| Cessna → R44 | **−0,83 m** | patins et ~0,4 m de fuselage sous le plancher |
+| R44 → F-15 | **−0,41 m** | |
+| F-15 → R44 | +0,41 m | flotte |
+| R44 → Cessna | +0,83 m | flotte |
+| F-15 → Cessna | +1,23 m | flotte |
+
+**Durée :** c'est la durée de `prepareAircraft` (`js/sim/WorldLoading.js:386-420`). La compilation y est attendue jusqu'à 8 s, puis des tranches d'images, `drawOnce` sur toute la scène et `precompileNightLightsNow` avec le reste des 8 s. S'y ajoute `prepareHidden(shield)`, jusqu'à 8 s de plus.
+- **Premier choix d'un type dans la session :** plusieurs secondes.
+- **Choix suivants du même type :** quelques images à environ 1 s, car les programmes sont déjà marqués dans `usedPrograms`.
+
+C'est ce qui donne « parfois ». Le défaut est aussi lié au « chargement très lent » : l'enfoncement dure exactement le temps du chargement. Au hangar, le dessin peut en plus rester figé jusqu'à 8 s pendant les compilations (`simulator.js:4324`, `renderPause = 8000`). Au premier choix, `holdUncompiled` cache le F-15 jusqu'à sa compilation : il apparaît ensuite enfoncé, puis saute en place.
+
+**Correction proposée :**
+- **À la source, simple :** dans `setAircraftType`, juste avant `WHEEL_HEIGHT = profile.wheelHeight` (`simulator.js:1744`), ajouter `if (game.choosingSpawn) aircraft.position.y += profile.wheelHeight - WHEEL_HEIGHT;`. Cela garde les roues sur le sol pour tous les appelants hors vol (hangar, Wardog, carnet), sans remettre les systèmes à zéro.
+- **Autre possibilité, limitée au hangar :** appeler `openHangar()` juste après `await S.setAircraftType(type)`, avant `prepareAircraft`, dans `SpawnChoice.js:601-605`. La préparation se ferait alors aussi avec l'appareil à sa vraie place.
+- **Test à ajouter (e2e) :** au hangar, choisir le F-15, puis vérifier à chaque image pendant la préparation que `aircraft.position.y − WHEEL_HEIGHT − sol` vaut 0,05 m à 1 mm près. Aucun test actuel ne vérifie la hauteur au hangar.
+
+### 2. Préparation en échec : l'appareil reste à la mauvaise hauteur jusqu'à la sortie du hangar
+**Confiance : possible (rare).**
+
+**Code en cause :** `SpawnChoice.js:604-606`. Si `prepareAircraft()` ou `prepareHidden(combat.shieldMesh)` lève une erreur (par exemple `drawOnce` ou `compileShadows` après une perte de contexte WebGL), `openHangar()` n'est jamais appelé. Le `catch` affiche alors à tort « chargement impossible ».
+
+**Ampleur :** celle de la cause 1, mais sans limite de durée.
+
+**Correction proposée :** reposer l'appareil dans le `finally` (`if (S.game.inHangar) openHangar()`). La correction 1 faite à la source rend aussi ce cas sans effet sur la hauteur.
+
+### 3. Cessna : la roulette de nez est toujours 5 cm sous les roues principales
+**Confiance : certaine. Défaut constant et petit, partout, pas seulement au hangar.**
+
+**Mesure sur `asset/c172p.glb` :**
+- `NoseWheel` descend à −1,3679, alors que `LeftWheel` et `RightWheel` sont à −1,3259. C'est 0,042 × 1,18 = **5,0 cm** plus bas.
+- `GROUND_Y` (`js/C172Model.js:50`) se règle sur les roues principales.
+- `buildGear` (`js/C172Model.js:378-418`) ne remonte pas la roulette, alors que le F-15 a `NOSE_DROP` (`js/F15Model.js:69` et `364`).
+- Le braquage ne change rien : 5,0 cm de 0 à 30°, car la jambe est presque verticale.
+
+**Conséquence :** au hangar, roues principales posées (`+0,05`), le pneu avant est enfoncé de 5 cm dans le plancher. C'est pareil sur la piste, pour les Cessna garés et pour les Cessna des autres joueurs, qui sont des copies du même modèle.
+
+**Correction proposée :** dans `buildGear`, remonter de 0,042 (repère du modèle) la partie orientable (jambe, axe, carénage, roue), comme `NOSE_DROP` du F-15. Il faut vérifier sur capture que le haut de la jambe reste caché dans le capot. Le modèle de vol n'est pas touché : `RigidBodyModel` pose déjà les trois roues au même niveau.
+
+### 4. Annexes : l'avion flotte au lieu de s'enfoncer (hors sujet direct)
+- **Carte Mer, confiance certaine.** Le « hangar » est le pont (`js/Carrier.js:237-238`). Le `+0,05` de `SpawnChoice.js:537`, prévu pour le plancher des hangars (`js/Airport.js:1222`), fait flotter l'appareil 5 cm au-dessus du pont. Correction : une hauteur de plancher par aérodrome (`hangar.floor ?? 0.05`, 0 pour le porte-avions).
+- **Cessna garés, confiance possible.** `simulator.js:1443` passe à `addParkedPlanes` le `WHEEL_HEIGHT` du moment. Si l'appareil gardé de la session précédente (R44 ou F-15) finit de se charger avant le Cessna (`simulator.js:3856` contre `1450`), les Cessna du parking flottent de 0,83 m ou 1,23 m. Correction : passer `AIRCRAFT_PROFILES.c172.wheelHeight`.
+
+### Pistes vérifiées et écartées
+- **Physique, suspension, `_gear`, tassement au hangar :** rien ne tourne. `controls.update` n'est pas appelé tant que `choosingSpawn` est vrai (`simulator.js:4027`), donc `_alignToGround`, `_gearForces` et le tassement ne s'exécutent pas.
+- **Affichage interpolé** (`physicsScope` / `_restorePhysics`, appelés à chaque image par `physicsChecks`, `simulator.js:4051`) : la pose posée par `openHangar` diffère de la pose montrée, elle est donc gardée et l'interpolation est invalidée. Pas de retour à l'ancienne pose.
+- **Hauteur du sol au hangar :** les hangars (x 380-410, `Airport.js:76`) sont dans `FLAT_ZONE` (`Airport.js:49`, x 180-440), donc `reliefFactor = 0`.
+  - Campagne et Ville : sol à 0 (`Terrain._baseHeight`).
+  - Provence : sol à `flatHeight = LFMA_ELEVATION`, que les tuiles réelles soient arrivées ou non (`Terrain.js:621-634` ; avant `setReal`, c'est aussi `flatHeight`). Le relief chargé en asynchrone n'a donc aucun effet.
+  - Le plancher est à élévation + 0,05 (`Airport.js:792` et `1222`), ce qui correspond au `+0,05`.
+- **Ordre `minAltitude` / `useModel` / `placeOnGround` :** `useModel` puis `minAltitude` sont écrits avant `openHangar`. Il n'y a pas d'erreur d'ordre.
+- **Porte-avions et cas particulier « sous le pont » de `groundHeight`** (`simulator.js:1146-1150`) : `placeOnGround` met `onGround` à vrai avant l'alignement (`FlightModel.js:189-201`).
+- **Hauteurs des profils comparées aux modèles 3D :**
+  - R44 : patins à −1,6395 pour 1,64.
+  - F-15 : roues principales à −2,0457 pour 2,046 ; roulette −1,959 + 0,087 = −2,046.
+  - Cessna : roues principales à −1,3259 pour 1,326.
+
+  Tout est juste, sauf la roulette du Cessna (cause 3).
+- **Train du F-15 :** `gearPosition = 1` est remis par `setAircraftType` (`simulator.js:1759`) et par `placeOnGround`, et `animateF15` tourne au hangar (`simulator.js:4190`). La verrière et le braquage de la roulette ne changent pas la hauteur.
+- **Retour au hangar après un crash :** `gamePhase` répond « hangar » avant « crash » (`FreezeRecorder.js:137`), donc ni R ni le minuteur de crash ne téléportent l'avion. `cancelCrashReturn` est appelé dans `leaveFlightScreens`.
+- **Avion coulé dans un lac :** l'assiette (`rotateX`) et `waterSink` sont écrasés par `placeOnGround`, et le hangar n'est pas sur un lac.
+- **Hangar d'équipe Wardog :** `openTeamHangar` (`simulator.js:3051-3065`) appelle `openHangar` juste après `setAircraftType`, sans préparation entre les deux.
+- **Livrée, réglage du modèle de vol, masse et centrage, retour au menu, changement de carte :** `setLivery` ne fait que repeindre. `syncPlaneModel` ne déplace rien. Le changement de carte recharge la page. Le préchauffage (`placeWarmView`) remet la position d'origine.
+- **Caméra du hangar :** elle reste toujours au-dessus de l'avion (+3 m, ou +4,5 m pour le F-15). Elle ne passe pas sous le sol.
+
+### Classement
+1. Cause 1 (certaine, 0,4 à 1,2 m, de quelques images à plus de 8 s).
+2. Cause 3 (certaine, 5 cm, permanente).
+3. Cause 2 (possible, durée illimitée si elle arrive).
+4. Annexes (flottement : carte Mer certaine 5 cm ; Cessna garés possible).
+
+---
+
+## Enquête : changement d'appareil au hangar lent, appareil enfoncé dans le sol
+
+Enquête faite dans `C:/Users/melia/Documents/IronCraft 25/ESME-SIMU-2-chantiers/hangar` (branche chantier/hangar), par lecture du code et de la doc. Aucun fichier n'a été modifié et je n'ai lancé ni navigateur ni test.
+
+J'ai aussi relu les relevés `test:images` déjà enregistrés : `ESME-SIMU-2-chantiers/diagnostic-2026-12-10/mesures/images-vol/*.json`, champs `hangar` et `hangarLongues`, pris sur la RTX 5070 Ti. Ils donnent la pire image pendant l'étape « hangar », mais **aucun relevé ne donne la durée totale d'un changement d'appareil**. Les durées totales ci-dessous sont donc des estimations.
+
+### 1. L'appareil enfoncé dans le sol : l'hypothèse est confirmée
+
+**Cause (confiance haute).** Le nouvel appareil devient visible avant d'être posé, et il reste à la hauteur de l'ancien pendant toute la préparation.
+- `js/sim/SpawnChoice.js:601-605` : l'ordre est `setAircraftType`, puis `prepareAircraft`, puis seulement `openHangar()`.
+- `simulator.js:1724-1729` (`setAircraftType`) rend le nouveau modèle visible tout de suite. Il change aussi `WHEEL_HEIGHT` et `minAltitude` (l.1744-1745), mais ne touche pas à `aircraft.position.y`.
+- Au hangar, `choosingSpawn` est vrai, donc aucune physique ne tourne (`flightFrame`, simulator.js:4027). Rien ne recale l'appareil avant `openHangar` (SpawnChoice.js:534-538).
+- Hauteurs des roues (simulator.js:473-497) : C172 0,813 m (`(1,326-0,637)×1,18`), F-15 2,046 m, R44 1,64 m.
+
+Ce que voit le joueur pendant la préparation :
+
+| Changement | Effet |
+|---|---|
+| C172 → F-15 | roues 1,23 m sous le sol |
+| C172 → R44 | patins 0,83 m sous le sol |
+| R44 → F-15 | 0,41 m sous le sol |
+| Sens inverse | l'appareil flotte |
+
+Le « parfois » du rapport s'explique ainsi : l'enfoncement n'arrive qu'en passant à un appareil plus haut sur ses roues.
+
+**Effet lié, mesuré.** Ce même affichage trop tôt fige l'image du hangar.
+- Le F-15 visible est dessiné à l'image suivante, alors que ses programmes viennent d'être lancés à la fin de `setupJet` (simulator.js:1484-1485).
+- Le premier usage attend donc la fin de la compilation, et les textures partent d'un coup.
+- Pires images de l'étape « hangar » au premier choix du F-15 :
+
+| Carte | Pire image | Détail |
+|---|---|---|
+| Campagne | 517 ms | `petalesL` 163 ms (attente du programme), texture `all-interior-0` 114 ms, livrée 66 ms |
+| Provence | 450 ms | |
+| Ville | 417 ms | |
+| Mer | 383 ms | |
+| Profil iPhone (Chromium) | 200 à 283 ms | `fusion (2)`, `knob-freq-volume`, `master-caution-button-on` |
+| R44, Provence | 233 ms | `m2__interieur` 185 ms |
+
+- Le hangar ne retient pas les objets pas encore compilés : `holdUncompiled` ne joue qu'au menu (`js/sim/Warmup.js`).
+
+**Autres causes cherchées, toutes réfutées :**
+- Sol sous le hangar : il est plat partout. `FLAT_ZONE` couvre x 180-440 et les hangars sont à x 380-410 (`js/Airport.js:49`, `:76`). Sur Provence, la hauteur aplanie est l'altitude de LFMA. Le sol du hangar est à +0,05 m (Airport.js:1222), et `openHangar` ajoute 0,05 m.
+- Porte-avions : la place du « hangar » est sur le pont (`platformAt`), et le navire est fixe.
+- Train du F-15 : `gearPosition = 1` dans `setAircraftType`, et `updateJet` anime le train au hangar.
+- Seul cas où l'appareil resterait enfoncé jusqu'au départ : si `prepareAircraft` levait une erreur, `openHangar` ne serait jamais appelé. C'est peu probable, presque tout est sous try/catch.
+
+### 2. Pourquoi c'est lent : les sources, une par une
+
+**Réponses directes aux pistes demandées :**
+- **`paintingDone`** : écarté. `prepareCurrentAircraft` (simulator.js:1704-1707) appelle `prepareHidden(combat.shieldMesh)` sans `painted`, donc aucune attente de peinture.
+- **`texturesLoaded` qui boucle** : écarté. Le bouclier (`js/Shield.js`) n'a aucune texture. La livrée du F-15 est une `new Texture()` dont l'image reste `null` tant qu'elle n'est pas décodée, et les textures glTF sont des ImageBitmap. Aucune boucle de 50 ms sans fin.
+- **Attentes fixes** : il n'y en a aucune qui coûte des secondes quand tout est prêt. Les seules sont le sondage par pas de 10 ms (WorldLoading.js:166, 396, 477 ; `compileAsync` de three.js fait de même), quelques images d'attente (`nextSlice`, `afterFrame`), et la minuterie de 1,2 s de la verrière, qui ne bloque rien.
+- **Le plafond de 8 s n'en est pas vraiment un** (WorldLoading.js:248, 386-419). Si `prepareForDisplay` atteint ses 8 s, la boucle d'attente est sautée, puis `getUniforms()` bloque le fil principal jusqu'à la fin de la compilation. La préparation de nuit reçoit alors 0 ms : elle construit et lance quand même toute sa file, mais n'attend plus la fin. Sur une machine lente, les compilations de nuit peuvent donc déborder sur les premières secondes de vol (cause A bis).
+
+| # | Source | Où | Coût estimé | Quand | Confiance |
+|---|---|---|---|---|---|
+| S1 | **Téléchargement à la demande** : en solo, rien n'est préchargé (`preloadInBackground` seulement en multijoueur, simulator.js:3136-3140). F-15 ≈ 11,9 Mo (`f15.glb` 5,6 + `f15-cockpit.glb` 5,9 + `f15-stick.glb` 0,4) ; R44 ≈ 6,2 Mo. | `setupJet` simulator.js:1454, `setupHeli` :1506 | ≈ 11 s à 1,1 Mo/s (4G de `test:chargement`), 1 à 2 s en fibre ; quasi nul une fois dans le cache du service worker | 1er choix de l'appareil, cache vide | haute |
+| S2 | **Lecture et construction** : glTF, `prepare`, `repairObjectNormals`, fusion, `cloneF15`, armement, d'un seul tenant. | F15Model.js:107, F15Cockpit.js:361 | quelques centaines de ms, non mesuré | 1er choix de la session | moyenne |
+| S3 | **Appareil visible avant d'être prêt** : image du hangar figée (mesures du § 1). | simulator.js:1724-1729 | 200 à 520 ms en une seule image | 1er choix de la session | haute (mesuré) |
+| S4 | **Compilation des programmes de jour** de l'appareil, cockpit et ombre compris : `prepareForDisplay` x2, `compileShadows`, attente de fin, premier usage par tranches. | WorldLoading.js:386-409 | surtout dans le processus graphique ; ≈ 0,5 s sur RTX, plusieurs s sur une petite carte graphique (estimation) | 1er choix de la session | moyenne |
+| S5 | **Variantes de nuit, même de jour** : `precompileNightLightsNow` prend toute la scène, un maillage par matière (`buildNightQueue` l.96-109), parce que le nombre de projecteurs change d'un appareil à l'autre (C172 5 projecteurs + 3 ponctuelles, F-15 4, R44 2). Les ≈ 70 programmes du décor sont donc refaits pour chaque appareil. En plus, chaque `renderer.compile` d'un seul objet parcourt toute la scène pour réunir les lumières (three.js 0.174, l.15302-15345), une fois par objet de la file (l.136-137). | WorldLoading.js:154-169 | doc A bis : ≈ 0,1 s de fil + 0,65 s de processus graphique sur RTX ; plusieurs s ailleurs (estimation) | 1er choix de chaque appareil dans la session, de jour | haute (mécanisme), moyenne (coût) |
+| S6 | **Travail fait deux fois** : `setupJet` / `setupHeli` lancent `prepareHidden(jetFrame / heliFrame)` sans l'attendre (simulator.js:1484, 1518). Il dessine un maillage par image pour chaque combinaison « fraîche », tant qu'il y en a, alors que `prepareAircraft` dessine déjà tout l'appareil d'un coup (`drawOnce(roots)` ne remplit pas `drawnCombos`). Il prend des images au budget de `prepareAircraft` et peut encore tourner au départ. | WorldLoading.js:461-506 | 1 à 3 ms de parcours de scène par image, pendant plusieurs secondes | 1er choix | moyenne |
+| S7 | **Tranches de travail espacées** : 5 ms de travail par tranche ; si la dernière image date de plus de 8 ms, la tranche attend l'image suivante, et jusqu'à 3 de plus. Si le dessin du hangar dépasse 8 ms de fil principal, chaque tranche (envoi d'une texture, premier usage, pas de la file de nuit) coûte jusqu'à 4 images. | `js/FrameBudget.js:11-12, 46-69` | multiplie jusqu'à x4 les phases découpées ; à mesurer (on ne sait pas si le dessin du hangar passe 8 ms) | tous les choix, surtout le 1er | moyenne |
+| S8 | **Toute la scène redessinée à chaque changement** : `drawOnce([S.scene], { extra: hiddenByDistance() })`. Sur ordinateur, chaque objet est marqué, dessiné sans tri par le champ, autres aérodromes et objets détaillés montrés, deux passes d'ombre (soleil + carte fine) sans tri, et une clé de programme recalculée pour chaque objet qui fait ombre (`onBeforeShadow`). C'est refait même pour un appareil déjà préparé. | WorldLoading.js:417 (`drawOnce` l.280-376) | au plus ≈ 50 ms sur RTX (pire image du hangar en passant au R44 sans 1er chargement : 50 ms ; retour au C172 : 17 ms) ; plus sur petite carte graphique ou Provence | **chaque** changement | moyenne |
+| S9 | **Pause du dessin** : si le F-15 arrive dans la scène moins de 30 s après le choix de l'aérodrome (`watchNewShaders`), `checkNewShaders` compile et suspend le dessin jusqu'à 8 s au hangar (`renderPause`, simulator.js:4324). L'image reste figée sur l'ancien appareil. | Warmup.js:39-66 | jusqu'à la fin de la compilation, image figée | 1er choix juste après l'arrivée au hangar | moyenne |
+
+**Appareil déjà préparé dans la session** (`usedPrograms`, `nightLightsCompiled`, `drawnCombos`) :
+- Ce qui n'est pas refait : attente de compilation (ensemble vide), variantes de nuit (retour immédiat l.155), dessins du bouclier.
+- Ce qui est refait : `prepareForDisplay` (clés déjà en cache, rapide), quelques images d'attente, `drawOnce(roots)` (≈ 10-30 ms), `drawOnce` de toute la scène (S8). Le passage suivant refait aussi un premier usage des programmes de nuit, jamais rangés dans `usedPrograms` (peu coûteux).
+- Coût total estimé : moins de 0,5 s.
+- **La lenteur ressentie vient donc surtout du premier choix de chaque appareil dans une session** : S1 + S2 + S3 + S4 + S5, aggravés par S6 et S7.
+
+**À noter en passant :**
+- `precompileNightLightsNow` marque l'appareil comme fait dès la construction de la file (l.97). Si la file est abandonnée (l.162), l'appareil reste marqué alors que ses variantes de nuit ne sont pas faites. C'est un cas limite.
+- En Wardog, `openTeamHangar` (simulator.js:3061) appelle `setAircraftType('f15')` puis `openHangar` sans `prepareAircraft`. C'est hors sujet ici.
+
+### 3. Plan de correction, classé (gain / risque pour test:images)
+
+1. **Ne montrer le nouvel appareil que posé et prêt** — corrige l'enfoncement et S3 ; risque nul.
+   - Correctif minimal : appeler `openHangar()`, ou au moins `placeOnGround()` puis `+0,05`, juste après `setAircraftType` et avant `prepareAircraft` (SpawnChoice.js:601-605). Le placement ne change aucune clé de programme.
+   - Correctif complet : pendant la préparation, ranger les maillages du nouvel appareil sur un calque que la caméra ne voit pas, comme `HELD_LAYER` au menu. Les remettre après `openHangar`.
+   - Changer seulement les calques des maillages, pas leur visibilité. Une lumière cachée (par exemple le projecteur rouge de cabine la nuit) changerait les lumières prises par `compile` et ferait revenir la cause C.
+   - `drawOnce` active déjà `WARM_LAYER` ; `compile` et la file de nuit ignorent les calques.
+   - Test à ajouter : e2e au hangar, du C172 au F-15. Pendant la préparation, vérifier que la hauteur reste sol + `WHEEL_HEIGHT` + 0,05 à 1 cm près, ou que l'appareil n'est pas montré. Dans les relevés `images-vol`, les images « etat-programmes » de l'étape hangar doivent disparaître.
+
+2. **Montrer l'avancement** — gain perçu, risque nul. Afficher « Chargement… x/y Mo », puis « Préparation : programmes n/N », puis « Feux de nuit ». Aujourd'hui seul « Chargement… » s'affiche, et seulement pendant `setupJet` / `setupHeli` (SpawnChoice.js:599). Le reste de la préparation se passe sans aucun signe.
+
+3. **Rendre la main tout de suite, faire attendre le départ** — gros gain perçu (la préparation se cache derrière le choix du départ), risque nul si le départ attend vraiment.
+   - Garder la promesse de préparation, et rendre les boutons tout de suite (livrée, Partir).
+   - `spawnAt` attend la promesse, avec « Préparation de l'appareil… » si elle n'est pas finie.
+   - Un nouveau choix d'appareil annule la préparation en cours : jeton vérifié à chaque `await`.
+   - Pendant le choix du départ, `S.aircraft` est caché : `drawOnce(roots)` doit alors passer `ancestors: true`.
+   - Le banc `images-commun.js:219-223` reste valable.
+
+4. **Supprimer le double travail S6** — gain moyen, risque faible (cause K à revérifier avec les relevés « -multi »). Après `drawOnce(roots)` dans `prepareAircraft`, inscrire dans `drawnCombos` la clé de chaque maillage. Ou bien ne lancer `prepareHidden(jetFrame / heliFrame)` que pour un préchargement pour les autres joueurs (`preloadInBackground`).
+
+5. **Variantes de nuit (S5)** — gain ≈ 0,7 s sur RTX par 1er choix, plusieurs s ailleurs ; risque moyen. À revérifier : `nuit-apres-prechauffage.spec.js`, `test:images`, `test:anomalies`.
+   - (a) Donner aux trois appareils le même nombre de lumières de nuit (lumières d'intensité nulle). Les variantes de nuit du décor seraient compilées une fois par session ; au hangar, la file se limiterait aux racines de l'appareil.
+   - (b) Moins risqué : compiler par lots (un seul `compile` par tranche pour plusieurs objets), au lieu d'un parcours de toute la scène par objet.
+
+6. **Laisser plus de place à la préparation au hangar (S7)** — gain jusqu'à x2-x4 sur les phases découpées (à mesurer) ; risque nul, à couper en quittant le hangar. Pendant que le joueur attend, prendre de plus grosses tranches et ne pas attendre d'images de plus. Ou suspendre le dessin du hangar (rideau « Préparation… »), ce qui libère aussi le processus graphique pour la compilation.
+
+7. **Ne redessiner toute la scène (S8) que si des programmes sont nés depuis le dernier dessin complet** (comparer à un ensemble de `renderer.info.programs`) — gain ≤ 50 ms sur RTX à chaque changement, plus sur petite carte graphique ; risque faible. À vérifier par `test:images` (cause I : kart, aérodrome lointain, ombre des avions garés).
+
+8. **Préparer à l'avance (ordinateur seulement, pas `memoryLimited`)** — gain : changement quasi immédiat ; risque moyen.
+   - Au hangar, ou au menu au repos : télécharger, construire et préparer les autres appareils, variantes de nuit comprises.
+   - `precompileNightLightsNow` devrait alors recevoir les lumières de l'appareil voulu au lieu de `S.landingLight` etc.
+   - Risques : ≈ 18 Mo de plus pour tout le monde, et du travail graphique qui déborde sur le vol (cause A bis). Le départ doit donc attendre la fin de tous les programmes lancés.
+
+9. **Rendre le plafond de 8 s réel** : au-delà, le départ attend au lieu de bloquer sur `getUniforms` ou de lancer la nuit sans l'attendre. Corriger aussi le marquage de nuit à l'abandon de la file (l.97/162). Ce sont surtout des sûretés pour `test:images` sur machine lente.
+
+**À faire avant toute correction : mesurer.** Il manque la durée totale et le découpage par phase. Ajouter des repères dans `prepareAircraft` (relevé via `esmeDebug`) et un script `tools/mesure-hangar.mjs` :
+- sur les 4 cartes, la suite C172 → F-15 → R44 → C172 → F-15 ;
+- durée du clic jusqu'aux boutons rendus, temps de chaque phase, programmes neufs, longueur de la file de nuit, images attendues par `FrameBudget`, pire image ;
+- sur la RTX puis sur une carte graphique modeste (`--gpu=intel` ou SwiftShader).
+
+**Question pour le joueur :** quel appareil, sur quel ordinateur ou téléphone, et est-ce la première fois dans la session ? D'après le code et les relevés, la lenteur forte se concentre sur le premier choix du F-15 ou du R44 (téléchargement + compilation) ; un retour à un appareil déjà vu devrait prendre moins de 0,5 s.
+
+### Fichiers
+- `C:/Users/melia/Documents/IronCraft 25/ESME-SIMU-2-chantiers/hangar/js/sim/SpawnChoice.js` (l.523-560, 590-618)
+- `C:/Users/melia/Documents/IronCraft 25/ESME-SIMU-2-chantiers/hangar/simulator.js` (l.473-497, 1454-1525, 1704-1781, 3136-3140, 4324)
+- `C:/Users/melia/Documents/IronCraft 25/ESME-SIMU-2-chantiers/hangar/js/sim/WorldLoading.js` (l.96-169, 229-249, 267-376, 386-419, 446-506)
+- `C:/Users/melia/Documents/IronCraft 25/ESME-SIMU-2-chantiers/hangar/js/FrameBudget.js` (l.11-12, 46-69)
+- `C:/Users/melia/Documents/IronCraft 25/ESME-SIMU-2-chantiers/hangar/js/sim/Warmup.js` (l.39-66)
+- `C:/Users/melia/Documents/IronCraft 25/ESME-SIMU-2-chantiers/hangar/lib/three@0.174.0/build/three.module.js` (l.6598-6610, 15302-15450)
+- Relevés : `C:/Users/melia/Documents/IronCraft 25/ESME-SIMU-2-chantiers/diagnostic-2026-12-10/mesures/images-vol/chromium-ordinateur-*.json`, `chromium-iphone-*.json`
+
+---
