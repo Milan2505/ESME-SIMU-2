@@ -50,9 +50,11 @@
 	<link rel="modulepreload" href="./lib/three@0.174.0/build/three.module.js">
 	<link rel="modulepreload" href="./lib/three@0.174.0/examples/jsm/geometries/RoundedBoxGeometry.js">
 	<link rel="modulepreload" href="./lib/three@0.174.0/examples/jsm/loaders/GLTFLoader.js">
-	<!-- Modèle du Cessna : celui que chargera C172Model (tablettes et téléphones : c172p-mobile.glb, voir Device.isTablet) -->
-	<link rel="preload" href="asset/c172p.glb" as="fetch" crossorigin media="(hover: hover) and (pointer: fine)">
-	<link rel="preload" href="asset/c172p-mobile.glb" as="fetch" crossorigin media="(hover: none), (pointer: coarse)">
+	<!-- Modèle du Cessna : celui que chargera C172Model (tablettes et téléphones : c172p-mobile.glb, voir Device.isTablet).
+	     Adresse exacte de Net.js, empreinte ?h= comprise (écrite par tools/asset-hashes.mjs depuis tools/version.sh) :
+	     sinon le préchargement n'est pas reconnu et le fichier part deux fois ; tests/preload-empreintes.test.js) -->
+	<link rel="preload" href="asset/c172p.glb?h=5a6233827d" as="fetch" crossorigin media="(hover: hover) and (pointer: fine)">
+	<link rel="preload" href="asset/c172p-mobile.glb?h=cdd4acc022" as="fetch" crossorigin media="(hover: none), (pointer: coarse)">
 	<link rel="modulepreload" href="./lib/three@0.174.0/examples/jsm/loaders/MTLLoader.js">
 	<link rel="modulepreload" href="./lib/three@0.174.0/examples/jsm/loaders/OBJLoader.js">
 	<link rel="modulepreload" href="./lib/three@0.174.0/examples/jsm/math/ImprovedNoise.js">

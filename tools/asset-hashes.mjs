@@ -2,7 +2,9 @@
 // publiées au jeu) -> js/AssetHashes.js (généré : ne pas modifier à la main). Lancé par tools/version.sh avant chaque
 // commit. js/Net.js ajoute l'empreinte à l'adresse de chaque fichier (?h=…) : une page ne reçoit jamais d'un cache un
 // fichier d'une autre version sous la même adresse, et un fichier inchangé garde son adresse (pas retéléchargé).
-//   node tools/asset-hashes.mjs [--verifier]   (--verifier : échoue si js/AssetHashes.js n'est pas à jour)
+// Les préchargements d'index.html (<link rel="preload" href="asset/…">) reçoivent la même empreinte (withPreloadHashes).
+//   node tools/asset-hashes.mjs [--verifier]   (--verifier : échoue si js/AssetHashes.js ou index.html n'est pas à jour ;
+//   sinon, « index.html réécrit » quand ses préchargements ont changé : tools/version.sh l'ajoute alors au commit)
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join, relative, resolve, dirname, sep } from 'node:path';
@@ -42,15 +44,34 @@ export function render(hashes) {
     return `// Généré par tools/asset-hashes.mjs (tools/version.sh, avant chaque commit) : ne pas modifier à la main.\n// Empreinte du contenu de chaque fichier de asset/ et data/ (voir js/Net.js)\nexport const ASSET_HASHES = {\n${lines.join('\n')}\n};\n`;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-    const text = render(assetHashes());
+// Préchargements d'index.html (<link rel="preload" href="asset/…">) : même adresse que celle que demande js/Net.js
+// (?h=<empreinte>, versionedUrl). Le navigateur ne reconnaît un préchargement qu'à son adresse exacte : sans empreinte,
+// le fichier partait deux fois (le Cessna, 3,4 à 4 Mo, du 02/12 au 11/12/2026). Fichier inconnu : href inchangé
+// (tests/preload-empreintes.test.js le refuse)
+export function withPreloadHashes(html, hashes) {
+    return html.replace(/<link\b[^>]*\brel="preload"[^>]*>/g, (link) => link.replace(
+        /(\bhref=")((?:asset|data)\/[^"?#]+)(?:\?h=[0-9a-f]*)?"/,
+        (href, start, path) => (hashes[path] ? `${start}${path}?h=${hashes[path]}"` : href)));
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+    const hashes = assetHashes();
+    const text = render(hashes);
     const target = join(ROOT, 'js', 'AssetHashes.js');
+    const page = join(ROOT, 'index.html');
+    const html = readFileSync(page, 'utf8');
+    const newHtml = withPreloadHashes(html, hashes);
     if (process.argv.includes('--verifier')) {
         const current = existsSync(target) ? readFileSync(target, 'utf8') : '';
         if (current !== text) { console.error('js/AssetHashes.js pas à jour : lancer sh tools/version.sh'); process.exit(1); }
+        if (html !== newHtml) { console.error('préchargements d\'index.html pas à jour : lancer sh tools/version.sh'); process.exit(1); }
         console.log('js/AssetHashes.js à jour');
     } else {
         writeFileSync(target, text);
         console.log('js/AssetHashes.js à jour');
+        if (html !== newHtml) {
+            writeFileSync(page, newHtml);
+            console.log('index.html réécrit (préchargements)');
+        }
     }
 }
