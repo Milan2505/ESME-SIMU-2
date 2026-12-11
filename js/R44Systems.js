@@ -451,9 +451,16 @@ class R44Systems extends EventTarget {
             this.grip = Math.min(1, this.grip + GOV_RUNAWAY_RATE * delta);
         } else if (this.switches.governor && this.busPowered && this.running && this.enginePercent > 80) {
             const error = 102 - this.enginePercent;
-            this._governorIntegral = Math.max(-0.6, Math.min(0.6, this._governorIntegral + error * 0.02 * delta));
-            this.grip = Math.max(0, Math.min(1, this.grip + (error * 0.06 + this._governorIntegral * 0.2) * delta));
-        } else this._governorIntegral = 0;
+            const E = globalThis.__GOV ?? { kd: 0, kp: 0.06, ki: 0.2, aw: false };
+            const de = this._governorError === undefined || this._governorError === null ? 0 : error - this._governorError;
+            this._governorError = error;
+            const stop = 1 - 0.45 * this.collective;
+            const saturated = E.aw && ((error > 0 && this.grip >= stop) || (error < 0 && this.grip <= 0));
+            if (!saturated) this._governorIntegral = Math.max(-0.6, Math.min(0.6, this._governorIntegral + error * 0.02 * delta));
+            let grip = this.grip + E.kd * de + (error * E.kp + this._governorIntegral * E.ki) * delta;
+            if (E.aw && grip > stop) grip = Math.min(grip, Math.max(this.grip, stop));
+            this.grip = Math.max(0, Math.min(1, grip));
+        } else { this._governorIntegral = 0; this._governorError = null; }
         // Carburant : réservoir principal, puis auxiliaire (ils communiquent)
         const burn = this.fuelFlow * delta / 3600;
         if (burn > 0) {
