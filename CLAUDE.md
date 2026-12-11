@@ -80,18 +80,10 @@ Backlog unique : `docs/backlog.md` (récits US-xxx). Exigences : `docs/cahier-de
   - journal ESME sans anomalie nouvelle sur un vol de 5 minutes ;
   - backlog et note de sprint à jour ;
   - version en bêta et test de fumée vert (dès qu'ils existent, sprints 1-2).
-- Avant le code : objectif, critère de réussite et critères d'acceptation écrits dans le récit et relus par Milan ; en
-  Gherkin (Étant donné / Quand / Alors) pour les niveaux A et B. Épique lourde : spécification puis tests d'acceptation
-  écrits avant le code (cycle en V).
+- Critères d'acceptation en Gherkin (Étant donné / Quand / Alors) pour les récits de niveau A et B.
 - Plafond d'essais : 3 check:full rouges sur un même récit, puis arrêt et rapport à Milan (tests en échec, hypothèses,
-  ce qui a été essayé). Un rouge prouvé dû au banc (charge extérieure) ne compte pas, preuve à l'appui. Sans progrès
-  mesurable après deux essais : arrêt et rapport aussi.
-- Budget de temps et de tokens fixé par récit, reporté avec le réel dans la note de sprint (TCO, burn down).
-- Récit de vol : il cite sa source (POH, manuel, figure et page), comme les tests de performances.
-- Couverture Node (c8, branches) : 90 % pour les modules A, 80 % pour B, 60 % pour C ; lint + tsc --checkJs sur les
-  modules A et B (dès que c8 et tsc sont en place).
-- Plans DO-178C allégés : CLAUDE.md = plan de développement et standard de code ; `docs/methode.md` = plan de
-  vérification ; git + train de fusion = gestion de configuration ; note de sprint = Software Accomplishment Summary.
+  ce qui a été essayé).
+- Couverture Node (c8, branches) : 90 % pour les modules A, 80 % pour B, 60 % pour C (dès que c8 est en place).
 
 ## Git
 
