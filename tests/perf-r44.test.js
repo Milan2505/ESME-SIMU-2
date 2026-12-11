@@ -8,7 +8,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isa } from '../js/Atmosphere.js';
-import { MAP_PLATE, plateMap, engineAt, engineFor, hoverAt, yawAfterFailure, hoverCeiling, vhAt, autorotation, maxPowerClimb, FT, LB }
+import { MAP_PLATE, plateMap, engineAt, engineFor, hoverAt, yawAfterFailure, hoverCeiling, vhAt, autorotation, maxPowerClimb, flare,
+    rotorStallRpm, lowRpmStall, FT, LB }
     from './helpers/r44-perf.js';
 
 const within = (value, low, high, what) => assert.ok(value >= low && value <= high, `${what} : ${value.toFixed(2)} hors de [${low} ; ${high}]`);
@@ -176,3 +177,61 @@ for (const kg of [930, 1134]) {
         within(maxGlide.glide, 4.2, 5.2, 'finesse au plané maxi');
     });
 }
+
+// --- Arrondi de l'autorotation (lot 14, E3) -----------------------------------------------------------------------------
+// POH p. 3-2 (relu) : arrondi au cyclique vers 40 ft (réduire la descente et la vitesse), cyclique en avant vers 8 ft pour
+// remettre à plat, collectif levé juste avant le toucher ; toucher à plat. Banc : flare() de tests/helpers/r44-perf.js
+// (gestes du POH, aide au stationnaire en marche ; assiettes, gains et vitesse de levée du collectif : paramètres du banc,
+// non relus). Moteur coupé en palier à 70 KIAS, 1 500 ft, niveau de la mer, plané à 70 KIAS rotor 102 %. Critères (aucun
+// chiffre approuvé, décision D8) : posé sans casse, taux au toucher < 360 ft/min (moitié du seuil de casse des patins du
+// jeu, crashSink 3,6 m/s, non relu), vitesse sol < 15 kt (critère du jeu), rotor ≥ 90 % au toucher (POH p. 2-2, relu :
+// régime mini moteur coupé), assiette à ±5° (« level attitude », p. 3-2 ; tolérance du jeu). Avant l'étape : crash à 930 kg
+// (le banc levait le collectif sans s'arrêter : remontée à 89 ft, retombée rotor à 52 %, 4 425 ft/min) et à 1 134 kg
+// (« mast bumping » pendant la retombée).
+for (const kg of [930, 1134]) {
+    test(`arrondi aux gestes du POH, ${kg} kg : posé à moins de 360 ft/min et 15 kt sol, rotor ≥ 90 %, à plat (POH p. 3-2, relu ; critères du jeu, D8)`, () => {
+        const r = flare(kg);
+        assert.ok(r.touch && !r.crashed, `crash : ${r.crashReason}`);
+        assert.ok(r.touch.fpm < 360, `taux au toucher : ${r.touch.fpm.toFixed(0)} ft/min`);
+        assert.ok(r.touch.gs < 15, `vitesse sol au toucher : ${r.touch.gs.toFixed(1)} kt`);
+        assert.ok(r.touch.rotor >= 90, `rotor au toucher : ${r.touch.rotor.toFixed(1)} %`);
+        assert.ok(Math.abs(r.touch.pitch) < 5, `assiette au toucher : ${r.touch.pitch.toFixed(1)}°`);
+    });
+    test(`autorotation sans arrondi, ${kg} kg : casse au toucher (POH p. 3-2 : l'arrondi est nécessaire)`, () => {
+        const r = flare(kg, false);
+        assert.ok(r.crashed, 'posé sans arrondi');
+    });
+}
+
+// --- Décrochage du rotor à bas régime (lot 14, E3) ---------------------------------------------------------------------
+// POH p. 4-11 (relu) : « catastrophic rotor stall could occur if the rotor RPM ever drops below 80 % plus 1 % per 1000
+// feet of altitude » : 80 % au niveau de la mer, 84 % à 4 000 ft, 88 % à 8 000 ft. Modèle : charge des pales CT/σ bornée
+// (bladeLoadingMax, non relu, calé sur 80 % à 2 500 lb au niveau de la mer). Banc : rotorStallRpm (stationnaire hors effet
+// de sol, hauteur tenue au collectif, régime imposé qui baisse de 0,5 %/s) : début du décrochage et effondrement (la
+// traction ne porte plus l'appareil : descente de plus de 300 ft/min) à ±3 % de la règle (masse non dite : 2 500 lb, la plus
+// prudente ; tolérance : lecture « could occur » + marge de modèle, CT/σ seule donne ~1,25 %/1 000 ft). Avant l'étape :
+// facteur de traction smoothstep(Ω, 62 %, 82 %), même valeur à toute altitude et toute masse (0,97 à 80 %).
+for (const [altitudeFt, rule] of [[0, 80], [4000, 84], [8000, 88]]) {
+    test(`décrochage du rotor, 2 500 lb, stationnaire hors effet de sol à ${altitudeFt} ft : début et effondrement à ${rule} % ±3 (POH p. 4-11, relu)`, () => {
+        const r = rotorStallRpm(2500 * LB, altitudeFt);
+        assert.ok(r.onset && r.collapse, JSON.stringify(r));
+        within(r.onset.rotor, rule - 3, rule + 3, 'début du décrochage (%)');
+        within(r.collapse.rotor, rule - 3, rule + 3, 'effondrement de la traction (%)');
+    });
+}
+// Le régime de décrochage dépend de la charge des pales (CT/σ) : plus bas pour un appareil léger (lecture physique du
+// modèle, pas un chiffre du POH, qui ne dit pas la masse)
+test('décrochage du rotor : à 930 kg, plus de 5 % sous celui de 2 500 lb (charge des pales ; non relu)', () => {
+    const light = rotorStallRpm(930, 0), heavy = rotorStallRpm(2500 * LB, 0);
+    assert.ok(light.onset.rotor < heavy.onset.rotor - 5, `930 kg : ${light.onset.rotor.toFixed(1)} %, 2 500 lb : ${heavy.onset.rotor.toFixed(1)} %`);
+});
+// SN-24 (relu) : décrochage au bas régime en vol en avant : la pale reculante décroche la première, le disque bascule en
+// arrière (« blow-back »). Banc : 2 500 lb, 60 KIAS, moteur coupé, collectif tenu ; basculement du disque par rapport au
+// mât hors cyclique : plus de 3° vers l'arrière en plus quand le décrochage est installé (angle non relu : stallBlowback).
+// Non reproduit : « nez qui pique » (SN-24) ; avec l'aide au stationnaire, l'assiette remonte (traction en arrière du
+// centre de gravité) : docs/lot-14-r44.md, état de l'étape E3.
+test('décrochage du rotor en vol en avant (2 500 lb, 60 KIAS, collectif tenu moteur coupé) : disque basculé en arrière (SN-24, relu)', () => {
+    const r = lowRpmStall({ massKg: 2500 * LB, kt: 60 });
+    assert.ok(r.stalled, 'pas de décrochage');
+    assert.ok(r.stalled.flap > r.before.flap + 3, `battement vers l'arrière : ${r.before.flap.toFixed(1)}° -> ${r.stalled.flap.toFixed(1)}°`);
+});

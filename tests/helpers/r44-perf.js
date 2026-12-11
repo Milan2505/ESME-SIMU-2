@@ -246,9 +246,67 @@ export function hoverPower(massKg, altFt, skidFt, oatC) {
             holdHeight(b, skidFt * FT, st);
             if (b.t > 12) { hp.push(shaft * b.model.rotorSpeed / 745.7); err.push(Math.abs(agl(b) - skidFt * FT)); }
         });
-        return { hp: mean(hp), err: mean(err), coll: b.model.throttle, crashed: b.model.crashed };
+        // (lot 14, E3 : stationnaire impossible, rotor décroché ou hauteur perdue : puissance demandée infinie ; avant, un
+        // appareil qui tombait faute de traction demandait peu de puissance et le plafond sortait à 20 000 ft)
+        const held = !b.model.crashed && mean(err) < 1 && b.model.rotorStall < 0.01;
+        return { hp: held ? mean(hp) : Infinity, err: mean(err), coll: b.model.throttle, crashed: b.model.crashed, stall: b.model.rotorStall };
     });
 }
+// --- Décrochage du rotor à bas régime (lot 14, E3 ; POH p. 4-11, relu : « catastrophic rotor stall could occur if the
+// rotor RPM ever drops below 80 % plus 1 % per 1000 feet of altitude ») ---------------------------------------------------
+// Stationnaire hors effet de sol (400 ft de patins, sol plat ; altFt : altitude de l'appareil), hauteur tenue au collectif
+// (le pilote qui lève le collectif pour ne pas s'enfoncer : SN-10, relu) ; régime du rotor imposé par un régulateur idéal
+// (couple à l'arbre, comme hoverPower), tenu 10 s à 101,2 % puis baissé de rate % par seconde. Rend le régime où la
+// traction ne porte plus l'appareil (descente de plus de 300 ft/min : effondrement), celui où le décrochage commence
+// (rotorStall > 0), et le collectif à ce moment
+export function rotorStallRpm(massKg, altFt, { rate = 0.5, deltaT = 0 } = {}) {
+    const skidFt = 400;
+    const b = bench({ massKg, groundFt: altFt - skidFt, heightFt: skidFt, deltaT });
+    const omega100 = R44_HELI.rotorRpm * Math.PI / 30;
+    let target = omega100 * HOLD_ROTOR / 100, integral = 0;
+    b.model.engine = { drive: (omega, dt) => {
+        integral = Math.max(0, integral + 40000 * (target - omega) * dt);
+        return Math.max(0, 20000 * (target - omega) + integral);
+    } };
+    const st = { base: 0.6 };
+    let onset = null, collapse = null;
+    run(b, 10 + (HOLD_ROTOR - 50) / rate, () => {
+        holdHeight(b, skidFt * FT, st);
+        if (b.t > 10) target = omega100 * (HOLD_ROTOR - rate * (b.t - 10)) / 100;
+        if (b.t < 10) return;
+        const r = b.model.rotorPercent;
+        if (onset === null && b.model.rotorStall > 0) onset = { rotor: r, coll: b.model.throttle };
+        if (collapse === null && fpm(b.model.velocity.y) < -300) collapse = { rotor: r, coll: b.model.throttle, stall: b.model.rotorStall };
+        if (collapse && b.model.rotorPercent < collapse.rotor - 5) return false;
+    });
+    return { onset, collapse, crashed: b.model.crashed };
+}
+
+// Sens du décrochage en vol en avant (SN-24, relu : la pale reculante décroche la première, le disque bascule en arrière) :
+// palier à kt KIAS (20 s), moteur coupé (clé sur OFF), collectif tenu (le pilote qui ne baisse pas le collectif), vitesse
+// tenue au cyclique ; rend le basculement du disque par rapport au mât qui ne vient pas du cyclique (battement : + = vers
+// l'arrière, °) avant la coupure et quand le décrochage est pleinement installé, et l'assiette à ces deux instants
+export function lowRpmStall({ massKg = 2500 * LB, kt = 60, heightFt = 3000 } = {}) {
+    const b = bench({ massKg, heightFt, ktas: kt });
+    const m = b.model, st = { base: 0.5 };
+    run(b, 20, () => { holdVs(b, 0, st); holdSpeed(b, kt, st); });
+    const flapBack = () => {
+        const d = m.disc.clone().applyQuaternion(b.object.quaternion.clone().invert());
+        return deg(Math.atan2(d.z, d.y) + R44_HELI.mastTilt - m.cyclic.pitch * R44_HELI.cyclicPitch);
+    };
+    const before = { flap: flapBack(), pitch: pitch(b), rotor: m.rotorPercent };
+    const coll = m.throttle;
+    b.sys.setKey(0);
+    let stalled = null;
+    run(b, 15, () => {
+        m.throttle = coll;
+        holdSpeed(b, kt, st);
+        if (stalled === null && m.rotorStall >= 1) stalled = { flap: flapBack(), pitch: pitch(b), rotor: m.rotorPercent, t: b.t - 20 };
+        if (stalled) return false;
+    });
+    return { before, stalled };
+}
+
 // Puissance disponible à l'arbre du rotor (ch) : MAP de décollage de la plaque p. 2-9 ou pleins gaz
 export function availablePower(altFt, oatC) {
     const oat = oatC ?? isa(altFt * FT).temperature - 273.15;
@@ -336,38 +394,66 @@ export function autorotation({ massKg, target = 70, rotorHold = null, heightFt =
     return r;
 }
 
-// --- Arrondi de l'autorotation (POH p. 3-2 : arrondi au cyclique vers 40 ft, cyclique en avant vers 8 ft, collectif
-// levé juste avant le toucher) ----------------------------------------------------------------------------------------
-// P : hauteur de début d'arrondi h1 (ft), cyclique p (aide : 1 = 30° à cabrer), remise à plat h2, collectif levé sous h3
-// en rate s
-export function flare(massKg, withFlare = true, P = { h1: 40, p: 0.55, h2: 8, h3: 4, rate: 0.6 }) {
+// --- Arrondi de l'autorotation (POH p. 3-2, relu : « at about 40 ft AGL, begin cyclic flare to reduce rate of descent
+// and forward speed ; at about 8 ft AGL, apply forward cyclic to level aircraft and raise collective just before
+// touchdown to cushion landing » ; p. 3-3 et 4-11 : idem, collectif juste avant le toucher) -------------------------------
+// Gestes du POH joués par le pilote de test, aide au stationnaire en marche (réglage par défaut du jeu : le cyclique
+// commande une assiette, à fond = 30° à cabrer). Moteur coupé (clé sur OFF) en palier à 70 KIAS, 1 500 ft ; plané à
+// 70 KIAS, collectif baissé puis réglé sur 102 % (p. 3-2 : 97-108 %) ; puis :
+// - arrondi (sous h1, 40 ft) : cyclique en arrière, réglé pour une descente qui décroît avec la hauteur jusqu'à ~10 ft
+//   (descente visée (h - ha) / tau ; « réduire la descente et la vitesse », sans ballon) ; collectif laissé ;
+// - remise à plat (sous h2, 8 ft, dès que la vitesse sol tombe sous 20 kt ou que l'appareil s'enfonce à plus de
+//   ~400 ft/min) : cyclique un peu en avant (assiette visée -1,8°, ce qui coupe aussi le maintien en stationnaire de
+//   l'aide, qui relèverait le nez pour arrêter la glissade) ;
+// - amorti : collectif levé tant que la descente dépasse une descente visée qui décroît avec la hauteur, tenu ensuite,
+//   baissé si l'appareil remonte (vitesse de levée proportionnelle à l'écart, au plus toute la course en 1 s).
+// Avant le lot 14 (E3), le collectif montait sous 4 ft jusqu'au toucher sans jamais s'arrêter (0,71 de sa course) :
+// l'appareil, rotor à 110 %, remontait à 89 ft et retombait rotor à 52 % (crash à 4 425 ft/min) ; et l'arrondi à assiette
+// fixe (16°) touchait à ~50 kt. Paramètres (assiettes, gains, vitesse de levée du collectif) : ceux du banc, non relus
+// (le POH ne les chiffre pas), choisis au balayage du 11/12/2026 (docs/lot-14-r44.md, état de l'étape E3).
+export const FLARE_POH = { h1: 40, h2: 8, ha: 10, tau: 2, kp: 0.6, kd: 0.2, level: -0.06, gsLevel: 20, sinkLevel: 2,
+    cushionTau: 1, cushionMin: 0.3, kc: 0.3, raise: 1, lower: 0.5 };
+export function flare(massKg, withFlare = true, options = {}) {
+    const P = { ...FLARE_POH, ...options };
     const b = bench({ massKg, heightFt: 1500, ktas: 70 });
-    const st = { base: 0.5 };
+    const m = b.model, st = { base: 0.5 };
     run(b, 8, () => { holdVs(b, 0, st); holdSpeed(b, 70, st); });
     b.sys.setKey(0);
-    let touch = null, impact = 0;
-    b.model.addEventListener('touchdown', (e) => { touch ??= { impact: e.impact, gs: Math.hypot(b.model.velocity.x, b.model.velocity.z) / KT, rotor: b.model.rotorPercent, t: b.t }; });
-    let crashReason = null;
-    b.model.addEventListener('crash', (e) => { crashReason = e.reason; });
-    let phase = 'plané';
+    const gs = () => Math.hypot(m.velocity.x, m.velocity.z) / KT;
+    let touch = null, impact = 0, crashReason = null, at8 = null, maxRotor = 0, flareStart = null, maxHeight = 0;
+    m.addEventListener('touchdown', (e) => {
+        touch ??= { impact: e.impact, fpm: e.impact / FT * 60, gs: gs(), rotor: m.rotorPercent, pitch: pitch(b), t: b.t };
+    });
+    m.addEventListener('crash', (e) => { crashReason = e.reason; });
+    let phase = 'plané', vyPrev = m.velocity.y, ay = 0;
     run(b, 120, () => {
-        const h = agl(b) / FT;
         if (touch) return false;
-        if (h < 1) impact = Math.max(impact, -b.model.velocity.y);
+        const h = agl(b) / FT, hm = agl(b), vy = m.velocity.y;
+        ay += ((vy - vyPrev) / DT - ay) * Math.min(1, DT / 0.1);      // (accélération verticale filtrée sur 0,1 s)
+        vyPrev = vy;
+        if (h < 1) impact = Math.max(impact, -vy);
         if (phase === 'plané') {
-            if (b.t < 12) b.model.throttle = Math.max(0, b.model.throttle - DT / 1.5);
+            if (b.t < 12) m.throttle = Math.max(0, m.throttle - DT / 1.5);
             else holdRotor(b, 102, st);
             holdSpeed(b, 70, st);
-            if (withFlare && h < P.h1) phase = 'arrondi';
+            if (withFlare && h < P.h1) { phase = 'arrondi'; flareStart = b.t; }
         } else if (phase === 'arrondi') {
-            b.model.controls.pitch = P.p;                      // (aide : assiette visée, 1 = 30° à cabrer)
-            if (h < P.h2) phase = 'remise à plat';
+            const target = Math.min(0.3, -(hm - P.ha * FT) / P.tau);
+            m.controls.pitch = Math.max(0, Math.min(1, 1 - P.kp * (vy - target) - P.kd * ay));
+            maxRotor = Math.max(maxRotor, m.rotorPercent);
+            maxHeight = Math.max(maxHeight, h);
+            if (h < P.h2 && (gs() < P.gsLevel || vy < -P.sinkLevel)) {
+                phase = 'amorti';
+                at8 = { fpm: fpm(vy), gs: gs(), rotor: m.rotorPercent, seconds: b.t - flareStart };
+            }
         } else {
-            b.model.controls.pitch = 0;
-            if (h < P.h3) b.model.throttle = Math.min(1, b.model.throttle + DT / P.rate);   // collectif levé avant le toucher
+            m.controls.pitch = P.level;
+            const target = -(P.cushionMin + hm / P.cushionTau);
+            const rate = Math.max(-P.lower, Math.min(P.raise, P.kc * (target - vy) - 0.05 * ay));
+            m.throttle = Math.max(0, Math.min(1, m.throttle + rate * DT));
         }
     });
-    return { touch, crashed: b.model.crashed, crashReason, impact, gs: Math.hypot(b.model.velocity.x, b.model.velocity.z) / KT };
+    return { touch, crashed: m.crashed, crashReason, impact, gs: gs(), at8, maxRotor, maxHeight };
 }
 
 // --- Lacet à la panne moteur (POH p. 3-1 : nez à gauche) ---------------------------------------------------------------

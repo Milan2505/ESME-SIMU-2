@@ -7,7 +7,8 @@
 // tests/helpers/r44-perf.js, partagé avec tests/perf-r44.test.js ; ce script garde l'affichage.
 import { R44Systems } from '../js/R44Systems.js';
 import { FT, LB, bench, run, kias, holdVs, holdSpeed, hoverAt, ceiling, levelAt, maxPowerClimb, autorotation, flare,
-    yawAfterFailure, pushover, rollover, vortexRing, hoverCeiling, hoverPower, availablePower, vhAt } from '../tests/helpers/r44-perf.js';
+    yawAfterFailure, pushover, rollover, vortexRing, hoverCeiling, hoverPower, availablePower, vhAt, rotorStallRpm, lowRpmStall }
+    from '../tests/helpers/r44-perf.js';
 
 const only = process.argv[2];
 const part = (name) => !only || only === name;
@@ -110,16 +111,16 @@ if (part('autorotation')) {
 // levé juste avant le toucher) ----------------------------------------------------------------------------------------
 if (part('arrondi')) {
     out('\n=== Arrondi de l\'autorotation (POH p. 3-2 : 40 ft, 8 ft, collectif juste avant le toucher) ===');
-    // (réglages trouvés par balayage le 11/12/2026 : à 40 ft, seul un cabré de 30° pose sans casse, à 45-50 kt sol)
-    const procs = [['sans arrondi', false, undefined], ['POH : 40 ft, 16° à cabrer, 8 ft', true, undefined],
-        ['40 ft, 30° à cabrer, 15 ft', true, { h1: 40, p: 1, h2: 15, h3: 3, rate: 0.6 }],
-        ['100 ft, 9° à cabrer, 8 ft', true, { h1: 100, p: 0.3, h2: 8, h3: 3, rate: 0.3 }]];
+    // Banc flare() : gestes du POH (lot 14, E3) ; variantes : début de l'arrondi à 36 et 44 ft ; masses 726 à 1 134 kg
+    const show = (r) => (r.touch ? `toucher ${f0(r.touch.fpm)} ft/min, ${f1(r.touch.gs)} kt sol, rotor ${f1(r.touch.rotor)} %, assiette ${f1(r.touch.pitch)}°`
+        : `contact à ${f0(r.impact / FT * 60)} ft/min`) + `, crash : ${r.crashed}${r.crashReason ? ` (${r.crashReason})` : ''}`
+        + (r.at8 ? ` ; à 8 ft : ${f0(r.at8.fpm)} ft/min, ${f1(r.at8.gs)} kt, rotor ${f1(r.at8.rotor)} %, ${f1(r.at8.seconds)} s après 40 ft ; rotor maxi ${f1(r.maxRotor)} %` : '');
     for (const kg of [930, 2500 * LB]) {
-        for (const [label, withFlare, P] of procs) {
-            const r = flare(kg, withFlare, P);
-            out(`${f0(kg)} kg, ${label} : ${r.touch ? `toucher ${f0(r.touch.impact / FT * 60)} ft/min, ${f0(r.touch.gs)} kt sol, rotor ${f1(r.touch.rotor)} %` : `contact à ${f0(r.impact / FT * 60)} ft/min`}, `
-                + `crash : ${r.crashed}${r.crashReason ? ` (${r.crashReason})` : ''}`);
-        }
+        out(`${f0(kg)} kg, sans arrondi : ${show(flare(kg, false))}`);
+        out(`${f0(kg)} kg, gestes du POH (40 ft, 8 ft) : ${show(flare(kg))}`);
+    }
+    for (const kg of [1600 * LB, 850, 930, 1000, 2500 * LB]) {
+        for (const h1 of [36, 44]) out(`${f0(kg)} kg, arrondi à ${h1} ft : ${show(flare(kg, true, { h1 }))}`);
     }
 }
 
@@ -201,9 +202,16 @@ if (part('alarmes')) {
 
 // --- Décrochage du rotor (POH p. 4-11 : 80 % + 1 % par 1 000 ft) --------------------------------------------------------
 if (part('decrochage')) {
-    out('\n=== Décrochage du rotor à bas régime ===');
-    // HeliModel : bladeStall = smoothstep(Ω/Ω100, 0,62, 0,82), indépendant de l'altitude et de l'incidence des pales
-    const s = (x) => { const t = Math.max(0, Math.min(1, (x - 0.62) / 0.2)); return t * t * (3 - 2 * t); };
-    out(`Facteur de traction du modèle : 90 % ${s(0.9).toFixed(2)}, 85 % ${s(0.85).toFixed(2)}, 80 % ${s(0.8).toFixed(2)}, 75 % ${s(0.75).toFixed(2)}, 70 % ${s(0.7).toFixed(2)} `
-        + '(même valeur à toute altitude) ; POH p. 4-11 : décrochage catastrophique possible sous 80 % + 1 % par 1 000 ft (88 % à 8 000 ft)');
+    out('\n=== Décrochage du rotor à bas régime (POH p. 4-11 : 80 % + 1 % par 1 000 ft) ===');
+    // Banc rotorStallRpm : stationnaire hors effet de sol, hauteur tenue au collectif, régime imposé qui baisse de 0,5 %/s
+    for (const kg of [930, 2500 * LB]) {
+        for (const ft of [0, 4000, 8000]) {
+            const r = rotorStallRpm(kg, ft);
+            out(`${f0(kg)} kg, ${ft} ft : début du décrochage ${f1(r.onset?.rotor)} % (collectif ${r.onset?.coll.toFixed(2)}), effondrement ${f1(r.collapse?.rotor)} % `
+                + `(POH : ${80 + ft / 1000} %)`);
+        }
+    }
+    const s24 = lowRpmStall({ massKg: 2500 * LB, kt: 60 });
+    out(`2 500 lb, 60 KIAS, collectif tenu moteur coupé : décroché à ${f1(s24.stalled?.rotor)} % après ${f1(s24.stalled?.t)} s ; battement ${f1(s24.before.flap)}° -> ${f1(s24.stalled?.flap)}° vers l'arrière, `
+        + `assiette ${f1(s24.before.pitch)}° -> ${f1(s24.stalled?.pitch)}° (SN-24 : disque en arrière, nez qui pique)`);
 }

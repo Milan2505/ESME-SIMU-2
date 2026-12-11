@@ -67,6 +67,23 @@ const R44_HELI = {
 	groundEffectMax: 0.28,              // (jamais atteint sur sol plat : 0,23 au posé)
 	rotorRpm: 400,
 	rotorInertia: 620,                  // kg·m² (pales et moyeu)
+	// Décrochage du rotor à bas régime (lot 14, E3) : charge des pales CT/σ bornée. Au-delà, la traction ne monte plus
+	// (part décrochée du disque) et la traînée des pales monte : sous le régime où la borne ne porte plus le poids, l'appareil
+	// s'enfonce, le pilote qui lève le collectif creuse le décrochage et le régime s'effondre (SN-10, SN-24, relus). Le
+	// régime de décrochage monte avec la masse, l'altitude-densité et le facteur de charge d'eux-mêmes (CT/σ = poids / (ρ A σ (ΩR)²)). Valeur non relue : calée sur la mise en garde du
+	// POH R44 II p. 4-11 (relu : « catastrophic rotor stall could occur if the rotor RPM ever drops below 80 % plus 1 % per
+	// 1000 feet of altitude ») à 2 500 lb, en stationnaire hors effet de sol au niveau de la mer : 80 % (CT/σ = 0,080 à
+	// 100 %, 0,125 à 80 %) ; à 8 000 ft, la même borne donne ~90 % (POH : 88 %). HFH p. 11-15 (relu) : les pales décrochent
+	// vers 15° d'incidence ; le modèle n'a pas d'incidence par élément de pale (pas à 75 % du rayon, vrillage non
+	// modélisé) : à la borne, θ75 ≈ 11,4°, incidence moyenne θ - 1,5 λ ≈ 7,5°. Avant : facteur de traction
+	// smoothstep(Ω/Ω100, 0,62, 0,82), le même à toute masse et toute altitude (0,97 à 80 %, 0,35 à 70 %)
+	bladeLoadingMax: 0.125,
+	// Profondeur du décrochage (0 -> 1) : excès de CT/σ demandé par le pas et l'écoulement au-delà de la borne, en part de
+	// la borne (non relu). La traction reste à la borne (pas de chute : une chute laissait le rotor décroché à 100 % après
+	// une simple pointe de charge, piège sans sortie au collectif tenu par le pilote de test) ; pertes de profil × 4 et
+	// puissance induite × 3,3 au plus (forme d'avant le lot, non relue)
+	stallSpan: 0.25,
+	stallBlowback: deg( 6 ),            // disque basculé en arrière, rotor décroché en vol en avant (SN-24 ; angle non relu)
 	// Pas à 75 % du rayon, collectif en bas (butée basse, « autorotation rigging » du manuel d'entretien, non publié :
 	// non relu). Calé (lot 14, E2) sur le régime de l'autorotation collectif en bas, 70 KIAS, niveau de la mer : ~97 % à
 	// 1 600 lb, masse mini (POH p. 3-2, relu : appareil léger qui ne dépasse pas 97 % collectif en bas ; plage du banc
@@ -154,6 +171,7 @@ class HeliModel extends FlightModel {
 		this.tailThrust = 0;
 		this.inflow = 0.03;                 // λ (écoulement à travers le disque / vitesse en bout de pale)
 		this.vortexRing = 0;                // 0 -> 1 : état d'anneaux tourbillonnaires
+		this.rotorStall = 0;                // 0 -> 1 : part décrochée du rotor (bas régime, forte charge ; lot 14, E3)
 		this.rotorBrake = false;
 		this.disc = new Vector3( 0, 1, 0 );   // normale au disque rotor (repère monde)
 		this.groundLoad = 1;                // part du poids sur les patins (0 -> 1)
@@ -207,6 +225,7 @@ class HeliModel extends FlightModel {
 		this._track = undefined;
 		this._hold = 0;
 		this.vortexRing = 0;
+		this.rotorStall = 0;
 		this.lowG = 0;
 		this.stalled = false;
 	}
@@ -288,8 +307,11 @@ class HeliModel extends FlightModel {
 		const blowback = Omega > 5 ? 2 * mu * ( 4 / 3 * this.collective - this.inflow ) : 0;
 		const flowDir = Math.hypot( _bodyAir.x, _bodyAir.z ) > 0.5 ? Math.atan2( _bodyAir.x, - _bodyAir.z ) : 0;
 		// Basculement (rad) : + tangage = disque vers l'arrière (cabrer) ; + roulis = disque vers la gauche
-		const tiltPitch = this.cyclic.pitch * A.cyclicPitch + blowback * Math.cos( flowDir ) * 0.5;
-		const tiltRoll = this.cyclic.roll * A.cyclicRoll - blowback * Math.sin( flowDir ) * 0.25;
+		// (rotor décroché en vol en avant : la pale reculante décroche la première, le disque bascule en arrière, SN-24 relu ;
+		// lot 14, E3 ; part décrochée du pas précédent)
+		const stallBack = this.rotorStall * A.stallBlowback * Math.min( 1, mu / 0.1 );
+		const tiltPitch = this.cyclic.pitch * A.cyclicPitch + blowback * Math.cos( flowDir ) * 0.5 + stallBack * Math.cos( flowDir );
+		const tiltRoll = this.cyclic.roll * A.cyclicRoll - blowback * Math.sin( flowDir ) * 0.25 - stallBack * Math.sin( flowDir );
 		_target.copy( _shaft ).applyAxisAngle( _xAxis, tiltPitch ).applyAxisAngle( _zAxis, tiltRoll ).applyQuaternion( q );
 		// Le disque suit (battement) : plus lentement si le rotor tourne lentement
 		const follow = Omega > 3 ? Math.min( 1, dt / A.flapTime * Omega / omega100 ) : 1;
@@ -310,17 +332,22 @@ class HeliModel extends FlightModel {
 		// Vitesse induite (point fixe sur λ) : CT de l'élément de pale, λi de la quantité de mouvement (Glauert)
 		// (effet de sol au carré dans le point fixe : en stationnaire, λi = CT·k / 2λ donne λi ∝ √k ; avec k = (1 - ige)², la
 		// vitesse induite est bien × (1 - ige), forme de Cheeseman et Bennett ; lot 14, E2)
-		let lambda = this.inflow, ct = 0, lambdaI = 0;
+		// (décrochage du rotor : CT de l'élément de pale au-delà de la borne de charge des pales, bladeLoadingMax ; dans le
+		// point fixe, pour que la vitesse induite suive la traction réelle)
+		let lambda = this.inflow, ct = 0, ctLinear = 0, lambdaI = 0;
 		const igeF = ( 1 - ige ) * ( 1 - ige );
+		const ctMax = A.solidity * A.bladeLoadingMax;
 		for ( let k = 0; k < 6; k ++ ) {
-			ct = sa / 2 * ( theta * ( 1 / 3 + muDisc * muDisc / 2 ) - lambda / 2 );
+			ctLinear = sa / 2 * ( theta * ( 1 / 3 + muDisc * muDisc / 2 ) - lambda / 2 );
+			ct = Math.min( ctLinear, ctMax );
 			lambdaI = Math.max( 0, ct ) / ( 2 * Math.sqrt( muDisc * muDisc + lambda * lambda + 1e-4 ) ) * igeF;
 			lambda += ( lambdaC + lambdaI - lambda ) * 0.5;
 		}
 		this.inflow = lambda;
-		// Régime faible : les pales décrochent (sous ~80 %, la traction s'effondre)
+		// Profondeur du décrochage du rotor (0 -> 1, lot 14, E3)
 		const rpmFraction = Omega / omega100;
-		const bladeStall = MathUtils.smoothstep( rpmFraction, 0.62, 0.82 );
+		const stall = Omega > 3 ? MathUtils.clamp( ( ctLinear / ctMax - 1 ) / A.stallSpan, 0, 1 ) : 0;
+		this.rotorStall = stall;
 		// État d'anneaux tourbillonnaires : descente verticale entre ~0,4 et 1,5 vitesse induite, peu de vitesse
 		const vh = Math.sqrt( Math.max( 1, this.mass * G ) / ( 2 * rho * area ) );
 		const descent = - climb / vh;
@@ -328,17 +355,19 @@ class HeliModel extends FlightModel {
 			* ( 1 - MathUtils.smoothstep( speed, 6, 12 ) );
 		this.vortexRing += ( vrs - this.vortexRing ) * Math.min( 1, dt * 2 );
 		const vrsLoss = 1 - 0.3 * this.vortexRing * ( 0.7 + 0.3 * Math.sin( this._airborneTime * 7.3 ) );
-		const thrust = Math.max( 0, ct ) * rho * area * tip * tip * bladeStall * vrsLoss;
+		const thrust = Math.max( 0, ct ) * rho * area * tip * tip * vrsLoss;
 		this.rotorThrust = thrust;
 		// Puissance : écoulement à travers le disque (T·λ·ΩR : induite, montée, traînée du fuselage par l'inclinaison du
 		// disque) + pertes de la puissance induite + profil des pales ; en descente rapide elle devient négative
 		// (autorotation : l'air entraîne le rotor)
 		const profile = A.solidity * A.profileDrag / 8 * ( 1 + 4.65 * muDisc * muDisc ) * rho * area * tip ** 3
-			* ( 1 + 3 * ( 1 - bladeStall ) );
+			* ( 1 + 3 * stall );
 		// (pertes de la puissance induite, × inducedFactor : sur la seule vitesse induite, en autorotation aussi ; avant le
 		// lot 14 (E2) : T·λ·ΩR × 1,15 quand λ > 0, d'où la montée et la traînée du fuselage majorées de 15 % et aucune
-		// perte en autorotation)
-		this.rotorPower = thrust * tip * ( lambda + ( A.inducedFactor - 1 ) * lambdaI ) / Math.max( 0.3, bladeStall ) + profile;
+		// perte en autorotation) ; disque décroché : pertes en plus, pas en autorotation (forme d'avant le lot 14, E3 :
+		// 1 / facteur de traction, au plus × 3,3 ; non relu)
+		const flowPower = thrust * tip * ( lambda + ( A.inducedFactor - 1 ) * lambdaI );
+		this.rotorPower = ( flowPower > 0 ? flowPower / ( 1 - 0.7 * stall ) : flowPower ) + profile;
 		this.rotorTorque = Omega > 0.5 ? this.rotorPower / Omega : 0;
 
 		// --- Rotor anticouple ---
