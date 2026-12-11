@@ -28,7 +28,7 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { Nature } from './Nature.js';
+import { Nature, sendInstances } from './Nature.js';
 import { GroundLights, villageLightPlan } from './GroundLights.js';
 import { frameBudget } from './FrameBudget.js';
 import { decodedImage } from './Loading.js';
@@ -937,7 +937,8 @@ class Scenery {
             branches.count = leaves.count = nearCount;
             impostor.count = kept - nearCount;
             shadow.count = shadowCount;
-            for (const mesh of [branches, leaves, impostor, shadow]) mesh.instanceMatrix.needsUpdate = true;
+            // (seulement les instances dessinées : voir sendInstances)
+            for (const mesh of [branches, leaves, impostor, shadow]) sendInstances(mesh.instanceMatrix, mesh.count);
         }
     }
 

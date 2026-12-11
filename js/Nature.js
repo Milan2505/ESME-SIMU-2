@@ -395,8 +395,8 @@ class Nature {
         }
         this.rockMeshes.forEach((lods, shape) => lods.forEach((mesh, lod) => {
             mesh.count = counts[shape][lod];
-            mesh.instanceMatrix.needsUpdate = true;
-            if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+            sendInstances(mesh.instanceMatrix, mesh.count);
+            if (mesh.instanceColor) sendInstances(mesh.instanceColor, mesh.count);
         }));
 
         const flowerFar2 = Math.min(FLOWER_FAR, farthest) ** 2;
@@ -411,9 +411,23 @@ class Nature {
         }
         this.flowerMeshes.forEach((mesh, shape) => {
             mesh.count = flowerCounts[shape];
-            mesh.instanceMatrix.needsUpdate = true;
+            sendInstances(mesh.instanceMatrix, mesh.count);
         });
     }
 }
 
-export { Nature };
+// Tampon d'instances refait par une répartition (arbres, rochers, fleurs) : n'envoyer à la carte graphique que les count
+// premières instances, les seules dessinées (11/12/2026). Sans plage, three.js 0.174 renvoie tout le tableau
+// (WebGLAttributes.updateBuffer), quel que soit count : imposteurs de tous les arbres d'une espèce, 6 000 fleurs par forme,
+// ~3 Mo par répartition, ~20 Mo/s au F-15, même à 5 000 m sans un arbre à portée. Lot vide : rien à envoyer, rien n'en est
+// dessiné ; une plage déjà en attente reste telle quelle (jamais clearUpdateRanges sans plage ajoutée : un tampon marqué
+// sans plage partirait en entier). Instances dessinées identiques (même tableau, même count) :
+// tests/scenery-repartition.test.js, sur le vrai WebGLAttributes
+function sendInstances(attribute, count) {
+    if (count === 0) return;
+    attribute.clearUpdateRanges();
+    attribute.addUpdateRange(0, count * attribute.itemSize);
+    attribute.needsUpdate = true;
+}
+
+export { Nature, sendInstances };
