@@ -127,6 +127,7 @@ import { Weapons } from './js/Weapons.js';
 import { Damage, SmokeTrail } from './js/Damage.js';
 import { WeaponHud } from './js/WeaponHud.js';
 import { markOverlay, unmarkOverlay, isOverlay } from './js/Overlay.js';
+import { freezeRoot, freezeStatic, skipWhenHiddenInGuard, installMatrixGuard } from './js/StaticMatrices.js';
 import { readHelp, helpVisible, toggleHelp, HELP_KEY } from './js/WeaponHelp.js';
 import { captureDiagnostic, diagnosticRunning } from './js/Diagnostic.js';
 import { AnomalyMonitor } from './js/AnomalyMonitor.js';
@@ -666,6 +667,10 @@ const view = document.getElementById('ecran');
 const camera = new THREE.PerspectiveCamera(CAM_FOV, view.clientWidth / view.clientHeight, CAM_NEAR, CAM_FAR);
 
 const scene = new THREE.Scene();
+// Scène jamais déplacée : plus de recalcul forcé de toutes les matrices à chaque image (js/StaticMatrices.js) ; mode
+// test : un passage sur 120 comparé à une mise à jour complète (écart : console.error, window.__sim.matrixGuard)
+freezeRoot(scene);
+if (TEST_MODE) installMatrixGuard(scene);
 let shaderWarmup = null, sceneObjects = -1, warmCheckUntil = 0, nextWarmCheck = 0;   // voir checkNewShaders
 // Shaders surveillés pendant les secondes qui viennent (voir checkNewShaders, js/sim/Warmup.js) ; ici, hissée : appelée
 // pendant l'installation des réglages, avant celle de Warmup
@@ -1171,6 +1176,9 @@ const scenery = new Scenery(scene, { renderer, terrain, airport, trees: !TEST_MO
         })),
         edge: terrain.bounds, regionSize: 3000, houseMax: 700, treeCount: 7000,
     } : {}) });
+// (décor réaliste : maisons, rochers, fleurs, arbres, imposteurs, lumières des villages, ajoutés directement au groupe
+// pendant sa construction ; ensuite seuls les exemplaires des instances et les uniformes changent, voir freezeStatic)
+freezeStatic(scenery.group);
 let aircraftModel = null;
 let propeller = null;
 let propellerParts = new Set();   // pièces de l'hélice (estompées quand elle tourne vite)
@@ -1290,11 +1298,12 @@ controls.minAltitude = WHEEL_HEIGHT;
 
 scene.fog = new THREE.Fog(0xffffff);
 terrain.mesh.receiveShadow = true;
-scene.add( terrain.mesh );
+// (relief, Ville, routes, décor : rien n'y bouge, sous-arbres plus parcourus à chaque image, voir freezeStatic)
+scene.add( freezeStatic(terrain.mesh) );
 scene.add( airport.build(renderer) );
 if (city) {
     city.terrain = terrain;
-    scene.add(city.build());
+    scene.add(freezeStatic(city.build()));
 }
 rebuildObstacles();
 scene.add( nightSky.mesh );
@@ -1377,6 +1386,7 @@ function skipWhenHidden(object) {
     object.updateMatrixWorld = function (force) {
         if (this.visible) update.call(this, force);
     };
+    skipWhenHiddenInGuard(object);   // (garde-fou des matrices : sauté tant qu'il est caché)
 }
 for (const object of [airframe, jetFrame, heliFrame, cessnaCockpit.group, jetCockpit.group, heliCockpit.group]) skipWhenHidden(object);
 // L'avion entier caché (menu, choix de la carte, de l'aérodrome, du départ, épave) : seule sa propre matrice est tenue à
@@ -1387,6 +1397,7 @@ for (const object of [airframe, jetFrame, heliFrame, cessnaCockpit.group, jetCoc
 {
     const update = aircraft.updateMatrixWorld;
     const lightsOn = () => { const s = aircraftLights.switches; return !s || Object.values(s).some(Boolean); };
+    skipWhenHiddenInGuard(aircraft);
     aircraft.updateMatrixWorld = function (force) {
         if (this.visible || lightsOn()) return update.call(this, force);
         if (this.matrixAutoUpdate) this.updateMatrix();
@@ -2141,7 +2152,7 @@ async function buildWorld() {
                 matrices.forEach((matrix, i) => instances.setMatrixAt(i, instanceMatrix.multiplyMatrices(matrix, child.matrixWorld)));
                 instances.computeBoundingSphere();
                 instances.castShadow = !SOFT_OBJECTS.has(type.codeType); // les fleurs : ombre invisible, inutile
-                scene.add(instances);
+                scene.add(freezeStatic(instances));   // (à l'identité : les exemplaires sont dans les instances)
                 if (DETAILED_OBJECTS.has(type.codeType)) detailedObjects.push(instances);
                 group.meshes.push(instances);
             });
@@ -2165,7 +2176,7 @@ if (PROVENCE) {
     track('decor', 'Routes et rivières (OpenStreetMap)', () => provenceReady.then(async (ground) => {
         if (roads) return;
         const built = new Roads({ lines: [...ground.landCover.lines()], heightAt: (x, z) => terrain.heightAt(x, z) });
-        scene.add(await built.build());
+        scene.add(freezeStatic(await built.build()));
         roads = built;
         // Lumières de la ville et des routes la nuit (lot 15) : bâtiments et routes réels ; moins de points sur iPhone
         // (bornes de l'emprise données : sans elles, buildings() projette ±10 000 km avec la projection du relief, et

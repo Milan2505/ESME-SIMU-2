@@ -10,6 +10,7 @@ import { overBudget, IPHONE_BUDGET } from '../MemoryInventory.js';
 import { releasedTextures, paintedTextures } from '../CanvasMemory.js';
 import { VERSION } from '../Version.js';
 import { timeScale as gameTimeScale } from '../TimeScale.js';
+import { matrixGuardState } from '../StaticMatrices.js';
 
 export function installTestApi(S) {
     // Tests automatiques (tests/e2e) et essais : état du jeu et du vol, commandes, lus et pilotés depuis Playwright ou la
@@ -52,6 +53,9 @@ export function installTestApi(S) {
         graphicsCaps: () => ({ maxSamples: S.graphics.maxSamples, halfFloat: S.graphics.halfFloat, maxShadowSize: S.graphics.maxShadowSize,
             skyCube: S.graphics.skyCamera.renderTarget.width, pixelRatio: S.renderer.getPixelRatio(),
             sceneTargetFallback: S.graphics.sceneTargetFallback ?? null }),
+        // Garde-fou des matrices (js/StaticMatrices.js, lot 6 de l'optimisation) : passages comparés à une mise à jour
+        // complète (checks), objets du dernier (objects), écarts relevés (errors : { path, what })
+        get matrixGuard() { return matrixGuardState(); },
         // État du modèle de vol (unités SI : m, m/s, rad ; cap en degrés), lisible d'un coup
         get state() {
             const model = S.controls.model, p = S.aircraft.position;
