@@ -62,6 +62,7 @@ import { Avionics } from './js/Avionics.js';
 import { isTablet, isPhone, isStandalone, isIOS, memoryLimited, memoryLimitedPhone } from './js/Device.js';
 import { track, progress, summary as loadingSummary, setLoadingJournal } from './js/Loading.js';
 import { Journal, describe } from './js/Journal.js';
+import { armContextLossTimer } from './js/ContextLoss.js';
 import { LoadMark } from './js/LoadMark.js';
 import { inventoryMB, formatInventory } from './js/MemoryInventory.js';
 import { releasedTextures, enableEagerUpload, keepForRestore, restoreReleased, capTextureSize } from './js/CanvasMemory.js';
@@ -676,15 +677,18 @@ attachGL(renderer.getContext());   // (inventaire mémoire : chaque allocation d
 view.addEventListener('webglcontextlost', (event) => {
     event.preventDefault();
     journal.memory(inventoryMB(memorySnapshot()), { write: false });
-    journal.event('contexte-perdu', `étape ${freezes.gamePhase()}`);
+    // (page cachée : appli en arrière-plan sur téléphone, cas à part dans les rapports)
+    journal.event('contexte-perdu', `étape ${freezes.gamePhase()}${document.hidden ? ', page cachée' : ''}`);
     contextEvents.push({ type: 'perdu', simTime: simClock });
     anomalies.contextLost(`étape ${freezes.gamePhase()}`);
     memoryContextLost();
     closeContextInfo();   // (message d'un rechargement précédent encore affiché : remplacé par le bandeau de perte)
     document.getElementById('contexte-perdu').hidden = false;
-    // Pas revenue d'elle-même en 4 s : rechargement automatique, retour dans la partie (voir recoverFromFreeze). Mode
-    // test : délai dépassé sans effet (timed), sous la charge des tests en parallèle il ne prouve rien
-    setTimeout(() => { if (renderer.getContext().isContextLost()) freezeWatch.recoverFromFreeze('carte graphique perdue', { timed: true }); }, 4000);
+    // Pas revenue d'elle-même en 4 s de page visible (page cachée : comptées à partir du retour au premier plan, voir
+    // ContextLoss.js) : rechargement automatique, retour dans la partie (voir recoverFromFreeze). Mode test : délai
+    // dépassé sans effet (timed), sous la charge des tests en parallèle il ne prouve rien
+    armContextLossTimer({ doc: document, isLost: () => renderer.getContext().isContextLost(),
+        expire: () => freezeWatch.recoverFromFreeze('carte graphique perdue', { timed: true }) });
 });
 view.addEventListener('webglcontextrestored', () => {
     document.getElementById('contexte-perdu').hidden = true;
