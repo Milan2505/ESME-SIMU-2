@@ -62,7 +62,7 @@ function createLoops(audio, buffers, output) {
 }
 
 function loadBuffer(audio, url) {
-    return loadSound(audio, url);   // FLAC (repli WAV), suivi par l'écran de chargement
+    return loadSound(audio, url);   // Opus ou AAC selon le navigateur (AudioUnlock.js), suivi par l'écran de chargement
 }
 
 // Moteur d'un autre joueur

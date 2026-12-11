@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join, relative, resolve, dirname, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isPublished } from './publication.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SKIP = [/^asset\/blender\//, /\.blend1?$/, /(^|\/)\./];
@@ -19,15 +20,19 @@ function* walk(dir) {
     }
 }
 
+// (fichiers publiés seulement, lot 8 : tools/publication.mjs, règle appliquée aux fichiers présents sur le disque, ajoutés
+// à git ou non ; sons d'origine et sources non publiés absents de la table, que chaque joueur télécharge)
 export function assetHashes(root = ROOT) {
     const hashes = {};
+    const paths = [];
     for (const top of ['asset', 'data']) {
         if (!existsSync(join(root, top))) continue;
-        for (const file of walk(join(root, top))) {
-            const path = relative(root, file).split(sep).join('/');
-            if (SKIP.some((re) => re.test(path))) continue;
-            hashes[path] = createHash('sha1').update(readFileSync(file)).digest('hex').slice(0, 10);
-        }
+        for (const file of walk(join(root, top))) paths.push(relative(root, file).split(sep).join('/'));
+    }
+    const present = new Set(paths);
+    for (const path of paths) {
+        if (SKIP.some((re) => re.test(path)) || !isPublished(path, present)) continue;
+        hashes[path] = createHash('sha1').update(readFileSync(join(root, path))).digest('hex').slice(0, 10);
     }
     return Object.fromEntries(Object.entries(hashes).sort(([a], [b]) => (a < b ? -1 : 1)));
 }

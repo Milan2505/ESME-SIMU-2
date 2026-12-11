@@ -27,7 +27,8 @@ export const EXCLUDED_FILES = [
 ];
 const EXCLUDED_PATTERNS = [ /^playwright(\.[a-z]+)?\.config\.js$/ ];
 
-// Son d'origine (WAV, FLAC) remplacé par sa copie compressée : publié seulement si la copie manque
+// Sons d'origine (tools/sons.mjs) : WAV jamais publié quand une copie existe (Opus et AAC, ou FLAC des sons gardés sans
+// perte, js/SoundFormats.js) ; FLAC publié seulement sans copie Opus et AAC
 const ORIGINAL_SOUND = /^(asset\/.+)\.(wav|flac)$/;
 const COMPRESSED = [ 'ogg', 'm4a' ];
 
@@ -41,7 +42,11 @@ export function isPublished(file, tracked) {
     if (EXCLUDED_DIRS.some((d) => file.startsWith(d))) return false;
     if (EXCLUDED_FILES.includes(file) || EXCLUDED_PATTERNS.some((p) => p.test(file))) return false;
     const sound = ORIGINAL_SOUND.exec(file);
-    if (sound && COMPRESSED.every((ext) => tracked.has(`${sound[1]}.${ext}`))) return false;
+    if (sound) {
+        const compressed = COMPRESSED.every((ext) => tracked.has(`${sound[1]}.${ext}`));
+        if (compressed) return false;
+        if (sound[2] === 'wav' && tracked.has(`${sound[1]}.flac`)) return false;
+    }
     return true;
 }
 

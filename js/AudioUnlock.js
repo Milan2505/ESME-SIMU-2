@@ -15,6 +15,7 @@
 import { track } from './Loading.js';
 import { memoryLimited } from './Device.js';
 import { frameBudget } from './FrameBudget.js';
+import { LOSSLESS_SOUNDS } from './SoundFormats.js';
 
 // iPhone / iPad (mémoire comptée, voir Device.js) : contexte à 24 kHz. Web Audio garde chaque son décodé en flottants
 // de 32 bits à la fréquence du contexte : 48 kHz (celle de l'appareil) doublait la mémoire des sons (~55 Mo avec le
@@ -72,14 +73,23 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) resu
 window.addEventListener('pageshow', resumeAudio);
 window.addEventListener('focus', resumeAudio);
 
-// Sons : chaque WAV a sa copie FLAC à côté (même son à l'échantillon près, compression sans perte : 10 Mo au lieu de
-// 18 ; les boucles du moteur restent sans raccord audible, contrairement au MP3 ou à l'AAC qui ajoutent un silence).
-// Navigateur qui ne lit pas le FLAC (ou décodage raté) : le WAV. Chargés dès l'ouverture de la page, sans attendre de
-// geste : un contexte audio encore suspendu sait déjà décoder ; il démarre au premier toucher (menu).
-// Chaque son est suivi par l'écran de chargement
-const flacSupported = (() => {
-    try { return new Audio().canPlayType('audio/flac') !== ''; } catch { return false; }
-})();
+// Sons (lot 8, 11/12/2026) : chaque son est publié compressé, en Opus (.ogg) et en AAC (.m4a), à côté du WAV d'origine
+// qui reste dans le dépôt sans être publié (tools/sons.mjs, tools/publication.mjs ; 4 et 6 Mo au lieu de 34 Mo de WAV
+// et 16 Mo de FLAC). Les adresses du jeu nomment le WAV ; le navigateur reçoit le format qu'il lit : Opus si possible
+// (Chrome, Edge, Firefox, Android), sinon AAC (Safari, iPhone, iPad), l'autre en repli si le décodage rate. Raccord des
+// boucles du moteur : délai de l'encodeur et fin exacte portés par le conteneur (pre-skip et granule d'Ogg, liste
+// d'édition du MP4), durée et raccord vérifiés par tests/e2e/sons-compresses.spec.js. Chargés dès l'ouverture de la
+// page, sans attendre de geste : un contexte audio encore suspendu sait déjà décoder ; il démarre au premier toucher
+// (menu). Chaque son est suivi par l'écran de chargement
+const canPlay = (type) => { try { return new Audio().canPlayType(type) !== ''; } catch { return false; } };
+const SOUND_FORMATS = canPlay('audio/ogg; codecs="opus"') ? [ 'ogg', 'm4a' ] : [ 'm4a', 'ogg' ];
+
+// Adresses essayées pour un son nommé par son WAV, dans l'ordre (exporté pour les tests)
+function soundUrls(url, formats = SOUND_FORMATS) {
+    if (!/\.wav$/i.test(url)) return [ url ];
+    if (LOSSLESS_SOUNDS.has(url)) return [ url.replace(/\.wav$/i, '.flac') ];   // (gardé sans perte : js/SoundFormats.js)
+    return formats.map((ext) => url.replace(/\.wav$/i, `.${ext}`));
+}
 
 async function decode(audio, url) {
     const response = await fetch(url);
@@ -92,12 +102,16 @@ async function decode(audio, url) {
 function loadSound(audio, url) {
     const name = url.split('/').pop();
     return track('sons', name, async () => {
-        const flac = url.replace(/\.wav$/, '.flac');
-        if (flacSupported && flac !== url) {
-            try { return await decode(audio, flac); } catch { /* repli sur le WAV */ }
+        const [ first, ...others ] = soundUrls(url);
+        try {
+            return await decode(audio, first);
+        } catch (error) {
+            for (const other of others) {
+                try { return await decode(audio, other); } catch { /* format suivant */ }
+            }
+            throw error;
         }
-        return decode(audio, url);
     });
 }
 
-export { sharedAudioContext, audioOutput, resumeAudio, loadSound };
+export { sharedAudioContext, audioOutput, resumeAudio, loadSound, soundUrls, SOUND_FORMATS };

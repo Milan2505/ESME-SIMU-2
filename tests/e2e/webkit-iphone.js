@@ -96,6 +96,47 @@ export function iphoneInit() {
             const frames = (v.getUint8(o + 3) & 0x0f) * 2 ** 32 + v.getUint32(o + 4);
             return { channels, rate, frames };
         }
+        // Ogg Opus (lot 8, tools/sons.mjs) : voies et délai de l'encodeur dans OpusHead, fin dans la position (granule,
+        // à 48 kHz) de la dernière page
+        if (v.byteLength >= 64 && tag(0) === 'OggS' && tag(28) === 'Opus' && tag(32) === 'Head') {
+            const channels = v.getUint8(37), preSkip = v.getUint16(38, true);
+            for (let o = v.byteLength - 27; o >= 0; o--) {
+                if (tag(o) !== 'OggS') continue;
+                const granule = v.getUint32(o + 6, true) + v.getUint32(o + 10, true) * 2 ** 32;
+                return { channels, rate: 48000, frames: Math.max(0, granule - preSkip) };
+            }
+        }
+        // MP4 AAC (.m4a, lot 8) : durée de la liste d'édition (moov/trak/edts/elst, en unités de mvhd), sinon mdhd ;
+        // fréquence = échelle de temps de mdhd ; voies dans l'entrée mp4a de stsd
+        if (v.byteLength >= 16 && tag(4) === 'ftyp') {
+            const find = (start, end, path) => {
+                for (let o = start; o + 8 <= end;) {
+                    const size = v.getUint32(o) || end - o;
+                    if (tag(o + 4) === path[0]) return path.length === 1 ? o : find(o + 8, o + size, path.slice(1));
+                    o += size;
+                }
+                return -1;
+            };
+            const moov = find(0, v.byteLength, [ 'moov' ]);
+            if (moov >= 0) {
+                const moovEnd = moov + v.getUint32(moov);
+                const mvhd = find(moov + 8, moovEnd, [ 'mvhd' ]);
+                const movieScale = v.getUint32(mvhd + 8 + (v.getUint8(mvhd + 8) === 1 ? 20 : 12));
+                const mdhd = find(moov + 8, moovEnd, [ 'trak', 'mdia', 'mdhd' ]);
+                const long = v.getUint8(mdhd + 8) === 1;
+                const rate = v.getUint32(mdhd + 8 + (long ? 20 : 12));
+                let frames = long ? v.getUint32(mdhd + 8 + 24) * 2 ** 32 + v.getUint32(mdhd + 8 + 28) : v.getUint32(mdhd + 8 + 16);
+                const elst = find(moov + 8, moovEnd, [ 'trak', 'edts', 'elst' ]);
+                if (elst >= 0 && v.getUint8(elst + 8) === 0) {
+                    let total = 0;
+                    for (let i = 0, n = v.getUint32(elst + 12); i < n; i++) total += v.getUint32(elst + 16 + i * 12);
+                    frames = Math.round(total * rate / movieScale);
+                }
+                const stsd = find(moov + 8, moovEnd, [ 'trak', 'mdia', 'minf', 'stbl', 'stsd' ]);
+                const channels = stsd >= 0 ? v.getUint16(stsd + 16 + 24) : 2;
+                return { channels, rate, frames };
+            }
+        }
         return null;
     }
     class FakeAudioContext {
