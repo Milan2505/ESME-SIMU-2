@@ -259,8 +259,8 @@ export class AutoExposurePass extends Pass {
 }
 
 // --- Occlusion ambiante à demi-résolution : profondeur de la scène -> points de vue, normale par dérivées, 8 échantillons
-// en spirale dans un rayon de 1,5 m (ramené à l'écran), effacée au-delà de 400 m ; lue par la passe finale avec un flou
-// qui respecte les bords (profondeur)
+// en spirale dans un rayon de 1,5 m (ramené à l'écran), effacée au-delà de 400 m (échantillons sautés au-delà de 401 m) ;
+// lue par la passe finale avec un flou qui respecte les bords (profondeur)
 const AO_SHADER = {
     uniforms: { tDepth: { value: null }, uProjection: { value: null }, uInverseProjection: { value: null }, uResolution: { value: new Vector2() } },
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
@@ -288,6 +288,12 @@ const AO_SHADER = {
             if (!(ln > 1e-12)) { gl_FragColor = vec4(1.0, lin, 0.0, 1.0); return; }
             n /= ln;
             float dist = -p.z;
+            // (au-delà de la portée, occlusion effacée : le chemin complet écrirait exactement ao = 1 et lin = 1 ; sortie
+            // après les dérivées, sans les 8 échantillons, 11/12/2026. Seuil à 401 m et non 400 : t de smoothstep et
+            // dist / 400 y dépassent 1 bien au-delà de l'erreur d'arrondi d'une division (2,5 ULP), donc valent 1 après
+            // le clamp sur toute carte graphique ; à 400 m pile, une division arrondie par défaut donnerait 1 - 2^-24.
+            // Démontré dans tests/ao-meme-image.test.js)
+            if (dist >= 401.0) { gl_FragColor = vec4(1.0, lin, 0.0, 1.0); return; }
             float radius = 1.5;
             // rayon à l'écran (en uv), borné
             float screenR = clamp(radius * uProjection[1][1] / dist * 0.5, 2.0 / uResolution.y, 0.08);
