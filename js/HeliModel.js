@@ -84,6 +84,27 @@ const R44_HELI = {
 	// puissance induite × 3,3 au plus (forme d'avant le lot, non relue)
 	stallSpan: 0.25,
 	stallBlowback: deg( 6 ),            // disque basculé en arrière, rotor décroché en vol en avant (SN-24 ; angle non relu)
+	// Décrochage de pale reculante (lot 14, E4) : à grande vitesse, la pale qui recule voit un vent faible, ΩR (1 - μ), et
+	// doit porter sa part de la traction à forte incidence ; elle décroche la première. Indicateur de charge de la pale
+	// reculante : CT/σ + retreatingMu × μ (forme classique d'une limite de charge des pales qui baisse avec la vitesse
+	// d'avancement, non relue). Pente retreatingMu tirée de la plaque Vne du POH R44 II p. 2-9 (relue) là où elle baisse
+	// avec l'altitude-densité : la Vne de la plaque suit une même charge (CT/σ, μ) de 6 000 à 12 000 ft d'altitude-densité,
+	// CT/σ de 0,082 à 0,097 quand μ va de 0,317 à 0,272 (2 200 lb ; déduit, docs/lot-14-r44.md, D10 et D37). Seuil
+	// retreatingLimit calé (non relu, D10, D37) pour que le décrochage commence ~10 KIAS au-delà de la Vne de la plaque là où
+	// elle dépend de l'altitude-densité (au-dessus de ~4 000 ft) : indicateur moyen de 0,189 à la Vne de la plaque (piqués
+	// du banc, 4 000 à 10 000 ft, 2 200 et 2 500 lb), +0,0009 par nœud, soit 0,198 ; près du niveau de la mer, la plaque (130 / 120 KIAS) est bornée
+	// par autre chose (non dit) : le décrochage n'y vient que bien plus loin (D37). Le seuil monte et descend de lui-même
+	// avec la masse, l'altitude-densité, le régime du rotor et le facteur de charge (virage serré, ressource), comme le dit le
+	// HFH p. 11-10 (relu). Effets (HFH p. 11-10, relu pour les signes ; amplitudes non relues) : vibration, nez qui monte,
+	// roulis du côté de la pale reculante (à gauche : rotor qui tourne en sens inverse d'horloge vu de dessus) ; sortie :
+	// baisser le collectif (la charge des pales baisse aussitôt), ralentir
+	retreatingMu: 0.344,
+	retreatingLimit: 0.198,
+	retreatingSpan: 0.015,              // excès de l'indicateur pour un décrochage pleinement installé (non relu)
+	retreatingPitch: deg( 1.5 ),        // disque basculé en arrière (nez qui monte), décrochage installé (non relu)
+	retreatingRoll: deg( 1 ),           // … et vers la gauche (côté de la pale reculante ; non relu)
+	retreatingShake: 2000,              // N·m : secousses de tangage et de roulis (comme l'anneau ; non relu)
+	retreatingBuffet: 0.5,              // vibrations de la cabine (buffet, 0 -> 1 : simulator.js ; non relu)
 	// Pas à 75 % du rayon, collectif en bas (butée basse, « autorotation rigging » du manuel d'entretien, non publié :
 	// non relu). Calé (lot 14, E2) sur le régime de l'autorotation collectif en bas, 70 KIAS, niveau de la mer : ~97 % à
 	// 1 600 lb, masse mini (POH p. 3-2, relu : appareil léger qui ne dépasse pas 97 % collectif en bas ; plage du banc
@@ -120,7 +141,7 @@ const R44_HELI = {
 	skidFriction: { asphalt: 0.45, grass: 0.6, water: 0.05 },
 	crashSink: 3.6,                     // m/s : au-delà, les patins cassent
 	crashBank: deg( 32 ),               // renversement (dynamic rollover) au sol
-	vne: 130 * 0.5144,
+	vne: 130 * 0.5144,                  // (inutilisé : Vne du jour dans R44Limits.js, plaque p. 2-9)
 	obstacleMargin: 5.2,                // rayon du rotor
 	// (champs de FlightModel, sans objet ici)
 	rotateSpeed: 20, flapLevels: [ 0 ], flapRate: 1, gearTime: 0, airStartSpeed: 25,
@@ -172,6 +193,8 @@ class HeliModel extends FlightModel {
 		this.inflow = 0.03;                 // λ (écoulement à travers le disque / vitesse en bout de pale)
 		this.vortexRing = 0;                // 0 -> 1 : état d'anneaux tourbillonnaires
 		this.rotorStall = 0;                // 0 -> 1 : part décrochée du rotor (bas régime, forte charge ; lot 14, E3)
+		this.retreatingLoad = 0;            // indicateur de charge de la pale reculante, CT/σ + k μ (lot 14, E4)
+		this.retreatingStall = 0;           // 0 -> 1 : décrochage de pale reculante (lot 14, E4)
 		this.rotorBrake = false;
 		this.disc = new Vector3( 0, 1, 0 );   // normale au disque rotor (repère monde)
 		this.groundLoad = 1;                // part du poids sur les patins (0 -> 1)
@@ -226,6 +249,7 @@ class HeliModel extends FlightModel {
 		this._hold = 0;
 		this.vortexRing = 0;
 		this.rotorStall = 0;
+		this.retreatingStall = 0;
 		this.lowG = 0;
 		this.stalled = false;
 	}
@@ -310,8 +334,15 @@ class HeliModel extends FlightModel {
 		// (rotor décroché en vol en avant : la pale reculante décroche la première, le disque bascule en arrière, SN-24 relu ;
 		// lot 14, E3 ; part décrochée du pas précédent)
 		const stallBack = this.rotorStall * A.stallBlowback * Math.min( 1, mu / 0.1 );
-		const tiltPitch = this.cyclic.pitch * A.cyclicPitch + blowback * Math.cos( flowDir ) * 0.5 + stallBack * Math.cos( flowDir );
-		const tiltRoll = this.cyclic.roll * A.cyclicRoll - blowback * Math.sin( flowDir ) * 0.25 - stallBack * Math.sin( flowDir );
+		let tiltPitch = this.cyclic.pitch * A.cyclicPitch + blowback * Math.cos( flowDir ) * 0.5 + stallBack * Math.cos( flowDir );
+		let tiltRoll = this.cyclic.roll * A.cyclicRoll - blowback * Math.sin( flowDir ) * 0.25 - stallBack * Math.sin( flowDir );
+		// (décrochage de pale reculante, du pas précédent : disque basculé en arrière de la vitesse et vers le côté de la pale
+		// reculante, à gauche de la vitesse ; lot 14, E4)
+		if ( this.retreatingStall > 0 ) {
+			const back = this.retreatingStall * A.retreatingPitch, left = this.retreatingStall * A.retreatingRoll;
+			tiltPitch += back * Math.cos( flowDir ) - left * Math.sin( flowDir );
+			tiltRoll += back * Math.sin( flowDir ) + left * Math.cos( flowDir );
+		}
 		_target.copy( _shaft ).applyAxisAngle( _xAxis, tiltPitch ).applyAxisAngle( _zAxis, tiltRoll ).applyQuaternion( q );
 		// Le disque suit (battement) : plus lentement si le rotor tourne lentement
 		const follow = Omega > 3 ? Math.min( 1, dt / A.flapTime * Omega / omega100 ) : 1;
@@ -348,6 +379,14 @@ class HeliModel extends FlightModel {
 		const rpmFraction = Omega / omega100;
 		const stall = Omega > 3 ? MathUtils.clamp( ( ctLinear / ctMax - 1 ) / A.stallSpan, 0, 1 ) : 0;
 		this.rotorStall = stall;
+		// Décrochage de pale reculante (lot 14, E4) : charge de la pale reculante (CT/σ du pas et de l'écoulement, borné par
+		// le décrochage à bas régime, plus la part de la vitesse d'avancement), installé en ~0,25 s
+		const retreating = ct / A.solidity + A.retreatingMu * muDisc;
+		this.retreatingLoad = retreating;
+		const retreatingTarget = Omega > 3 ? MathUtils.clamp( ( retreating - A.retreatingLimit ) / A.retreatingSpan, 0, 1 ) : 0;
+		this.retreatingStall += ( retreatingTarget - this.retreatingStall ) * Math.min( 1, dt * 4 );
+		if ( this.retreatingStall < 1e-4 && retreatingTarget === 0 ) this.retreatingStall = 0;
+		if ( this.retreatingStall > 0 ) this.buffet = Math.max( this.buffet, A.retreatingBuffet * this.retreatingStall );
 		// État d'anneaux tourbillonnaires : descente verticale entre ~0,4 et 1,5 vitesse induite, peu de vitesse
 		const vh = Math.sqrt( Math.max( 1, this.mass * G ) / ( 2 * rho * area ) );
 		const descent = - climb / vh;
@@ -428,6 +467,11 @@ class HeliModel extends FlightModel {
 		if ( this.vortexRing > 0.2 ) {
 			_moment.x += ( this.random() - 0.5 ) * 3000 * this.vortexRing;
 			_moment.z += ( this.random() - 0.5 ) * 3000 * this.vortexRing;
+		}
+		// Décrochage de pale reculante : vibration (HFH p. 11-10, relu ; amplitude non relue)
+		if ( this.retreatingStall > 0.05 ) {
+			_moment.x += ( this.random() - 0.5 ) * A.retreatingShake * this.retreatingStall;
+			_moment.z += ( this.random() - 0.5 ) * A.retreatingShake * this.retreatingStall;
 		}
 
 		// --- Patins : contacts avec le sol ---

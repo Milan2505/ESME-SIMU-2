@@ -14,8 +14,10 @@ const HUD_GAP = 8;            // écart minimal entre deux jauges (unités de l'
 const HUD_CENTER_GAP = 40;    // passage minimal entre les jauges de gauche et celles de droite
 // Arcs de l'anémomètre du Cessna 172P (kt) : blanc (volets), vert (normal), jaune (prudence), trait rouge (VNE)
 const ARCS = { ...C172P_SPEEDS.arcs, vne: C172P_SPEEDS.vne };
-// Repères de la bande de vitesse par appareil (avant le 01/12/2026, ceux du Cessna pour tous) : R44, VNE seulement
-// (130 kt, HeliModel.js) ; F-15 : aucun (valeur blanche)
+// Repères de la bande de vitesse par appareil (avant le 01/12/2026, ceux du Cessna pour tous) : R44, VNE seulement ;
+// F-15 : aucun (valeur blanche). R44 (lot 14, E4) : repères du jour donnés par le simulateur (data.speedMarks : Vne du
+// jour selon l'altitude-pression, la température et la masse, POH R44 II p. 2-9 ; Vne moteur coupé en hachures quand le
+// moteur n'entraîne plus le rotor, p. 2-7) ; 130 kt (p. 2-1) seulement s'ils manquent
 const SPEED_MARKS = { c172: ARCS, r44: { vne: 130 }, f15: null };
 const RPM_MAX = 3000, RPM_RED = 2700;
 
@@ -145,7 +147,7 @@ class FlightHud {
         const aoa = d.stallAlpha > 0 ? Math.max(0, Math.min(1, d.alpha / d.stallAlpha)) : 0;
         const flaps = d.flapMax > 0 ? d.flaps / d.flapMax : 0;
         const left = [
-            [62, 210, (x, y, w, h) => this._speedTape(x, y, w, h, d.speed * KT, d.tas * KT, SPEED_MARKS[d.aircraft ?? 'c172'] ?? null), 'AIRSPEED'],
+            [62, 210, (x, y, w, h) => this._speedTape(x, y, w, h, d.speed * KT, d.tas * KT, this.speedMarks = d.speedMarks ?? SPEED_MARKS[d.aircraft ?? 'c172'] ?? null), 'AIRSPEED'],
             [90, 110, (x, y, w, h) => (d.n2 === undefined ? this._rpm(x, y, w, h, d.rpm, d.carbHeat) : this._n2(x, y, w, h, d.n2, d.ab, d.throttle)), 'ENGINE'],
             [44, 110, (x, y, w, h) => this._bar(x, y, w, h, 'FUEL', d.fuel, `${Math.round(d.fuel * 100)}%`,
                 [[0, 0.15, COLORS.red], [0.15, 0.3, COLORS.yellow], [0.3, 1, COLORS.green]]), 'FUEL'],
@@ -357,9 +359,12 @@ class FlightHud {
         return { scale, mid };
     }
 
+    // marks : { white, green, yellow : [de, à] (kt), vne (trait rouge), vneOff (R44 : Vne moteur coupé, hachures rouges),
+    // limit (vitesse au-delà de laquelle la valeur passe au rouge ; vne sinon), forbidden (R44 : hors de la plaque Vne, vol
+    // interdit : « VNE -- » en rouge à la place de « KTS ») }
     _speedTape(x, y, w, h, kt, tasKt, marks = ARCS) {
         const top = this._box(x, y, w, h, 'AIRSPEED');
-        this._text('KTS', x + w / 2, top + 8, 10, COLORS.accent, 'center', 'bold');
+        this._text(marks?.forbidden ? 'VNE --' : 'KTS', x + w / 2, top + 8, 10, marks?.forbidden ? COLORS.red : COLORS.accent, 'center', 'bold');
         const tapeY = top + 16, tapeH = h - (tapeY - y) - 22;
         const range = 30;
         const { scale, mid } = this._tape(x, tapeY, w - 8, tapeH, Math.max(0, kt), range, 5, 10, (v) => (v >= 0 ? String(v) : ''));
@@ -381,8 +386,16 @@ class FlightHud {
             ctx.fillStyle = COLORS.red;
             ctx.fillRect(x + w - 8, yOf(marks.vne) - 1.5, 8, 3);
         }
+        // Vne moteur coupé (R44) : trait hachuré rouge et blanc, comme le badin (POH R44 II p. 2-7)
+        if (marks?.vneOff) {
+            for (let i = 0; i < 4; i++) {
+                ctx.fillStyle = i % 2 ? COLORS.white : COLORS.red;
+                ctx.fillRect(x + w - 8 + 2 * i, yOf(marks.vneOff) - 1.5, 2, 3);
+            }
+        }
         ctx.restore();
-        const color = marks?.vne && kt > marks.vne ? COLORS.red : marks?.yellow && kt > marks.yellow[0] ? COLORS.yellow : COLORS.text;
+        const limit = marks?.limit ?? marks?.vne;
+        const color = (limit && kt > limit) || marks?.forbidden ? COLORS.red : marks?.yellow && kt > marks.yellow[0] ? COLORS.yellow : COLORS.text;
         this._valueBox(x + 2, mid - 12, w - 12, 24, String(Math.max(0, Math.round(kt))), color, 17);
         this._text(`TAS ${Math.round(Math.max(0, tasKt))}KT`, x + w / 2, y + h - 11, 10, COLORS.dim, 'center', 'bold', w - 4);
     }

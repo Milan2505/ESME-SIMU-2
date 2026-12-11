@@ -75,6 +75,11 @@ export const THRESHOLDS = {
     // partagées avec les badins : js/data/C172pSpeeds.js
     vfe: { upTo10: C172P_SPEEDS.vfe10, beyond10: C172P_SPEEDS.vfe, minDuration: 1 },
     vne: { ias: C172P_SPEEDS.vne, minDuration: 1 },
+    // R44 (lot 14, E4) : Vne du jour écrite à chaque échantillon par le simulateur (champ vne, FlightRecorder.LIMIT_FIELDS ;
+    // js/R44Limits.js : plaque du POH R44 II p. 2-9 selon l'altitude-pression, la température et la masse, -30 KIAS moteur
+    // coupé, p. 2-1 ; 0 : vol interdit, hors de la plaque), même durée minimale que le Cessna (1 s, critère du jeu) ;
+    // échantillon sans vne (vol d'avant le lot 14) : pas jugé
+    vneR44: { minDuration: 1 },
     // Décrochage : sévère sous 1 500 ft du sol (« completed no lower than 1,500 feet AGL » : ACS PA.VII.B.S2 et
     // PA.VII.C.S2 p. 43-44)
     stall: { severeBelow: 1500 },
@@ -85,12 +90,13 @@ export const THRESHOLDS = {
     throttleTouchdown: { max: 0.3 },
 };
 
-// Écarts relevés par appareil : le Cessna a tout ; F-15 et R44 seulement inclinaison basse, toucher, décrochage, crash
+// Écarts relevés par appareil : le Cessna a tout ; F-15 seulement inclinaison basse, toucher, décrochage, crash ; R44 de
+// même plus la Vne du jour (lot 14, E4)
 const CHECKS = {
     c172: new Set(['approach-speed', 'approach-sink', 'bank-low', 'touchdown-vs', 'touchdown-aim', 'ils', 'vfe', 'vne',
         'stall', 'load', 'throttle-touchdown', 'crash']),
     f15: new Set(['bank-low', 'touchdown-vs', 'stall', 'crash']),
-    r44: new Set(['bank-low', 'touchdown-vs', 'stall', 'crash']),
+    r44: new Set(['bank-low', 'touchdown-vs', 'stall', 'crash', 'vne']),
 };
 
 const round = (v, step = 1) => Math.round(v / step) * step;
@@ -368,17 +374,34 @@ function ils(samples, out) {
     }
 }
 
-function speeds(samples, out, checks = new Set([ 'vfe', 'vne' ])) {
+function speeds(samples, out, checks = new Set([ 'vfe', 'vne' ]), aircraft = 'c172') {
     for (const ep of checks.has('vfe') ? episodes(samples, (s) => airborne(s) && s.ias > vfeFor(s.flaps), THRESHOLDS.vfe.minDuration) : []) {
         const s = extreme(samples, ep, (x) => x.ias - vfeFor(x.flaps));
         const vfe = vfeFor(s.flaps);
         out.push(finding('vfe', ep, 'warn',
             `Volets sortis à ${round(s.ias)} kt : VFE ${vfe} kt avec ${round(s.flaps)}° de volets.`, round(s.ias), vfe));
     }
+    if (aircraft === 'r44') {
+        if (checks.has('vne')) vneOfTheDay(samples, out);
+        return;
+    }
     const V = THRESHOLDS.vne;
     for (const ep of checks.has('vne') ? episodes(samples, (s) => s.ias > V.ias, V.minDuration) : []) {
         const s = extreme(samples, ep, (x) => x.ias);
         out.push(finding('vne', ep, 'severe', `${round(s.ias)} kt : VNE (${V.ias} kt) dépassée.`, round(s.ias), V.ias));
+    }
+}
+
+// R44 : Vne du jour de chaque échantillon (champ vne ; 0 : vol interdit, jugé seulement en vol) ; message avec la Vne de
+// l'échantillon où l'écart est le plus grand
+function vneOfTheDay(samples, out) {
+    const over = (s) => num(s.vne) && s.ias > s.vne && (s.vne > 0 || airborne(s));
+    for (const ep of episodes(samples, over, THRESHOLDS.vneR44.minDuration)) {
+        const s = extreme(samples, ep, (x) => (num(x.vne) ? x.ias - x.vne : -Infinity));
+        const vne = round(s.vne);
+        out.push(finding('vne', ep, 'severe', vne > 0
+            ? `${round(s.ias)} kt : VNE du jour (${vne} kt, plaque du POH p. 2-9) dépassée.`
+            : `Vol hors de la plaque VNE (POH p. 2-9) : vol interdit à cette altitude et cette température.`, round(s.ias), vne));
     }
 }
 
@@ -429,7 +452,7 @@ export function review(flight, context = {}) {
     if (checks.has('bank-low')) bankLow(samples, out);
     touchdowns(samples, events, context, checks, out);
     if (checks.has('ils')) ils(samples, out);
-    if (checks.has('vfe') || checks.has('vne')) speeds(samples, out, checks);
+    if (checks.has('vfe') || checks.has('vne')) speeds(samples, out, checks, flight?.meta?.aircraft);
     if (checks.has('stall')) stalls(samples, out);
     if (checks.has('load')) loads(samples, out);
     if (checks.has('crash')) crashes(events, out);

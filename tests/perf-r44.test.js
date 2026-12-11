@@ -8,8 +8,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isa } from '../js/Atmosphere.js';
+import { r44Vne } from '../js/R44Limits.js';
 import { MAP_PLATE, plateMap, engineAt, engineFor, hoverAt, yawAfterFailure, hoverCeiling, vhAt, autorotation, maxPowerClimb, flare,
-    rotorStallRpm, lowRpmStall, FT, LB }
+    rotorStallRpm, lowRpmStall, diveAt, retreatingOnset, retreatingFrozen, retreatingExit, FT, LB }
     from './helpers/r44-perf.js';
 
 const within = (value, low, high, what) => assert.ok(value >= low && value <= high, `${what} : ${value.toFixed(2)} hors de [${low} ; ${high}]`);
@@ -234,4 +235,91 @@ test('décrochage du rotor en vol en avant (2 500 lb, 60 KIAS, collectif tenu mo
     const r = lowRpmStall({ massKg: 2500 * LB, kt: 60 });
     assert.ok(r.stalled, 'pas de décrochage');
     assert.ok(r.stalled.flap > r.before.flap + 3, `battement vers l'arrière : ${r.before.flap.toFixed(1)}° -> ${r.stalled.flap.toFixed(1)}°`);
+});
+
+// --- Décrochage de pale reculante (lot 14, E4) ---------------------------------------------------------------------------
+// HFH (FAA-H-8083-21B) p. 11-10 (relu) : à grande vitesse, la pale reculante décroche la première ; plus tôt avec une
+// masse, une altitude-densité ou un facteur de charge plus forts, ou un régime plus bas ; signes : vibration, nez qui monte,
+// roulis du côté de la pale reculante (à gauche sur le R44, rotor qui tourne en sens inverse d'horloge vu de dessus) ;
+// sortie : baisser le collectif, ralentir. Vne du jour : plaque du POH p. 2-9 (relue), -10 KIAS au-dessus de 2 200 lb
+// (js/R44Limits.js, tests/r44-limits.test.js). Banc : piqué stabilisé (diveAt : vitesse tenue au cyclique avec l'aide au
+// stationnaire, descente de 2 500 ft/min au collectif sans dépasser la puissance maxi continue de la plaque), atmosphère
+// type, relevé sur 10 s autour de l'altitude-pression dite. Avant l'étape : aucun décrochage de pale reculante, à aucune
+// vitesse (indicateur absent).
+const vneAt = (massLb, altFt) => r44Vne({ pressureAltitudeFt: altFt, oatC: isa(altFt * FT).temperature - 273.15, massLb });
+
+for (const massLb of [2200, 2500]) {
+    test(`piqué à ${massLb} lb, Vne de la plaque à 0, 4 000 et 8 000 ft : pas de décrochage de pale reculante (POH p. 2-9, relu)`, () => {
+        for (const altFt of [0, 4000, 8000]) {
+            const vne = vneAt(massLb, altFt), r = diveAt({ massKg: massLb * LB, altFt, kias: vne });
+            assert.ok(!r.crashed, `${altFt} ft : banc en défaut`);
+            within(r.ias, vne - 2, vne + 2, `${altFt} ft : vitesse tenue (Vne ${vne.toFixed(1)} KIAS)`);
+            assert.equal(r.stallMax, 0, `${altFt} ft, ${vne.toFixed(1)} KIAS : décrochage ${r.stallMax.toFixed(2)} (indicateur ${r.load.toFixed(4)})`);
+        }
+    });
+}
+
+test('piqué à 2 500 lb, Vne de la plaque + 15 KIAS à 4 000, 6 000 et 8 000 ft : décrochage de pale reculante et vibrations (HFH p. 11-10, relu)', () => {
+    for (const altFt of [4000, 6000, 8000]) {
+        const vne = vneAt(2500, altFt), r = diveAt({ altFt, kias: vne + 15 });
+        assert.ok(!r.crashed, `${altFt} ft : banc en défaut`);
+        within(r.ias, vne + 13, vne + 17, `${altFt} ft : vitesse tenue`);
+        assert.ok(r.stall > 0.1, `${altFt} ft, ${(vne + 15).toFixed(1)} KIAS : part décrochée moyenne ${r.stall.toFixed(2)}`);
+        assert.ok(r.buffet > 0.1, `${altFt} ft : vibrations ${r.buffet.toFixed(2)}`);
+    }
+});
+
+// Début du décrochage (indicateur au seuil, banc de comparaison sans décrochage) : entre Vne + 5 et Vne + 15 KIAS là où la
+// plaque dépend de l'altitude-densité (4 000 à 10 000 ft). Le POH ne dit pas la marge : critère du jeu (D10 : ~10 KIAS ;
+// non relu). Mesuré au calage : +6,5 à +12 KIAS. Près du niveau de la mer, la plaque (130 / 120 KIAS, plate) n'est pas
+// bornée par le décrochage de pale (D37) : début plus de 15 KIAS au-delà, testé à part.
+for (const massLb of [2200, 2500]) {
+    test(`début du décrochage de pale reculante à ${massLb} lb, 4 000 à 10 000 ft : entre Vne + 5 et Vne + 15 KIAS (plaque p. 2-9 relue ; marge D10, non relue)`, () => {
+        for (const altFt of [4000, 6000, 8000, 10000]) {
+            const vne = vneAt(massLb, altFt);
+            const o = retreatingOnset({ massKg: massLb * LB, altFt, from: Math.floor(vne / 5) * 5 - 5, to: Math.ceil(vne / 5) * 5 + 25 });
+            assert.ok(Number.isFinite(o.kias), `${altFt} ft : ${o.why}`);
+            within(o.kias - vne, 5, 15, `${altFt} ft : début à ${o.kias.toFixed(1)} KIAS, Vne ${vne.toFixed(1)} : écart (KIAS)`);
+        }
+    });
+}
+test('début du décrochage de pale reculante au niveau de la mer : plus de 15 KIAS au-delà de la Vne de la plaque, 2 200 et 2 500 lb (D37)', () => {
+    for (const massLb of [2200, 2500]) {
+        const vne = vneAt(massLb, 0), o = retreatingOnset({ massKg: massLb * LB, altFt: 0, from: vne - 5, to: vne + 15 });
+        assert.ok(!(o.kias <= vne + 15), `${massLb} lb : début à ${o.kias.toFixed(1)} KIAS, Vne ${vne}`);
+    }
+});
+// HFH p. 11-10 (relu) : plus tôt avec la masse et l'altitude-densité
+test('début du décrochage de pale reculante : plus tôt à 2 500 qu\'à 2 200 lb, plus tôt à 8 000 qu\'à 4 000 ft (HFH p. 11-10, relu)', () => {
+    const onset = (massLb, altFt) => retreatingOnset({ massKg: massLb * LB, altFt, from: Math.floor(vneAt(massLb, altFt) / 5) * 5 - 5,
+        to: Math.ceil(vneAt(massLb, altFt) / 5) * 5 + 25 }).kias;
+    for (const altFt of [4000, 8000]) assert.ok(onset(2500, altFt) < onset(2200, altFt) - 5, `${altFt} ft : ${onset(2500, altFt).toFixed(1)} / ${onset(2200, altFt).toFixed(1)} KIAS`);
+    for (const massLb of [2200, 2500]) assert.ok(onset(massLb, 8000) < onset(massLb, 4000) - 10, `${massLb} lb : ${onset(massLb, 8000).toFixed(1)} / ${onset(massLb, 4000).toFixed(1)} KIAS`);
+});
+
+// Signes, commandes figées 1 s (aide coupée, collectif tenu) depuis un piqué établi à Vne + 15 sans décrochage : avec le
+// décrochage rendu, nez qui monte et roulis à gauche de plus de 0,5° de plus que sans (amplitudes non relues :
+// retreatingPitch, retreatingRoll ; mesuré au calage : +1 à +2,6° et +1,3 à +3,2°)
+for (const altFt of [4000, 8000]) {
+    test(`décrochage de pale reculante, 2 500 lb, ${altFt} ft, commandes figées 1 s : nez qui monte, roulis à gauche (HFH p. 11-10, relu ; amplitudes non relues)`, () => {
+        const kias = vneAt(2500, altFt) + 15;
+        const stall = retreatingFrozen({ altFt, kias }), none = retreatingFrozen({ altFt, kias, stall: false });
+        assert.ok(stall && none && !stall.crashed && !none.crashed, 'banc en défaut');
+        assert.ok(stall.stall > 0.3 && none.stall === 0, `part décrochée : ${stall.stall.toFixed(2)} / ${none.stall}`);
+        assert.ok(stall.pitch > none.pitch + 0.5, `assiette : ${stall.pitch.toFixed(2)}° / sans décrochage ${none.pitch.toFixed(2)}°`);
+        assert.ok(stall.bank > none.bank + 0.5, `inclinaison à gauche : ${stall.bank.toFixed(2)}° / sans décrochage ${none.bank.toFixed(2)}°`);
+    });
+}
+
+// Sortie (HFH p. 11-10, relu) : collectif baissé de 0,15 (vitesse toujours tenue) : décrochage fini en moins de 2 s ;
+// collectif tenu : décrochage toujours là (6 000 et 8 000 ft, Vne + 15)
+test('décrochage de pale reculante, 2 500 lb, Vne + 15 KIAS à 6 000 et 8 000 ft : fini en moins de 2 s en baissant le collectif, pas sans (HFH p. 11-10, relu)', () => {
+    for (const altFt of [6000, 8000]) {
+        const kias = vneAt(2500, altFt) + 15;
+        const lower = retreatingExit({ altFt, kias }), hold = retreatingExit({ altFt, kias, drop: 0 });
+        assert.ok(lower.before > 0.1 && !lower.crashed && !hold.crashed, `${altFt} ft : ${JSON.stringify(lower)}`);
+        assert.ok(lower.cleared !== null && lower.cleared < 2, `${altFt} ft, collectif baissé : fini après ${lower.cleared} s`);
+        assert.ok(lower.stall < 0.05, `${altFt} ft, collectif baissé : part décrochée moyenne ${lower.stall.toFixed(3)}`);
+        assert.ok(hold.stall > 0.2, `${altFt} ft, collectif tenu : part décrochée moyenne ${hold.stall.toFixed(3)}`);
+    }
 });

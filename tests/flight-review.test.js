@@ -315,6 +315,35 @@ test('VFE, VNE, facteur de charge', () => {
     assert.deepEqual(review(flight(10, () => ({ ias: 500, load: 7 }), [], 'f15'), CONTEXT), []);
 });
 
+// Lot 14, E4 : R44, Vne du jour écrite à chaque échantillon (champ vne, js/R44Limits.js : plaque du POH R44 II p. 2-9,
+// relue ; 0 : vol interdit) ; ni la VNE ni la VFE du Cessna
+test('R44 : VNE du jour de chaque échantillon dépassée plus de 1 s, sévère ; vol hors de la plaque ; vols sans vne pas jugés', () => {
+    const r44 = (seconds, at, events = []) => flight(seconds, at, events, 'r44');
+    // Piqué à 8 000 ft, 2 500 lb : Vne du jour 102 KIAS (plaque 112 à 0 °C, -10 KIAS au-delà de 2 200 lb)
+    const over = review(r44(10, (t) => ({ vne: 102, ias: t > 2 && t < 4 ? 112 : 100 })), CONTEXT);
+    assert.deepEqual(kinds(over), ['vne']);
+    assert.equal(over[0].severity, 'severe');
+    assert.equal(over[0].limit, 102);
+    assert.equal(over[0].value, 112);
+    assert.match(over[0].message, /VNE du jour \(102 kt/);
+    // La Vne change pendant le vol (descente, moteur coupé : -30 KIAS) : chaque échantillon a la sienne
+    const engineOff = review(r44(10, (t) => ({ ias: 105, vne: t > 5 ? 100 : 130 })), CONTEXT);
+    assert.deepEqual(kinds(engineOff), ['vne']);
+    assert.equal(engineOff[0].limit, 100);
+    assert.equal(engineOff[0].t, 5.1);
+    // Moins de 1 s, ou sous la Vne : rien ; vitesse du Cessna (158 kt) jamais appliquée au R44
+    assert.deepEqual(review(r44(10, (t) => ({ vne: 120, ias: t > 2 && t < 2.8 ? 125 : 110 })), CONTEXT), []);
+    assert.deepEqual(review(r44(10, () => ({ vne: 130, ias: 129 })), CONTEXT), []);
+    assert.deepEqual(review(r44(10, () => ({ ias: 170 })), CONTEXT), []);   // (vol d'avant le lot 14 : pas de vne)
+    // Hors de la plaque (vne 0) : vol interdit, en vol seulement
+    const forbidden = review(r44(10, () => ({ vne: 0, ias: 40 })), CONTEXT);
+    assert.deepEqual(kinds(forbidden), ['vne']);
+    assert.match(forbidden[0].message, /vol interdit/);
+    assert.deepEqual(review(r44(10, () => ({ vne: 0, ias: 0.4, ground: 1 })), CONTEXT), []);
+    // Le Cessna garde sa VNE fixe (158 kt) même si un échantillon portait un champ vne
+    assert.deepEqual(review(flight(10, () => ({ vne: 100, ias: 120 })), CONTEXT), []);
+});
+
 test('décrochage (un par épisode, avec la hauteur) et crash', () => {
     const stall = review(flight(20, (t) => ({ agl: 3000, stall: (t > 2 && t < 4) || (t > 10 && t < 11) ? 1 : 0 })), CONTEXT);
     assert.deepEqual(kinds(stall), ['stall', 'stall']);

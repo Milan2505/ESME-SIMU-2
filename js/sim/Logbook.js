@@ -44,6 +44,7 @@ export function installLogbook(S) {
         const ilsOn = S.ilsByKhz.has(S.avionics.nav1.active) && S.ils.state.available;
         const rpm = S.aircraftLoop().recordedRpm?.() ?? S.systems.rpm;
         const onGround = S.controls.isOnGround();
+        const limits = S.aircraftLoop().speedLimits?.() ?? null;
         return {
             x: p.x, y: p.y, z: p.z, qx: q.x, qy: q.y, qz: q.z, qw: q.w,
             ias: m.indicatedSpeed / REC_KT, tas: m.airspeed / REC_KT, gs: Math.hypot(m.velocity.x, m.velocity.z) / REC_KT,
@@ -60,6 +61,8 @@ export function installLogbook(S) {
             ...(journal.seen && S.aircraftLoop().pistonEngine ? S.instrumentReadings.sampleFields({ roll: S.controls.getRoll() * 180 / Math.PI,
                 pitch: Math.atan(S.controls.getPitchRate()) * 180 / Math.PI, heading: S.controls.getHeading() }) : {}),
             ...(m.flapsSide ? { flapsLeft: m.flapsSide[0] * flapMax, flapsRight: m.flapsSide[1] * flapMax } : {}),
+            // R44 : Vne du jour (KIAS ; 0 : vol interdit, hors de la plaque ; lot 14, E4 : FlightRecorder.LIMIT_FIELDS)
+            ...(limits ? { vne: limits.vne ?? 0 } : {}),
         };
     }
 

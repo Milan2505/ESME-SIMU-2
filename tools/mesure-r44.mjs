@@ -2,13 +2,16 @@
 // Relevé de l'état du modèle AVANT le lot (docs/lot-14-r44.md, « Écarts mesurés ») ; à relancer après chaque étape.
 //   node tools/mesure-r44.mjs            tout
 //   node tools/mesure-r44.mjs plafonds   une partie : plafonds, vitesses, autorotation, arrondi, lacet, conso, lowg,
-//                                        roulis, anneau, alarmes, decrochage
+//                                        roulis, anneau, alarmes, decrochage, pale
 // Sources et pages : docs/lot-14-sources.md. Procédures de mesure (banc, régulateurs du pilote de test) :
 // tests/helpers/r44-perf.js, partagé avec tests/perf-r44.test.js ; ce script garde l'affichage.
 import { R44Systems } from '../js/R44Systems.js';
 import { FT, LB, bench, run, kias, holdVs, holdSpeed, hoverAt, ceiling, levelAt, maxPowerClimb, autorotation, flare,
-    yawAfterFailure, pushover, rollover, vortexRing, hoverCeiling, hoverPower, availablePower, vhAt, rotorStallRpm, lowRpmStall }
+    yawAfterFailure, pushover, rollover, vortexRing, hoverCeiling, hoverPower, availablePower, vhAt, rotorStallRpm, lowRpmStall,
+    diveAt, retreatingOnset, retreatingFrozen, retreatingExit }
     from '../tests/helpers/r44-perf.js';
+import { isa } from '../js/Atmosphere.js';
+import { r44Vne } from '../js/R44Limits.js';
 
 const only = process.argv[2];
 const part = (name) => !only || only === name;
@@ -77,7 +80,7 @@ if (part('vitesses')) {
     const b = bench({ massKg: 930, heightFt: 6000, ktas: 100 });
     let maxIas = 0;
     run(b, 40, () => { b.model.controls.pitch = -0.6; b.model.throttle = 0.7; maxIas = Math.max(maxIas, kias(b)); });
-    out(`Piqué (cyclique en avant, collectif 0,7, 930 kg) : ${f0(maxIas)} KIAS atteints, crash : ${b.model.crashed} (Vne 130 KIAS ; le modèle n'a ni décrochage de pale reculante ni alarme)`);
+    out(`Piqué (cyclique en avant, collectif 0,7, 930 kg) : ${f0(maxIas)} KIAS atteints, crash : ${b.model.crashed} (Vne 130 KIAS à 930 kg, p. 2-1 ; pas d'alarme de survitesse ; décrochage de pale reculante (E4) : partie « pale »)`);
 }
 
 // --- Autorotation (POH p. 3-2, 3-3) ---------------------------------------------------------------------------------
@@ -214,4 +217,29 @@ if (part('decrochage')) {
     const s24 = lowRpmStall({ massKg: 2500 * LB, kt: 60 });
     out(`2 500 lb, 60 KIAS, collectif tenu moteur coupé : décroché à ${f1(s24.stalled?.rotor)} % après ${f1(s24.stalled?.t)} s ; battement ${f1(s24.before.flap)}° -> ${f1(s24.stalled?.flap)}° vers l'arrière, `
         + `assiette ${f1(s24.before.pitch)}° -> ${f1(s24.stalled?.pitch)}° (SN-24 : disque en arrière, nez qui pique)`);
+}
+
+// --- Décrochage de pale reculante (lot 14, E4 ; Vne du jour : plaque du POH p. 2-9 ; HFH p. 11-10) ---------------------
+if (part('pale')) {
+    out('\n=== Décrochage de pale reculante (piqué stabilisé, 2 500 ft/min, atmosphère type ; Vne du jour : plaque p. 2-9, -10 KIAS > 2 200 lb) ===');
+    const vneAt = (lb, ft) => r44Vne({ pressureAltitudeFt: ft, oatC: isa(ft * FT).temperature - 273.15, massLb: lb });
+    for (const lb of [2200, 2500]) {
+        const rows = [];
+        for (const ft of [0, 2000, 4000, 6000, 8000, 10000]) {
+            const vne = vneAt(lb, ft), o = retreatingOnset({ massKg: lb * LB, altFt: ft, from: Math.floor(vne / 5) * 5 - 5, to: Math.ceil(vne / 5) * 5 + 40 });
+            rows.push(`${ft} ft : Vne ${f1(vne)}, début ${f1(o.kias)} KIAS (${Number.isFinite(o.kias) ? '+' + f1(o.kias - vne) : o.why})`);
+        }
+        out(`${lb} lb : ${rows.join(' | ')}`);
+    }
+    for (const ft of [0, 4000, 6000, 8000]) {
+        const vne = vneAt(2500, ft), at = diveAt({ altFt: ft, kias: vne }), over = diveAt({ altFt: ft, kias: vne + 15 });
+        out(`2 500 lb, ${ft} ft : à la Vne (${f1(at.ias)} KIAS) indicateur ${at.load.toFixed(4)}, décroché maxi ${at.stallMax.toFixed(2)} ; à Vne + 15 (${f1(over.ias)} KIAS) `
+            + `indicateur ${over.load.toFixed(4)}, décroché ${over.stall.toFixed(2)} (maxi ${over.stallMax.toFixed(2)}), vibrations ${over.buffet.toFixed(2)}, rotor mini ${f1(over.rotorMin)} %`);
+    }
+    for (const ft of [4000, 6000, 8000]) {
+        const kias = vneAt(2500, ft) + 15, a = retreatingFrozen({ altFt: ft, kias }), c = retreatingFrozen({ altFt: ft, kias, stall: false });
+        const e = retreatingExit({ altFt: ft, kias }), h = retreatingExit({ altFt: ft, kias, drop: 0 });
+        out(`2 500 lb, ${ft} ft, Vne + 15, commandes figées 1 s : assiette ${a.pitch.toFixed(2)}° (sans décrochage ${c.pitch.toFixed(2)}°), inclinaison à gauche ${a.bank.toFixed(2)}° (${c.bank.toFixed(2)}°) ; `
+            + `collectif baissé de 0,15 : fini après ${f1(e.cleared)} s (décroché moyen sur 3 s ${e.stall.toFixed(3)} ; collectif tenu ${h.stall.toFixed(3)})`);
+    }
 }

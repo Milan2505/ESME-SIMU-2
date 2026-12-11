@@ -3,7 +3,7 @@
 // étape 3b : colonnes facultatives (lectures des instruments en panne, volets dissymétriques), pannes au carnet
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FlightRecorder, FIELDS, OPTIONAL_FIELDS, TRUE_OF, FailureJournal, sampleAt, toCsv, fromCsv, RATE } from '../js/FlightRecorder.js';
+import { FlightRecorder, FIELDS, OPTIONAL_FIELDS, LIMIT_FIELDS, TRUE_OF, FailureJournal, sampleAt, toCsv, fromCsv, RATE } from '../js/FlightRecorder.js';
 import { FlightStore, MAX_FLIGHTS } from '../js/FlightStore.js';
 
 function fakeFlight(seconds = 20, step = 1 / 60) {
@@ -131,6 +131,27 @@ test('rejeu des colonnes facultatives : interpolées, valeur vraie (TRUE_OF) de 
     assert.ok(Math.abs(sampleAt(f, 2.5).iasLu - 100) < 1e-9, 'de la lue (120) à la vraie (80)');
     assert.equal(TRUE_OF.dgLu, 'hdg');
     assert.deepEqual(Object.keys(TRUE_OF), OPTIONAL_FIELDS);
+});
+
+// --- Lot 14, E4 : limites du moment (R44 : Vne du jour, champ vne) ---
+test('limites du moment (vne du R44) : écrites quand l\'appareil en a, CSV aller-retour, rejeu sans interpolation ; Cessna inchangé', () => {
+    assert.deepEqual(LIMIT_FIELDS, ['vne']);
+    const r = new FlightRecorder();
+    r.start({ aircraft: 'r44' });
+    const base = Object.fromEntries(FIELDS.map((k) => [k, 0]));
+    for (let i = 0; i <= 30; i++) r.record(i / 10, { ...base, ias: 90, phase: 'vol', vne: i < 20 ? 117 : 87 });
+    const f = r.stop({ minSeconds: 1 });
+    assert.equal(f.samples[5].vne, 117);
+    const csv = toCsv(f);
+    assert.equal(csv.split('\n').find((l) => l.startsWith('t,')), [...FIELDS, 'vne'].join(','));
+    const back = fromCsv(csv);
+    assert.equal(back.samples[25].vne, 87);
+    assert.equal(sampleAt(back, 1.95).vne, 117, 'valeur de l\'échantillon d\'avant');
+    assert.equal(sampleAt(back, 2.05).vne, 87);
+    // Sans le champ (Cessna, F-15, vols d'avant) : ni colonne, ni champ au rejeu
+    const plain = fakeFlight();
+    assert.equal(toCsv(plain).split('\n').find((l) => l.startsWith('t,')), FIELDS.join(','));
+    assert.ok(!('vne' in sampleAt(plain, 1)));
 });
 
 test('pannes au carnet (FailureJournal) : écrites à l\'heure du carnet du pas, pannes encore actives au début du vol, CSV aller-retour', () => {

@@ -64,6 +64,9 @@ export function installTestApi(S) {
                 flaps: model.flaps, trim: model.trim, position: { x: p.x, y: p.y, z: p.z },
                 engineRunning: Boolean(S.systems.running), rpm: S.systems.rpm ?? 0,
                 rotorPercent: model.heli ? model.rotorPercent : null, loopErrors: S.loopErrors.length,
+                // (R44 : Vne du jour, KIAS, { power, engineOff, vne, autorotation } ; décrochage de pale reculante 0 -> 1 ; lot 14, E4)
+                speedLimits: S.aircraftLoop().speedLimits?.() ?? null, retreatingStall: model.heli ? model.retreatingStall : null,
+                hudSpeedMarks: S.flightHud.speedMarks ?? null,
                 qnh: S.wind.qnh, baro: S.avionics.baro, altimeter: S.altimeterIndicated(), temperature: S.atc.metar.temp, dewPoint: S.atc.metar.dew,
                 carbHeat: Boolean(S.systems.switches?.carbHeat), carbIce: S.systems.carbIce?.ice ?? 0, stopReason: S.systems.stopReason ?? null,
                 autopilot: { engaged: S.kap.engaged, ready: S.kap.ready, lateral: S.kap.lateral, lateralArm: S.kap.lateralArm, vertical: S.kap.vertical, altArm: S.kap.altArm, selected: S.kap.selected, altTarget: S.kap.altTarget, vsTarget: S.kap.vsTarget },

@@ -74,6 +74,14 @@ for (const { carte, avion, modele } of SCENARIOS) {
         if (avion === 'r44') {
             expect(after.onGround, 'le R44 a décollé').toBe(false);
             expect(after.rotorPercent, 'rotor en rotation').toBeGreaterThan(60);
+            // Vne du jour (lot 14, E4 ; plaque du POH p. 2-9, js/R44Limits.js) : repère de la bande de vitesse du HUD,
+            // moteur en marche (pas de repère moteur coupé) ; près du sol, la plaque donne 120 à 130 KIAS selon la masse
+            const limits = after.speedLimits, marks = after.hudSpeedMarks;
+            expect(limits?.power, 'Vne du jour calculée').toBeGreaterThanOrEqual(110);
+            expect(limits.power).toBeLessThanOrEqual(130);
+            expect(limits.autorotation, 'moteur en marche').toBe(false);
+            expect(marks?.vne, 'trait VNE du HUD sur la Vne du jour').toBeCloseTo(limits.power, 0);
+            expect(marks.vneOff, 'pas de repère moteur coupé').toBeNull();
         } else {
             const moved = Math.hypot(after.position.x - start.position.x, after.position.z - start.position.z);
             expect(moved, 'l\'avion a avancé').toBeGreaterThan(50);

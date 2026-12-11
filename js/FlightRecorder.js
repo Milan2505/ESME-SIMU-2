@@ -38,7 +38,12 @@ export const OPTIONAL_FIELDS = [ 'iasLu', 'altLu', 'vsLu', 'aiRollLu', 'aiPitchL
 export const TRUE_OF = {
     iasLu: 'ias', altLu: 'alt', vsLu: 'vs', aiRollLu: 'bank', aiPitchLu: 'pitch', dgLu: 'hdg', rpmLu: 'rpm', flapsLeft: 'flaps', flapsRight: 'flaps',
 };
-const OPTIONAL = new Set(OPTIONAL_FIELDS);
+// Limites du moment (lot 14, E4) : colonnes facultatives elles aussi (absentes : appareil sans limite variable, vols
+// d'avant), écrites à chaque échantillon par l'appareil qui en a : R44, vne = Vne du jour (KIAS ; 0 : vol interdit, hors de
+// la plaque du POH R44 II p. 2-9 ; js/R44Limits.js), jugée au débriefing (FlightReview). Au rejeu : valeur de
+// l'échantillon d'avant (pas d'interpolation)
+export const LIMIT_FIELDS = [ 'vne' ];
+const OPTIONAL = new Set([ ...OPTIONAL_FIELDS, ...LIMIT_FIELDS ]);
 const ANGLES = new Set([ 'hdg', 'dgLu' ]);   // (interpolés par le plus court chemin)
 
 export class FlightRecorder {
@@ -73,6 +78,7 @@ export class FlightRecorder {
             row[key] = TEXT.has(key) ? (v ?? '') : v === null || v === undefined || !Number.isFinite(v) ? null : v;
         }
         for (const key of OPTIONAL_FIELDS) if (Number.isFinite(sample[key])) row[key] = sample[key];
+        for (const key of LIMIT_FIELDS) if (Number.isFinite(sample[key])) row[key] = sample[key];
         f.samples.push(row);
         this._next = Math.max(this._next + 1 / this.rate, t + 0.5 / this.rate);
         return true;
@@ -131,6 +137,10 @@ export function sampleAt(flight, t) {
         if (!Number.isFinite(vb)) vb = va;
         out[key] = ANGLES.has(key) ? (va + wrap180(vb - va) * k + 360) % 360 : va + (vb - va) * k;
     }
+    for (const key of LIMIT_FIELDS) {
+        if (Number.isFinite(a[key])) out[key] = a[key];
+        else if (Number.isFinite(b[key])) out[key] = b[key];
+    }
     // Quaternion : interpolation normalisée (pas de 0,1 s : nlerp suffit), par le plus court chemin
     const sign = a.qx * b.qx + a.qy * b.qy + a.qz * b.qz + a.qw * b.qw < 0 ? -1 : 1;
     const q = [ 'qx', 'qy', 'qz', 'qw' ].map((key) => a[key] + (sign * b[key] - a[key]) * k);
@@ -159,7 +169,7 @@ export function toCsv(flight) {
         lines.push(`# event,${num(t)},${quote(kind)},${quote(text)}${Object.keys(extra).length ? ',' + quote(JSON.stringify(extra)) : ''}`);
     }
     // (colonnes facultatives : seulement celles qu'au moins un échantillon a ; cellule vide ailleurs)
-    const columns = [ ...FIELDS, ...OPTIONAL_FIELDS.filter((key) => flight.samples.some((s) => Number.isFinite(s[key]))) ];
+    const columns = [ ...FIELDS, ...[ ...OPTIONAL_FIELDS, ...LIMIT_FIELDS ].filter((key) => flight.samples.some((s) => Number.isFinite(s[key]))) ];
     lines.push(columns.join(','));
     for (const s of flight.samples) lines.push(columns.map((key) => (TEXT.has(key) ? quote(s[key]) : num(s[key]))).join(','));
     return lines.join('\n') + '\n';

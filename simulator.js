@@ -44,7 +44,8 @@ import { rasterizeClouds } from './js/CloudMap.js';
 import { AircraftLights, beaconOn } from './js/AircraftLights.js';
 import { Radio } from './js/Radio.js';
 import { ATC, METARS } from './js/ATC.js';
-import { isaTemperature } from './js/Atmosphere.js';
+import { isa, isaTemperature, pressureAltitude } from './js/Atmosphere.js';
+import { r44SpeedLimits, r44Autorotating } from './js/R44Limits.js';
 import { shearFactor, thermalAt } from './js/Turbulence.js';
 import { parseMetar, metarToWeather, pickMetar, METAR_URL } from './js/Metar.js';
 import { KAP140 } from './js/KAP140.js';
@@ -519,7 +520,9 @@ let aircraftType = 'c172';
 // liveries : livrées (liste, validité, livrée par défaut, clé localStorage, peinture du modèle) ; body() : carrosserie
 // compilée au préchauffage ; warnings : voyants et alarmes du F-15 (F15Warnings.js) ; sentThrottle() : gaz envoyés aux
 // autres joueurs (sinon gaz × puissance) ; network() : état propre à l'appareil envoyé aux autres (champ jet) ; failures :
-// clé du catalogue des pannes programmables de l'appareil (Failures.js, catalogFor ; absent : aucune panne proposée)
+// clé du catalogue des pannes programmables de l'appareil (Failures.js, catalogFor ; absent : aucune panne proposée) ;
+// speedLimits() : Vne du jour { power, engineOff, vne, autorotation } (KIAS, null : vol interdit ; R44, R44Limits.js),
+// écrite au carnet de vols et jugée au débriefing
 const AIRCRAFT_LOOP = {
     c172: { engineRpm: () => controls.model.rpm, buffet: () => controls.model.buffet ?? 0, stallWarning: true, mixtureLever: true, carbHeat: true,
         bankAlarm: true, navRadios: true, weightBalance: true, pistonEngine: true, planeAircraft: () => CESSNA_172, failures: 'c172',
@@ -566,8 +569,15 @@ const AIRCRAFT_LOOP = {
             paint: (id) => { if (heliCockpit.ready) paintR44(heliCockpit.model, id); } },
         pad: ({ axes, lever }) => { if (!game.choosingSpawn) lever('grip', axes.grip, (v) => heliSystems.setGrip(v)); },
         recordedRpm: () => heliModel.rotorPercent ?? 0, rotor: () => heliModel.rotorPercent ?? null,
-        // (pas collectif, 0 en bas -> 1 en haut, et son angle de pale en degrés, à la place des volets et du trim)
-        hud: () => ({ collective: heliModel.throttle, collectivePitch: THREE.MathUtils.radToDeg(heliModel.collective) }),
+        // (Vne du jour : badin du HUD, carnet de vols ; lot 14, E4)
+        speedLimits: () => heliSpeedLimits(),
+        // (pas collectif, 0 en bas -> 1 en haut, et son angle de pale en degrés, à la place des volets et du trim ; repères
+        // de la bande de vitesse : Vne du jour, Vne moteur coupé quand le moteur n'entraîne plus le rotor)
+        hud: () => {
+            const v = heliSpeedLimits();
+            return { collective: heliModel.throttle, collectivePitch: THREE.MathUtils.radToDeg(heliModel.collective),
+                speedMarks: { vne: v.power, vneOff: v.autorotation ? v.engineOff : null, limit: v.vne, forbidden: v.vne === null } };
+        },
         cockpit: () => ({ heli: hudState.heliCockpitState() }) },
 };
 const aircraftLoop = () => AIRCRAFT_LOOP[aircraftType] ?? {};
@@ -1568,6 +1578,18 @@ function heliTick(dt) {
     const grip = pilotKeys.mixtureKeys.KeyU - pilotKeys.mixtureKeys.KeyY;
     if (grip && !game.choosingSpawn) sys.setGrip(sys.grip + grip * GRIP_RATE * dt);
     model.rotorBrake = sys.rotorBrake = model.controls.brake > 0.5 && controls.isOnGround();
+}
+// Vne du jour du R44 (lot 14, E4 ; R44Limits.js : plaque du POH R44 II p. 2-9, p. 2-1) : altitude-pression (QNH du jour,
+// colonne d'air de la météo), température de l'air du modèle de vol, masse de l'instance, moteur qui n'entraîne plus le
+// rotor (autorotation : Vne moteur coupé). Rend { power, engineOff, vne, autorotation } (KIAS ; null : vol interdit)
+function heliSpeedLimits() {
+    const altitude = controls.getAltitude(), deltaT = heliModel.temperatureOffset ?? 0;
+    return r44SpeedLimits({
+        pressureAltitudeFt: pressureAltitude(altitude, wind.qnh, deltaT) / 0.3048,
+        oatC: isa(altitude, deltaT).temperature - 273.15,
+        massKg: heliModel.mass,
+        engineOff: r44Autorotating({ running: heliSystems.running, enginePercent: heliSystems.enginePercent, rotorPercent: heliModel.rotorPercent }),
+    });
 }
 function updateHeli() {
     const sys = heliSystems, model = heliModel;

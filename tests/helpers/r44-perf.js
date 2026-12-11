@@ -99,9 +99,10 @@ export function engineFor(key, target, conditions) {
 
 // Banc : appareil en vol (heightFt au-dessus d'un sol plat à groundFt), à ktas nœuds vrais, cap nord ; masse en kg ;
 // deltaT : écart de température à l'atmosphère type (K)
-export function bench({ massKg = R44_HELI.mass, groundFt = 0, heightFt = 1000, ktas = 0, seed = 1, assist = true, onGround = false, deltaT = 0 } = {}) {
+// aircraft : caractéristiques (R44_HELI par défaut ; copie modifiée pour un banc de comparaison)
+export function bench({ massKg = R44_HELI.mass, groundFt = 0, heightFt = 1000, ktas = 0, seed = 1, assist = true, onGround = false, deltaT = 0, aircraft = R44_HELI } = {}) {
     const object = new Object3D();
-    const model = new HeliModel(object);
+    const model = new HeliModel(object, aircraft);
     model.mass = massKg;
     model.temperatureOffset = deltaT;
     const ground = groundFt * FT;
@@ -305,6 +306,110 @@ export function lowRpmStall({ massKg = 2500 * LB, kt = 60, heightFt = 3000 } = {
         if (stalled) return false;
     });
     return { before, stalled };
+}
+
+// --- Décrochage de pale reculante (lot 14, E4 ; HFH p. 11-10, relu : vibration, nez qui monte, roulis du côté de la
+// pale reculante ; sortie : baisser le collectif) ---------------------------------------------------------------------
+// Piqué stabilisé : vitesse indiquée tenue au cyclique (aide au stationnaire en marche, comme le jeu), descente de vsFpm
+// tenue au collectif, sans dépasser la pression d'admission de la puissance maxi continue de la plaque p. 2-9 (au-delà,
+// collectif retenu et descente plus forte : le régulateur garde le rotor à 101-102 %) ; relevé de 20 à 30 s, centré sur
+// altFt (altitude-pression, atmosphère type + deltaT ; départ recalé une fois sur la descente mesurée). aircraft : autres
+// caractéristiques que R44_HELI (banc de comparaison, décrochage de pale coupé). Rend la moyenne de l'indicateur de
+// charge de la pale reculante (retreatingLoad), la part décrochée (moyenne, maxi), le basculement du disque par rapport
+// au mât qui ne vient pas du cyclique (battement, ° : back + = vers l'arrière, left + = vers la gauche), les vibrations
+// de la cabine (buffet), la vitesse tenue, le régime du rotor, l'altitude ; then(b, st) : suite jouée sur le même banc (st : état des régulateurs du pilote de test)
+// (rend r.after)
+const DIVE_WINDOW = [20, 30];
+function dive({ massKg, altFt, target, vsFpm, deltaT, aircraft, heightFt, then }) {
+    const tas = target / Math.sqrt(isa(altFt * FT, deltaT).sigma);
+    const b = bench({ massKg, groundFt: altFt - 3000, heightFt, ktas: tas, deltaT, aircraft });
+    const m = b.model, st = { base: 0.5 };
+    const load = [], rs = [], ias = [], rotor = [], alt = [], back = [], left = [], buffet = [];
+    const flap = () => {
+        const d = m.disc.clone().applyQuaternion(b.object.quaternion.clone().invert());
+        return [deg(Math.atan2(d.z, d.y) + R44_HELI.mastTilt - m.cyclic.pitch * R44_HELI.cyclicPitch),
+            deg(Math.atan2(-d.x, d.y) - m.cyclic.roll * R44_HELI.cyclicRoll)];
+    };
+    run(b, DIVE_WINDOW[1], () => {
+        // (descente visée creusée doucement tant que la pression d'admission dépasse celle de la puissance maxi continue :
+        // 100 ft/min par seconde et par inHg ; un collectif retenu directement se battait avec la tenue du vario)
+        st.vs = Math.min(vsFpm, (st.vs ?? vsFpm) - (b.sys.manifoldPressure - mapLimit(b)) * 100 * DT);
+        holdVs(b, st.vs * FT / 60, st);
+        holdSpeed(b, target, st);
+        if (b.t < DIVE_WINDOW[0]) return;
+        load.push(m.retreatingLoad); rs.push(m.retreatingStall); ias.push(kias(b)); rotor.push(m.rotorPercent);
+        alt.push(b.object.position.y / FT); buffet.push(m.buffet);
+        const [fb, fl] = flap();
+        back.push(fb); left.push(fl);
+    });
+    const r = { load: mean(load), stall: mean(rs), stallMax: Math.max(...rs), ias: mean(ias), rotorMin: Math.min(...rotor), rotor: mean(rotor),
+        altFt: mean(alt), back: mean(back), left: mean(left), buffet: Math.max(...buffet), coll: m.throttle, crashed: m.crashed, heightFt };
+    if (then && !m.crashed) r.after = then(b, st);
+    return r;
+}
+export function diveAt({ massKg = 2500 * LB, altFt = 0, kias: target, vsFpm = -2500, deltaT = 0, aircraft = R44_HELI, then = null } = {}) {
+    const args = { massKg, altFt, target, vsFpm, deltaT, aircraft, then };
+    const first = dive({ ...args, heightFt: 3000 + Math.abs(vsFpm) * (DIVE_WINDOW[0] + DIVE_WINDOW[1]) / 2 / 60 });
+    if (first.crashed || Math.abs(first.altFt - altFt) < 100) return first;
+    return dive({ ...args, heightFt: first.heightFt + altFt - first.altFt });
+}
+// Caractéristiques du banc de comparaison : décrochage de pale reculante coupé (indicateur calculé, sans effet)
+export const NO_RETREATING_STALL = { ...R44_HELI, retreatingLimit: Infinity };
+// Caractéristiques changées en vol (masse de l'instance gardée : l'accesseur de FlightModel la remet à celle de l'objet)
+function swapAircraft(model, aircraft) {
+    const mass = model.mass;
+    model.aircraft = aircraft;
+    model.mass = mass;
+}
+// Signes du décrochage, commandes figées (HFH p. 11-10 : nez qui monte, roulis du côté de la pale reculante) : piqué
+// établi à kias sur le banc de comparaison, puis aide coupée, commandes figées à leur position (collectif tenu) pendant
+// seconds, décrochage rendu (stall : caractéristiques R44_HELI) ou laissé coupé. Rend l'assiette et l'inclinaison prises
+// (°, + = nez en haut, à gauche), la part décrochée et les vibrations maxi
+export function retreatingFrozen({ massKg = 2500 * LB, altFt, kias: target, stall = true, seconds = 1 }) {
+    return diveAt({ massKg, altFt, kias: target, aircraft: NO_RETREATING_STALL, then: (b) => {
+        const m = b.model, c = m.controls;
+        if (stall) swapAircraft(m, R44_HELI);
+        m.assists.heliStability = false;
+        c.pitch = m.cyclic.pitch; c.roll = m.cyclic.roll; c.yaw = m.pedal;
+        const coll = m.throttle, pitch0 = pitch(b), bank0 = bank(b);
+        let rs = 0, buffet = 0;
+        run(b, seconds, () => { m.throttle = coll; rs = Math.max(rs, m.retreatingStall); buffet = Math.max(buffet, m.buffet); });
+        return { pitch: pitch(b) - pitch0, bank: bank(b) - bank0, stall: rs, buffet, crashed: m.crashed };
+    } }).after;
+}
+// Sortie (HFH p. 11-10 : baisser le collectif) : piqué établi à kias avec le décrochage (R44_HELI), puis collectif baissé
+// de drop (vitesse toujours tenue au cyclique, comme le pilote du banc) pendant seconds. Rend le délai (s) où la part
+// décrochée revient à 0 (null : jamais) et la part décrochée moyenne pendant ces secondes, et la même moyenne avant
+export function retreatingExit({ massKg = 2500 * LB, altFt, kias: target, drop = 0.15, seconds = 3 }) {
+    const r = diveAt({ massKg, altFt, kias: target, then: (b, st) => {
+        const m = b.model, coll = m.throttle - drop, t0 = b.t, rs = [];
+        let cleared = null;
+        run(b, seconds, () => {
+            m.throttle = coll;
+            holdSpeed(b, target, st);
+            rs.push(m.retreatingStall);
+            if (cleared === null && m.retreatingStall === 0) cleared = b.t - t0;
+        });
+        return { cleared, stall: mean(rs), crashed: m.crashed };
+    } });
+    return { before: r.stall, ...r.after };
+}
+// Vitesse indiquée (KIAS) où le décrochage de pale reculante commence (indicateur au seuil retreatingLimit) : piqués de
+// 5 en 5 kt sur le banc de comparaison (l'indicateur suit la vitesse sans que le décrochage ne trouble le pilote de
+// test), interpolation de l'indicateur entre les deux vitesses qui l'encadrent
+export function retreatingOnset({ massKg = 2500 * LB, altFt = 0, deltaT = 0, vsFpm = -2500, from = 70, to = 170 } = {}) {
+    return once(`retreating-${massKg}-${altFt}-${deltaT}-${vsFpm}-${from}-${to}`, () => {
+        let prev = null;
+        for (let v = from; v <= to; v += 5) {
+            const r = diveAt({ massKg, altFt, kias: v, vsFpm, deltaT, aircraft: NO_RETREATING_STALL });
+            if (r.crashed) return { kias: NaN, why: `crash à ${v} KIAS` };
+            if (prev && prev.load < R44_HELI.retreatingLimit && r.load >= R44_HELI.retreatingLimit) {
+                return { kias: prev.ias + (r.ias - prev.ias) * (R44_HELI.retreatingLimit - prev.load) / (r.load - prev.load), below: prev, above: r };
+            }
+            prev = r;
+        }
+        return { kias: NaN, why: `indicateur sous le seuil jusqu'à ${to} KIAS` };
+    });
 }
 
 // Puissance disponible à l'arbre du rotor (ch) : MAP de décollage de la plaque p. 2-9 ou pleins gaz
