@@ -84,6 +84,9 @@ try {
         }
     }, { speed: SPEED, height: HEIGHT, pitch: PITCH, fake: !args.includes('--sans-cible'), turn: TURN, fixed: FIXED });
     await page.waitForTimeout(4000);
+    // (panneau P des performances et voyant des anomalies masqués : affichés par le profil du navigateur de mesure ou par
+    // une anomalie, ils couvraient le verre du HUD, 11/12/2026)
+    await page.addStyleTag({ content: '#perf { display: none !important; }' });
     // --f1 : touche F1 (ligne d'aide des armes masquée ou remise, WeaponHelp.js) avant les captures
     if (args.includes('--f1')) {
         await page.keyboard.press('F1');
