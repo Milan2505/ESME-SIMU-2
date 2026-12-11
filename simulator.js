@@ -651,7 +651,11 @@ function watchNewShaders(seconds = 30) {
     warmCheckUntil = Math.max(warmCheckUntil, performance.now() + seconds * 1000);
 }
 // Pas d'anticrénelage sur le canvas : il est fait dans les textures du post-traitement (Graphics.js). Le canvas ne
-// reçoit qu'une copie de l'image finale ; l'anticréneler calculait 4 échantillons par pixel pour rien (coûteux en plein écran)
+// reçoit qu'une copie de l'image finale ; l'anticréneler calculait 4 échantillons par pixel pour rien (coûteux en plein écran).
+// Pas de tampon de profondeur non plus (11/12/2026) : seule la passe finale (FinalPass, un quad plein écran) dessine dans
+// le canvas ; la scène, les passes et les rendus hors composeur (ciel, imposteurs, préchauffage, relevés du mode test)
+// visent tous une cible de rendu. Ce tampon jamais lu était alloué (3,6 Mo à 0,9 Mpx, 8,4 Mo à 2,1 Mpx), effacé et
+// écrit à chaque image ; sans lui, le test de profondeur du quad passe toujours, comme sur le tampon tout juste effacé
 const renderer = createRenderer(view);
 // WebGL 2 refusé (three.js 0.174 n'accepte que WebGL 2 : accélération matérielle coupée, carte graphique sur liste noire,
 // WebGL bloqué par Chrome après des plantages du processus graphique, iOS 14 et moins) : message « navigateur
@@ -662,7 +666,7 @@ function createRenderer(canvas) {
     const onCreationError = (event) => { reason = event.statusMessage || ''; };
     canvas.addEventListener('webglcontextcreationerror', onCreationError);
     try {
-        return new THREE.WebGLRenderer({ canvas, antialias: false });
+        return new THREE.WebGLRenderer({ canvas, antialias: false, depth: false });
     } catch (error) {
         window.esmeStartFailed?.(`WebGL 2 indisponible : ${error?.message ?? error}${reason ? ` (${reason})` : ''}`, { incompatible: true });
         throw error;
