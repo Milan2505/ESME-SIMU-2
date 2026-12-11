@@ -52,6 +52,35 @@ Règles :
   `tests/helpers/` ; un test qui échoue parce que le simulateur est faux reste rouge.
 - Mode test du simulateur (`?test=1`, `window.__sim`), règles des tests e2e et liste des tests : `.claude/rules/tests.md`.
 
+## Méthode de travail (depuis le 11/12/2026)
+
+Backlog unique : `docs/backlog.md` (récits US-xxx). Exigences : `docs/cahier-des-charges.md` (ENF-x). Risques :
+`docs/risques.md`, relu à chaque rétrospective.
+
+- Traçabilité : chaque récit a un identifiant US-xxx, repris dans la branche (`chantier/US-xxx-<nom>`), le message de
+  commit (`type(zone): US-xxx résumé`) et le titre du test qui le prouve.
+- 3 récits ouverts au plus (branches de chantier non fusionnées), à partir du sprint 1 (14/12/2026).
+- Niveaux de criticité, tests exigés avant fusion :
+
+| Niveau | Effet d'une panne | Modules | Tests exigés |
+|---|---|---|---|
+| A | le site ne démarre plus ou plante l'appareil | chargement, rendu, mémoire, service worker | check:full (PC + iPhone, mémoire iPhone) + test de fumée |
+| B | vol ou partie impossible | modèle de vol, commandes, multijoueur | Node + bout en bout du parcours concerné |
+| C | fonction dégradée, contournable | instruments, pannes, leçons, ATC | Node + un test de bout en bout de la fonction |
+| D | gêne visuelle ou sonore | décor, nuages, sons | test:images ou test Node |
+| E | sans effet sur le joueur | outils, documentation | npm run check |
+
+  En plus, toujours : check:full avant fusion (verrou de `npm run fusion`) et les tests longs exigés plus haut selon
+  les fichiers touchés.
+- Definition of Done d'un récit :
+  - critères d'acceptation vérifiés ;
+  - un test porte l'identifiant du récit, rouge avant, vert après ;
+  - tests exigés par son niveau verts ;
+  - exigences non fonctionnelles (ENF) touchées mesurées, sans régression ;
+  - journal ESME sans anomalie nouvelle sur un vol de 5 minutes ;
+  - backlog et note de sprint à jour ;
+  - version en bêta et test de fumée vert (dès qu'ils existent, sprints 1-2).
+
 ## Git
 
 - Quand check:full est vert, fusionne la branche du chantier dans main et pousse sans attendre ma confirmation (règle du
