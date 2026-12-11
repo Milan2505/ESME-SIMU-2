@@ -130,3 +130,38 @@
   (--garder, docs/captures/.../causes/...), cause-13 et e2e dans .nzd/correctif/final-*, coût lot entier cout-final.
   NE PAS TOUCHER js/ PENDANT LA CHAÎNE. Reste ensuite : tests/volumetric-history.test.js (sigmaFloor, sceneAgreement),
   check, e2e Playwright, §5, messages v2, fixups.
+
+## Reprise 5 (11/12, agent 5) : aucun essai, chaîne finale relancée 11:48, puis test, check, e2e, fixups, messages v2
+
+## Reprise 6 (11/12, agent 6) : limite de consommation levée, but = atteindre la cible
+- 11:58 chaîne finale v10e relancée (agent 5 coupé à 11:54, rien de mesuré). Tableau par scénario cible/v10e/vs2 :
+  .nzd/tab-v10e.txt. Constat : iPhone (sans TAA) très loin (e2e-003 fix/mv 2,42/2,60 contre 1,18/1,05 ; cause13-005
+  1,74/1,60 contre 0,99/0,82 ; halo-004 mv 1,40 contre 0,61) => vient de la résolution seule (cause 1 sans effet sans TAA).
+  Hypothèse : effondrement de la boîte jointe quand une composante a un écart type ~0 (T d'un nuage opaque, chrominance
+  d'un nuage gris) ; le plancher 5 % Y faisait le liseré clair => v24 = v10e + plancher sur chrominance (5 % Y) et T (0,02)
+  seulement, pas sur Y. PC : scMv loin de la cible, vs2 (deux accumulations) l'atteint => v23 = v10e + TAA qui accumule
+  la part nuages reprojetée à LEUR distance (candidat C, tCloudsHit.r ; pas près d'un bord marqué ni si le point relu est
+  sur un objet < 0,3 km ; poids smoothstep(0,7, 0,3, seen)).
+- 12:03 chaîne .nzd/correctif/chaine-r6a.sh : v23 (copie-j) puis v24 (copie-i), sous-ensemble rapide + lot halo.
+- halo-004 (iPhone) : avant la cause 2, « sans historique » donnait 0 / 1,00 (.nzd/causes/halo/essai-sans-historique-autres) :
+  la rampe sombre sous l'avion (image ×8 .nzd/causes/cause-02/v8-halo-004-iphone-palier.png) vient de l'historique.
+  iPhone : nuages à 1 / rapport de pixels (texel = 1 point), sans TAA. Sondes chaine-r6b.sh (halo-004 seul, copie-h) :
+  i1 sans rejet par vitesse, i2 moyenne du voisinage fixe 0,25, i3 mélange fixe 0,08, i4 reprojection à la profondeur brute.
+- (12:45) v23 (TAA candidat C) : 02-004 mv 1,49 -> 0,88 (cible 0,49) ; 02-001 0,81 -> 0,61 ; coucher e2e-005 fix/mv 0,57/0,50 ✓
+  mais grain 2,66 ✗ (2,12) ; e2e-001 mv 1,67 ✗ saute 0,36 ✓ ; 01-002 mv 1,31 saute 1,18 ✗ ; halo mv 0,74/0,74/1,36/1,39,
+  halo 0 PC, lignes 0. => utile mais la résolution reste le gros du scintillement en mouvement (iPhone : halo-004 1,39,
+  résolution seule). ATTENTION : v10e e2e-003 (iPhone) 2,42/2,60 semble aberrant (head 1,38/1,67, v23 1,25/1,40, alors
+  que le TAA ne joue pas sur iPhone) : la chaîne finale le remesure.
+- v25 = v10e + boîte min/max par composante (YCoCg+T) loin d'un objet proche, jointe moyenne ± kσ près (3×3 avec un texel
+  < 0,3 km plus proche que le point, ou texel relu sur une autre surface < 0,3 km), rejet par vitesse GARDÉ (v13 jamais
+  mesuré ; v14 = sans rejet par vitesse : halo 5,2). chaine-r6c.sh (copie-g) : halo puis sous-ensemble.
+- (12:50) v24 (plancher chrominance 5 % Y + T 0,02, pas sur Y) : e2e-003 iPhone 1,17/1,09 (cible 1,18/1,05) ; 13-003 0,25/0,23 ✓ ;
+  02-004 mv 0,68 ; coucher 0,47/0,47 mais grain 2,71 ✗ ; e2e-001 mv 1,60 ✗. Montée du F-15 : v10a (sans rejet par vitesse)
+  avait 1,14 => v27 = v26 + rejet par vitesse seulement si le texel relu était sur un objet < 0,3 km (before.y) ;
+  v26 = v23 + v24. chaine-r6d.sh (copie-b v27, copie-a v26) : sous-ensemble + halo.
+- grainFige du coucher (motif figé de la demi-résolution) : la cible le moyennait par la marche décalée (TAA) + TAA qui
+  accumule les nuages. v28 = v26 + marche avec la projection décalée (Graphics : setProjection après jitterCamera ;
+  le TAA accumule maintenant les nuages par le candidat C, le décalage y est compensé). chaine-r6e.sh (copie-c).
+- 13:20 chaîne finale v10e ARRÊTÉE par moi (v10e n'est plus l'état final ; GPU partagé avec des tests sans verrou d'autres
+  sessions : cause02-003 en échec « plus de 120 s ») ; captures cause-02/apres remises à HEAD (git show), résultat partiel
+  gardé dans .nzd/correctif/v10efinal-cause-2. La chaîne finale sera rejouée sur l'état retenu.

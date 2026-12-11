@@ -16,3 +16,13 @@ Une autre session avait commencé à lire le sujet dans cette copie : arrêtée,
 - Options du banc tools/hud-f15.mjs (avion immobile, virage à taux donné, sous-dossier de sortie, gros plan du HUD) :
   patch dans ../ESME-SIMU-2-chantiers/sorties/hud-f15-2026-12-05/hud-f15-captures.patch ; captures avant-arret/, avant-virage/.
 - À faire : relire puis appliquer le patch, refaire les captures « avant » sur l'état après la cause 2, puis corriger.
+
+## 11/12/2026 : HUD préparé en parallèle, puis abandonné au profit de main
+Workflow wf_1b785333-b5b : correction faite dans ../nzd-hud-f15 (branche chantier/nuages-hud-f15, commits 5d6580e, 6394e83,
+2d12572 ; captures sorties/hud-f15-2026-12-05/apres-*). Relecture : À CORRIGER, surtout parce que main contient DÉJÀ
+276c05a « fix(f15): HUD net, dessiné après le lissage temporel » (06/12, autre session), autre conception (13 conflits).
+Décision : ne pas intégrer la branche (gardée pour mémoire). Le HUD de main arrive au rebase du chantier sur main ;
+à faire alors : captures du HUD (banc tools/hud-f15.mjs de main) sur l'état des nuages choisi, à l'arrêt et en virage,
+et vérifier qu'il reste net (pas de nouvelle correction sauf défaut mesuré).
+11/12/2026, consigne de l'utilisateur : « occupe-toi seulement des nuages et leurs bugs visuels » : le HUD du F-15 sort
+du chantier (plus de captures ni de correction ici).
