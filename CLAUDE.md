@@ -82,7 +82,9 @@ Backlog unique : `docs/backlog.md` (récits US-xxx). Exigences : `docs/cahier-de
   - version en bêta et test de fumée vert (dès qu'ils existent, sprints 1-2).
 - Critères d'acceptation en Gherkin (Étant donné / Quand / Alors) pour les récits de niveau A et B.
 - Plafond d'essais : 3 check:full rouges sur un même récit, puis arrêt et rapport à Milan (tests en échec, hypothèses,
-  ce qui a été essayé).
+  ce qui a été essayé). Un rouge ne compte pas dans les 3 essais seulement si (1) les tests en échec passent rejoués
+  seuls, (2) ils échouent pareil sur main, (3) ils ne touchent aucun fichier modifié par le récit. Chaque test instable
+  ainsi repéré devient un récit du backlog.
 - Couverture Node (c8, branches) : 90 % pour les modules A, 80 % pour B, 60 % pour C (dès que c8 est en place).
 
 ## Git
