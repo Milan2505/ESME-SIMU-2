@@ -1,0 +1,49 @@
+# Publication du site par GitHub Actions (lot 8, 11/12/2026) : copie filtrée de main (tools/publication.mjs : sans
+# sources Blender et AC3D, outillage, tests, documentation), aucune étape de construction du code.
+# Mise en service (réglage du dépôt, à faire une fois sur GitHub) :
+#   1. Settings > Pages > Build and deployment > Source : « GitHub Actions » ;
+#   2. Settings > Secrets and variables > Actions > Variables : PAGES_PAR_ACTIONS = oui.
+# Tant que la variable n'est pas posée, seule la copie est préparée et vérifiée (le site reste publié depuis la branche).
+name: Publication
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  copie:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+      - name: Copie publiée
+        run: |
+          node tools/publication.mjs
+          node tools/publication.mjs --copie=_site
+          test -f _site/index.html && test -f _site/simulator.js && test ! -e _site/tools && test ! -e _site/asset/blender
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  publication:
+    if: vars.PAGES_PAR_ACTIONS == 'oui'
+    needs: copie
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploiement.outputs.page_url }}
+    steps:
+      - id: deploiement
+        uses: actions/deploy-pages@v4
