@@ -2,11 +2,12 @@
 //  - sortie anticipée de la passe AO au-delà de la portée où l'occlusion vaut exactement 1 : mêmes valeurs écrites que
 //    le chemin complet (8 échantillons, puis mélange avec 1 par smoothstep), démontré ici en flottants 32 bits sous
 //    toutes les façons permises d'arrondir (division à 2,5 ULP près en GLSL ES 3.0, ordre des produits, fma) ;
+//  - cible AO en deux canaux (RG16F) quand EXT_color_buffer_float la rend dessinable : seuls r et g sont lus.
 // Dans le vrai jeu : captures avant et après (tools/captures.mjs), écart nul attendu.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { PerspectiveCamera } from 'three';
+import { HalfFloatType, PerspectiveCamera, RGBAFormat, RGFormat, UnsignedByteType } from 'three';
 import { AOPass } from '../js/Lighting.js';
 
 const f = Math.fround;
@@ -90,6 +91,32 @@ test('passe AO : sans marge, à 400 m pile, une division arrondie par défaut la
     // (raison du seuil au-dessus de 400 m : la sortie à 400 m n'aurait pas été la même image au bit près)
     const values = fullPathValues(400, 0, { e0: 250, e1: 400, range: 400 });
     assert.ok([...values].some((v) => v.startsWith('ao ') && v !== 'ao 1'));
+});
+
+const extensions = (...names) => ({ has: (name) => names.includes(name) });
+const aoTexture = (options) => new AOPass(new PerspectiveCamera(), options).target.texture;
+
+test('cible AO : RG16F seulement avec EXT_color_buffer_float, sinon comme avant', () => {
+    let t = aoTexture({ halfFloat: true, extensions: extensions('EXT_color_buffer_float') });
+    assert.deepEqual([t.format, t.type], [RGFormat, HalfFloatType]);
+    t = aoTexture({ halfFloat: true, extensions: extensions('EXT_color_buffer_float', 'EXT_color_buffer_half_float') });
+    assert.deepEqual([t.format, t.type], [RGFormat, HalfFloatType]);
+    // (seulement EXT_color_buffer_half_float : RG16F dessinable non garanti en WebGL 2)
+    t = aoTexture({ halfFloat: true, extensions: extensions('EXT_color_buffer_half_float') });
+    assert.deepEqual([t.format, t.type], [RGBAFormat, HalfFloatType]);
+    // (extensions inconnues, bancs d'essai : comme avant)
+    t = aoTexture({ halfFloat: true });
+    assert.deepEqual([t.format, t.type], [RGBAFormat, HalfFloatType]);
+    // (sans demi-flottants : 8 bits RGBA, comme avant)
+    t = aoTexture({ halfFloat: false, extensions: extensions('EXT_color_buffer_float') });
+    assert.deepEqual([t.format, t.type], [RGBAFormat, UnsignedByteType]);
+    t = aoTexture();
+    assert.deepEqual([t.format, t.type], [RGBAFormat, UnsignedByteType]);
+});
+
+test('cible AO : Graphics lui donne les extensions de la carte graphique', () => {
+    const source = readFileSync(new URL('../js/Graphics.js', import.meta.url), 'utf8');
+    assert.match(source, /new AOPass\(camera, \{ halfFloat: this\.halfFloat, extensions \}\)/);
 });
 
 test('cible AO : seuls ses canaux r et g sont lus (b et a absents d\'une cible RG)', () => {

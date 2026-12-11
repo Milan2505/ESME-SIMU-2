@@ -661,8 +661,8 @@ class Graphics {
         if (!this.halfFloat) this.composer.renderTarget2.texture.type = UnsignedByteType;
         this.composer.addPass(new RenderPass(scene, camera));
         // Occlusion ambiante (éclairage complet) : lit la profondeur de la scène (DepthTexture de la cible, attachée
-        // seulement à ce niveau, voir setLightingLevel)
-        this.ao = new AOPass(camera, { halfFloat: this.halfFloat });
+        // seulement à ce niveau, voir setLightingLevel ; cible en deux canaux avec EXT_color_buffer_float, voir AOPass)
+        this.ao = new AOPass(camera, { halfFloat: this.halfFloat, extensions });
         this.composer.addPass(this.ao);
         // Nuages volumiques (rendu des nuages complet, voir VolumetricClouds.js) : composés sur l'image de la scène
         this.clouds3d = new VolumetricCloudsPass(camera);

@@ -18,6 +18,7 @@ import {
     NearestFilter,
     PMREMGenerator,
     RGBAFormat,
+    RGFormat,
     Scene,
     ShaderMaterial,
     SphereGeometry,
@@ -347,14 +348,18 @@ export const AO_APPLY_GLSL = /* glsl */`
     }`;
 
 export class AOPass extends Pass {
-    // halfFloat : cible en demi-flottants (distance du flou assez fine), sinon 8 bits
-    constructor(camera, { halfFloat = false } = {}) {
+    // halfFloat : cible en demi-flottants (distance du flou assez fine), sinon 8 bits. extensions (renderer.extensions) :
+    // en deux canaux (RG16F) quand EXT_color_buffer_float la rend dessinable, la moitié de la mémoire et des lectures
+    // (seuls r et g sont lus, par aoFactor : mêmes valeurs, 11/12/2026) ; avec la seule EXT_color_buffer_half_float,
+    // RG16F dessinable n'est pas garanti en WebGL 2 : RGBA comme avant
+    constructor(camera, { halfFloat = false, extensions = null } = {}) {
         super();
         this.camera = camera;
         this.needsSwap = false;
         this.enabled = false;
         this.depthTexture = null;   // profondeur de la scène (Graphics : cible du rendu)
-        this.target = new WebGLRenderTarget(1, 1, { type: halfFloat ? HalfFloatType : UnsignedByteType, format: RGBAFormat, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter });
+        const twoChannels = halfFloat && extensions?.has('EXT_color_buffer_float') === true;
+        this.target = new WebGLRenderTarget(1, 1, { type: halfFloat ? HalfFloatType : UnsignedByteType, format: twoChannels ? RGFormat : RGBAFormat, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter });
         this.quad = new FullScreenQuad(new ShaderMaterial({
             ...AO_SHADER,
             uniforms: { tDepth: { value: null }, uProjection: { value: camera.projectionMatrix }, uInverseProjection: { value: camera.projectionMatrixInverse }, uResolution: { value: new Vector2(1, 1) } },
