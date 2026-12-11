@@ -3,8 +3,8 @@
 // l'entrée dans la carte). Parcours du joueur : page ouverte sur la carte Mer, menu principal, Vol libre, carte Mer
 // (celle déjà chargée), Continuer : écran de chargement (préchauffage du monde, warmUpWorld, appareil du départ,
 // prepareAircraft), puis choix de l'aérodrome.
-// Une sonde posée avant les scripts du jeu relève les vrais trous entre deux images (requestAnimationFrame), le temps de
-// chaque appel WebGL et de quelques méthodes du rendu pendant chacun. Le test vérifie que les à-coups relevés par le jeu
+// Une sonde posée avant les scripts du jeu relève les vrais trous entre deux images (début de son rappel d'image, lu à
+// performance.now : voir probe), le temps de chaque appel WebGL et de quelques méthodes du rendu pendant chacun. Le test vérifie que les à-coups relevés par le jeu
 // (esmeFreezes().aCoups, ceux du rapport envoyé par le joueur) sont de vrais trous : avant, drawFrame rendait la main
 // avant l'enregistreur pendant tout l'écran de chargement, et toute sa durée était notée comme un seul trou « hors image ».
 // Il vérifie aussi qu'aucun programme n'est compilé pendant une image du préchauffage (graphics.render) : tous le sont
@@ -27,11 +27,35 @@ const IPAD_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605
 // (le jeu compte de la fin de son travail d'une image au début de celui de la suivante)
 const MARGIN_MS = 50;
 
-// Sonde : trous de plus de 50 ms entre deux images, horodatés en performance.now, avec la phase du jeu, le temps passé
-// dans chaque appel WebGL et dans les méthodes chronométrées par window.__entreeWrap pendant le trou
+// Sonde : trous de plus de 50 ms entre deux images, avec la phase du jeu, le temps passé dans chaque appel WebGL et dans
+// les méthodes chronométrées par window.__entreeWrap pendant le trou.
+// Trou mesuré à l'horloge performance.now, lue au début du rappel d'image de la sonde : du début de son rappel dans une
+// image au début de son rappel dans la suivante. Jamais par l'horodatage passé au rappel (vérification du 11/12/2026 :
+// 2 rouges sur 8 sous Chromium, à-coups du jeu de 241 et 215 ms pour des « vrais trous » de 183 et 117 ms) : c'est l'heure
+// où le navigateur commence l'image, prise avant que le fil principal ne la serve ; une tâche longue qui retarde les
+// rappels de l'image (tranche du préchauffage entre deux images, initTexture 125 ms) lui échappe, alors que l'écran
+// reste figé pendant ce temps. La sonde, inscrite avant les scripts du jeu et réinscrite avant tout autre travail, est le
+// premier rappel de chaque image (vérifié : notFirst) : de son début au début du suivant, tout le travail de l'image (le
+// rappel du jeu, drawFrame, puis les tranches du préchauffage qui suivent un nextFrame : scene.traverse 168 ms), le
+// dessin du navigateur et les tâches d'entre deux images. C'est ce que compte l'enregistreur du jeu pendant l'écran de
+// chargement (FreezeRecorder.freezeLoadingFrame : performance.now au début de drawFrame, le rappel qui suit celui de la
+// sonde), et un majorant de son « hors image » en partie (de la fin du travail de drawFrame au début du suivant).
+// Horodatage du rappel gardé dans le relevé (« horodatage »), pour comparaison
 function probe() {
     const gaps = [];
-    let last = 0, calls = new Map(), jsCalls = new Map();
+    let last = 0, lastStamp = 0, calls = new Map(), jsCalls = new Map();
+    // (rappels d'image comptés par image, reconnue à son horodatage, le même pour tous ses rappels : la sonde vérifie
+    // qu'elle passe la première)
+    const raf = window.requestAnimationFrame.bind(window);
+    let frameStamp = -1, ranInFrame = 0, notFirst = 0;
+    window.requestAnimationFrame = (callback) => raf((stamp) => {
+        if (stamp !== frameStamp) {
+            frameStamp = stamp;
+            ranInFrame = 0;
+        }
+        ranInFrame++;
+        return callback(stamp);
+    });
     const timed = (original, label, into) => function (...args) {
         const start = performance.now();
         try { return original.apply(this, args); } finally {
@@ -61,18 +85,21 @@ function probe() {
     }
     window.__entreeWrap = (object, name, label) => { object[name] = timed(object[name], label, () => jsCalls); };
     const top = (map) => [...map].sort((a, b) => b[1][0] - a[1][0]).slice(0, 6).map(([name, [ms, n]]) => `${name} ${Math.round(ms)} ms × ${n}`).join(', ');
-    const loop = (now) => {
+    const loop = (stamp) => {
+        const now = performance.now();
+        window.requestAnimationFrame(loop);   // (avant tout autre : premier rappel de l'image suivante aussi)
+        if (ranInFrame !== 1) window.__entree.notFirst = ++notFirst;
         if (last && now - last > 50 && !document.hidden) {
-            gaps.push({ at: Math.round(last), ms: Math.round(now - last), phase: window.__sim?.phase ?? '?', webgl: top(calls), js: top(jsCalls) });
+            gaps.push({ at: Math.round(last), ms: Math.round(now - last), stamp: Math.round(stamp - lastStamp), phase: window.__sim?.phase ?? '?', webgl: top(calls), js: top(jsCalls) });
         }
         last = now;
+        lastStamp = stamp;
         calls = new Map();
         jsCalls = new Map();
-        requestAnimationFrame(loop);
     };
-    requestAnimationFrame(loop);
+    window.__entree = { gaps, slowUses, notFirst: 0 };
+    window.requestAnimationFrame(loop);
     document.addEventListener('visibilitychange', () => { last = 0; });
-    window.__entree = { gaps, slowUses };
 }
 
 test.describe('entrée dans la carte', () => {
@@ -143,14 +170,14 @@ test.describe('entrée dans la carte', () => {
         await frames(20);   // (premières images du choix de l'aérodrome : la première après l'écran porte l'ancien trou)
         const to = await page.evaluate(() => performance.now());
         const afterState = await renderState();
-        const { gaps, created, slow } = await page.evaluate(() => {
-            const { gaps, created, slowUses } = window.__entree;
+        const { gaps, created, slow, notFirst } = await page.evaluate(() => {
+            const { gaps, created, slowUses, notFirst } = window.__entree;
             const programs = window.esmeDebug.renderer.info.programs;
             const slow = slowUses.map(({ at, ms, program }) => {
                 const p = programs.find((candidate) => candidate.program === program);
                 return { at, ms, name: p ? `${p.name} [${String(p.cacheKey).slice(0, 80)}]` : '(programme libéré)' };
             });
-            return { gaps, created, slow };
+            return { gaps, created, slow, notFirst };
         });
         // (à-coups relevés par le jeu, ceux du rapport du joueur : at en secondes de performance.now, arrondi)
         const freezes = (await page.evaluate(() => window.esmeFreezes().aCoups)).filter((a) => a.at * 1000 >= from - 500 && a.at * 1000 <= to + 500);
@@ -158,7 +185,7 @@ test.describe('entrée dans la carte', () => {
         const longest = Math.max(0, ...during.map((g) => g.ms));
         const lines = [`Entrée dans la carte Mer (${testInfo.project.name}${process.env.ESME_CPU_LENT ? `, processeur ÷${process.env.ESME_CPU_LENT}` : ''}) : ${Math.round(to - from)} ms, plus long trou entre deux images ${longest} ms`,
             `rendu au choix de la carte : ${menuState} ; au choix de l'aérodrome : ${afterState}`,
-            `trous > 50 ms : ${during.map((g) => `${g.ms} ms (+${Math.round(g.at - from)} ms, ${g.phase})`).join(' ; ') || 'aucun'}`,
+            `trous > 50 ms : ${during.map((g) => `${g.ms} ms (+${Math.round(g.at - from)} ms, ${g.phase}, horodatage ${g.stamp} ms)`).join(' ; ') || 'aucun'}`,
             ...during.map((g) => `  ${g.ms} ms : ${g.js || '-'} | WebGL : ${g.webgl || '-'}`),
             ...created.filter((c) => c.at >= from - 50 && c.at <= to).map((c) => `programmes créés au rendu (+${Math.round(c.at - from)} ms, ${c.ms} ms, ${c.phase}) : ${c.programmes.join(', ')}`),
             ...slow.filter((u) => u.at >= from - 50 && u.at <= to).map((u) => `premier usage lent (+${Math.round(u.at - from)} ms) : ${u.ms} ms ${u.name}`),
@@ -173,6 +200,8 @@ test.describe('entrée dans la carte', () => {
         console.log(lines.join('\n'));
         await testInfo.attach('entree-carte', { body: lines.join('\n'), contentType: 'text/plain' });
         expect(errors, 'aucune erreur de page').toEqual([]);
+        // (mesure des vrais trous valable : la sonde a été le premier rappel de chaque image)
+        expect(notFirst, `images où la sonde n'est pas le premier rappel\n${lines.join('\n')}`).toBe(0);
         // Chaque à-coup du jeu pendant l'entrée est un vrai trou : jamais la durée de tout l'écran de chargement. (at : fin de
         // l'à-coup, arrondie à la seconde ; comparé aux vrais trous qui finissent dans la même seconde, à 0,6 s près)
         for (const freeze of freezes) {
