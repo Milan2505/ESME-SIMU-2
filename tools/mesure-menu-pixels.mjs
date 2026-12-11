@@ -9,7 +9,7 @@
 // rouge sur l'image assombrie. Les fichiers relatifs vont dans test-results/mesure-menu/captures/.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
-import { chromium, serve, open, gamePage, waitLoaded, out } from './mesure-commun.mjs';
+import { chromium, serve, open, gamePage, waitLoaded, out, verrouGpu } from './mesure-commun.mjs';
 
 const [command, ...args] = process.argv.slice(2);
 const file = (f) => (isAbsolute(f) ? f : out('captures', f));
@@ -43,6 +43,7 @@ if (command === 'capture') {
     }
 } else if (command === 'compare') {
     const [a, b, diffOut] = args;
+    await verrouGpu();   // (verrou commun de la carte graphique, comme open())
     const browser = await chromium.launch();
     try {
         const page = await browser.newPage();
@@ -83,6 +84,7 @@ if (command === 'capture') {
 } else if (command === 'zoom') {
     // Même zone de plusieurs captures, agrandie (pixels nets), côte à côte : pour regarder des différences
     const [png, x, y, w, h, k, ...inputs] = args;
+    await verrouGpu();   // (verrou commun de la carte graphique, comme open())
     const browser = await chromium.launch();
     try {
         const page = await browser.newPage();

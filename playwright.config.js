@@ -28,7 +28,9 @@ const GPU = RENDERING.gpu;
 
 export default defineConfig({
     testDir: 'tests/e2e',
-    globalSetup: './tests/e2e/keep-awake.js',   // pas de mise en veille du poste pendant les tests (Windows)
+    // Priorité basse, pas de mise en veille du poste (Windows), et verrou commun de la carte graphique pour tout lancement,
+    // toutes configurations (tests/e2e/verrou-gpu-setup.js : deux lancements simultanés s'attendent, 11/12/2026)
+    globalSetup: './tests/e2e/verrou-gpu-setup.js',
     // Initiations complètes (Campagne, Provence, tour de piste de nuit) : à part, npm run test:initiation (playwright.initiation.config.js)
     // Images du premier vol (durées d'image, mesurées seul sur le poste) : à part, npm run test:images (playwright.images.config.js)
     testIgnore: ['**/initiation.spec.js', '**/initiation-provence.spec.js', '**/initiation-nuit.spec.js', '**/chargement-robuste.spec.js', '**/anomalies-vol.spec.js', '**/images-vol.spec.js'],
