@@ -50,7 +50,8 @@ export function installTestApi(S) {
         textureSpread: (name) => paintedTextures().filter((t) => t.name === name).map((t) => S.textureSpread(t)),
         journal: S.journal,
         graphicsCaps: () => ({ maxSamples: S.graphics.maxSamples, halfFloat: S.graphics.halfFloat, maxShadowSize: S.graphics.maxShadowSize,
-            skyCube: S.graphics.skyCamera.renderTarget.width, pixelRatio: S.renderer.getPixelRatio() }),
+            skyCube: S.graphics.skyCamera.renderTarget.width, pixelRatio: S.renderer.getPixelRatio(),
+            sceneTargetFallback: S.graphics.sceneTargetFallback ?? null }),
         // État du modèle de vol (unités SI : m, m/s, rad ; cap en degrés), lisible d'un coup
         get state() {
             const model = S.controls.model, p = S.aircraft.position;

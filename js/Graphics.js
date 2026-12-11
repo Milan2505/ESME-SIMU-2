@@ -535,6 +535,21 @@ function releaseTargets(targets) {
     for (const target of targets) target?.dispose();
 }
 
+// Échantillons MSAA permis pour la cible de la scène (11/12/2026). MAX_SAMPLES (capabilities.maxSamples) ne vaut que
+// pour les formats que le cœur de WebGL 2 sait dessiner ; RGBA16F ne l'est que par extension (EXT_color_buffer_float ou
+// _half_float), qui ne promet aucun nombre d'échantillons : il se lit pour ce format (liste décroissante, vide s'il n'en
+// admet aucun). Au-delà, renderbufferStorageMultisample échoue (INVALID_OPERATION), la cible est incomplète et la scène
+// n'arrive plus à l'écran, comme l'erreur 1286 de la profondeur (voir _resetSceneTarget). requested : plafond déjà
+// décidé (options, MAX_SAMPLES) ; rendu inchangé là où le format en admet autant (ordinateurs, iPhone récents). Cible en
+// 8 bits (sans demi-flottants dessinables) : format du cœur, MAX_SAMPLES suffit, et la question sur RGBA16F, format
+// alors non dessinable, serait une erreur WebGL (relevée par le diagnostic)
+export function sceneTargetSamples(gl, halfFloat, requested) {
+    if (!halfFloat || !(requested > 0) || typeof gl?.getInternalformatParameter !== 'function') return requested;
+    const counts = gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES);
+    if (!counts) return requested;   // (contexte perdu : réponse nulle, plafond gardé)
+    return Math.min(requested, counts.length ? Math.max(...counts) : 0);
+}
+
 // Ciel atmosphérique, ombres portées et post-traitement
 class Graphics {
     // options (appareils à mémoire comptée, voir memoryLimited dans Device.js) : maxSamples (MSAA au plus), maxShadowSize
@@ -546,16 +561,18 @@ class Graphics {
         // Capacités réelles de la carte graphique : MSAA plafonné à MAX_SAMPLES (0 en WebGL 1), textures de rendu en
         // demi-flottants seulement si elles sont dessinables (EXT_color_buffer_float ou _half_float), sinon 8 bits par
         // canal (image moins riche dans les hautes lumières, mais affichée). Là où tout existe (ordinateurs, iPhone
-        // récents) : mêmes réglages qu'avant
+        // récents) : mêmes réglages qu'avant. MSAA borné aussi par ce que permet le format de la cible de la scène (voir
+        // sceneTargetSamples), cible vérifiée complète à chaque création (voir _checkSceneTarget)
         const capabilities = renderer.capabilities ?? {};
-        this.maxSamples = Math.max(0, Math.min(maxSamples, capabilities.isWebGL2 === false ? 0 : capabilities.maxSamples ?? 4));
+        const extensions = renderer.extensions;
+        this.halfFloat = !extensions || extensions.has('EXT_color_buffer_float') || extensions.has('EXT_color_buffer_half_float');
+        const hdrType = this.halfFloat ? HalfFloatType : UnsignedByteType;
+        this.maxSamples = Math.max(0, sceneTargetSamples(renderer.getContext?.(), this.halfFloat,
+            Math.min(maxSamples, capabilities.isWebGL2 === false ? 0 : capabilities.maxSamples ?? 4)));
         this.maxShadowSize = maxShadowSize;
         // (lissage temporel : pas sur les appareils à mémoire comptée, iPhone et iPad : deux images pleine résolution en
         // demi-flottants de plus, ~50 Mo sur un iPad, et la profondeur gardée)
         this.allowTemporalAA = temporalAA;
-        const extensions = renderer.extensions;
-        this.halfFloat = !extensions || extensions.has('EXT_color_buffer_float') || extensions.has('EXT_color_buffer_half_float');
-        const hdrType = this.halfFloat ? HalfFloatType : UnsignedByteType;
         this.sunDirection = new Vector3(0, 1, 0);
 
         renderer.toneMapping = ACESFilmicToneMapping;
@@ -889,9 +906,10 @@ class Graphics {
         if (!enabled) releaseTargets([this.bloom.renderTargetBright, ...this.bloom.renderTargetsHorizontal, ...this.bloom.renderTargetsVertical]);
     }
 
-    // size : 0 (sans ombres), 1024, 2048 ou 4096 (finesse de la carte d'ombres)
+    // size : 0 (sans ombres), 1024, 2048 ou 4096 (finesse de la carte d'ombres), au plus la taille maximale des textures de
+    // la carte graphique (MAX_TEXTURE_SIZE : 2048 au moins en WebGL 2 ; au-delà, carte d'ombres incomplète)
     setShadows(size) {
-        size = Math.min(size, this.maxShadowSize);
+        size = Math.min(size, this.maxShadowSize, this.renderer.capabilities?.maxTextureSize ?? Infinity);
         const enabled = size > 0;
         this.renderer.shadowMap.enabled = enabled;
         // Sans ombres, la lumière de la carte fine (intensité nulle, elle n'éclaire rien) ne sert plus : retirée du calcul
@@ -1180,6 +1198,34 @@ class Graphics {
             this.taa.restoreCamera();
             this.composer.readBuffer = sceneTarget;
         }
+        this._checkSceneTarget();
+    }
+
+    // Cible de la scène multi-échantillonnée vérifiée complète une fois par création (three.js la crée à son premier
+    // dessin, puis de nouveau après chaque changement de taille, d'échantillonnage ou de profondeur, et au retour du
+    // contexte : nouveau framebuffer). Incomplète (format ou nombre d'échantillons refusés par le pilote, cas que
+    // sceneTargetSamples ne voit pas) : sans multi-échantillonnage pour le reste de la session, plutôt qu'un écran noir et
+    // une erreur WebGL à chaque image. checkFramebufferStatus attend la carte graphique : jamais à chaque image, seulement
+    // à la création. Là où la cible est complète (ordinateurs, iPhone récents) : rien ne change
+    _checkSceneTarget() {
+        const target = this.composer.renderTarget1;
+        if (!(target.samples > 0)) return;
+        const renderer = this.renderer, framebuffer = renderer.properties?.get(target).__webglMultisampledFramebuffer;
+        if (!framebuffer || framebuffer === this._checkedFramebuffer) return;
+        const gl = renderer.getContext();
+        if (gl.isContextLost()) return;   // (réponse nulle, sans valeur : vérifiée au retour du contexte)
+        this._checkedFramebuffer = framebuffer;
+        const previous = renderer.getRenderTarget();
+        renderer.setRenderTarget(target);
+        const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+        renderer.setRenderTarget(previous);
+        if (status === gl.FRAMEBUFFER_COMPLETE || status === 0) return;
+        // (relevé : window.__sim.graphicsCaps())
+        this.sceneTargetFallback = `MSAA ${target.samples} refusé (0x${status.toString(16)}) : sans MSAA`;
+        console.warn(`Graphics : cible de la scène incomplète, ${this.sceneTargetFallback}`);
+        this.maxSamples = 0;
+        target.samples = 0;
+        this._resetSceneTarget();   // (recréée à la prochaine image)
     }
 
     // Programmes du post-traitement (halo, passe finale) lancés d'avance, sans rien dessiner : chacun pour la cible où il
