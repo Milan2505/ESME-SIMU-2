@@ -15,6 +15,11 @@ import { createCloudField, densityAt, FIELD } from './CloudField.js';
 
 // 4 "bouffées" du pack Smoke Particle Assets de Kenney (CC0), regroupées en 2x2
 const PUFF_ATLAS = 'asset/textures/cloud_puffs.png';
+// Bouffées envoyées à la carte graphique : seulement celles à moins de uWrap + WRAP_MARGIN à l'horizontale de la caméra
+// (au-delà de uWrap, le vertex shader leur donne une opacité exactement nulle : rien dessiné). Liste réécrite dès que la
+// caméra s'écarte de plus de WRAP_MARGIN / 2 du centre de la dernière écriture : une bouffée écartée reste au-delà de
+// uWrap + 100 m de la caméra de chaque image (même à 700 m/s et 10 i/s entre deux tris)
+const WRAP_MARGIN = 200;
 
 const vertexShader = /* glsl */`
     attribute vec3 aOffset;
@@ -30,6 +35,7 @@ const vertexShader = /* glsl */`
     uniform float uDetail;
     uniform float uWrap;
     uniform float uSeeThrough;
+    uniform float uOpacity;
     varying vec2 vUv;
     varying float vShade;
     varying float vAlpha;
@@ -64,7 +70,14 @@ const vertexShader = /* glsl */`
         vAlpha *= 1.0 - smoothstep(uWrap * 0.85, uWrap, distance(aOffset.xz, cameraPosition.xz));
         // Vue d'ensemble du choix de départ (caméra en altitude) : nuages sous la caméra effacés, le terrain reste visible
         vAlpha *= 1.0 - uSeeThrough * (1.0 - smoothstep(cameraPosition.y - 80.0, cameraPosition.y + 20.0, aOffset.y));
-
+        // Bouffée invisible (traversée, bord de la zone, vue d'ensemble) : hors de l'écran. Son quad, souvent plein écran tout
+        // près de la caméra, était tramé en entier pour rien : l'alpha du fragment, au plus vAlpha × uOpacity (même valeur aux
+        // 4 coins : dist ne dépend pas de position.xy), restait sous le seuil de 0,01 et chaque point était jeté. Sortie sous
+        // la moitié de ce seuil (marge pour l'interpolation et la précision moyenne) : même image
+        if (vAlpha * uOpacity < 0.005) {
+            gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
+            return;
+        }
         gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
     }
@@ -148,7 +161,9 @@ class Clouds {
         this.mesh.frustumCulled = false;
         this.mesh.renderOrder = 1;
 
-        this._order = [];
+        this._order = [];       // bouffées visibles (couverture, qualité), de la plus loin à la plus proche
+        this._view = { x: 0, z: 0 };      // caméra de la dernière image (update)
+        this._written = { x: 0, z: 0 };   // centre de la dernière écriture des tableaux (voir _write)
         this._frame = 0;
         this._coverage = 0.5;
         this._detail = 1;
@@ -164,6 +179,7 @@ class Clouds {
         this.field = createCloudField(seed, this._fieldOptions);
         this.clouds = this.field.clouds;
         this.puffs = this.field.puffs;
+        this._order = [];   // (indices de l'ancienne graine : le tri suivant repart de zéro)
         const geometry = this.mesh.geometry, count = this.puffs.length;
         // Tableaux des instances agrandis si cette graine donne plus de bouffées
         if (!geometry.attributes.aOffset || geometry.attributes.aOffset.count < count) {
@@ -175,7 +191,9 @@ class Clouds {
                 geometry.setAttribute(name, attribute);
             }
             this._distances = new Float32Array(capacity);
+            this._listed = new Uint8Array(capacity);   // 1 : bouffée dans _order
         }
+        this._listed.fill(0);
         this._resort();
     }
 
@@ -240,11 +258,18 @@ class Clouds {
     }
 
     update(camera) {
+        const p = camera.position;
+        this._view.x = p.x;
+        this._view.z = p.z;
         // Tri du plus loin au plus proche (transparence correcte), pas à chaque image ; rien quand les bouffées ne sont pas
         // dessinées (nuages volumiques, nuages désactivés : avant, 3 000 à 12 700 bouffées triées et réécrites quand même)
         if (!this.mesh.visible) return;
         if (this._frame++ % 10 === 0) {
-            this._sort(camera.position.x, camera.position.y, camera.position.z);
+            this._sort(p.x, p.y, p.z);
+        } else if ((p.x - this._written.x) ** 2 + (p.z - this._written.z) ** 2 > (WRAP_MARGIN / 2) ** 2) {
+            // Caméra loin du centre de la dernière écriture (très grande vitesse, saut de caméra) : bouffées écartées
+            // revues, même ordre et mêmes copies du pavage (celles du dernier tri, comme avant)
+            this._write();
         }
     }
 
@@ -255,7 +280,7 @@ class Clouds {
     }
 
     _sort(cx, cy, cz) {
-        const { puffs, _order: order, _distances: distances } = this;
+        const { puffs, _order: order, _distances: distances, _listed: listed } = this;
         this._camera = { x: cx, y: cy, z: cz };
         // Copie de chaque nuage la plus proche de la caméra (décalage d'un nombre entier de côtés du pavage)
         const span = 2 * this.radius;
@@ -263,40 +288,74 @@ class Clouds {
             c.sx = Math.round((cx - c.x) / span) * span;
             c.sz = Math.round((cz - c.z) / span) * span;
         }
-        // Seules les bouffées visibles (couverture, qualité) sont triées et dessinées
-        order.length = 0;
+        // Seules les bouffées visibles (couverture, qualité) sont triées et dessinées. Le tri repart de l'ordre précédent
+        // (presque juste : la caméra a peu bougé), sans les bouffées qui ne sont plus visibles, puis les nouvelles
+        let n = 0;
+        for (let k = 0; k < order.length; k++) {
+            const i = order[k], p = puffs[i];
+            if (p.cloud.rank > this._coverage || p.lod > this._detail) listed[i] = 0;
+            else order[n++] = i;
+        }
+        order.length = n;
         for (let i = 0; i < puffs.length; i++) {
             const p = puffs[i];
-            if (p.cloud.rank > this._coverage || p.lod > this._detail) continue;
-            const c = p.cloud;
-            distances[i] = (c.x + p.dx + c.sx - cx) ** 2 + (c.y + p.dy - cy) ** 2 + (c.z + p.dz + c.sz - cz) ** 2;
+            if (listed[i] || p.cloud.rank > this._coverage || p.lod > this._detail) continue;
+            listed[i] = 1;
             order.push(i);
         }
-        this.mesh.geometry.instanceCount = order.length;
-        order.sort((a, b) => distances[b] - distances[a]);
+        for (const i of order) {
+            const p = puffs[i], c = p.cloud;
+            distances[i] = (c.x + p.dx + c.sx - cx) ** 2 + (c.y + p.dy - cy) ** 2 + (c.z + p.dz + c.sz - cz) ** 2;
+        }
+        // (distances égales départagées par l'indice : ordre unique, quel que soit l'ordre de départ ; le même que l'ancien
+        // tri, stable, des indices pris dans l'ordre croissant)
+        order.sort((a, b) => distances[b] - distances[a] || a - b);
+        this._write();
+    }
 
+    // Tableaux des instances : bouffées du dernier tri, dans son ordre, moins celles au-delà de uWrap + WRAP_MARGIN à
+    // l'horizontale de la caméra de la dernière image (voir WRAP_MARGIN) ; seule la partie écrite est envoyée
+    _write() {
+        const { puffs, _order: order } = this;
+        const fx = this._view.x, fz = this._view.z;
+        this._written.x = fx;
+        this._written.z = fz;
+        const reach = (this.radius + WRAP_MARGIN) ** 2;
         const attr = this.mesh.geometry.attributes;
-        for (let i = 0; i < order.length; i++) {
-            const p = puffs[order[i]];
+        let n = 0;
+        for (let k = 0; k < order.length; k++) {
+            const p = puffs[order[k]];
             const c = p.cloud;
+            const x = c.x + p.dx + c.sx, z = c.z + p.dz + c.sz;
+            if ((x - fx) ** 2 + (z - fz) ** 2 > reach) continue;
             const offset = attr.aOffset.array;   // (trois écritures : pas de tableau par bouffée)
-            offset[i * 3] = c.x + p.dx + c.sx;
-            offset[i * 3 + 1] = c.y + p.dy;
-            offset[i * 3 + 2] = c.z + p.dz + c.sz;
-            attr.aSize.array[i] = p.size;
-            attr.aShade.array[i] = p.shade;
-            attr.aTile.array[i] = p.tile;
-            attr.aRotation.array[i] = p.rotation;
-            attr.aRank.array[i] = p.cloud.rank;
-            attr.aLod.array[i] = p.lod;
+            offset[n * 3] = x;
+            offset[n * 3 + 1] = c.y + p.dy;
+            offset[n * 3 + 2] = z;
+            attr.aSize.array[n] = p.size;
+            attr.aShade.array[n] = p.shade;
+            attr.aTile.array[n] = p.tile;
+            attr.aRotation.array[n] = p.rotation;
+            attr.aRank.array[n] = p.cloud.rank;
+            attr.aLod.array[n] = p.lod;
             // Côté du nuage tourné vers le soleil (centre vertical du nuage : base + 0,4 ry, comme la densité du jeu)
             const nx = p.dx / c.rx, ny = (p.dy - c.ry * 0.4) / c.ry, nz = p.dz / c.rz, nl = Math.hypot(nx, ny, nz) || 1;
             const s = this._sun;
-            attr.aLight.array[i] = Math.pow(Math.max(0, 0.5 + 0.5 * (nx * s.x + ny * s.y + nz * s.z) / nl), 1.5);
-            attr.aOpacity.array[i] = c.opacity;
+            attr.aLight.array[n] = Math.pow(Math.max(0, 0.5 + 0.5 * (nx * s.x + ny * s.y + nz * s.z) / nl), 1.5);
+            attr.aOpacity.array[n] = c.opacity;
+            n++;
         }
+        this.mesh.geometry.instanceCount = n;
+        // Envoi limité aux n bouffées dessinées (avant : tableaux entiers, dimensionnés pour toute la graine × 1,15, soit
+        // 680 ko par tri au préréglage Bas pour environ 65 ko utiles). Rien quand aucune n'est dessinée : une plage vide
+        // enverrait tout le tableau (bufferSubData, longueur 0 = jusqu'au bout)
+        if (n === 0) return;
         for (const name in attr) {
-            if (name.startsWith('a')) attr[name].needsUpdate = true;
+            if (!name.startsWith('a')) continue;
+            const attribute = attr[name];
+            attribute.clearUpdateRanges();
+            attribute.addUpdateRange(0, n * attribute.itemSize);
+            attribute.needsUpdate = true;
         }
     }
 }
