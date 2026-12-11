@@ -2,6 +2,9 @@
 // disparaissaient. Transparents sans écriture de profondeur, ils manquaient dans la profondeur de la scène : la passe des
 // nuages volumiques les recouvrait comme s'ils étaient au fond. Rangés parmi les objets dessinés après les nuages
 // (Overlay.js), et symbologie en mélange normal (en additif, du vert ajouté à un nuage blanc restait blanc), sans brume.
+// Depuis le 11/12/2026, la symbologie a son propre calque (markHud), dessiné après le lissage temporel et l'exposition
+// (Graphics, HudPass ; tests/hud-apres-taa.test.js) : ce test attendait le calque OVERLAY_LAYER (dessin dans OverlayPass,
+// avant le TAA), il attend maintenant HUD_LAYER, toujours après les nuages.
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { NormalBlending, Scene } from 'three';
@@ -12,17 +15,17 @@ test('HUD du F-15 : dessiné après les nuages, lisible sur un nuage blanc, sans
     // (canvas factice : le HUD dessine sur un canvas 2D, absent sous Node)
     globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => ({}) }) };
     const { F15Cockpit } = await import('../js/F15Cockpit.js');
-    const { OVERLAY_LAYER, overlayRoots } = await import('../js/Overlay.js');
+    const { OVERLAY_LAYER, overlayRoots, HUD_LAYER, hudRoots } = await import('../js/Overlay.js');
     const cockpit = new F15Cockpit();
     const hud = cockpit.hud.mesh;
     assert.equal(hud.material.blending, NormalBlending);
     assert.equal(hud.material.fog, false);
-    // Dans la scène et visible : sur le calque des objets dessinés après les nuages
+    // Dans la scène et visible : sur le calque du HUD (dessiné après les nuages, après le TAA), pas dans OverlayPass
     const scene = new Scene();
     scene.add(cockpit.group);
     hud.visible = true;
-    assert.ok(overlayRoots(scene).includes(hud));
-    assert.ok(hud.layers.isEnabled(OVERLAY_LAYER) && !hud.layers.isEnabled(0));
+    assert.ok(hudRoots(scene).includes(hud) && !overlayRoots(scene).includes(hud));
+    assert.ok(hud.layers.isEnabled(HUD_LAYER) && !hud.layers.isEnabled(OVERLAY_LAYER) && !hud.layers.isEnabled(0));
 });
 
 // Symboles des armes intégrés au HUD (02/12/2026) : placés par angle depuis l'axe du nez (HUD collimaté), comme le reste

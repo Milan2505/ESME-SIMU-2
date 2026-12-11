@@ -114,7 +114,7 @@ import { seededRandom } from './js/Random.js';
 import { Weapons } from './js/Weapons.js';
 import { Damage, SmokeTrail } from './js/Damage.js';
 import { WeaponHud } from './js/WeaponHud.js';
-import { markOverlay, unmarkOverlay, isOverlay } from './js/Overlay.js';
+import { markOverlay, unmarkOverlay, isOverlay, isHud } from './js/Overlay.js';
 import { readHelp, helpVisible, toggleHelp, HELP_KEY } from './js/WeaponHelp.js';
 import { captureDiagnostic, diagnosticRunning } from './js/Diagnostic.js';
 import { AnomalyMonitor } from './js/AnomalyMonitor.js';
@@ -1697,7 +1697,8 @@ function updateCabinOverlay() {
     const wanted = new Set();
     if (!chaseView) {
         aircraft.traverse((o) => {
-            if (!o.isMesh || (isOverlay(o) && !cabinOverlay.has(o))) return;   // (HUD du F-15 : toujours après les nuages)
+            // (verre du collimateur du F-15 : toujours après les nuages ; symbologie du HUD : après le TAA, Graphics, HudPass)
+            if (!o.isMesh || (isOverlay(o) && !cabinOverlay.has(o)) || isHud(o)) return;
             const materials = Array.isArray(o.material) ? o.material : [o.material];
             if (materials.some((mat) => mat?.transparent && !mat.depthWrite)) wanted.add(o);
         });

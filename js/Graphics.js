@@ -3,11 +3,13 @@ import {
     NeutralToneMapping,
     BackSide,
     Color,
+    ClampToEdgeWrapping,
     DataTexture,
     DepthTexture,
     CubeCamera,
     DirectionalLight,
     HalfFloatType,
+    LinearFilter,
     MathUtils,
     Mesh,
     OrthographicCamera,
@@ -15,6 +17,7 @@ import {
     PCFSoftShadowMap,
     RepeatWrapping,
     RedFormat,
+    RGBAFormat,
     Scene,
     ShaderChunk,
     ShaderMaterial,
@@ -38,39 +41,52 @@ import { blueNoise } from './BlueNoise.js';
 import { VolumetricCloudsPass } from './VolumetricClouds.js';
 import { TemporalAAPass } from './TemporalAA.js';
 import { Pass } from 'three/addons/postprocessing/Pass.js';
-import { OVERLAY_LAYER, overlayRoots } from './Overlay.js';
+import { OVERLAY_LAYER, overlayRoots, HUD_LAYER, hudRoots, HUD_DEPTH } from './Overlay.js';
 import { OutputProbePass } from './OutputProbe.js';
 
 // Objets dessinés après les nuages volumiques (voir Overlay.js) : un seul rendu par image, sur une racine factice dont
 // les enfants sont les objets marqués (ils restent à leur place dans la scène : matrices déjà à jour, rien n'est
 // déplacé), sur la cible de la scène, sans effacement, avec sa profondeur. Brouillard et environnement de la scène.
 class OverlayPass extends Pass {
-    constructor(scene, camera) {
+    constructor(scene, camera, { layer = OVERLAY_LAYER, roots = overlayRoots } = {}) {
         super();
         this.scene = scene;
         this.camera = camera;
+        this.layer = layer;
+        this.roots = roots;
         this.needsSwap = false;
         // (une Scene, pas un Object3D : three.js remplaçait la racine par une scène vide, sans brouillard ni environnement ;
         // fumées, feux et halos restaient nets à travers le brouillard, audit du 01/12/2026)
         this._root = new Scene();
         this._root.background = null;
         this._root.matrixWorldAutoUpdate = false;   // (sinon three.js recalculerait les objets dans le repère de la racine)
-        this._root.layers.set(OVERLAY_LAYER);
+        this._root.layers.set(layer);
     }
 
     render(renderer, writeBuffer, readBuffer) {
-        const shown = overlayRoots(this.scene);
+        this.draw(renderer, readBuffer, this.roots(this.scene));
+    }
+
+    // Objets shown dessinés sur target (sans effacement) ; clear : cible effacée d'abord (transparente)
+    draw(renderer, target, shown, clear = false) {
         if (!shown.length) return;
         const root = this._root, camera = this.camera;
         root.children = shown;
         root.fog = this.scene.fog;
         root.environment = this.scene.environment;
         const mask = camera.layers.mask, autoClear = renderer.autoClear, shadows = renderer.shadowMap.autoUpdate;
-        camera.layers.set(OVERLAY_LAYER);
+        camera.layers.set(this.layer);
         renderer.autoClear = false;
         renderer.shadowMap.autoUpdate = false;
-        renderer.setRenderTarget(readBuffer);
+        renderer.setRenderTarget(target);
         try {
+            if (clear) {
+                renderer.getClearColor(_clearColor);
+                const alpha = renderer.getClearAlpha();
+                renderer.setClearColor(0x000000, 0);
+                renderer.clear(true, false, false);
+                renderer.setClearColor(_clearColor, alpha);
+            }
             renderer.render(root, camera);
         } finally {
             camera.layers.mask = mask;
@@ -78,6 +94,54 @@ class OverlayPass extends Pass {
             renderer.shadowMap.autoUpdate = shadows;
             root.children = [];
         }
+    }
+}
+const _clearColor = new Color();
+
+// Symbologie du HUD du F-15 (11/12/2026, voir Overlay.js, markHud) : dessinée APRÈS le lissage temporel et l'exposition
+// automatique, avec la caméra sans décalage, dans sa propre cible (transparente, même taille que l'image), que la passe
+// finale pose sur l'image (FinalPass, tHud ; au point où il était dans l'image de la scène : même couleur, même éclat) :
+// ni décalage d'une fraction de pixel, ni historique, ni reprojection, ni renforcement de netteté du TAA ; absent de la
+// luminance que mesure l'exposition automatique.
+// Avant, dans OverlayPass, avant le TAA et sans écrire sa profondeur : décalée de ±0,25 px à chaque image, mêlée à
+// l'historique et reprojetée à la profondeur du décor derrière elle (ciel : plan lointain) ; HUD flou, et en virage
+// traînée sur la ligne d'horizon (captures : tools/hud-f15.mjs --zoom, --fixe, --virage=15).
+// Occlusion par la cabine (montants) : profondeur de la scène lue par le shader du HUD (HUD_DEPTH) ; sans texture de
+// profondeur (préréglages sans TAA, ni nuages volumiques, ni occlusion ambiante), demandée à Graphics (needsDepth) dès
+// que le HUD est dessiné, en attendant HUD sans occlusion
+export class HudPass extends OverlayPass {
+    constructor(scene, camera) {
+        super(scene, camera, { layer: HUD_LAYER, roots: hudRoots });
+        this.taa = null;           // (Graphics) : décalage de la caméra retiré avant le dessin du HUD
+        this.final = null;         // (Graphics) : passe finale, qui pose le HUD sur l'image
+        this.depthTexture = null;  // profondeur de la scène (Graphics, _updateDepth)
+        this.needsDepth = false;   // vrai : le HUD a été dessiné sans profondeur de la scène (Graphics la prépare)
+        this.target = new WebGLRenderTarget(1, 1, { type: UnsignedByteType, format: RGBAFormat, depthBuffer: false,
+            minFilter: LinearFilter, magFilter: LinearFilter, wrapS: ClampToEdgeWrapping, wrapT: ClampToEdgeWrapping });
+    }
+
+    setSize(width, height) {
+        this.target.setSize(Math.max(1, width), Math.max(1, height));
+    }
+
+    render(renderer) {
+        const shown = this.roots(this.scene), u = this.final?.uniforms;
+        if (u) {
+            u.uHud.value = shown.length ? 1 : 0;
+            u.tHud.value = shown.length ? this.target.texture : null;
+        }
+        if (!shown.length) return;
+        // (la scène, les nuages et le TAA sont dessinés : le reste des passes n'a plus besoin du décalage)
+        this.taa?.restoreCamera();
+        HUD_DEPTH.tHudSceneDepth.value = this.depthTexture;
+        HUD_DEPTH.uHudSceneDepth.value = this.depthTexture ? 1 : 0;
+        HUD_DEPTH.uHudSceneTexel.value.set(1 / this.target.width, 1 / this.target.height);
+        if (!this.depthTexture) this.needsDepth = true;
+        this.draw(renderer, this.target, shown, true);
+    }
+
+    dispose() {
+        this.target.dispose();
     }
 }
 
@@ -197,6 +261,8 @@ export class FinalPass extends OutputPass {
             uSaturation: { value: 1.1 },
             uAlarm: { value: 0 },          // 0 -> 1 : intensité du voile rouge
             tDither: { value: null },      // tramage : bruit bleu (rangs de 0 à 1)
+            tHud: { value: null },         // symbologie du HUD du F-15 (HudPass : couleurs multipliées par l'alpha)
+            uHud: { value: 0 },            // 1 : HUD dessiné cette image
         });
         const dither = new DataTexture(blueNoise(DITHER_SIZE), DITHER_SIZE, DITHER_SIZE, RedFormat, UnsignedByteType);
         dither.wrapS = dither.wrapT = RepeatWrapping;
@@ -214,11 +280,21 @@ export class FinalPass extends OutputPass {
                 uniform float uVignette;
                 uniform float uSaturation;
                 uniform float uAlarm;
-                uniform sampler2D tDither;`)
+                uniform sampler2D tDither;
+                uniform sampler2D tHud;
+                uniform float uHud;`)
             .replace('gl_FragColor = texture2D( tDiffuse, vUv );', /* glsl */`gl_FragColor = texture2D( tDiffuse, vUv );
                 gl_FragColor.rgb = ${sanitize('gl_FragColor.rgb')};
                 // Occlusion ambiante (Lighting.js, AO_APPLY_GLSL) ; avec le lissage temporel, appliquée par la passe TAA
                 if (uAO > 0.0) gl_FragColor.rgb *= aoFactor(gl_FragColor.rgb, vUv);
+                // HUD du F-15 (HudPass) : posé ici, là où il était dans l'image de la scène (après l'occlusion ambiante,
+                // avant le facteur d'exposition, le halo et le tone mapping) : même couleur et même éclat qu'avant. Posé
+                // après le tone mapping, ses traits fins (texture réduite, couverture partielle) perdaient 30 à 40 % de
+                // leur vert (captures du 11/12/2026)
+                if (uHud > 0.5) {
+                    vec4 hud = texture2D(tHud, vUv);
+                    gl_FragColor.rgb = gl_FragColor.rgb * (1.0 - hud.a) + hud.rgb;
+                }
                 // Exposition automatique : clé / luminance moyenne adaptée, bornée (cabine sombre, coucher de soleil)
                 if (uAutoExposure > 0.0) {
                     float adapted = exp(texture2D( tExposure, vec2(0.5) ).r);
@@ -240,6 +316,7 @@ export class FinalPass extends OutputPass {
             // (tramage après le tone mapping et le passage en sRGB : à la fin du shader d'OutputPass)
             .replace(/(#ifdef SRGB_TRANSFER[\s\S]*?#endif)(\s*\}\s*)$/, `$1\n${DITHER_GLSL}$2`);
         if (!this.material.fragmentShader.includes('texture2D(tDither, q)')) throw new Error('FinalPass : tramage non posé');
+        if (!this.material.fragmentShader.includes('texture2D(tHud, vUv)')) throw new Error('FinalPass : HUD non posé');
     }
 }
 
@@ -551,6 +628,11 @@ class Graphics {
         this.exposure = new AutoExposurePass();
         this.composer.addPass(this.exposure);
         this.final = new FinalPass(this.bloom.texture);
+        // Symbologie du HUD du F-15 : après le lissage temporel et l'exposition, sans décalage (voir HudPass)
+        this.hudPass = new HudPass(scene, camera);
+        this.hudPass.taa = this.taa;
+        this.hudPass.final = this.final;
+        this.composer.addPass(this.hudPass);
         // Dernière passe, à l'écran : jamais d'échange des deux cibles du composeur (OutputPass hérite needsSwap = true :
         // les cibles s'échangeaient à chaque image, la scène était dessinée une image sur deux dans la seconde, sans
         // multi-échantillonnage ni profondeur : anticrénelage et occlusion ambiante une image sur deux, l'écran
@@ -664,7 +746,8 @@ class Graphics {
     // Profondeur de la scène (texture de la cible du rendu) : seulement si l'occlusion ambiante ou les nuages volumiques
     // la lisent (sinon, ni sa mémoire ni sa copie après le multi-échantillonnage)
     _updateDepth() {
-        const need = this.ao.enabled || this.clouds3d.enabled || this.taa.enabled;
+        // (HUD du F-15 : occlusion par la cabine, voir HudPass ; gardée une fois demandée, pas de cible recréée à chaque vue)
+        const need = this.ao.enabled || this.clouds3d.enabled || this.taa.enabled || this._hudDepth === true;
         const target = this.composer.renderTarget1;
         if (Boolean(target.depthTexture) !== need) {
             target.depthTexture = need ? this._depthTexture : null;
@@ -673,6 +756,7 @@ class Graphics {
         this.ao.depthTexture = this.ao.enabled ? this._depthTexture : null;
         this.clouds3d.depthTexture = need ? this._depthTexture : null;
         this.taa.depthTexture = this.taa.enabled ? this._depthTexture : null;
+        if (this.hudPass) this.hudPass.depthTexture = need ? this._depthTexture : null;
     }
 
     // Rendu des nuages (réglage) : vrai si les nuages volumiques sont dessinés (niveau complet, demi-flottants disponibles,
@@ -1002,6 +1086,11 @@ class Graphics {
         }
         // (caméra décalée d'une fraction de pixel pendant le dessin, lissage temporel ; la passe TAA fait lire son
         // résultat par la suite des passes : cible de la scène remise en place ensuite)
+        if (this.hudPass?.needsDepth) {
+            this.hudPass.needsDepth = false;
+            this._hudDepth = true;
+            this._updateDepth();
+        }
         const sceneTarget = this.composer.readBuffer;
         // (les nuages volumiques gardent la projection d'avant le décalage : voir VolumetricCloudsPass.setProjection)
         this.clouds3d.setProjection(this.camera.projectionMatrix);
