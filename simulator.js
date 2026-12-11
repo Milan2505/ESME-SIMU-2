@@ -651,7 +651,24 @@ function watchNewShaders(seconds = 30) {
 }
 // Pas d'anticrénelage sur le canvas : il est fait dans les textures du post-traitement (Graphics.js). Le canvas ne
 // reçoit qu'une copie de l'image finale ; l'anticréneler calculait 4 échantillons par pixel pour rien (coûteux en plein écran)
-const renderer = new THREE.WebGLRenderer({ canvas: view, antialias: false });
+const renderer = createRenderer(view);
+// WebGL 2 refusé (three.js 0.174 n'accepte que WebGL 2 : accélération matérielle coupée, carte graphique sur liste noire,
+// WebGL bloqué par Chrome après des plantages du processus graphique, iOS 14 et moins) : message « navigateur
+// incompatible », sans relance automatique (esmeStartFailed, index.html ; raison du navigateur dans le détail), puis
+// l'erreur suit son cours. Avant : « le site vient sans doute d'être mis à jour » et 3 rechargements pour rien
+function createRenderer(canvas) {
+    let reason = '';
+    const onCreationError = (event) => { reason = event.statusMessage || ''; };
+    canvas.addEventListener('webglcontextcreationerror', onCreationError);
+    try {
+        return new THREE.WebGLRenderer({ canvas, antialias: false });
+    } catch (error) {
+        window.esmeStartFailed?.(`WebGL 2 indisponible : ${error?.message ?? error}${reason ? ` (${reason})` : ''}`, { incompatible: true });
+        throw error;
+    } finally {
+        canvas.removeEventListener('webglcontextcreationerror', onCreationError);
+    }
+}
 attachGL(renderer.getContext());   // (inventaire mémoire : chaque allocation de la carte graphique comptée)
 // La carte graphique peut couper l'affichage 3D (surcharge, pilote, plantage du processus graphique de Chrome ; sur
 // iPhone / iPad, mémoire) : la page continue de tourner mais l'écran reste gris, sans erreur. On le signale, avec un

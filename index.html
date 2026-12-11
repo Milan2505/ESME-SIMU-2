@@ -972,22 +972,31 @@
 		// Démarrage raté : juste après une mise à jour du site, GitHub Pages sert parfois pendant quelques minutes un
 		// mélange de fichiers de l'ancienne et de la nouvelle version ; un fichier qui en appelle un autre plus ancien
 		// fait échouer tout le simulateur, qui restait sur un écran noir sans rien dire. Ici : message, puis nouvel essai
-		// automatique (3 au plus), puis un bouton
+		// automatique (3 au plus), puis un bouton.
+		// Navigateur incompatible (11/12/2026 ; options.incompatible : WebGL 2 refusé, simulator.js, ou navigateur trop
+		// ancien, plus bas) : message à part, sans relance automatique (recharger n'y change rien) ; bouton « Réessayer »
+		// gardé (un contexte WebGL peut être refusé une fois, pendant que le processus graphique de Chrome redémarre).
+		// Avant : « le site vient sans doute d'être mis à jour » et 3 rechargements pour rien
 		(function () {
 			let tries = 0;
 			try { tries = Number(sessionStorage.getItem('esme-relance')) || 0; } catch (e) { /* stockage indisponible */ }
 			let shown = false;
-			window.esmeStartFailed = function (detail) {
+			window.esmeStartFailed = function (detail, options) {
 				if (window.esmeStarted || shown) return;
 				shown = true;
+				const incompatible = Boolean(options && options.incompatible);
 				const box = document.createElement('div');
 				box.id = 'demarrage-rate';
+				if (incompatible) box.dataset.incompatible = '1';
 				box.style.cssText = 'position:fixed;inset:0;z-index:99999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;background:#0f1218;color:#e8edf2;font:16px DejaVu Sans Mono,monospace';
-				const retry = tries < 3;
-				box.innerHTML = '<strong style="font-size:22px">Le simulateur n\'a pas pu démarrer</strong>'
-					+ '<span>' + (retry ? 'Le site vient sans doute d\'être mis à jour : nouvel essai dans quelques secondes…'
+				const retry = !incompatible && tries < 3;
+				box.innerHTML = '<strong style="font-size:22px">' + (incompatible ? 'Navigateur incompatible' : 'Le simulateur n\'a pas pu démarrer') + '</strong>'
+					+ '<span style="max-width:640px">' + (incompatible ? 'Le simulateur a besoin de WebGL 2 et d\'un navigateur récent. Activez l\'accélération '
+							+ 'matérielle (Chrome : Paramètres &gt; Système), mettez à jour le navigateur (iPhone, iPad : iOS 16.4 ou plus récent) '
+							+ 'ou essayez un autre navigateur.'
+						: retry ? 'Le site vient sans doute d\'être mis à jour : nouvel essai dans quelques secondes…'
 						: 'Rechargez la page dans une minute (le site est peut-être en cours de mise à jour).') + '</span>'
-					+ '<button style="padding:10px 22px;font:bold 15px DejaVu Sans Mono,monospace;cursor:pointer">Recharger maintenant</button>'
+					+ '<button style="padding:10px 22px;font:bold 15px DejaVu Sans Mono,monospace;cursor:pointer">' + (incompatible ? 'Réessayer' : 'Recharger maintenant') + '</button>'
 					+ '<small style="opacity:.6;max-width:640px;word-break:break-word"></small>';
 				box.querySelector('small').textContent = String(detail || '');
 				box.querySelector('button').addEventListener('click', function () { location.reload(); });
@@ -1010,6 +1019,13 @@
 				if (window.esmeStarted || !(event instanceof ErrorEvent || script)) return;
 				window.esmeStartFailed(event.message || 'un fichier du simulateur n’a pas pu être chargé');
 			}, true);
+			// Navigateur trop ancien pour les modules du simulateur : import map (Safari 16.4, Firefox 108, Chrome 89) et
+			// structuredClone (simulator.js ; Safari 15.4, Chrome 98). Tout navigateur qui a les deux a aussi
+			// HTMLScriptElement.supports (Chrome 96, Firefox 94, Safari 16). Rien d'ouvert pour le savoir (pas de contexte
+			// WebGL de sonde : un de plus sur iPhone au moment le plus chargé) ; WebGL 2 : à la création du rendu (simulator.js)
+			const modern = typeof structuredClone === 'function' && typeof HTMLScriptElement !== 'undefined'
+				&& typeof HTMLScriptElement.supports === 'function' && HTMLScriptElement.supports('importmap');
+			if (!modern) window.esmeStartFailed('navigateur trop ancien (import map ou structuredClone absent)', { incompatible: true });
 		})();
 	</script>
 	<script>
