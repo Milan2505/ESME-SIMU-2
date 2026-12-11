@@ -9,6 +9,7 @@
 // Fournit aussi les réacteurs des F-15 des autres joueurs, placés dans l'espace (distance, gauche/droite, Doppler).
 
 import { sharedAudioContext, audioOutput, loadSound } from './AudioUnlock.js';
+import { setTarget } from './AudioTarget.js';
 
 const DIR = 'asset/sounds/f15/';
 const LOOPS = ['jet-whine', 'jet-intake-air', 'engine-jet-exhaust', 'engine-jet-afterburner', 'engine-jet-afterburner-inside', 'jfs-running', 'stall-600-chopped', 'gear-transit'];
@@ -40,9 +41,10 @@ class Loop {
         this.source.start(0, Math.random() * buffer.duration);
     }
 
+    // (envoyés seulement s'ils changent : même courbe, voir AudioTarget.js)
     set(gain, rate, now) {
-        this.gain.gain.setTargetAtTime(gain, now, 0.12);
-        this.source.playbackRate.setTargetAtTime(rate, now, 0.12);
+        setTarget(this.gain.gain, gain, now, 0.12);
+        setTarget(this.source.playbackRate, rate, now, 0.12);
     }
 
     stop() {
@@ -69,9 +71,9 @@ class RemoteJet {
     update(position, throttle, volume, delta, rpm = null) {
         const now = this._audio.currentTime;
         const l = this._listener;
-        this._panner.positionX.setTargetAtTime(position.x, now, 0.05);
-        this._panner.positionY.setTargetAtTime(position.y, now, 0.05);
-        this._panner.positionZ.setTargetAtTime(position.z, now, 0.05);
+        setTarget(this._panner.positionX, position.x, now, 0.05);
+        setTarget(this._panner.positionY, position.y, now, 0.05);
+        setTarget(this._panner.positionZ, position.z, now, 0.05);
         const distance = Math.hypot(position.x - l[0], position.y - l[1], position.z - l[2]);
         let doppler = 1;
         if (this._distance !== null && delta > 0) {
@@ -102,6 +104,7 @@ class JetSound {
         this._listenerPosition = [0, 0, 0];
         this._cabin = false;
         this._jfs = false;
+        this._quiet = null;   // entrées de l'appel muet précédent (voir update)
     }
 
     unlock() {
@@ -173,6 +176,11 @@ class JetSound {
         const now = this._audio.currentTime;
         const n2 = state.engines.reduce((sum, e) => sum + e.n2, 0) / state.engines.length;
         const ab = state.engines.reduce((sum, e) => sum + e.ab, 0) / state.engines.length;
+        // Muet (hors du F-15 : à chaque image, volume nul) : tous les gains visés sont nuls, les vitesses ne dépendent que
+        // des régimes et du JFS. Mêmes entrées qu'à l'appel muet précédent : mêmes cibles, JFS sans changement, rien à faire
+        const quiet = this._quiet;
+        if (volume === 0 && quiet && quiet.n2 === n2 && quiet.ab === ab && quiet.jfs === state.jfs && quiet.jfsLevel === state.jfsLevel) return;
+        this._quiet = null;
         const m = mix(n2, ab, state.speed, this._cabin);
         for (const name of ['whine', 'intake', 'exhaust', 'ab', 'abInside']) this._loops[name].set(m[name].gain * volume, m[name].rate, now);
         // JFS : bruit de mise en route au démarrage, boucle tant qu'il tourne, bruit d'arrêt
@@ -183,6 +191,8 @@ class JetSound {
         this._loops.jfs.set(state.jfs ? 0.45 * state.jfsLevel * volume : 0, 0.7 + 0.3 * state.jfsLevel, now);
         this._loops.aoa.set(state.aoaWarning && volume > 0 ? 0.5 : 0, 1, now);
         this._loops.gear.set(state.gearMoving ? 0.85 * volume : 0, 1, now);
+        // (retenu une fois tout envoyé : une valeur refusée en chemin sera renvoyée)
+        if (volume === 0) this._quiet = { n2, ab, jfs: state.jfs, jfsLevel: state.jfsLevel };
     }
 }
 

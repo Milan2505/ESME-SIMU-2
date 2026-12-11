@@ -8,6 +8,7 @@
 // Fournit aussi les R44 des autres joueurs, placés dans l'espace (distance, gauche/droite, Doppler).
 
 import { sharedAudioContext, audioOutput, loadSound } from './AudioUnlock.js';
+import { setTarget } from './AudioTarget.js';
 
 const DIR = 'asset/sounds/r44/';
 const NAMES = ['engine', 'engine-internal', 'rotor', 'rotor-internal', 'starter-inside', 'starter-outside', 'low-rpm-horn',
@@ -28,9 +29,10 @@ class Loop {
         this.source.start(0, Math.random() * buffer.duration);
     }
 
+    // (envoyés seulement s'ils changent : même courbe, voir AudioTarget.js)
     set(gain, rate, now, time = 0.1) {
-        this.gain.gain.setTargetAtTime(gain, now, time);
-        this.source.playbackRate.setTargetAtTime(Math.max(0.05, rate), now, time);
+        setTarget(this.gain.gain, gain, now, time);
+        setTarget(this.source.playbackRate, Math.max(0.05, rate), now, time);
     }
 
     stop() {
@@ -67,9 +69,9 @@ class RemoteR44 {
     update(position, throttle, volume, delta, rpm = null) {
         const now = this._audio.currentTime;
         const l = this._listener;
-        this._panner.positionX.setTargetAtTime(position.x, now, 0.05);
-        this._panner.positionY.setTargetAtTime(position.y, now, 0.05);
-        this._panner.positionZ.setTargetAtTime(position.z, now, 0.05);
+        setTarget(this._panner.positionX, position.x, now, 0.05);
+        setTarget(this._panner.positionY, position.y, now, 0.05);
+        setTarget(this._panner.positionZ, position.z, now, 0.05);
         const distance = Math.hypot(position.x - l[0], position.y - l[1], position.z - l[2]);
         let doppler = 1;
         if (this._distance !== null && delta > 0) {
@@ -97,6 +99,7 @@ class R44Sound {
         this._loops = null;
         this._listenerPosition = [0, 0, 0];
         this._cabin = false;
+        this._quiet = null;   // entrées de l'appel muet précédent (voir update)
     }
 
     unlock() {
@@ -160,6 +163,11 @@ class R44Sound {
     // state : { engineRpm, running, cranking, rotorRpm, load (0 -> 1), slap (0 -> 1), speed (m/s), horn } ; volume 0 -> 1
     update(state, volume = 1) {
         if (!this._loops) return;
+        // Muet (hors du R44 : à chaque image, volume nul) : tous les gains visés sont nuls, les vitesses ne dépendent que
+        // des régimes et de la vitesse (vent). Mêmes entrées qu'à l'appel muet précédent : mêmes cibles, rien à envoyer
+        const quiet = this._quiet;
+        if (volume === 0 && quiet && quiet.engineRpm === state.engineRpm && quiet.rotorRpm === state.rotorRpm && quiet.speed === state.speed) return;
+        this._quiet = null;
         const now = this._audio.currentTime;
         const m = mix({ ...state, cabin: this._cabin });
         for (const name of ['engine', 'engineInside', 'rotor', 'rotorInside']) this._loops[name].set(m[name].gain * volume, m[name].rate, now);
@@ -169,6 +177,8 @@ class R44Sound {
         this._loops.wind.set(Math.min(0.5, (state.speed ?? 0) / 120) * volume * (this._cabin ? 0.7 : 0.4), 0.8 + (state.speed ?? 0) / 150, now, 0.3);
         // Klaxon de bas régime : son continu tant que l'alarme dure (cabine ou dehors : on l'entend)
         this._loops.horn.set(state.horn && volume > 0 ? 0.55 : 0, 1, now, 0.02);
+        // (retenu une fois tout envoyé : une valeur refusée en chemin sera renvoyée)
+        if (volume === 0) this._quiet = { engineRpm: state.engineRpm, rotorRpm: state.rotorRpm, speed: state.speed };
     }
 }
 

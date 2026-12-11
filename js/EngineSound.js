@@ -4,6 +4,7 @@
 // Fournit aussi le moteur des avions des autres joueurs, placé dans l'espace (distance, gauche/droite).
 
 import { sharedAudioContext, audioOutput, loadSound } from './AudioUnlock.js';
+import { setTarget, setValue } from './AudioTarget.js';
 
 // Boucles : régime auquel chacune a été enregistrée (mesuré sur l'enregistrement) et niveau relatif (dB)
 const LAYERS = [
@@ -34,8 +35,9 @@ function mixLayers(loops, rpm, volume, now, doppler = 1) {
         // Fondu à puissance constante ; niveau qui monte avec le régime
         const gain = Math.sin(weight * Math.PI / 2) * 10 ** (layer.level / 20) * volume;
         const loop = loops[layer.name];
-        loop.gain.gain.setTargetAtTime(gain, now, 0.08);
-        loop.source.playbackRate.setTargetAtTime(Math.min(2.2, Math.max(0.3, rpm / layer.rpm)) * doppler, now, 0.08);
+        // (envoyées seulement si elles changent : même courbe, voir AudioTarget.js)
+        setTarget(loop.gain.gain, gain, now, 0.08);
+        setTarget(loop.source.playbackRate, Math.min(2.2, Math.max(0.3, rpm / layer.rpm)) * doppler, now, 0.08);
     }
 }
 
@@ -84,9 +86,9 @@ class RemoteEngine {
     update(position, throttle, volume, delta, rpm = null) {
         const now = this._audio.currentTime;
         const listener = this._listener;
-        this._panner.positionX.setTargetAtTime(position.x, now, 0.05);
-        this._panner.positionY.setTargetAtTime(position.y, now, 0.05);
-        this._panner.positionZ.setTargetAtTime(position.z, now, 0.05);
+        setTarget(this._panner.positionX, position.x, now, 0.05);
+        setTarget(this._panner.positionY, position.y, now, 0.05);
+        setTarget(this._panner.positionZ, position.z, now, 0.05);
 
         // Doppler : d'après la vitesse à laquelle la distance change
         const distance = Math.hypot(position.x - listener[0], position.y - listener[1], position.z - listener[2]);
@@ -186,15 +188,16 @@ class EngineSound {
             listener.setOrientation(-e[8], -e[9], -e[10], e[4], e[5], e[6]);
             return;
         }
-        listener.positionX.setValueAtTime(e[12], now);
-        listener.positionY.setValueAtTime(e[13], now);
-        listener.positionZ.setValueAtTime(e[14], now);
-        listener.forwardX.setValueAtTime(-e[8], now);
-        listener.forwardY.setValueAtTime(-e[9], now);
-        listener.forwardZ.setValueAtTime(-e[10], now);
-        listener.upX.setValueAtTime(e[4], now);
-        listener.upY.setValueAtTime(e[5], now);
-        listener.upZ.setValueAtTime(e[6], now);
+        // (caméra immobile : rien d'envoyé, voir AudioTarget.js)
+        setValue(listener.positionX, e[12], now);
+        setValue(listener.positionY, e[13], now);
+        setValue(listener.positionZ, e[14], now);
+        setValue(listener.forwardX, -e[8], now);
+        setValue(listener.forwardY, -e[9], now);
+        setValue(listener.forwardZ, -e[10], now);
+        setValue(listener.upX, e[4], now);
+        setValue(listener.upY, e[5], now);
+        setValue(listener.upZ, e[6], now);
     }
 
     // Son ponctuel (mise en route, arrêt), au volume de la cabine ou de l'extérieur
@@ -230,6 +233,7 @@ class EngineSound {
             // Raté : une explosion manquée, le son retombe ~0,1 s ; plus souvent quand le moteur tourne plus mal
             if (now >= (this._nextMiss ?? 0) && Math.random() < roughness * 6 * delta) {
                 const depth = 0.15 + 0.4 * (1 - roughness), length = 0.06 + 0.1 * Math.random();
+                // (gain des ratés : jamais réglé par setTarget, rien à oublier dans AudioTarget)
                 this._rough.gain.cancelScheduledValues(now);
                 this._rough.gain.setValueAtTime(depth, now);
                 this._rough.gain.linearRampToValueAtTime(1, now + length);
@@ -238,7 +242,7 @@ class EngineSound {
             rpm *= 1 + 0.05 * roughness * (Math.random() - 0.5);
         }
         mixLayers(this._loops, rpm, volume * this._combustion, now);
-        this._crank.gain.setTargetAtTime(cranking && !running ? 0.9 * Math.min(1, volume * 1.4) : 0, now, 0.03);
+        setTarget(this._crank.gain, cranking && !running ? 0.9 * Math.min(1, volume * 1.4) : 0, now, 0.03);
     }
 }
 

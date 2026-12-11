@@ -3,6 +3,7 @@
 
 import { sharedAudioContext, audioOutput, loadSound } from './AudioUnlock.js';
 import { releasedAudio } from './MemoryWatch.js';
+import { setTarget } from './AudioTarget.js';
 
 // Sons de la météo (pluie, tonnerre) : sur les appareils à mémoire comptée (iPhone, iPad : option lazy), décodés
 // seulement quand la météo les demande, et rendus RELEASE_SECONDS après leur dernier usage (~5 Mo à 24 kHz, 9 à 48).
@@ -132,9 +133,11 @@ class SoundEffects {
         }
         const loop = this._loops[name];
         if (!loop) return;
+        // (appelé à chaque image, le plus souvent avec les mêmes valeurs : envoyées seulement si elles changent, même
+        // courbe, voir AudioTarget.js)
         const now = this._audio.currentTime;
-        loop.gain.gain.setTargetAtTime(level, now, 0.15);
-        loop.source.playbackRate.setTargetAtTime(rate, now, 0.2);
+        setTarget(loop.gain.gain, level, now, 0.15);
+        setTarget(loop.source.playbackRate, rate, now, 0.2);
     }
 
     // Clic d'un interrupteur ou d'un bouton de la cabine (bruit court et sec, synthétisé)
