@@ -226,15 +226,32 @@ async function change(page, to) {
     }, to);
     await page.waitForFunction(() => window.__hangarMarks.some((m) => m.name === 'boutons-reactives'), null, { timeout: 180_000, polling: 100 });
     await page.waitForTimeout(AFTER);
-    return page.evaluate((t0) => {
+    return page.evaluate(async (t0) => {
         window.__hangarRec = false;
+        // Appareil posé (après openHangar) : point le plus bas EXACT, sommet par sommet (pièces tournées comprises : la
+        // boîte d'une roue qui a tourné sur son axe descend plus bas que la roue elle-même)
+        const map = JSON.parse(document.querySelector('script[type="importmap"]').textContent).imports;
+        const THREE = await import(new URL(map.three, location.href).href);
+        const d = window.esmeDebug, ac = d.controls.object, v = new THREE.Vector3();
+        ac.updateMatrixWorld(true);
+        const i = ac.children.indexOf(d.jetCockpit.group), frame = ac.children.slice(i + 1, i + 4)[['c172', 'f15', 'r44'].indexOf(window.__sim.aircraftType)];
+        let exact = Infinity, exactName = null;
+        frame.traverseVisible((o) => {
+            if (!o.isMesh || !o.geometry?.attributes.position || [o.material].flat().every((m) => !m || m.visible === false)) return;
+            const n = o.geometry.attributes.position.count;
+            for (let k = 0; k < n; k++) {
+                if (o.getVertexPosition) o.getVertexPosition(k, v); else v.fromBufferAttribute(o.geometry.attributes.position, k);
+                v.applyMatrix4(o.matrixWorld);
+                if (v.y < exact) { exact = v.y; exactName = o.name || o.parent?.name || o.type; }
+            }
+        });
         const resources = performance.getEntriesByType('resource').filter((e) => e.startTime >= t0 - 1 && /\/asset\//.test(e.name))
             .map((e) => ({ url: new URL(e.name).pathname, debut: e.startTime - t0, fin: e.responseEnd - t0, octets: e.encodedBodySize || e.transferSize || 0 }));
         return {
             t0, marks: window.__hangarMarks.map((m) => ({ ...m, t: m.t - t0 })), frames: window.__hangarFrames.map((t) => t - t0),
             draws: window.__hangarDraws.map((d) => ({ ...d, t: d.t - t0 })), resources,
             programmes: window.esmeDebug.renderer.info.programs.length - window.__programsBefore,
-            type: window.__sim.aircraftType, minAlt: window.esmeDebug.controls.minAltitude,
+            type: window.__sim.aircraftType, minAlt: window.esmeDebug.controls.minAltitude, exact: { y: exact, piece: exactName, avion: ac.position.y },
             boutons: [...document.querySelectorAll('#hangar-panneau button')].filter((b) => b.disabled && !b.hidden).length,
         };
     }, t0);
@@ -300,6 +317,7 @@ function analyse(raw, { floor, wheels, from, to }) {
         enfonceRouesMax: round(-Math.min(0, ...heights.filter((h) => h.ac && h.roues != null).map((h) => h.roues)) * 100),
         enLAirMax: highest ? round(highest.bas * 100) : 0, enLAirDuree: shownFor(floating),
         finalBas: last?.bas != null ? round(last.bas * 100, 1) : null, finalVisible: last?.vis ?? null,
+        finalExact: round((raw.exact.y - floor) * 100, 1), finalExactPiece: raw.exact.piece,
         boutonsGrisesApres: raw.boutons,
         erreursSonde: [...new Set(raw.marks.filter((m) => m.name === 'erreur-sonde').map((m) => m.detail))],
         arrierePlan: raw.marks.filter((m) => m.t > end && m.name !== 'drawOnce').map((m) => `${m.name}${m.detail != null ? `(${JSON.stringify(m.detail)})` : ''}@${round(m.t)}`),
@@ -358,7 +376,7 @@ async function measureMap(map, server) {
             const m = analyse(raw, { floor: floor.sol, wheels, from, to });
             results.push({ ...m, brut: raw });
             log(`${map} ${from} -> ${to} : ${m.total} ms ; pire image ${m.pireImage} ms (à +${m.pireImageA}) ; écran figé ${m.ecranFige} ms (à +${m.ecranFigeA}) ;`
-                + ` enfoncé ${m.enfoncementMax} cm (${m.enfonceVisible ?? '-'}, ${m.enfonceDuree} ms, ${m.enfonceDessins} dessins) ; en l'air ${m.enLAirMax} cm (${m.enLAirDuree} ms) ; final ${m.finalBas} cm`);
+                + ` enfoncé ${m.enfoncementMax} cm (${m.enfonceVisible ?? '-'}, ${m.enfonceDuree} ms, ${m.enfonceDessins} dessins) ; en l'air ${m.enLAirMax} cm (${m.enLAirDuree} ms) ; final ${m.finalBas} cm (exact ${m.finalExact} cm, ${m.finalExactPiece})`);
             if (m.erreursSonde.length) throw new Error(`sonde des dessins : ${m.erreursSonde.join(' | ')}`);
             await page.waitForTimeout(PAUSE * 1000);
         }
@@ -382,12 +400,12 @@ try {
 // Tableau : une ligne par changement
 const COLUMNS = [['carte', 9], ['de', 5], ['vers', 5], ['total', 7], ['telechargement', 7], ['mo', 5], ['construction', 7], ['setType', 6], ['avantPrepare', 6],
     ['prepareForDisplay', 7], ['compilation', 7], ['premierUsage', 6], ['drawOnceAvion', 7], ['drawOnceScene', 7], ['nuit', 6], ['bouclier', 6], ['openHangar', 5],
-    ['pireImage', 6], ['ecranFige', 6], ['enfoncementMax', 6], ['enfonceDuree', 6], ['enLAirMax', 6], ['finalBas', 6]];
+    ['pireImage', 6], ['ecranFige', 6], ['enfoncementMax', 6], ['enfonceDuree', 6], ['enLAirMax', 6], ['finalBas', 6], ['finalExact', 6]];
 const HEAD = { carte: 'carte', de: 'de', vers: 'vers', total: 'total', telechargement: 'téléch', mo: 'Mo', construction: 'constr', setType: 'setTyp',
     avantPrepare: 'attente', prepareForDisplay: 'prepFD', compilation: 'compil', premierUsage: '1usage', drawOnceAvion: 'dOavion', drawOnceScene: 'dOscene',
-    nuit: 'nuit', bouclier: 'boucl', openHangar: 'openH', pireImage: 'pireIm', ecranFige: 'figé', enfoncementMax: 'enfcm', enfonceDuree: 'enfms', enLAirMax: 'airCm', finalBas: 'final' };
+    nuit: 'nuit', bouclier: 'boucl', openHangar: 'openH', pireImage: 'pireIm', ecranFige: 'figé', enfoncementMax: 'enfcm', enfonceDuree: 'enfms', enLAirMax: 'airCm', finalBas: 'final', finalExact: 'exact' };
 console.log('\nDurées en ms (téléch : clic -> fichiers lus ; constr : modèle construit ; attente : setType-fin -> prepareAircraft ; dOavion / dOscene : tranche + drawOnce ;'
-    + ' pireIm : plus longue image ; figé : plus long écart entre deux dessins ; enfcm / enfms : enfoncement max (cm) et durée affichée ; airCm : au-dessus du sol (cm) ; final : cm après openHangar)');
+    + ' pireIm : plus longue image ; figé : plus long écart entre deux dessins ; enfcm / enfms : enfoncement max (cm) et durée affichée ; airCm : au-dessus du sol (cm) ; final : cm après openHangar, boîtes ; exact : sommet le plus bas)');
 console.log(COLUMNS.map(([k, w]) => HEAD[k].padEnd(w)).join(' '));
 for (const map of all) {
     for (const c of map.changements) console.log(COLUMNS.map(([k, w]) => String(k === 'carte' ? map.carte : c[k] ?? '-').padEnd(w)).join(' '));
