@@ -394,10 +394,12 @@ export function installSpawnChoice(S) {
         if (event.key !== 'Escape' || event.repeat) return;
         if (event.target?.id === 'tchat-saisie') return;   // Échap ferme le champ du tchat (voir Chat.js)
         if (S.replay && !document.querySelector('dialog[open]')) { S.logbook.stopReplay(); return; }
-        if (S.game.inMenu || S.game.inHangar || !spawnDialog.hidden || !airportPanel.hidden || document.querySelector('dialog[open]')) return;
+        if (document.querySelector('dialog[open]')) return;
         if (S.menus.some((menu) => menu.contains(S.menuContent.get(menu)) && !S.menuContent.get(menu).hidden)) return;   // Échap referme d'abord le menu
-        // … puis le panneau P (fluidité, journal, anomalies), avant de cacher la barre
-        if (!S.perfPanel.hidden) { S.settings.set('perf', false); return; }
+        // … puis le panneau P (fluidité, journal, anomalies), avant de cacher la barre ; à chaque écran, menus compris (il ne
+        // se refermait pas par Échap aux écrans cartes, aérodrome et hangar : Milan, 11/12/2026)
+        if (!S.perfPanel.hidden) { S.settings.set('perf', false); event.stopPropagation(); return; }   // (pas aussi l'Échap d'un écran)
+        if (S.game.inMenu || S.game.inHangar || !spawnDialog.hidden || !airportPanel.hidden) return;
         const visible = !S.simulatorElement.classList.contains('barre');
         setMenuBar(visible);
         if (!visible) showEscapeHint();   // barre cachée : rappel pour la retrouver

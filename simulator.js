@@ -3620,7 +3620,9 @@ const perfText = document.getElementById('perf-texte');
 const perf = { frames: 0, time: 0, cpu: 0, calls: 0, triangles: 0, last: performance.now() };
 renderer.info.autoReset = false; // le post-traitement dessine en plusieurs passes : on compte l'image entière
 window.addEventListener('keydown', (event) => {
-    if (event.code === 'KeyP' && !event.repeat && !mainMenuUi.isTypingTarget(event.target)) settings.set('perf', !settings.values.perf);
+    if (event.code !== 'KeyP' || event.repeat || mainMenuUi.isTypingTarget(event.target)) return;
+    if (!settings.values.perf) perfPanel.classList.add('demande');   // (demandé : visible aussi au menu principal, voir css/05)
+    settings.set('perf', !settings.values.perf);
 });
 
 // Paramètres graphiques : menu ouvert depuis la case "Paramètre" du bandeau ou le bouton ⚙ Qualité

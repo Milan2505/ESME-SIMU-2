@@ -547,8 +547,11 @@ img{margin: 0px;
     pointer-events: none;
   }
   /* Session précédente du journal : en orange après un arrêt brutal (onglet tué) ; bouton cliquable dans le panneau */
+  /* (largeur fixe : le × ne bouge plus ; avec une largeur au contenu, la liste des anomalies, écrite moins d'une seconde
+     après l'ouverture, élargissait le panneau et le × sautait de 73 px : le clic visé tombait à côté, Milan, 11/12/2026) */
   #perf {
-    max-width: min(92vw, 720px);
+    width: min(92vw, 720px);
+    box-sizing: border-box;
     white-space: pre-wrap;
   }
   #perf-journal.alerte {

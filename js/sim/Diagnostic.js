@@ -192,7 +192,10 @@ export function installDiagnostic(S) {
     // Voyant (bas gauche) : nombre d'anomalies (alertes et graves) ; clic : panneau P
     const anomalyIndicator = document.getElementById('anomalies-voyant');
     const anomalyList = document.getElementById('perf-anomalies');
-    anomalyIndicator.addEventListener('click', () => S.settings.set('perf', true));
+    anomalyIndicator.addEventListener('click', () => {
+        S.perfPanel.classList.add('demande');   // (demandé : visible aussi au menu principal, voir css/05)
+        S.settings.set('perf', true);
+    });
     function updateAnomalyIndicator() {
         const shown = S.anomalies.entries.filter((e) => e.gravite !== 'info');
         const count = shown.reduce((a, e) => a + e.fois, 0);

@@ -62,6 +62,7 @@ export function installSettingsUi(S) {
         S.decorStyle = values.decorStyle ?? 'realiste';
         S.applyDecorDensity();
         S.perfPanel.hidden = !values.perf;
+        if (!values.perf) S.perfPanel.classList.remove('demande');
         S.remotePlayers.showLabels = values.labels;
         S.radio.setVolume(values.radioVolume);
         for (const model of [S.planeModel, S.realisticModel]) {
