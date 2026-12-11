@@ -763,13 +763,21 @@ sessions), enquêtés le 10/12/2026 (`docs/diagnostics/2026-12-10.md`) :
 - **Ouvert** : `pas-manques` dans les deux premières minutes du vol (10 sessions depuis la 587, dont 5 à 0-2 kt et
   deux sur la carte Mer, sans dalles) : l'image d'entrée en vol est comptée (`AnomalyMonitor.missed` n'a pas de délai de
   stabilisation, `frame` en a 3 s). Non modifié : aucune mesure sur ces appareils.
-- **Ouvert** : quand la qualité automatique baisse le préréglage, `setResolution` remet la résolution au plafond,
-  qui redescend ensuite de 5 crans (environ 22 s de plus sous 42 i/s sur un appareil que le jeu vient de juger trop
-  lent ; simulation de la vérification indépendante).
-- **Ouvert** : depuis la correction du menu, la résolution remonte pendant le menu (jugée contre 30 i/s) et un
-  appareil lent paie la descente au début du vol (vol, 90 s de menu, vol : 44 s sous 42 i/s contre 25 avant ; premier
-  vol après 30 s de menu : 25 s contre 0, où le vol commençait au plancher pour tous). Piste : geler la remontée tant
-  que le plafond d'images est sous la cible.
+- Corrigé le 11/12/2026 (lot 13a de l'optimisation pour les appareils modestes) : quand la qualité automatique
+  baisse le préréglage, la résolution garde son rapport de pixels et ne remonte pas pendant 15 s
+  (`setResolution('auto', { keep: true })`, `js/sim/SettingsUi.js`) ; avant, remise au plafond puis 5 crans de
+  descente (environ 22 s de plus sous 42 i/s). Le choix du joueur remet toujours au plafond.
+- Corrigé le 11/12/2026 (lot 13a) : remontée de la résolution gelée tant que le plafond d'images du moment est sous
+  les i/s visées (menu à 30 pour 60, `Graphics.adaptResolution`) ; la baisse reste suivie au menu. Avant, elle
+  remontait au menu et un appareil lent payait la descente au début du vol (vol, 90 s de menu, vol : 44 s sous 42 i/s
+  contre 25 ; premier vol après 30 s de menu : 25 s contre 0).
+- Ajouté le 11/12/2026 (lot 13a, sans effet sur un ordinateur qui tient ses i/s) : hystérésis de la résolution
+  automatique sur tout téléphone ou tablette (Android compris, plus seulement iPhone et iPad) ; grand écran (surface
+  CSS au-delà de 2,1 Mpx : 2560 × 1440 à 100 %, ultralarge, 4K à 150 %) : plancher de la résolution automatique à
+  √(budget / surface), jamais sous 0,75, plafond inchangé (avant : plancher et plafond à 1, seul le préréglage
+  tombait) ; qualité automatique : pas de Moyen → Bas tant que les i/s restent à 37,5 ou plus (1,25 × le plafond de
+  30 i/s de Bas). Tests Node : `resolution-auto.test.js`, `quality-auto.test.js` ; à vérifier sur appareil réel
+  (`tools/mesure-vol.mjs --gpu=intel` en 2560 × 1440, `tools/mesure-premier-vol.mjs --cpu=3`).
 - **Ouvert** : `resolution-rafale` de la v653 à 261 s de vol, inexpliquée (le rapport ne garde pas l'historique de la
   résolution). Essai rejeté le 10/12/2026 : ne plus compter les crans dans le même sens rendait muets un appareil
   durablement entre 20 et 42 i/s (seul signal du diagnostic pour ce cas) et une remise au plafond toutes les 30 s.
