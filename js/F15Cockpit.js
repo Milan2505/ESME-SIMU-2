@@ -628,6 +628,7 @@ class F15Hud {
         this.mesh.renderOrder = 6;
         this.mesh.visible = false;
         this._next = 0;
+        this._cleared = false;   // verre effacé (sans courant) et envoyé : rien à refaire tant que le courant manque
     }
 
     // Degrés -> pixels sur le verre
@@ -640,7 +641,10 @@ class F15Hud {
         // (armes : réticule et cadres suivent les cibles, à chaque image ; sinon 30 fois par seconde)
         this._next = time + (s.weapons ? 0 : 1 / 30);
         const ctx = this.ctx, W = ctx.canvas.width, H = ctx.canvas.height;
+        // Sans courant : verre effacé une fois (avant : effacé et renvoyé à la carte graphique 30 fois par seconde)
+        if (!s.powered && this._cleared) return;
         ctx.clearRect(0, 0, W, H);
+        this._cleared = !s.powered;
         if (!s.powered) {
             this.texture.needsUpdate = true;
             return;

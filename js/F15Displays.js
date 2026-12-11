@@ -28,7 +28,11 @@ function screen(width, height, size) {
     texture.colorSpace = SRGBColorSpace;
     const mesh = new Mesh(new PlaneGeometry(width, height), new MeshBasicMaterial({ map: texture, toneMapped: false }));
     mesh.renderOrder = 1;
-    return { mesh, texture, ctx: canvas.getContext('2d'), W: canvas.width, H: canvas.height };
+    // key : contenu affiché (voir F15Displays._fresh)
+    const d = { mesh, texture, ctx: canvas.getContext('2d'), W: canvas.width, H: canvas.height, key: null };
+    // (toile 2D perdue puis rendue par le navigateur : effacée, à redessiner au prochain passage)
+    canvas.addEventListener?.('contextrestored', () => { d.key = null; });
+    return d;
 }
 
 // Relèvement (°, -180 -> 180, + = à droite) et distance (m) d'un point vu de l'avion
@@ -87,7 +91,18 @@ class F15Displays {
         this._drawMpcd(data);
     }
 
+    // Écran à redessiner ? key : tout ce que le dessin affiche (null : toujours redessiné, radar qui balaie). Même clé
+    // qu'au dernier dessin : la toile et la texture le montrent déjà, rien à redessiner ni à renvoyer à la carte
+    // graphique (avant, 15 fois par seconde chacun, éteints compris : ~20 Mo/s)
+    _fresh(d, key) {
+        if (key !== null && key === d.key) return false;
+        d.key = key;
+        return true;
+    }
+
+    // Écran éteint : noir, dessiné une fois tant qu'il le reste
     _blank(d) {
+        if (!this._fresh(d, 'éteint')) return;
         d.ctx.fillStyle = '#020604';
         d.ctx.fillRect(0, 0, d.W, d.H);
         d.texture.needsUpdate = true;
@@ -96,6 +111,10 @@ class F15Displays {
     _drawVsd(data) {
         const d = this.vsd, { ctx, W, H } = d;
         if (!data.powered) return this._blank(d);
+        // Radar en attente : image fixe (échelle de distance, horizon) ; radar actif : barre de balayage, toujours redessiné
+        const standby = !data.radarPower || data.onGround;
+        if (standby) this._hits.clear();
+        if (!this._fresh(d, standby ? `STBY ${this.range} ${data.own.pitchDeg} ${data.own.rollDeg}` : null)) return;
         ctx.fillStyle = '#020604';
         ctx.fillRect(0, 0, W, H);
         ctx.strokeStyle = ctx.fillStyle = GREEN;
@@ -129,11 +148,10 @@ class F15Displays {
         ctx.fillText('MED', R, 12);
         ctx.textAlign = 'center';
         ctx.fillText('4B', (L + R) / 2, 12);
-        if (!data.radarPower || data.onGround) {
+        if (standby) {
             // Radar en attente : pas d'émission (train sur roues, ou pas de génératrice)
             ctx.font = 'bold 22px monospace';
             ctx.fillText('STBY', (L + R) / 2, (T + B) / 2);
-            this._hits.clear();
         } else {
             // Barre de balayage (curseur d'azimut de l'antenne, en bas) et échos : un écho apparaît quand la barre passe
             // dessus et reste jusqu'au passage suivant
@@ -188,9 +206,12 @@ class F15Displays {
     _drawTews(data) {
         const d = this.tews, { ctx, W, H } = d;
         if (!data.powered) return this._blank(d);
+        const cx = W / 2, cy = H / 2, r = Math.min(W, H) / 2 - 10;
+        const marks = data.radarPower ? this._tewsMarks(data, cx, cy, r) : null;
+        // (clé : radars affichés, à leur place exacte : l'écran ne change qu'avec eux)
+        if (!this._fresh(d, marks ? `ON${marks.map((m) => ` ${m.label} ${m.x} ${m.y}`).join('')}` : 'STBY')) return;
         ctx.fillStyle = '#020604';
         ctx.fillRect(0, 0, W, H);
-        const cx = W / 2, cy = H / 2, r = Math.min(W, H) / 2 - 10;
         ctx.strokeStyle = FAINT;
         ctx.lineWidth = 1.5;
         // Cercles (lointain, menace) et graduations tous les 30°
@@ -209,7 +230,7 @@ class F15Displays {
         ctx.beginPath();
         ctx.moveTo(cx, cy - 7); ctx.lineTo(cx, cy + 6); ctx.moveTo(cx - 6, cy); ctx.lineTo(cx + 6, cy);
         ctx.stroke();
-        if (!data.radarPower) {
+        if (!marks) {
             ctx.font = 'bold 14px monospace';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
@@ -217,7 +238,24 @@ class F15Displays {
             d.texture.needsUpdate = true;
             return;
         }
-        // Radars qui nous éclairent : position sur l'écran selon le relèvement ; anneau intérieur = menace proche
+        ctx.font = 'bold 18px monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        marks.forEach(({ label, x, y }, i) => {
+            ctx.fillText(label, x, y);
+            if (i === 0) {
+                // Menace prioritaire : losange
+                ctx.beginPath();
+                ctx.moveTo(x, y - 15); ctx.lineTo(x + 15, y); ctx.lineTo(x, y + 15); ctx.lineTo(x - 15, y); ctx.closePath();
+                ctx.stroke();
+            }
+        });
+        d.texture.needsUpdate = true;
+    }
+
+    // Radars qui nous éclairent, les 8 premiers par priorité : libellé et place sur l'écran (centre cx, cy, rayon r)
+    _tewsMarks(data, cx, cy, r) {
+        // Position sur l'écran selon le relèvement ; anneau intérieur = menace proche
         const own = data.own, emitters = [];
         for (const site of data.sites) {
             const { bearing, distance } = relative(own, site.x, site.z);
@@ -232,26 +270,20 @@ class F15Displays {
         }
         // Priorité : radars de chasseurs (le plus proche d'abord), puis radars de surveillance
         emitters.sort((a, b) => (a.label === 'S') - (b.label === 'S') || a.distance - b.distance);
-        ctx.font = 'bold 18px monospace';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        emitters.slice(0, 8).forEach((e, i) => {
+        return emitters.slice(0, 8).map((e) => {
             const k = e.lethal ? 0.38 : 0.78;
-            const x = cx + Math.sin(deg(e.bearing)) * r * k, y = cy - Math.cos(deg(e.bearing)) * r * k;
-            ctx.fillText(e.label, x, y);
-            if (i === 0) {
-                // Menace prioritaire : losange
-                ctx.beginPath();
-                ctx.moveTo(x, y - 15); ctx.lineTo(x + 15, y); ctx.lineTo(x, y + 15); ctx.lineTo(x - 15, y); ctx.closePath();
-                ctx.stroke();
-            }
+            return { label: e.label, x: cx + Math.sin(deg(e.bearing)) * r * k, y: cy - Math.cos(deg(e.bearing)) * r * k };
         });
-        d.texture.needsUpdate = true;
     }
 
     _drawMpcd(data) {
         const d = this.mpcd, { ctx, W, H } = d;
         if (!data.powered) return this._blank(d);
+        // Pylônes chargés : AIM-9 sous les ailes (LW, RW), AGM-65 sous le fuselage (LC, RC)
+        const loaded = { LW: data.stores?.aa?.[0] && '9M', RW: data.stores?.aa?.[1] && '9M', LC: data.stores?.ag?.[0] && '65', RC: data.stores?.ag?.[1] && '65' };
+        const fuel = Math.round(data.fuelLb / 100) * 100;
+        // (clé : ce que la page affiche : pylônes chargés, obus, MASTER ARM, carburant arrondi)
+        if (!this._fresh(d, `${Boolean(loaded.LW)} ${Boolean(loaded.RW)} ${Boolean(loaded.LC)} ${Boolean(loaded.RC)} ${data.gun} ${Boolean(data.masterArm)} ${fuel}`)) return;
         ctx.fillStyle = '#020604';
         ctx.fillRect(0, 0, W, H);
         ctx.strokeStyle = ctx.fillStyle = GREEN;
@@ -272,8 +304,6 @@ class F15Displays {
         ctx.stroke();
         ctx.font = 'bold 11px monospace';
         const stations = [[-62, 30, 'LW'], [62, 30, 'RW'], [-26, 0, 'LC'], [26, 0, 'RC'], [0, 18, 'CL'], [-26, 55, 'LF'], [26, 55, 'RF']];
-        // Pylônes chargés : AIM-9 sous les ailes (LW, RW), AGM-65 sous le fuselage (LC, RC)
-        const loaded = { LW: data.stores?.aa?.[0] && '9M', RW: data.stores?.aa?.[1] && '9M', LC: data.stores?.ag?.[0] && '65', RC: data.stores?.ag?.[1] && '65' };
         for (const [x, y, name] of stations) {
             ctx.strokeStyle = ctx.fillStyle = loaded[name] ? GREEN : DIM;
             ctx.strokeRect(cx + x * s - 12, cy + y * s - 8, 24, 16);
@@ -292,7 +322,7 @@ class F15Displays {
         ctx.fillText(data.masterArm ? 'ARM' : 'SAFE', W - 14, 58);
         ctx.textAlign = 'center';
         ctx.font = 'bold 13px monospace';
-        ctx.fillText(`FUEL ${Math.round(data.fuelLb / 100) * 100}`, cx, H - 36);
+        ctx.fillText(`FUEL ${fuel}`, cx, H - 36);
         d.texture.needsUpdate = true;
     }
 }
