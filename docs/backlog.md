@@ -1,0 +1,1054 @@
+# Backlog du simulateur de vol ESME
+
+Backlog unique du projet, tenu selon la méthode de travail du 11/12/2026 (`docs/methode.md`), écrit au sprint 0
+(« Repartir propre », jusqu'au 13/12/2026).
+
+- Cahier des charges (exigences ENF-1 à ENF-8) : [docs/cahier-des-charges.md](cahier-des-charges.md)
+- Registre des risques (AMDEC) : [docs/risques.md](risques.md)
+- Historique : `docs/feuille-de-route.md` reste la source historique (lots 0 à 19, constats, « Ouvert »). Il passera
+  en archive (`docs/archive/`) à la fin du sprint 0, quand les chantiers ouverts seront fusionnés. Les consignes
+  (`docs/consignes/01` à `03`) et les fiches de relais (`sorties/relais/`) sont reprises ici et ne servent plus
+  à piloter le travail.
+
+## Règles du format
+
+- **Identifiant** : `US-xxx`. Une épique (plus de 8 points) est découpée en récits enfants `US-xxx.y`. L'identifiant
+  est repris dans le nom de la branche (`chantier/US-xxx-nom`), le message de commit et le titre du test qui le couvre.
+- **Récit** : « En tant que <joueur / ami en multijoueur / Milan, Product Owner / mainteneur>, je veux … afin de … ».
+- **Statut** : Fait · En cours (branche) · À faire · Bug ouvert · Idée · En attente de Milan.
+  « Fait sur la branche » = travail commité mais pas encore fusionné dans `main` : ce n'est pas « Fait ».
+- **Priorité** : Haute, Moyenne, Basse, justifiée par le cahier des charges (ENF-x) et le registre des risques
+  (criticité C = G × P).
+- **Points** : 1, 2, 3, 5, 8. Référence : **1 point = « panneau P refermable par Échap »** (chantier
+  `journal-panneau`, US-104). Plus de 8 points = épique à découper.
+- **Niveau** (méthode § 2) : A chargement, rendu, mémoire, service worker · B modèle de vol, commandes, multijoueur ·
+  C instruments, pannes, leçons, ATC · D décor, nuages, sons · E outils, documentation. Le niveau fixe les tests exigés
+  avant fusion.
+- **Critères d'acceptation** : vérifiables, tirés des sources. Pour les récits de niveau A et B, ils sont mis au
+  format Gherkin (Étant donné / Quand / Alors) et relus par Milan avant le code (fait ici pour le sprint 1, à faire
+  à la planification pour les autres).
+- **Sources** : `fichier:lignes`. `feuille-de-route` = `docs/feuille-de-route.md` ; `consigne 01/02/03` =
+  `docs/consignes/0N-*.md` ; `relais/<nom>` = `sorties/relais/chantier-<nom>.md` ; `synthese` =
+  `optimisation-notes/synthese.md`.
+- **Definition of Done** : celle de `CLAUDE.md` (critères vérifiés, test portant l'identifiant rouge avant et vert
+  après, tests du niveau verts, ENF mesurées sans régression, journal ESME sans anomalie nouvelle sur 5 min de vol,
+  backlog et note de sprint à jour, bêta et test de fumée verts).
+- **3 récits ouverts au plus** en même temps. Une branche commitée sur laquelle aucune session ne travaille est
+  « en pause » : elle ne compte pas parmi les 3, mais elle reste un risque de conflit (risque Organisation, C = 12).
+
+## Dépendances (chemin critique)
+
+- Fiabilité du train : US-002 (verrou GPU), US-010 (pas-manques) et US-011 (multijoueur instable) → toutes les fusions
+  par `npm run fusion`.
+- US-007 (intégration continue) → US-008 (train de fusion) → US-009 (test de fumée).
+- US-004.1 (lot 8) → US-004.2 (publication par Actions) → première publication vérifiée par US-009.
+- Optimisation : US-005.8 → US-005.9 → US-005.10 (lots 6, 7, 8 dans cet ordre) ; US-005.3 (13a) → US-005.15 (13b) ;
+  US-016 (nuages) → US-005.14 (lot 9) → cran « nuages allégés » de US-005.15.
+- US-016.2 (causes 1 et 2 à la cible) bloque US-016.5, .7 et .8 (causes 3, 5, 6). Fichiers réservés au chantier
+  nuages : `VolumetricClouds.js`, `TemporalAA.js`, `CloudMap.js`, `CloudField.js`, ordre des passes de `Graphics.js`.
+- US-006 (lot 14 R44) → US-040 (badin du R44). US-033.1 (accord de Milan) → lot 13. US-004 (lot 8) → US-034 (lot 18).
+- US-015 (multijoueur) → US-055 (anglais) → US-056 (réalité virtuelle). US-035 (code mort) : suppression en dernier.
+- Après un récit à risque (rendu, nuages, démarrage GPU : US-005.5, US-016.x), prévoir un récit « marge » explicite
+  à la planification.
+
+---
+
+## 1. Proposé pour le sprint 1 (planification du lundi 14/12)
+
+Objectif proposé : **finir et fusionner ce qui est déjà fait sur les branches, puis livrer sans attendre le
+portable** (méthode § 6 : GitHub Actions, tableau des chantiers et train de fusion, test de fumée).
+
+Vélocité : inconnue (premier sprint mesuré). Le tableau donne l'ordre d'ouverture ; Milan fixe l'engagement lundi.
+
+| Ordre | Créneau | US | Titre | Pts | Statut |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 1 (train) | US-001 | Méthode de travail en place | 2 | En cours (chantier/methode) |
+| 2 | 1 (train) | US-002 | Verrou GPU sur tout lancement de navigateur | 1 | En cours (chantier/verrou-gpu-tous) |
+| 3 | 1 (train) | US-003 | Gel à l'entrée sur la carte Mer | 2 | En cours (chantier/diagnostic-2026-12-11) |
+| 4 | 1 (train) | US-004.1 | Lot 8 : fin et fusion du poids du site | 3 | En cours (chantier/lot-08-poids) |
+| 5 | 1 (train) | US-005.1 à .5 | Optimisation série 1 : lots 1, 2, 13a, 12, 4 | 7 | En cours (branches d'optimisation) |
+| 6 | 2 (DevOps) | US-007 | Intégration continue : `npm run check` à chaque push | 2 | À faire |
+| 7 | 2 (DevOps) | US-008 | Tableau des chantiers et train de fusion | 5 | À faire |
+| 8 | 2 (DevOps) | US-009 | Test de fumée en ligne | 3 | À faire |
+| 9 | 3 (bugs) | US-010 | Alertes pas-manques à l'entrée en vol | 3 | Bug ouvert |
+| | | | **Total engagement proposé** | **28** | |
+| R1 | 3 | US-006.2 | Lot 14 R44, E5 : low-G et roulis dynamique | 5 | En cours (chantier/lot-14-r44) |
+| R2 | 1 | US-005.6 à .11 | Optimisation série 2 : lots 10, 3, 6, 7, 8, 11 | 8 | En cours (chantier/optimisation-2) |
+| R3 | 3 | US-012.1 | Hangar : banc de mesure lancé, enquête contre-examinée | 2 | En cours (chantier/hangar) |
+| | | | **Réserve si un créneau se libère** | **15** | |
+
+Créneaux (3 récits ouverts au plus) :
+
+1. **Train de fusion** : un récit à la fois, chacun ne demande plus que vérification et fusion
+   (`check:full` vert, `npm run fusion`). Un récit rouge 3 fois sort du train avec un rapport (méthode § 7).
+2. **DevOps** : les trois objectifs du sprint 1, dans l'ordre US-007 → US-008 → US-009.
+3. **Bugs** (créneau de maintenance réservé, méthode § 7) : US-010 d'abord, car il rend les `check:full` rouges
+   et bloque le créneau 1 ; puis la réserve R1.
+
+En pause pendant le sprint 1 (branches gardées, aucune session dessus) : US-016 nuages (attend aussi le choix de Milan,
+US-016.3 : s'il tranche lundi, le chantier peut prendre le créneau 3 à la place de R1), US-012 hangar (sauf R3),
+US-006.3 à .6 lot 14.
+
+### US-001 — Méthode de travail en place (backlog, cahier des charges, risques, Definition of Done)
+
+- Récit : En tant que Milan, Product Owner, je veux un backlog unique, un cahier des charges, un registre des risques
+  et une Definition of Done dans le dépôt, afin de piloter les sprints sans relire le code des agents.
+- Statut : En cours (chantier/methode : DoD et niveaux A à E dans `CLAUDE.md`, `docs/methode.md` commités)
+- Priorité : Haute (risque Organisation « chantiers parallèles », C = 12) · Points : 2 · Niveau : E · ENF : aucune
+- Critères d'acceptation :
+  - `docs/backlog.md`, `docs/cahier-des-charges.md` et `docs/risques.md` présents, avec le contenu initial de la
+    méthode (§ 1, § 3, § 4).
+  - `CLAUDE.md` : Definition of Done, niveaux A à E, identifiant US-xxx repris dans la branche, le commit et le titre du test.
+  - Les règles communes des lots (consigne 02) sont reprises par la DoD : source primaire ou « non relu »,
+    PC/tablette/iPhone, solo et multijoueur, budgets tenus, diagnostic sans anomalie nouvelle, compte rendu court.
+  - `npm run check` vert, fusion par `npm run fusion -- chantier/methode`.
+  - Fin du sprint 0 : `docs/feuille-de-route.md` déplacé dans `docs/archive/` une fois les chantiers ouverts fusionnés.
+- Sources : `docs/methode.md` § 4 et § 6 ; feuille-de-route:36-42 et 648-653 ; consigne 02:11-19.
+
+### US-002 — Verrou GPU sur tout lancement de navigateur
+
+- Récit : En tant que mainteneur, je veux que tout lancement Playwright et tout outil qui ouvre un navigateur prenne le
+  verrou GPU, afin que deux bancs ne se gênent plus et que les vérifications ne soient plus coupées ou rouges.
+- Statut : En cours (chantier/verrou-gpu-tous, e406ba5, v0.727 ; le `check:full` lancé vers 13:40 n'a laissé aucun relevé)
+- Priorité : Haute (risque Machine C = 6, et débloque le train : risque Organisation C = 12) · Points : 1 · Niveau : E · ENF : aucune
+- Critères d'acceptation :
+  - `tests/verrou-gpu-tous.test.js` rouge avant, vert après : deux lancements simultanés s'attendent, un enfant du
+    tenant n'attend pas, toutes les configurations héritent du globalSetup, tout outil de `tools/` qui ouvre un
+    navigateur prend le verrou.
+  - `npm run check` vert (789 tests) ; `npm run check:full` vert sur le commit (prouve aussi que check:full n'attend pas
+    son propre verrou) ; `npm run fusion -- chantier/verrou-gpu-tous`. Rouge : pas de fusion, liste des échecs à Milan.
+  - Règle « tout test ou mesure qui ouvre un navigateur passe par le verrou GPU » ajoutée dans `.claude/rules/tests.md`,
+    avec `tests/verrou-gpu-tous.test.js` dans la liste des tests, portée par ce commit (ou par le premier chantier
+    fusionné), sans check:full exprès pour elle.
+- Sources : relais/verrou-gpu-tous:1-39 ; mémoire `regle-verrou-gpu-en-attente.md` (accord de Milan du 11/12).
+
+### US-003 — Gel à l'entrée sur la carte Mer (rapport iPad v725)
+
+- Récit : En tant que joueur sur iPad, je veux entrer sur la carte Mer sans blocage d'une seconde, afin de commencer
+  mon vol sur le porte-avions sans croire que le jeu a planté.
+- Statut : En cours (chantier/diagnostic-2026-12-11, b76c210, v0.730 ; check:full rouge sur `pannes.spec.js:108`,
+  alerte pas-manques verte rejouée seule : voir US-010)
+- Priorité : Haute (ENF-4, ENF-6 ; risque Rendu iPhone C = 12) · Points : 2 · Niveau : A · ENF : ENF-4, ENF-6, ENF-8
+- Critères d'acceptation :
+  - Étant donné la carte Mer, le F-15 sur le pont et le préréglage Moyen automatique, quand le jeu passe de l'écran de
+    chargement au vol, alors aucune image figée de plus de 100 ms n'est relevée (`tests/e2e/entree-carte.spec.js`,
+    rouge sur la référence, vert après : Chromium 10/10, WebKit iPhone 3/3).
+  - Étant donné l'écran de chargement, quand il s'affiche, alors il n'est plus compté comme une seule image figée
+    (freezeLoadingFrame) ; étant donné le porte-avions, quand la première image est dessinée, alors son IBL est déjà prête.
+  - `npm run check` vert ; `npm run check:full` vert sur le commit à fusionner, poste libre ; `npm run test:images`
+    comparé aux rouges connus sur main (US-014) ; `npm run fusion -- chantier/diagnostic-2026-12-11` (si main a bougé :
+    rebase, `js/Version.js` régénéré, « Version 0.N » corrigé dans `docs/diagnostics/2026-12-11.md`).
+  - Message à Milan en 5 lignes : trouvé, corrigé, fusionné, ouvert.
+- Sources : relais/diagnostic-2026-12-11:9-45.
+
+### US-004 — Épique : poids du site et publication (lot 8)
+
+- Récit : En tant que joueur en 4G sur téléphone, je veux télécharger le moins possible avant mon premier vol, afin que
+  le jeu démarre vite et que le site publié ne contienne que ce qui sert.
+- Priorité : Haute (ENF-5, ENF-1 ; risque Publication C = 9) · Points : 18 (enfants ci-dessous et en Backlog trié) · Niveau : A
+- Enfants : US-004.1 (sprint 1), US-004.2 à US-004.6 (Backlog trié). Stratégie de l'historique git validée : US-102 (Fait).
+- Sources : feuille-de-route:463-483 ; consigne 02:21-27 ; relais/lot-08-poids:7-67.
+
+#### US-004.1 — Lot 8 : fin et fusion (publication filtrée, sons Opus, modèles .obj.gz, mesures)
+
+- Récit : En tant que joueur en 4G, je veux des sons compressés et des modèles compressés, afin de télécharger
+  17,9 Mo au lieu de 31,4 Mo avant mon premier vol sur PC.
+- Statut : En cours (chantier/lot-08-poids, 6 commits, dernier 292cbfb, v0.732 ; deux check:full rouges sur des tests
+  sans lien, poste chargé ; fusion refusée deux fois)
+- Priorité : Haute · Points : 3 · Niveau : A · ENF : ENF-1, ENF-5, ENF-6
+- Critères d'acceptation :
+  - Étant donné un cache vide et la 4G simulée, quand le joueur lance un premier vol C172 sur Campagne, alors il
+    télécharge au plus 17,9 Mo sur PC (31,4 avant) et 16,1 Mo sur iPhone (27,4 avant) (`tools/mesure-poids.mjs`,
+    résultats dans `docs/poids-du-site.md`).
+  - Étant donné la copie publiée, quand on la liste, alors elle pèse 121,9 Mo au plus (176,5 avant) et ne contient ni
+    `asset/blender/`, ni sources, ni outils, tests, docs, ni WAV/FLAC (sauf les 8 sons gardés en FLAC)
+    (`tests/publication.test.js`).
+  - Étant donné un navigateur qui lit l'Opus, quand les sons se chargent, alors les `.ogg` sont joués et la mémoire des
+    sons sur iPhone est inchangée (`tests/sons.test.js`, `tests/e2e/sons-compresses.spec.js`, `tests/e2e/iphone.spec.js`).
+  - `npm run check` vert (794 tests) ; `npm run check:full` vert sur le commit final, poste libre (rebase sur
+    origin/main et `version.sh` si main a bougé) ; `npm run fusion -- chantier/lot-08-poids`.
+  - Après la fusion : `npm install` dans chaque copie (ffmpeg-static exigé par `tests/sons.test.js`) ; compte rendu
+    à Milan en 4 lignes.
+- Sources : feuille-de-route:30, 463-473, 480-481 ; consigne 02:21-26 ; relais/lot-08-poids:7-43, 59-67.
+
+### US-005 — Épique : train de fusion des lots d'optimisation
+
+- Récit : En tant que joueur, quel que soit mon appareil, je veux que les gains de l'audit d'optimisation du 11/12 soient
+  fusionnés un lot à la fois, afin d'avoir plus d'images par seconde et moins de mémoire sans changement d'image.
+- Statut : En cours (lots faits sur chantier/opt-lot01, chantier/optimisation et chantier/optimisation-2 ; rien
+  vérifié ni fusionné ; `optimisation-notes/fusion-lots.sh`)
+- Priorité : Haute (ENF-1 à ENF-4 ; risque Rendu iPhone C = 12) · Points : 62 (19 enfants) · Niveau : A à D selon le lot
+- Critères communs à chaque enfant : branche `chantier/opt-<lot>` créée depuis origin/main ; cherry-pick, `npm run check`,
+  `version.sh`, `npm run check:full` vert, tests longs du lot, `npm run fusion` ; « Version 0.N » donnée à Milan ; un lot
+  rouge n'est pas fusionné et ses échecs sont dits à Milan ; si origin/main bouge pendant le check:full, le lot est relancé.
+- Accord de Milan : lots 1, 2, 3, 4, 6, 7, 8, 10, 11, 12, 13a fusionnables si check:full vert, une fusion par lot ;
+  compte rendu avant fusion pour les lots 5, 13b, 14, 15.
+- Sources : relais/optimisation:23-57 ; relais/optimisation-2:27-43 ; synthese.
+
+Série 1 (engagement du sprint 1) :
+
+**US-005.1 — Lot 1 : voix radio et `memorySaving()`** · En cours (chantier/opt-lot01, e6ede58, v728 ; check:full coupé
+de l'extérieur, relevé rouge) · Haute · 1 pt · A · ENF-1
+
+- En tant que joueur sur un appareil à 4 Go ou moins, je veux que les voix neuronales ne soient pas préchargées, afin
+  d'économiser jusqu'à ~1,2 Go et de ne pas voir la page rechargée.
+- Critères : Étant donné `deviceMemory` à 2, 4, 8 ou absent, Android ou non, quand `Device.js` est importé, alors
+  `memorySaving()` vaut ce que prévoit `tests/device.test.js` ; étant donné Chromium profil Pixel avec `deviceMemory` à 4,
+  quand le menu est affiché, alors le poste `voices` de `window.__sim.memory` vaut 0 Mo ; check:full vert, fusion seule.
+- Sources : synthese:68-80 ; relais/optimisation:13, 27-33.
+
+**US-005.2 — Lot 2 : préchargement du Cessna avec l'empreinte `?h=`** · En cours (chantier/optimisation, e180b7c) ·
+Haute · 1 pt · A · ENF-5
+
+- En tant que joueur, je veux que le Cessna ne soit téléchargé qu'une fois, afin de gagner 4,0 Mo sur ordinateur et
+  3,4 Mo sur tablette ou téléphone.
+- Critères : test Node : href du préchargement = `ASSET_HASHES` ; étant donné un premier chargement, quand on lit
+  `performance.getEntriesByType('resource')`, alors une seule entrée `c172p*.glb`, avec `?h=` ; check:full et
+  `npm run test:chargement` verts.
+- Sources : synthese:82-88 ; relais/optimisation:14, 31-32.
+
+**US-005.3 — Lot 13a : qualité automatique en vol, partie sûre** · En cours (chantier/optimisation, febd839, bb3fed5,
+402278b, 8995a6a) · Haute · 2 pts · C · ENF-2, ENF-3
+
+- En tant que joueur sur un appareil lent, je veux que la résolution ne remonte pas au menu et ne soit pas remise au
+  plafond après une baisse de préréglage, afin de ne pas payer 20 à 40 s sous 42 i/s au début du vol.
+- Critères : `tests/resolution-auto.test.js` (2560×1440 à DPR 1 : plafond 1, plancher ~0,754 ; iPad plancher 1) ;
+  après 90 s de menu, temps sous 42 i/s en début de vol ≤ 25 s ; après une baisse automatique du préréglage, pas de
+  période supplémentaire de ~22 s sous 42 i/s ; pas de baisse Moyen → Bas à ≥ 37,5 i/s ; check:full et
+  `npm run test:anomalies` verts (resolution-rafale) ; mesures `mesure-vol --gpu=intel` en 2560×1440 et
+  `mesure-premier-vol --cpu=3`.
+- Sources : synthese:252-255 ; relais/optimisation:15-16, 54-55 ; feuille-de-route:756-762.
+
+**US-005.4 — Lot 12 : interface, son et cabines côté processeur** · En cours (chantier/optimisation, 6e43e8e, 13f541e,
+f1e3915) · Moyenne · 1 pt · C · ENF-2
+
+- En tant que joueur sur téléphone, je veux que le HUD, les écrans du F-15 et les sons ne soient recalculés que quand
+  ils changent, afin de garder des images par seconde pour le vol.
+- Critères : captures du HUD identiques avant/après (`tools/hud-f15.mjs`) ; tests Node de la clé des écrans et du cache
+  audio ; `tests/e2e/iphone.spec.js` vert ; check:full vert.
+- Sources : synthese:234-249 ; relais/optimisation:17-18.
+
+**US-005.5 — Lot 4 : démarrage et robustesse GPU** · En cours (chantier/optimisation, 5c51ff8, 35f0aaa, 12bf3d7,
+70266ba) · Haute · 2 pts · A · ENF-6, ENF-8
+
+- En tant qu'ami sur un navigateur incompatible ou une carte modeste, je veux un message juste et un rendu borné par ce
+  que la carte sait faire, afin de ne jamais rester devant un écran noir.
+- Critères : Étant donné `SAMPLES(RGBA16F)` = [] ou [2], quand le rendu démarre, alors `maxSamples` vaut 0 ou 2 (test
+  Node) ; étant donné `webgl2` absent, quand la page s'ouvre, alors le message « incompatible » s'affiche et
+  `sessionStorage esme-relance` reste vide (`demarrage-incompatible.spec.js`, jamais lancé) ; variante cachée du
+  contexte perdu ; `__sim.graphicsCaps().maxSamples` = 4 sur la RTX ; check:full, `test:chargement` et
+  `test:anomalies` verts ; tampon d'affichage plus petit dans `iphone.spec.js`.
+- Sources : synthese:106-126 ; relais/optimisation:19-21, 56.
+
+Série 2 (réserve R2, sinon sprint 2) :
+
+**US-005.6 — Lot 10 : bouffées de nuages, envoi limité et tri repris** · En cours (chantier/optimisation-2, ee9a229) ·
+Moyenne · 1 pt · D · ENF-2
+
+- En tant que joueur, je veux que seules les bouffées dessinées soient envoyées à la carte graphique (680 ko → ~65 ko
+  par tri), afin de gagner du temps par image sans changement visible.
+- Critères : test Node : ordre et contenu identiques à l'ancien `_sort`, plages d'envoi bornées ; captures avant/après
+  Moyen et Ultra, jour et nuit ; check:full et test:images verts ; `mesure-vol --preset=bas --profil` ; `iphone.spec.js`.
+- Sources : synthese:215-220 ; relais/optimisation-2:12, 29-31.
+
+**US-005.7 — Lot 3 : occultation ambiante (AO) à image identique** · En cours (chantier/optimisation-2, 525a0fc,
+d7cf694) · Moyenne · 1 pt · D · ENF-3
+
+- En tant que joueur sur PC, je veux que l'AO soit sautée au-delà de 401 m et rendue en RG16F, afin d'alléger le rendu
+  sans changer l'image.
+- Critères : `tests/cibles-effets.test.js` (format selon l'extension) ; captures avant/après Moyen et Ultra, jour et
+  nuit : écart nul ; check:full et test:images verts.
+- Sources : synthese:90-104 ; relais/optimisation-2:13-14, 29-31.
+
+**US-005.8 — Lot 6 : graphe de scène sans recalcul des matrices** · En cours (chantier/optimisation-2, 2686f0a) ·
+Moyenne · 2 pts · A · ENF-3, ENF-4
+
+- En tant que joueur, je veux que les conteneurs fixes ne recalculent plus leurs matrices, afin de réduire
+  `updateMatrixWorld`, en tête du profil.
+- Critères : `tests/e2e/matrices-figees.spec.js` vert sur les 4 cartes ; identité au pixel (`mesure-menu-pixels.mjs`) ;
+  mesure `mesure-premier-vol --cpu=3 --profil` ; check:full vert ; fusion avant le lot 7.
+- Sources : synthese:148-163 ; relais/optimisation-2:15-17, 30-32.
+
+**US-005.9 — Lot 7 : dalles du relief triées en fenêtre** · En cours (chantier/optimisation-2, c8dabde) · Moyenne ·
+1 pt · D · ENF-4
+
+- En tant que joueur sur Provence, je veux un tri des dalles limité à la fenêtre autour de la caméra, afin d'alléger
+  `Terrain.update`.
+- Critères : `tests/terrain-dalles.test.js` (ensemble visible, finesses, ordre des constructions identiques, Provence et
+  Campagne, saut de caméra) ; check:full vert dont `stabilite.spec.js` ; `mesure-vol --profil` sur Provence ; après
+  US-005.8, avant US-005.10.
+- Sources : synthese:165-175 ; relais/optimisation-2:18-19, 32.
+
+**US-005.10 — Lot 8 : dalle du relief construite par tranches et en avance** · En cours (chantier/optimisation-2,
+c9d525a) · Haute · 2 pts · D · ENF-4
+
+- En tant que joueur, je veux que la dalle de pleine finesse soit construite par tranches avec 400 m d'anticipation,
+  afin de supprimer les images de 12 à 24 ms toutes les 3 à 20 s.
+- Critères : `tests/terrain-dalles.test.js` : géométrie identique au sommet près ; pas de pleine finesse faits dans
+  l'image 713 → 26 (Provence) confirmé ; après un changement de préréglage, plus de série d'images alourdies de 8 à
+  24 ms ; check:full et test:images verts ; `mesure-premier-vol` sur plusieurs essais.
+- Sources : synthese:177-188 ; relais/optimisation-2:20-21, 29-32 ; feuille-de-route:749-752.
+
+**US-005.11 — Lot 11, étape 1 : décor instancié, envoi utile** · En cours (chantier/optimisation-2, 0b4e216) ·
+Moyenne · 1 pt · D · ENF-2
+
+- En tant que joueur en F-15, je veux que seules les instances dessinées soient envoyées (~20 Mo/s de moins), afin
+  d'alléger le rendu du décor.
+- Critères : `tests/scenery-repartition.test.js` (mêmes matrices et counts) ; check:full et test:images verts ;
+  `mesure-vol --objets` à 300 m et 5 000 m, triangles identiques.
+- Sources : synthese:222-232 ; relais/optimisation-2:22, 25-26.
+
+Les enfants US-005.12 à US-005.19 (À faire ou En attente de Milan) sont dans le Backlog trié.
+
+### US-006 — Épique : R44 confronté à son manuel (lot 14)
+
+- Récit : En tant que joueur en R44, je veux un hélicoptère qui vole comme le dit son POH (plafonds, Vne,
+  autorotation, low-G, régulateur), afin d'apprendre de vrais réflexes de pilote d'hélicoptère.
+- Statut : En cours (chantier/lot-14-r44, 14 commits devant main ; E1 à E4 faites sur la branche)
+- Priorité : Haute (beaucoup de travail fini non fusionné : risque Organisation C = 12) · Points : 21 restants · Niveau : B
+- Enfants : US-006.1 (Fait sur la branche), US-006.2 (réserve R1 du sprint 1), US-006.3 à .6 (Backlog trié).
+- Sources : feuille-de-route:193, 659-660, 681 ; consigne 02:62-66 ; relais/lot-14-r44:3-43 ; `docs/lot-14-r44.md` (branche).
+
+**US-006.1 — E0 à E4 : banc, puissance, couple transmis, plafonds, autorotation, Vne** · Fait sur la branche
+(non fusionné) · Haute · — · B · ENF : aucune
+
+- En tant que joueur en R44, je veux un rotor calé sur le POH R44 II et un lacet immédiat à la panne moteur, afin que
+  l'autorotation et la panne se pilotent comme en vrai.
+- Critères : `npm run check` vert à E1 (795), E2 (808), E3 (817), E4 (838) ; `tests/perf-r44.test.js` sourcés (HIGE
+  8 660 ft et HOGE 4 680 ft à 2 500 lb, autorotation 96,9 % à 726 kg au lieu de ~134 %, VH 106 KTAS) ; lacet à gauche
+  dès la coupure moteur ; Vne du jour (`R44Limits.js`, plaque p. 2-9) au HUD et au carnet ; Cessna et F-15 inchangés.
+- Sources : feuille-de-route:193 ; consigne 02:64 ; relais/lot-14-r44:3-17, 33-37.
+
+**US-006.2 — E5 : faible facteur de charge (low-G), mast bumping, roulis dynamique** · En cours (5546a54, non relu,
+agent interrompu) · Moyenne · 5 pts · B · ENF : aucune
+
+- En tant que joueur en R44, je veux que le low-G et le roulis dynamique au sol soient calculés sur la géométrie, afin
+  que les erreurs mortelles décrites par les Safety Notices soient reproduites.
+- Critères : Étant donné un low-G, quand le collectif est baissé, alors le roulis s'arrête (SN-9) ; aide au
+  stationnaire selon SN-11 ; étant donné un patin au sol et le collectif à 8°, quand le pilote baisse le collectif,
+  alors l'appareil ne se renverse plus (test qui le montre) ; `crashBank` 32° fixe remplacé ; empreinte R44
+  (`failures-r44`) refaite selon le § 2 du plan, raison dans le commit ; `perf-r44` relancé entier ; E5 cochée dans
+  `docs/lot-14-r44.md` avec une note de reprise.
+- Sources : consigne 02:65 ; relais/lot-14-r44:17, 20-22, 34-35.
+
+### US-007 — Intégration continue : `npm run check` à chaque push de branche
+
+- Récit : En tant que mainteneur, je veux que `npm run check` tourne sur GitHub Actions à chaque push de branche, afin
+  qu'une branche rouge n'entre pas dans le train de fusion, même quand le portable est éteint.
+- Statut : À faire (récit neuf, objectif du sprint 1) · Priorité : Haute (risques Organisation C = 12 et Publication
+  C = 9) · Points : 2 · Niveau : E · ENF : aucune
+- Critères d'acceptation :
+  - Un workflow de `.github/workflows/` se déclenche à chaque push de toute branche `chantier/*` et lance `npm ci`
+    puis `npm run check` (lint + tests Node), sans navigateur ni secret, et ne publie rien (la publication reste à
+    `publication.yml`).
+  - Le statut vert ou rouge est visible sur le commit de la branche ; un test Node portant US-007, rouge avant et vert
+    après, vérifie que le workflow existe et lance `npm run check` sur push.
+  - Les dépendances exigées par les tests Node (dont ffmpeg-static pour `tests/sons.test.js` après US-004.1) sont
+    installées par le workflow.
+  - Une branche dont le dernier statut est rouge est refusée par le train de fusion (US-008).
+- Sources : `docs/methode.md` § 5 (« GitHub Actions : npm run check à chaque push de branche ») et § 6 (sprint 1).
+
+### US-008 — Tableau des chantiers et train de fusion
+
+- Récit : En tant que Milan, Product Owner, je veux voir d'un coup d'œil les chantiers ouverts et fusionner leurs
+  branches dans un ordre fixé, afin de ne jamais avoir plus de 3 chantiers ouverts ni deux chantiers sur les mêmes
+  fichiers.
+- Statut : À faire (récit neuf, objectif du sprint 1) · Priorité : Haute (risque Organisation « chantiers parallèles
+  sur les mêmes fichiers », C = 12) · Points : 5 · Niveau : E · ENF : aucune
+- Critères d'acceptation :
+  - Une commande (par exemple `npm run chantiers`) produit le tableau des chantiers depuis git : branche, US, dernier
+    commit, retard sur main, statut de l'intégration continue (US-007), dernier relevé `esme-verifications`, fichiers
+    touchés ; deux chantiers qui touchent le même fichier sont signalés ; un 4e chantier ouvert est signalé.
+  - Le train fusionne une branche à la fois, dans l'ordre de la file : rebase sur main, `version.sh`, `check:full`,
+    `npm run fusion` ; une branche rouge (intégration continue ou check:full) sort du train avec la liste de ses échecs.
+  - Plafond de 3 check:full rouges sur un même récit, puis arrêt et rapport à Milan (méthode § 7).
+  - Tests Node portant US-008 (tableau sur un dépôt de test : chevauchement signalé ; train : branche rouge refusée),
+    rouges avant, verts après ; `tests/fusion-verrou.test.js` reste vert.
+- Sources : `docs/methode.md` § 1 (registre), § 5, § 6 (sprint 1), § 7 (boucle de travail) ; `tools/fusion.mjs`.
+
+### US-009 — Test de fumée en ligne après chaque mise en ligne
+
+- Récit : En tant qu'ami qui lance le jeu, je veux que chaque mise en ligne soit vérifiée automatiquement, afin de ne
+  jamais tomber sur un site cassé ou un écran noir.
+- Statut : À faire (récit neuf, objectif du sprint 1) · Priorité : Haute (risque Publication « régression mise en
+  ligne », C = 9 ; DoD « test de fumée vert ») · Points : 3 · Niveau : E (protège le niveau A) · ENF : ENF-6, ENF-8
+- Critères d'acceptation :
+  - Étant donné une publication terminée, quand le test de fumée charge le site en ligne, alors le menu principal
+    s'affiche, la version affichée est celle de `js/Version.js` du commit publié, aucun fichier principal ne répond en
+    erreur et la console n'a aucune erreur.
+  - Étant donné un site cassé (fichier manquant simulé sur le serveur de test), quand le test tourne, alors il est
+    rouge (test portant US-009, rouge avant, vert après).
+  - Lancé automatiquement après chaque publication (statut rouge visible) et lançable à la main ; en local, il prend
+    le verrou GPU (US-002).
+- Sources : `docs/methode.md` § 1 (« Test de fumée (à créer) »), § 4 (DoD), § 5, § 6 ; relais/lot-08-poids:53-55.
+
+### US-010 — Alertes pas-manques à l'entrée en vol (tests instables qui bloquent les fusions)
+
+- Récit : En tant que mainteneur, je veux que le détecteur de pas manqués ne compte plus l'image d'entrée en vol, sans
+  perdre les vrais pas manqués, afin que les check:full ne soient plus rouges parce que le poste est chargé.
+- Statut : Bug ouvert (créneau de bugs du sprint 1) · Priorité : Haute (bloque US-003, US-004.1 et toutes les fusions ;
+  risque Machine C = 6) · Points : 3 · Niveau : C (E si la cause est dans le banc) · ENF : ENF-4
+- Critères d'acceptation :
+  - Cause de l'alerte à l'entrée en vol trouvée et prouvée par une mesure (piste : `AnomalyMonitor.missed` n'a pas de
+    délai de stabilisation, `frame` en a 3 s ; 10 sessions depuis la 587, dont 5 à 0-2 kt et deux sur Mer).
+  - `pannes.spec.js:108` et `anomalies.spec.js:130` verts dans un check:full sous charge normale (3 simulateurs en
+    parallèle).
+  - Aucune alerte pas-manques en plus sur un vol réel (`test:anomalies` non dégradé) ; vrais pas manqués toujours relevés.
+- Sources : feuille-de-route:753-755 ; relais/diagnostic-2026-12-11:39-44 ; relais/lot-08-poids:39-40.
+
+---
+
+## 2. Backlog trié
+
+Ordre : priorité, puis valeur pour le joueur rapportée aux points.
+
+### Priorité haute
+
+#### US-011 — Tests multijoueur instables sous charge
+
+- Récit : En tant que mainteneur, je veux que `multijoueur-fluide.spec.js:57` et `pannes.spec.js:469` restent verts dans
+  un check:full sous charge normale, afin que le train de fusion ne s'arrête plus sur des tests sans lien avec le chantier.
+- Statut : Bug ouvert · Priorité : Haute (bloque les fusions ; ENF-7) · Points : 3 · Niveau : B · ENF : ENF-7
+- Critères : les deux tests verts dans un check:full sous le verrou GPU ; si l'échec revient sur un poste libre, cause
+  trouvée, sinon tolérance du banc corrigée dans `tests/helpers/` seulement.
+- Sources : relais/lot-08-poids:39-43, 66.
+
+#### US-012 — Épique : hangar fiable et rapide
+
+- Récit : En tant que joueur, je veux changer d'appareil au hangar sans le voir enfoncé dans le sol et sans attendre,
+  afin de choisir mon avion sereinement sur ordinateur, iPhone et iPad.
+- Statut : En cours (chantier/hangar : banc écrit, enquête non mesurée) · Priorité : Haute (vu par Milan sur les trois
+  appareils ; ENF-6) · Points : 12 · Niveau : C
+- Sources : relais/hangar:8-51 ; `docs/hangar-enquete.md` (branche).
+
+**US-012.1 — Banc de mesure du hangar lancé et enquête contre-examinée** · En cours · Haute · 2 pts · E
+
+- En tant que mainteneur, je veux mesurer chaque cause de l'enquête, afin de ne corriger que des causes prouvées.
+- Critères : `node tools/mesure-hangar.mjs` lancé jusqu'au bout sous le verrou GPU, relevé dans
+  `test-results/mesure-menu/` ; chaque cause de `docs/hangar-enquete.md` confirmée ou infirmée par la mesure ;
+  remplacements de texte du banc remis à jour si `simulator.js`, `WorldLoading.js` ou `SpawnChoice.js` changent.
+- Sources : relais/hangar:13-18, 27-29, 38-39, 48-49.
+
+**US-012.2 — L'avion ne s'enfonce plus dans le sol au changement d'appareil** · À faire · Haute · 3 pts · C · ENF-6
+
+- En tant que joueur, je veux que le nouvel appareil soit posé au sol dès qu'il apparaît, afin de ne plus le voir
+  0,4 à 1,2 m sous le sol pendant quelques images à plus de 8 s.
+- Critères : test e2e au hangar : hauteur de l'appareil tenue à 1 cm près à chaque image sur toute la suite de
+  changements ; appareil posé juste après `setAircraftType` ou gardé sur un calque invisible (pas `visible = false`) ;
+  aucune image figée ajoutée au premier vol (test:images) ; check, check:full, test:images verts, fusion.
+- Sources : relais/hangar:8-21, 30-32, 50.
+
+**US-012.3 — Roulette de nez du Cessna 5 cm sous les roues principales** · Bug ouvert · Moyenne · 2 pts · D
+
+- En tant que joueur, je veux que les trois roues du Cessna touchent le sol, afin que l'avion ne paraisse pas enfoncé.
+- Critères : point le plus bas de chaque roue mesuré par `tools/mesure-hangar.mjs` ; roulette de nez au sol à 1 cm près.
+- Sources : relais/hangar:21-22.
+
+**US-012.4 — Changement d'appareil rapide au hangar** · À faire · Moyenne · 5 pts · C · ENF-4, ENF-5
+
+- En tant que joueur, je veux voir la progression et garder la main pendant le chargement du F-15 ou du R44, afin de ne
+  pas croire que le jeu est bloqué.
+- Critères : plan classé de l'enquête (§ 3 : progression affichée, main rendue tout de suite, S6 supprimé, puis S8, S5,
+  S7) ; durée de chaque étape mesurée avant/après sur la suite c172→f15→r44→c172→f15→c172→r44→f15, Campagne et
+  Provence ; pire image et écran figé en baisse ; test:images vert.
+- Sources : relais/hangar:8-10, 23-25, 33-34.
+
+#### US-013 — L'inventaire mémoire compte le tas JavaScript
+
+- Récit : En tant que mainteneur, je veux que `MemoryInventory` compte aussi le tas JavaScript, afin que le budget
+  iPhone de 400 Mo soit jugé sur la vraie mémoire (25,6 Mo de grille du relief Provence non comptés aujourd'hui).
+- Statut : À faire · Priorité : Haute (ENF-1 ; risque Rendu iPhone C = 12) · Points : 2 · Niveau : A · ENF : ENF-1
+- Critères : poste « tas JS » dans `window.__sim.memory` ; grille du relief Provence comptée ; `iphone.spec.js` vert
+  sous 400 Mo avec le nouveau compte.
+- Sources : feuille-de-route:458-459.
+
+#### US-014 — Programmes compilés pour la première fois en vol (rouges de test:images)
+
+- Récit : En tant que joueur, je veux qu'aucun programme graphique ne soit compilé en plein vol, afin de ne subir
+  aucune saccade dans la première minute.
+- Statut : Bug ouvert · Priorité : Haute (ENF-4) · Points : 5 · Niveau : D · ENF : ENF-4, ENF-2
+- Critères : `npm run test:images` vert : aucune image de plus de 100 ms dans la première minute de vol, C172, F-15 et
+  R44, 4 cartes, PC et iPhone ; ombre en cabine du F-15 préchauffée (Ville et Mer en multijoueur) ; iPhone :
+  `InstancedBufferGeometry` en cabine et `petalesL` du F-15 préchauffés.
+- Sources : feuille-de-route:770-774 ; relais/diagnostic-2026-12-11:32-33.
+
+#### US-015 — Épique : parties multijoueur « Créer » et « Rejoindre » (consigne 03)
+
+- Récit : En tant qu'ami en multijoueur, je veux créer une partie en trois écrans simples ou rejoindre une partie depuis
+  une liste vivante, afin de voler avec mes amis sans échanger de code quand la partie est publique.
+- Statut : À faire (à découper au sprint 2, méthode § 6) · Priorité : Haute (objectif produit « pilotent ensemble » ;
+  ENF-7) · Points : 39 · Niveau : B · ENF : ENF-6, ENF-7
+- Accord de Milan (06/12) : une étape par écran, mode et carte jamais sur la même page ; épique après les chantiers en
+  cours et avant les lots 17 et 19. Les tests (.15 à .17) sont écrits avant le code (cycle en V, méthode § 7).
+- Sources : consigne 03:18-55.
+
+| US | Titre | Récit (je veux … afin de …) | Statut | Prio | Pts | Critères d'acceptation | Sources |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| US-015.1 | Écran d'accueil Créer / Rejoindre | deux grandes cases avec pseudo et livrée, afin de choisir avant toute carte | À faire | Haute | 2 | aucun choix de carte avant Créer/Rejoindre ; pseudo et livrée sur cet écran | consigne 03:18-19 |
+| US-015.2 | Créer, étape 1 : mode | le mode seul sur sa page, afin de ne pas mélanger les choix | À faire | Haute | 2 | Vol libre ou Wardog ; Wardog troll caché derrière son ruban ; bouton retour | consigne 03:20-21 |
+| US-015.3 | Créer, étape 2 : carte | la carte (et en Mer les règles du porte-avions), afin de lancer la bonne partie | À faire | Haute | 2 | carte jamais avec le mode ; règles du porte-avions seulement en Mer ; retour à l'étape 1 | consigne 03:20, 22 |
+| US-015.4 | Créer, étape 3 : publique ou privée | choisir la visibilité, afin de jouer seulement avec mes amis si je veux | À faire | Haute | 2 | Publique (sans code) ou Privée (listée, code exigé) | consigne 03:23-24 |
+| US-015.5 | Lancement et code affiché en grand | voir le code en grand d'une partie privée, afin de le dicter | À faire | Haute | 1 | chargement de la carte inchangé ; code affiché en grand | consigne 03:25 |
+| US-015.6 | Liste des parties en temps réel | une liste qui se met à jour seule, afin de voir qui joue | À faire | Haute | 5 | créateur, mode, carte, joueurs sur 16, cadenas, « complète » ; sans clignotement ; « Aucune partie en cours » / « Recherche des parties… » | consigne 03:26-27, 32-33 |
+| US-015.7 | Partie publique en un clic | rejoindre d'un clic, afin d'entrer sans code | À faire | Haute | 2 | second joueur entre en un clic ; partie complète refusée | consigne 03:28 |
+| US-015.8 | Partie privée avec code | saisir le code au clic, afin d'entrer dans une partie protégée | À faire | Haute | 3 | code demandé au clic ; mauvais code refusé avec message clair ; bon code accepté | consigne 03:29 |
+| US-015.9 | Champ de code manuel et lien d'invitation | garder le champ de code et `?partie=CODE`, afin que les invitations existantes marchent | À faire | Haute | 1 | champ en bas de l'écran Rejoindre ; `?partie=CODE` fonctionne comme aujourd'hui | consigne 03:30-31 |
+| US-015.10 | Case « Afficher ma partie » supprimée | toute partie listée, afin de ne plus rater une partie | À faire | Moyenne | 1 | case absente ; toute partie créée apparaît | consigne 03:34 |
+| US-015.11 | Annonce au salon enrichie | annoncer mode, carte, visibilité, joueurs et maximum, afin de remplir la liste | À faire | Haute | 3 | champs présents ; code seulement pour une partie publique ; maximum 16 (ENF-7) | consigne 03:38-39 |
+| US-015.12 | Validation des annonces reçues | borner et valider chaque champ, afin qu'une annonce hostile ne casse pas la liste | À faire | Haute | 3 | annonce invalide ignorée ; commentaire du code : le cadenas n'est pas une sécurité | consigne 03:40-42 |
+| US-015.13 | Compatibilité avec la v640 | lire une annonce sans les nouveaux champs, afin qu'un ami pas à jour ne casse rien | À faire | Moyenne | 1 | annonce v640 affichée avec valeurs par défaut | consigne 03:43 |
+| US-015.14 | Parcours tactile iPad et iPhone | de grandes cases au doigt, afin de jouer sur tablette et téléphone | À faire | Haute | 2 | parcours complet au doigt (profil iPad en e2e) | consigne 03:44 |
+| US-015.15 | Tests Node de l'annonce et de la liste | des tests écrits avant le code, afin de verrouiller le protocole | À faire | Haute | 2 | partie privée jamais annoncée avec son code ; retrait après 7 s ; tri et « complète » | consigne 03:48 |
+| US-015.16 | e2e sur relais local | les parcours joués par deux joueurs, afin de prouver la fonction | À faire | Haute | 5 | 4 parcours verts : publique, privée, lien, iPad | consigne 03:49-51 |
+| US-015.17 | `parcours.spec.js` mis à jour | le parcours global adapté, afin que check:full reste vert | À faire | Moyenne | 1 | `parcours.spec.js` vert | consigne 03:52 |
+| US-015.18 | Clôture de l'épique | vérifier, versionner et fusionner, afin de livrer aux amis | À faire | Haute | 2 | check, `version.sh`, check:full vert, `npm run fusion` après rebase, compte rendu de 5 lignes | consigne 03:53-55 |
+
+#### US-016 — Épique : nuages zéro défaut
+
+- Récit : En tant que joueur, je veux des nuages sans scintillement, grain, bandes, sautes, traînées, clignotement ni
+  pixellisation, sur PC, tablette et iPhone, en solo et en multijoueur, afin de voler dans un ciel crédible sans perdre
+  d'images par seconde.
+- Statut : En cours (chantier/nuages-zero-defaut, 136 commits de retard sur main, check rouge, check:full jamais lancé ;
+  en pause au sprint 1) · Priorité : Haute pour US-016.2 à .4 (branche ouverte depuis longtemps : risque Organisation
+  C = 12 ; bloque US-005.14), Moyenne pour les causes · Points : 63 restants · Niveau : D · ENF : ENF-2, ENF-3, ENF-4
+- Contraintes de Milan : cible = état après la cause 13 (b882a1d) ; coût GPU des nuages ≤ actuel + 10 % ; un commit par
+  cause avec mesure avant/après ; pas de causes 3, 5, 6 tant que la cause 2 n'est pas revenue à la cible ; mesures GPU
+  sous le verrou ; toute affirmation « déjà là avant » cite la mesure sur la référence ; 11/12 : « occupe-toi seulement
+  des nuages et leurs bugs visuels ».
+- Sources : consigne 01:5-71 ; relais/nuages-zero-defaut:4-60.
+
+**US-016.1 — Banc de mesure, référence « avant » et cause 13 (précision relative à la caméra)** · Fait sur la branche
+(fe99e17, non fusionné) · — · D
+
+- En tant que mainteneur, je veux une matrice de scénarios rejouables et des calculs relatifs à la caméra, afin de
+  mesurer chaque défaut et de supprimer les erreurs de flottants à 30 km de l'origine.
+- Critères : `tools/nuages/` (banc, matrice, métriques, seuils, défauts provoqués, verrou GPU) ; 185 scénarios
+  « avant » ; `tests/volumetric-precision.test.js` (erreur < 0,001 point à 0, 30 et 100 km) ; lot cause-13 :
+  scintillement fixe 1,04 → 0,072, sautes 3,5 → 0 ; coût B/A ≈ 1,0 ; cible b882a1d enregistrée dans `.nzd/cible/` ;
+  seuils de perception encore « non relu ».
+- Sources : consigne 01:15-42, 58 ; relais/nuages-zero-defaut:11-22.
+
+**US-016.2 — Causes 1 et 2 : une seule accumulation temporelle et reprojection de l'historique** · En cours (fcaca60,
+8b16d7d et commits « travail en cours » non validés ; meilleure base v10e, v23 pour le mouvement) · Haute · 8 pts · D
+
+- En tant que joueur, je veux un historique des nuages correctement reprojeté, afin de ne plus voir de halo autour de
+  l'avion, de lignes claires ni de saute en montée F-15.
+- Critères : au niveau de la cible b882a1d ou mieux sur les lots mesurés : halo, lignes fixes, scintillement P99 et en
+  mouvement (P99 ≤ 1,05), saute e2e-001 ≤ 0,57, grain du coucher ≤ 2,12, halo iPhone ; coût ≤ +10 % ; marche sans la
+  projection décalée du TAA ; `tests/volumetric-accumulation.test.js` et `tests/volumetric-history.test.js` (réécrit)
+  verts ; `npm run check` vert ; chaînes `.nzd/correctif/chaine-r6a..e.sh` relancées sous le verrou GPU.
+- Sources : consigne 01:46-47 ; relais/nuages-zero-defaut:20-26, 30-33, 42-45.
+
+**US-016.3 — Choix entre le meilleur correctif et la variante vs2** · En attente de Milan · Haute · 1 pt · D
+
+- En tant que Milan, je veux deux tableaux côte à côte (meilleur correctif, variante vs2), afin de choisir ce qui est
+  gardé si la cible n'est pas atteinte.
+- Critères : mêmes lots, mêmes métriques, mesurés sous le verrou GPU (vs2 mesurée : halo 3,25 / 3,23 / 6,12 / 8,60) ;
+  choix écrit de Milan avant tout commit gardé.
+- Sources : relais/nuages-zero-defaut:27-28, 34-35, 55 ; consigne 01:47.
+
+**US-016.4 — Historique de la branche réécrit (un commit par cause)** · À faire · Haute · 1 pt · E
+
+- En tant que mainteneur, je veux un commit par cause, afin que chaque correction porte sa mesure avant/après.
+- Critères : commits « travail en cours » (ff1c767, 7369016, d39fdbc) fondus en fixups de fcaca60 et 8b16d7d par
+  autosquash, messages `.nzd/commit-msg-cause-0{1,2}-v2.txt` ; aucune zone « divers » ; `version.sh`.
+- Sources : relais/nuages-zero-defaut:36-37, 60.
+
+| US | Titre | Récit (je veux … afin de …) | Statut | Prio | Pts | Critères d'acceptation | Sources |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| US-016.5 | Cause 3 : bruit 3D trop petit | des textures de forme 128³ et de détail 32³ générées hors du fil principal, afin de supprimer le grain | À faire (après .2) | Moyenne | 5 | génération jamais sur le fil principal ; aucune fréquence plus fine que 2 pixels au pas ; grain sous son seuil ; test Node | consigne 01:48 |
+| US-016.6 | Cause 4 : répétition du champ de nuages | aucun motif répété dans les 18 km de portée, afin d'un ciel naturel | À faire | Moyenne | 3 | pavage ≥ 36 km ou décalage par pavé ; `densityAt` et transmittance identiques pour tous les joueurs | consigne 01:49 |
+| US-016.7 | Cause 5 : marche des rayons | ne jamais sauter un nuage, afin de supprimer le clignotement lointain | À faire (après .2) | Moyenne | 5 | aucun nuage de 300 m sauté ; clignotement > 8 km sous son seuil ; test Node | consigne 01:50 |
+| US-016.8 | Cause 6 : lumière | 6 pas vers le soleil, afin de supprimer les bandes sombres qui glissent sur les flancs | À faire (après .2) | Moyenne | 3 | détail sur les 2 premiers pas ; métrique de bandes sous son seuil | consigne 01:51 |
+| US-016.9 | Cause 7 : fondu aux changements de météo | un fondu de 3 à 5 s, afin que les nuages n'apparaissent pas d'un coup | À faire | Moyenne | 3 | historique non remis à zéro ; aucune saute au changement (lot cause-7) | consigne 01:52 |
+| US-016.10 | Cause 8 : dérive des cumulus au vent | des cumulus qui dérivent comme la nappe, afin d'un ciel vivant et identique chez tous | À faire | Moyenne | 5 | même position chez tous les joueurs ; `densityAt` et visibilité suivent la dérive ; aucun retirage de carte par image | consigne 01:53 |
+| US-016.11 | Cause 9 : nuage vu = nuage du jeu | une densité du jeu égale au nuage dessiné, afin que la visibilité multijoueur soit juste | À faire | Moyenne | 5 | désaccord dedans/dehors < 2 % au cœur sur 10 000 points ; aucun avion visible à travers un nuage opaque, ni l'inverse | consigne 01:54 |
+| US-016.12 | Cause 10 : coutures nappe / bouffées / volumiques | des transitions sans couture, afin de ne pas voir les techniques de rendu | À faire | Moyenne | 3 | aucune couture au bord de trouée ni au changement de préréglage ; mêmes couleurs base/sommet | consigne 01:55 |
+| US-016.13 | Cause 11 : exposition, coucher, nuit, tempête | pas de pompage d'exposition et des éclairs qui éclairent les nuages, afin d'un ciel cohérent | À faire | Basse | 5 | aucun pompage mesuré à l'entrée dans un nuage ; éclairs visibles de l'intérieur | consigne 01:56 |
+| US-016.14 | Cause 12 : iPhone et iPad sans TAA | un historique propre aux nuages sur iPhone, afin d'un rendu stable sans grain | À faire | Moyenne | 5 | 30 i/s en F-15 rapide ou bascule fondue vers « Léger » (ENF-2) ; grain sous seuil sur le profil iPhone | consigne 01:57 |
+| US-016.15 | Cause 14 : autres causes mesurées (canvas qui change de taille au changement de météo) | chaque autre cause prouvée avant correction, afin de ne rien corriger au hasard | À faire | Basse | 2 | preuve au journal des causes avant correction | consigne 01:59 |
+| US-016.16 | Validation, fusion et compte rendu | la matrice « après » sous tous les seuils, afin de livrer le chantier | À faire | Haute | 5 | 100 % des scénarios sous chaque seuil ; captures avant/après ; un test Node par cause ; e2e `nuages-zero-defaut` ; zéro fausse alerte du diagnostic nuages ; rebase, check:full et test:initiation verts ; `npm run fusion` ; compte rendu avec tableau avant/après | consigne 01:63-71 ; relais/nuages-zero-defaut:4-6, 14-15, 38-40 |
+
+#### US-017 — Nettoyer les copies de vérification et les branches abandonnées
+
+- Récit : En tant que mainteneur, je veux retirer les copies de vérification sans vider le `node_modules` d'une autre
+  copie, afin de ne garder que des chantiers vivants.
+- Statut : À faire · Priorité : Haute (risque Organisation « copie effacée », C = 6 ; une heure de travail) · Points : 1 ·
+  Niveau : E · ENF : aucune
+- Critères : `verif-2026-12-11-1`, `verif2-2026-12-11-1`, `verif-2026-12-11-2` retirées par `git worktree remove`
+  (jonction retirée d'abord), jamais par `rm -rf` ; `npm run check` vert dans la copie liée ; branche
+  `chantier/nuages-hud-f15` et copie `nzd-hud-f15` retirées ou marquées abandonnées (US-105) ; `c93df02` jamais fusionné.
+- Sources : relais/diagnostic-2026-12-11:55-58 ; relais/nuages-zero-defaut:7-9, 52-54.
+
+#### Suite des épiques déjà ouvertes (priorité haute)
+
+**US-004.2 — Publication par GitHub Actions : réglages de Milan** · En attente de Milan · Haute · 1 pt · A · ENF-5
+
+- En tant que Milan, je veux régler GitHub Pages sur « GitHub Actions » et la variable `PAGES_PAR_ACTIONS = oui`, afin que
+  le site publié soit la copie filtrée (sans `asset/blender/` ni sources).
+- Critères : Pages publié par `publication.yml` ; site sans les fichiers exclus (`tests/publication.test.js`) ; test de
+  fumée en ligne (US-009) vert après la première publication par Actions.
+- Sources : feuille-de-route:476-477 ; consigne 02:25 ; relais/lot-08-poids:53-55.
+
+**US-005.16 — Optimisation lot 14 : économies mémoire Android ≤ 4 Go et PC ≤ 4 Go** · À faire · Haute · 8 pts · A · ENF-1
+
+- En tant qu'ami sur un appareil modeste, je veux que le jeu économise 80 à 110 Mo au pic (~225 Mo de mémoire graphique
+  sur Mer en F-15), afin que la page ne soit pas rechargée par le navigateur.
+- Critères : tout repose sur `memorySaving()` ; ciel étoilé à la demande et pas en 2048 sur téléphone ; variantes
+  `-mobile` des GLB et arbres en 512 (aussi sur PC de 4 Go) ; mode mémoire réduite après 2 arrêts brutaux de suite ;
+  étape Chromium Pixel 5 `deviceMemory=4` : `MemoryInventory` au menu et en vol sur Campagne ; tests Node `Device` et
+  `Journal` ; check:full, test:chargement et test:images (iPhone) verts ; compte rendu à Milan avant la fusion.
+- Sources : synthese:272-292 ; relais/optimisation:39-40, 43, 48 ; feuille-de-route:505.
+
+**US-005.13 — Optimisation lot 5 : préréglage de départ et plafonds Android** · À faire · Haute · 3 pts · A · ENF-2, ENF-8
+
+- En tant qu'ami sur une tablette ou une puce modeste, je veux démarrer en Bas ou Très bas, afin de ne pas commencer à
+  moins de 30 i/s.
+- Critères : `tests/quality-auto.test.js` : cas existants inchangés (RTX 5070 Ti → ultra, GTX 1060 → haut, '' → haut,
+  iPad → moyen) ; Mali-G52 tablette 2 Go → bas, Basic Render tablette → tresbas, MX450 → moyen, HD 4000 → bas ;
+  test:images RTX et iPhone inchangés ; `docs/rendu-realiste.md` mis à jour ; compte rendu à Milan avant la fusion.
+- Sources : synthese:128-146 ; relais/optimisation:38, 43, 48.
+
+**US-005.12 — Optimisation lot 11, étapes 2 et 3 (lots vides cachés, routes à sommets partagés)** · En attente de Milan ·
+Moyenne · 2 pts · D · ENF-1
+
+- En tant que joueur sur Provence, je veux des routes à sommets partagés (~19 → 6-8 Mo), afin de libérer de la mémoire.
+- Critères : décision de Milan ; `markDrawn` étendu (iPhone échantillonné compris, sinon compilation en vol) ; test Node
+  des routes (mêmes triangles par case, dévers et ponts) ; check:full et test:images verts.
+- Sources : synthese:222-232 ; relais/optimisation-2:22, 25-26.
+
+**US-006.3 — Lot 14, E6 : anneau tourbillonnaire, alarmes du régime rotor, régulateur** · À faire · Moyenne · 5 pts · B
+
+- En tant que joueur en R44, je veux les alarmes du POH et un régulateur stable, afin de réagir aux bons signaux.
+- Critères : régime rotor sans oscillation en stationnaire HOGE à 2 500 lb (bornes chiffrées ; aujourd'hui 100,5-102,1 %
+  et 98-105 % près des pleins gaz) ; LOW RPM (klaxon coupé collectif en bas), survitesse, FULL THROTTLE, LOW FUEL aux
+  seuils du POH p. 3-11, un test chacun ; anneau tourbillonnaire dans le domaine de la FAA HFH.
+- Sources : consigne 02:65 ; relais/lot-14-r44:23-25.
+
+**US-006.4 — Lot 14, E7 : masse, centrage et consommation du R44** · À faire · Moyenne · 3 pts · B
+
+- En tant que joueur en R44, je veux un centrage et une consommation conformes au POH, afin que l'arrondi et
+  l'autonomie soient justes.
+- Critères : CG dans l'enveloppe du POH, valeur sourcée (CG du modèle ~98,7 in aujourd'hui, trop arrière) ;
+  consommation de croisière conforme ; tests d'arrondi relancés et verts.
+- Sources : consigne 02:64 ; relais/lot-14-r44:26.
+
+**US-006.5 — Lot 14, E8 : leçon « Autorotation »** · À faire · Moyenne · 5 pts · C
+
+- En tant que joueur débutant en R44, je veux une leçon d'autorotation avec démonstration, afin d'apprendre la panne
+  moteur en hélicoptère.
+- Critères : pilote de démonstration sous 108 % de régime rotor à l'arrondi (114 à 116 % aujourd'hui) ; leçon notée
+  comme les autres et jouée de bout en bout par un test ; `npm run test:initiation` vert.
+- Sources : consigne 02:66 ; relais/lot-14-r44:27-28.
+
+**US-006.6 — Lot 14, E9 : documentation, vérifications et fusion** · À faire · Moyenne · 3 pts · E
+
+- En tant que Milan, je veux le lot 14 fusionné et documenté, afin que les amis volent le nouveau R44.
+- Critères : manuel, tablette, périphériques, `.claude/rules`, backlog à jour ; rebase, `version.sh`, test:initiation et
+  check:full verts ; `npm run fusion -- chantier/lot-14-r44` ; compte rendu de 4 lignes avec les « non relu ».
+- Sources : consigne 02:17-19 ; relais/lot-14-r44:29-31.
+
+### Priorité moyenne
+
+#### US-018 — Erreur WebGL 1281 (INVALID_VALUE) en Ultra après changements de hauteur du soleil
+
+- Récit : En tant que joueur en Ultra, je veux qu'aucune erreur WebGL ne survienne quand l'heure change, afin de ne
+  jamais risquer un écran noir.
+- Statut : Bug ouvert · Priorité : Moyenne (risque Rendu « écran noir », C = 8 ; vu seulement en test) · Points : 3 ·
+  Niveau : A · ENF : ENF-8
+- Critères : appel WebGL fautif identifié (piste : `program.isReady()` sur un programme détruit, `Warmup.js`,
+  `WorldLoading.js`) ; aucune erreur 1281 après changements répétés de hauteur du soleil en Ultra.
+- Sources : feuille-de-route:701-704, 736-738.
+
+#### US-019 — Erreur WebGL 1280 (INVALID_ENUM) au chargement de Ville
+
+- Récit : En tant qu'ami sur une GTX 1660 Ti, je veux charger Ville en C172 sans erreur WebGL, afin de ne pas risquer un
+  écran noir.
+- Statut : Bug ouvert · Priorité : Moyenne (une seule session) · Points : 3 · Niveau : A · ENF : ENF-6, ENF-8
+- Critères : reproduction sur un poste proche ou cause identifiée ; aucune erreur 1280 au chargement de Ville en C172.
+- Sources : feuille-de-route:734-736.
+
+#### US-020 — Fausse alerte « fuite-memoire-gpu » au changement de préréglage
+
+- Récit : En tant que mainteneur, je veux que le détecteur de fuite tienne compte du préréglage, afin que le journal
+  n'annonce plus de fuite quand il n'y en a pas, sans rater les vraies.
+- Statut : Bug ouvert · Priorité : Moyenne (fausse alerte qui gêne la DoD « journal sans anomalie nouvelle ») ·
+  Points : 3 · Niveau : C · ENF : ENF-1
+- Critères : plus d'alerte au passage Moyen → Haut (+94 à +112 Mo légitimes) ; toujours relevés : 1 Mo/s avec
+  3 préréglages de 200 s en boucle (référence 310 s), 60 Mo par cran de résolution (4 ou 5 crans de 100 s), 110 Mo par
+  changement de préréglage (séjours de 360 s, référence 780 s), 1 Mo/s avec résolution errant sur 6 crans (délai borné) ;
+  test de fuite sous résolution changeante. Essai rejeté à ne pas refaire : séries par configuration (0c9afee, a2e5707).
+- Sources : feuille-de-route:720-733.
+
+#### US-021 — Gel pendant l'écran de chargement (lot de `compileScene`)
+
+- Récit : En tant que joueur, je veux un écran de chargement qui ne se fige pas 0,1 à 2,6 s, afin de voir que le jeu
+  avance.
+- Statut : Bug ouvert · Priorité : Moyenne · Points : 3 · Niveau : A · ENF : ENF-4
+- Critères : durée du lot de `compileScene` mesurée sur plusieurs essais par condition ; aucune image figée de plus de
+  100 ms sur l'écran de chargement après correction, ou écran de chargement exclu de la mesure par décision écrite.
+- Sources : relais/diagnostic-2026-12-11:59-60.
+
+#### US-022 — Images de rendu de 54 à 93 ms en vol sur batterie
+
+- Récit : En tant que joueur sur portable sur batterie, je veux un vol sans images de plus de 50 ms, afin que le vol
+  reste fluide débranché.
+- Statut : Bug ouvert · Priorité : Moyenne (ENF-4 ; 114 images longues du rapport v653) · Points : 5 · Niveau : A ·
+  ENF : ENF-3, ENF-4
+- Critères : plus d'image de rendu au-delà de 50 ms en vol sur batterie (RTX 5070 Ti Laptop) ; appels à
+  `renderer.render` (~23) et appels de dessin (~750) par image réduits, mesurés avant/après (voir US-005.8).
+- Sources : feuille-de-route:746-748.
+
+#### US-023 — Cabine mobile du R44 (`r44-cockpit-mobile.glb`)
+
+- Récit : En tant que joueur sur iPhone, je veux une cabine du R44 allégée, afin de rester sous le budget mémoire.
+- Statut : À faire · Priorité : Moyenne (ENF-1) · Points : 3 · Niveau : A · ENF : ENF-1
+- Critères : fichier mobile chargé sur iPhone ; mémoire mesurée avant/après (`iphone.spec.js`) ; captures comparées ;
+  test:images vert.
+- Sources : feuille-de-route:504.
+
+#### US-024 — Wardog : `openTeamHangar` charge le F-15 sans `prepareAircraft`
+
+- Récit : En tant qu'ami en Wardog, je veux que le F-15 soit préparé comme au hangar, afin de ne subir ni compilation en
+  vol ni avion mal posé.
+- Statut : Bug ouvert · Priorité : Moyenne · Points : 2 · Niveau : C · ENF : ENF-4
+- Critères : `openTeamHangar` passe par le même chemin de préparation que le hangar ; aucun programme compilé au premier
+  vol après un passage par l'équipe Wardog.
+- Sources : relais/hangar:51.
+
+#### US-025 — Check-list d'urgence ouverte d'elle-même à une panne programmée
+
+- Récit : En tant que joueur en C172, je veux que la check-list d'urgence s'ouvre quand une panne programmée survient,
+  afin d'appliquer la procédure du POH sans la chercher.
+- Statut : À faire · Priorité : Moyenne · Points : 2 · Niveau : C · ENF : aucune
+- Critères : chaque panne du lot 11 ayant une liste du POH appelle `checklist.openFor(id)` (aucun appelant hors de
+  `Checklists.js` et `ChecklistUi.js` aujourd'hui) ; test Node ou e2e qui déclenche une panne et vérifie l'ouverture.
+- Sources : feuille-de-route:641-642 ; consigne 02:50.
+
+#### US-026 — Étape avec `wait` déjà accomplie sautée
+
+- Récit : En tant qu'élève, je veux qu'une étape accomplie pendant l'attente soit validée et non sautée, afin de suivre
+  la leçon sans trou.
+- Statut : Bug ouvert · Priorité : Moyenne (contourné dans les leçons, pas dans le moteur) · Points : 2 · Niveau : C
+- Critères : test Node du moteur d'`Initiation.js` rouge avant, vert après ; contournements des leçons retirés ;
+  `npm run test:initiation` vert.
+- Sources : feuille-de-route:401-402.
+
+#### US-027 — `tools/diagnostic.mjs lire` lit aussi le fichier « Envoyer le rapport »
+
+- Récit : En tant que mainteneur, je veux que l'outil lise `esme-rapport-<version>-<date>.json`, afin de ne pas perdre
+  les rapports envoyés par le panneau P.
+- Statut : Bug ouvert · Priorité : Moyenne · Points : 1 · Niveau : E
+- Critères : `tools/diagnostic.mjs lire` et le relevé de nuit lisent aussi `esme-rapport-*.json` ; test Node.
+- Sources : feuille-de-route:766-767.
+
+#### US-028 — `tools/mesure-premier-vol.mjs` fiable
+
+- Récit : En tant que mainteneur, je veux un outil qui signale les essais ratés et donne une dispersion, afin de
+  pouvoir citer un gain.
+- Statut : Bug ouvert · Priorité : Moyenne (sert à mesurer US-005) · Points : 2 · Niveau : E
+- Critères : tout essai où le pilote s'écrase est signalé ; plusieurs mesures par condition, dispersion donnée.
+- Sources : feuille-de-route:768-769.
+
+#### US-029 — Test qui verrouille les allègements du 26/11
+
+- Récit : En tant que mainteneur, je veux un test qui échoue si les appels de dessin ou les programmes remontent, afin
+  de ne pas perdre les gains acquis.
+- Statut : À faire · Priorité : Moyenne · Points : 2 · Niveau : E
+- Critères : test qui échoue si les appels de dessin ou le nombre de programmes dépassent les valeurs du 26/11 (ex.
+  hangars : 66 programmes au lieu de 130).
+- Sources : feuille-de-route:491.
+
+#### US-030 — Cessna réaliste sur la carte Mer (catapulte et brins en efforts)
+
+- Récit : En tant que joueur en C172 sur la carte Mer, je veux le modèle de vol réaliste catapulté et arrêté par un brin,
+  afin de garder le même avion partout.
+- Statut : À faire · Priorité : Moyenne · Points : 5 · Niveau : B
+- Critères : Étant donné le Cessna réaliste sur le pont, quand la catapulte part, alors l'avion est lancé par un effort
+  et non par `_liftoffEase` ; quand le crochet prend un brin, alors l'arrêt vient de l'effort du câble ; `Carrier.js`
+  n'écrit plus de champ interne du modèle simplifié ; perf-c172 et flight-regression verts.
+- Sources : feuille-de-route:154-156 ; `simulator.js:1053-1056` ; `js/sim/Carrier.js:87-110`.
+
+#### US-031 — Écarts du jeu au clavier (inclinaison, tests avec le palonnier automatique)
+
+- Récit : En tant que joueur au clavier, je veux que l'inclinaison ne dépasse pas la consigne de 15°, afin de tenir un
+  virage sans corriger sans cesse.
+- Statut : À faire · Priorité : Moyenne · Points : 3 · Niveau : B
+- Critères : dépassement d'inclinaison mesuré par `tests/keyboard-feel.test.js` (joueur à 0,35 s : 15° aujourd'hui,
+  9° au simplifié) ; leçons et KAP 140 testés aussi avec `autoRudder` actif, comme en jeu ; perf-c172 verts.
+- Sources : feuille-de-route:168-171.
+
+#### US-032 — Préréglages des périphériques relevés sur le vrai matériel
+
+- Récit : En tant que joueur avec un yoke ou un HOTAS, je veux des préréglages vérifiés sur le matériel, afin que mes
+  leviers et boutons fassent ce qui est écrit.
+- Statut : En attente de Milan (essai sur le matériel réel) · Priorité : Moyenne · Points : 2 · Niveau : B · ENF : ENF-6
+- Critères : chaque préréglage (Saitek, T.16000M, TFRP, Xbox) vérifié sous Chrome et Firefox ; levier bleu du yoke
+  Saitek plus pris pour la poignée des gaz du R44.
+- Sources : feuille-de-route:228-231.
+
+#### US-033 — Épique : modèle de vol réaliste du F-15 (lot 13)
+
+- Récit : En tant que joueur en F-15, je veux un modèle à 6 axes avec Mach, commandes électriques et moteurs F100-PW-220
+  sourcés, afin de piloter un vrai chasseur et non un avion d'arcade.
+- Statut : À faire (aucune branche) · Priorité : Moyenne · Points : 37 · Niveau : B
+- Sources : feuille-de-route:193, 658 ; consigne 02:52-59 ; relais/lot-14-r44:41.
+
+| US | Titre | Récit (je veux … afin de …) | Statut | Prio | Pts | Critères d'acceptation | Sources |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| US-033.1 | Accord de Milan et passage en `/model fable` | ne pas commencer le lot 13 sans accord, afin de choisir le bon modèle d'IA | En attente de Milan | Haute | 1 | lot non commencé sans accord ; demande de passage en `/model fable` faite | relais/lot-14-r44:41 ; consigne 02:52 |
+| US-033.2 | Modèle 6 axes, simplifié gardé | des forces et moments sur 6 axes, afin d'un vol physique | À faire | Moyenne | 8 | modèle au choix, simplifié conservé ; test:initiation et non-régression verts | consigne 02:52-54 |
+| US-033.3 | Aérodynamique selon incidence, dérapage et Mach | des coefficients sourcés NASA/USAF, afin d'un domaine de vol juste | À faire | Moyenne | 8 | chaque table citée (rapport, page) ; le reste « non relu » | consigne 02:55 ; feuille-de-route:193 |
+| US-033.4 | Commandes électriques (CAS) et limites | une vraie loi de pilotage, afin de facteur de charge et incidence bornés | À faire | Moyenne | 5 | facteur de charge et incidence bornés ; décrochage et départ en vrille hors limites | consigne 02:56 |
+| US-033.5 | Moteurs F100-PW-220 | poussée selon Mach, altitude, post-combustion, et consommation, afin de performances réalistes | À faire | Moyenne | 5 | poussée et consommation comparées aux chiffres publics cités | consigne 02:57 |
+| US-033.6 | Tests de performances et qualités de vol | des tests contre les chiffres publics, afin de prouver le modèle | À faire | Moyenne | 5 | un test par performance (montée, vitesse maxi, virage soutenu et instantané, plafond, accélération, consommation) ; modes propres | consigne 02:58 |
+| US-033.7 | Non-régression combat, porte-avions, HUD, leçons | ne rien casser, afin que Wardog et l'appontage marchent | À faire | Moyenne | 3 | e2e Wardog, porte-avions, HUD et leçons F-15 verts | consigne 02:59 |
+| US-033.8 | F-15 sans hydraulique : pilotage aux moteurs | une poussée dissymétrique qui fait lacer, afin de piloter aux moteurs après la panne | À faire | Basse | 3 | lacet mesurable en poussée dissymétrique ; tests Node de la panne | feuille-de-route:679-680 ; consigne 02:40 |
+
+#### US-034 — Épique : chasse aux valeurs « non relu » (lot 18)
+
+- Récit : En tant que Milan, je veux que chaque valeur marquée « non relu » soit relue dans une source primaire ou
+  laissée marquée avec sa raison, afin que le simulateur soit réaliste et vérifiable.
+- Statut : À faire (prévu après le lot 8) · Priorité : Moyenne (réalisme = objectif produit) · Points : 34 · Niveau : C
+  (B à D selon la valeur)
+- Critères communs : chaque valeur remplacée cite sa source et sa page ; tests mis à jour sans jamais assouplir une
+  tolérance ; perf-c172 et flight-regression verts.
+- Sources : feuille-de-route:664 ; consigne 02:88-92 ; relais/lot-08-poids:34.
+
+| US | Titre | Récit (je veux … afin de …) | Statut | Prio | Pts | Critères d'acceptation | Sources |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| US-034.1 | Inventaire des « non relu » | la liste exhaustive tirée du code, afin de savoir quoi relire | À faire | Moyenne | 3 | liste tirée du code (dont check-lists, lots 11, 14, 15, 16, seuils des nuages) | consigne 02:88-90 |
+| US-034.2 | Pages du POH relues sur le scan D1251-13 | les pages citées vérifiées sur le scan, afin d'une seule édition de référence | À faire | Moyenne | 3 | chaque page citée vérifiée ; README (D1192-13) et CLAUDE.md (D1251-13) citent la même édition | feuille-de-route:285 |
+| US-034.3 | Libellés et pages des check-lists | des check-lists conformes au POH 172P, afin d'apprendre les vraies listes | À faire | Moyenne | 3 | chaque liste relue sur le scan, `relu: true` | feuille-de-route:643 |
+| US-034.4 | Valeurs des pannes du lot 11 | batterie, gyros, huile, F-15, autorité, PITOT HT sourcés, afin de pannes justes | À faire | Moyenne | 5 | chaque valeur de la liste « Non relu » de `docs/lot-11-pannes.md` relue ou laissée marquée | feuille-de-route:682-683 |
+| US-034.5 | Valeurs du KAP 140 | limites, gains, tonalités, PFT sourcés (Pilot's Guide 006-18034-0000, S15 du 172R), afin d'un pilote automatique fidèle | À faire | Moyenne | 3 | chaque valeur citée ou marquée « non relu » | feuille-de-route:314-315, 325-326 |
+| US-034.6 | Givrage carburateur et thermiques | vitesses de givrage, perte de puissance, tirette (fig. 7-2), thermiques sourcés | À faire | Basse | 3 | chaque valeur relue ou laissée marquée | feuille-de-route:278-281 |
+| US-034.7 | Seuils du débriefing | toucher ferme, axe, inclinaison sous 500 ft, +3,0 g volets sortis sourcés | À faire | Basse | 2 | chaque seuil cité ou « non relu » | feuille-de-route:364-365 |
+| US-034.8 | Gains des démonstrations du moniteur | des gains d'`InstructorPilot` justifiés | À faire | Basse | 2 | gains sourcés ou justifiés par mesure | feuille-de-route:401 |
+| US-034.9 | Données Provence | licence SIA, secteur SIV, TMA, centre commercial du vent arrière vérifiés | À faire | Basse | 2 | chaque donnée relue ou marquée | feuille-de-route:456-457 |
+| US-034.10 | Seuils de qualité de liaison | seuils vert/orange/rouge de `LinkQuality.js` justifiés | À faire | Basse | 1 | seuils sourcés ou mesurés | feuille-de-route:612 |
+| US-034.11 | Vol de nuit (PCL, projecteur, lumières, Lune) | durée PCL (15 min AIM), fenêtre 5 s, projecteur rouge, lumières sourcés | À faire | Basse | 2 | chaque valeur relue ou maintenue « non relu » | feuille-de-route:801-803 |
+| US-034.12 | Caméras posées | hauteurs de la tour, vigie, passerelle, LSO justifiées | À faire | Basse | 1 | valeurs relues ou maintenues « non relu » | feuille-de-route:822-823 |
+| US-034.13 | Tableau final des valeurs | un tableau valeur / ancienne / nouvelle / source, afin de clore le lot | À faire | Moyenne | 2 | tableau complet, valeurs encore non sourcées listées | consigne 02:92 |
+| US-034.14 | Étape « 900 pieds » de l'initiation sourcée | une étape suivant le POH p. 4-14 (volets rentrés à 60 KIAS, obstacles franchis), afin d'apprendre la vraie procédure | À faire | Moyenne | 2 | étape sourcée ou modifiée ; test:initiation vert | feuille-de-route:163-164 |
+
+#### US-035 — Inventaire du code mort
+
+- Récit : En tant que Milan, je veux un inventaire du code mort du simulateur, afin de le supprimer en dernier chantier
+  et réduire les effets de bord.
+- Statut : À faire (branche prévue `chantier/code-mort`) · Priorité : Moyenne · Points : 3 · Niveau : E
+- Critères : inventaire écrit (fichier, fonction ou module, preuve d'absence d'appel : recherche, import map, mode test) ;
+  rien supprimé avant le dernier chantier ; suppression : check et check:full verts, aucune régression de test:images
+  ni de test:chargement.
+- Sources : décision de Milan du 11/12/2026.
+
+#### Suite des épiques (priorité moyenne)
+
+**US-004.4 — Précache hors ligne par le service worker** · À faire · Moyenne · 5 pts · A · ENF-5, ENF-8
+
+- En tant que joueur déjà venu, je veux lancer un vol hors ligne, afin de jouer sans réseau.
+- Critères : premier vol possible hors ligne après une visite (cache plein) ; mécanisme de mise à jour inchangé ;
+  `npm run test:chargement` vert (`sw.js` touché).
+- Sources : feuille-de-route:478-479 ; relais/lot-08-poids:52.
+
+**US-004.3 — Sons AAC vérifiés sur un vrai Safari** · À faire · Moyenne · 1 pt · D · ENF-6
+
+- En tant que joueur sur iPhone, je veux des sons m4a sans claquement, afin d'entendre le moteur en boucle propre.
+- Critères : sur iPhone ou iPad réel, Opus indisponible : sons m4a joués, boucles sans claquement au raccord
+  (`-movie_timescale`) ; niveau égal au FLAC d'origine.
+- Sources : relais/lot-08-poids:62-63.
+
+**US-004.5 — Textures KTX2 pour la mémoire iPhone (chantier à part)** · En attente de Milan · Moyenne · 5 pts · A · ENF-1
+
+- En tant que joueur sur iPhone, je veux des textures compressées pour truman-mobile et f15-cockpit-mobile, afin de
+  baisser la mémoire graphique.
+- Critères : accord de Milan sur un chantier séparé (KTX2 avec perte ; meshopt écarté, il ne bat pas le gzip) ;
+  mémoire iPhone mesurée avant/après (`window.__sim.memory`, `iphone.spec.js`) ; captures comparées et écart accepté
+  par Milan ; décodeurs servis par le site ; test:images vert. Pas `c172p-mobile` (livrées repeintes).
+- Sources : feuille-de-route:474-475, 502-503 ; consigne 02:24 ; relais/lot-08-poids:50 ; synthese:306.
+
+**US-004.6 — Historique git allégé (exécution)** · À faire (un jour où tout est fusionné) · Basse · 3 pts · E
+
+- En tant que mainteneur, je veux un dépôt plus léger, afin de cloner vite.
+- Critères : clone partiel (`--filter=blob:none`) documenté et essayé sur une copie neuve ; réécriture ciblée : taille
+  mesurée avant/après, poussée forcée faite par Milan seulement ; copies et chantiers recalés, aucun travail perdu.
+- Sources : relais/lot-08-poids:11, 56-57 ; `docs/historique-git.md` (branche lot 8).
+
+**US-005.15 — Optimisation lot 13b : qualité apprise, sous-crans, appareil limité par le processeur** · À faire (après
+US-005.3) · Moyenne · 8 pts (à découper à la planification) · C · ENF-2, ENF-3
+
+- En tant que joueur, je veux que le jeu retienne la qualité qui tient sur mon appareil, afin de ne pas repayer la
+  descente à chaque visite.
+- Critères : `tests/quality-auto.test.js` (aucun cran si auto est faux, avant le vol, hors plancher ou avec de bons i/s ;
+  suites GPU, CPU, mixte) ; `tests/settings.test.js` ; e2e `prereglages-vol.spec.js` et `resolution-auto.spec.js` ;
+  check:full et test:anomalies verts ; cran nuages après US-005.14 ; compte rendu à Milan avant la fusion.
+- Sources : synthese:256-270 ; relais/optimisation:41, 43, 48.
+
+**US-005.17 — Optimisation lot 15 : fichiers et chargement plus légers** · À faire · Moyenne · 8 pts (pistes
+séparables, à découper) · A · ENF-1, ENF-5
+
+- En tant que joueur, je veux que F-15 et R44 soient libérés au retour sur le Cessna (~45 Mo sur iPhone) et que
+  `mqtt` ne soit importé qu'au besoin, afin d'alléger mémoire et chargement.
+- Critères : chaque piste séparable avec check:full et test:chargement verts ; mémoire rendue après changement
+  d'appareil (inventaire) ; test:images pour la libération du F-15 et du R44 ; budget iPhone vérifié ; compte rendu à
+  Milan avant la fusion. Sons Opus déjà faits par US-004.1.
+- Sources : synthese:294-311 ; relais/optimisation:41, 43, 48 ; feuille-de-route:503-504.
+
+**US-005.14 — Optimisation lot 9 : nuages volumiques** · À faire (après US-016) · Moyenne · 8 pts · D · ENF-2, ENF-3
+
+- En tant que joueur, je veux des nuages composés en une seule résolution MSAA par image (~76 Mo par image en Moyen),
+  afin d'alléger le rendu sans changer l'image.
+- Critères : `nuages-rendu.spec.js` et `stabilite.spec.js` verts sans refaire les références ; lots e2e, halo et coût
+  du banc non dégradés ; captures Moyen et Ultra, nuit, cabine identiques ; check:full, test:images et test:anomalies
+  verts ; cout-005 et cout-006 mesurés avant/après.
+- Sources : synthese:190-213 ; relais/optimisation:42, 48.
+
+**US-005.19 — Mesures des gains sur appareil réel ou émulé** · À faire · Moyenne · 2 pts · E · ENF-2, ENF-3
+
+- En tant que Milan, je veux des gains mesurés et non annoncés, afin de juger les lots d'optimisation.
+- Critères : `mesure-vol --gpu=intel --preset=moyen` avant/après ; fenêtre 2560×1440 : plancher et plafond de
+  résolution ; profil Pixel `deviceMemory=4` : `MemoryInventory` au menu et en vol.
+- Sources : relais/optimisation:57.
+
+### Priorité basse
+
+| US | Titre | Récit (je veux … afin de …) | Statut | Pts | Niv | Critères d'acceptation | Sources | ENF |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| US-036 | resolution-rafale : historique de la résolution dans le rapport | (mainteneur) garder l'historique de la résolution, afin d'expliquer l'alerte de la v653 | Bug ouvert | 2 | C | historique dans le rapport ; cause expliquée ; « appareil entre 20 et 42 i/s » et « remise au plafond toutes les 30 s » toujours relevés | feuille-de-route:763-765 | ENF-2 |
+| US-037 | Écarts du décrochage réaliste | (joueur) une perte d'altitude conforme au POH, afin d'apprendre la bonne sortie | À faire | 3 | B | perte ≤ 230 ft manche tenu 2 s (238 aujourd'hui) ou source qui la justifie ; test propre pour avertisseur sonore, buffet et tremblements | feuille-de-route:186-191 | — |
+| US-038 | Turbulence de Dryden au-dessus de 2 000 ft | (joueur) une turbulence d'intensité normée en altitude, afin d'un vol réaliste | À faire | 2 | D | intensité selon la table MIL-F-8785C (`tests/turbulence.test.js`) | feuille-de-route:281 | — |
+| US-039 | Indicateur de dépression : panne de pompe à vide | (élève) voir l'indicateur réagir à la panne, afin de reconnaître la panne au panneau partiel | À faire (à confirmer : la leçon « Pannes » du lot 11 simule la dépression) | 1 | C | indicateur réagit à une panne de pompe à vide (test Node) ; voltmètre déjà fait | feuille-de-route:302, 327-328 | — |
+| US-040 | Badin du R44 conforme au POH | (joueur en R44) un badin avec arc jaune 110-130 et hachures à 100, afin de lire les vraies limites | À faire (après US-006) | 2 | D | cadran conforme au POH R44 II p. 2-7 ; `tools/asset-hashes.mjs` à jour ; test:images vert | relais/lot-14-r44:42-43 | — |
+| US-041 | Rejeu d'un vol d'une autre carte | (joueur) rejouer en 3D un vol fait sur une autre carte, afin de revoir tous mes vols | À faire | 3 | C | rejeu 3D proposé (carte chargée à la demande) | feuille-de-route:368 | — |
+| US-042 | Panne en campagne : champ quelconque jugé | (élève) que tout champ convenable soit accepté, afin de choisir comme en vrai | À faire | 3 | C | champ choisi par le pilote jugé (dimensions, pente, obstacles) | feuille-de-route:399 | — |
+| US-043 | Pilote de test de la leçon « Pannes » aux seuls instruments | (mainteneur) un pilote qui ne lit que les instruments affichés, afin de prouver que la leçon se réussit en panneau partiel | À faire | 3 | C | `lecon-pannes.spec.js` réussi en lisant `InstrumentReadings` seulement | feuille-de-route:680-681 ; consigne 02 (lot 11) | — |
+| US-044 | Volets dissymétriques visibles sur le modèle 3D | (joueur) voir les volets gauche et droit à des braquages différents, afin de diagnostiquer la panne à l'œil | À faire | 3 | D | volets séparés dans le modèle ; braquage différent visible pendant la panne | feuille-de-route:679 ; consigne 02:37 | — |
+| US-046 | Modèle 3D de la tour de LFMA à sa vraie place | (joueur sur Provence) la tour à sa position réelle, afin que la caméra tour corresponde | À faire | 3 | D | tour à la position OSM, posée sur le relief sans flotter ni s'enfoncer | feuille-de-route:824-825 | — |
+| US-047 | CTR AIX réelle (9 points) | (joueur sur Provence) la CTR réelle et non un cercle de 4 NM, afin que l'ATC juge comme en vrai | À faire | 2 | C | CTR selon AD 2 LFMA.17 | feuille-de-route:452 | — |
+| US-048 | Plan au sol et seuils décalés de LFMA | (joueur) les seuils à 123 m et 232 m du bout de piste, afin d'atterrir au bon endroit | À faire | 3 | D | seuils décalés comme dans l'AIP ; plan au sol de LFMA | feuille-de-route:454-455 | — |
+| US-049 | Cache des livrées du R44 | (joueur) des livrées du R44 en cache, afin de ne pas les recharger | À faire | 2 | A | livrées servies par le cache au second chargement | feuille-de-route:504-505 | ENF-5 |
+| US-050 | Vraie livrée des avions garés | (joueur) des avions garés à leur livrée, afin d'un aérodrome varié | Bug ouvert | 2 | D | avions garés peints avec leur livrée (sauf `memorySaving()`, US-005.16) | feuille-de-route:505-506 | ENF-1 |
+| US-051 | Image longue au premier lancement (page vide fermée) | (joueur) aucune image de plus de 50 ms au menu, profil neuf, afin d'un premier lancement fluide | À faire | 3 | A | aucune image > 50 ms au menu, profil neuf (`mesure-menu-serie.mjs`) | feuille-de-route:514-516, 525 | ENF-4 |
+| US-052 | Lot 9, restes : sons par image et `tabletApi.jet()/heli()` | (mainteneur) ne mettre à jour que le son de l'appareil piloté, afin de finir la table `AIRCRAFT_LOOP` | À faire | 2 | E | un seul moteur de son mis à jour par image ; contrat de `TabletRegistry.js` adapté | feuille-de-route:552-554 | — |
+| US-053 | Remise à zéro de l'historique des nuages après déplacement par le test (Bas) | (mainteneur) savoir pourquoi l'historique est remis à zéro, afin de ne pas laisser une fausse alerte | Bug ouvert | 2 | D | cause identifiée par le champ raison ; pas d'alerte injustifiée après téléportation par le test | feuille-de-route:704-705 | — |
+| US-054 | Audit d'ATC.js, Weapons.js, City.js et des cabines 3D | (mainteneur) un audit détaillé, afin de trouver les défauts cachés | À faire | 3 | E | constats notés dans le backlog | feuille-de-route:840 | — |
+| US-005.18 | Optimisation lot 16 : ombre du décor en cache et maisons instanciées | (joueur sur Provence) des maisons instanciées (~230 Mo) et une ombre du décor en cache, afin de libérer mémoire et temps de rendu | À faire (« plus tard », décision de Milan ; à découper) | 8 | D | ombre : nombre de programmes inchangé, `scintillement.mjs` au sol, test:images vert ; maisons : captures au survol d'Aix, `MemoryInventory` geometries en baisse, `iphone.spec.js`, test:images et check:full verts | synthese:313-324 ; relais/optimisation:42, 48 | ENF-1, ENF-3 |
+
+#### US-045 — Lot 15 : restes du vol de nuit
+
+- Récit : En tant que joueur de nuit sur Provence, je veux un balisage, une radio et un ciel complets, afin que le vol de
+  nuit soit fidèle à LFMA.
+- Statut : À faire · Priorité : Basse · Points : 7 · Niveau : C et D
+- Sources : feuille-de-route:804-805 ; feuille-de-route (main) lot 15 « Non fait ».
+
+| US | Titre | Récit (je veux … afin de …) | Statut | Pts | Niv | Critères d'acceptation | Sources |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| US-045.1 | Feux du prolongement d'arrêt SWY 14 | les feux rouges des 103 m du SWY 14, afin d'un balisage conforme à l'AIP | À faire | 1 | D | SWY 14 balisé en rouge | feuille-de-route:804 |
+| US-045.2 | Tour fermée la nuit | que la Tour ne réponde plus quand elle est fermée, afin d'utiliser le PCL comme en vrai | À faire | 2 | C | pas de réponse ATC (ou message adapté) aux heures de fermeture | feuille-de-route:804 |
+| US-045.3 | Voie lactée orientée | une Voie lactée qui suit le temps sidéral, afin d'un ciel cohérent avec les étoiles | À faire | 2 | D | Voie lactée alignée sur le repère céleste | feuille-de-route:805 |
+| US-045.4 | Clair de lune selon la phase | un éclairage lunaire qui suit la phase, afin de nuits plus ou moins claires | À faire | 2 | D | intensité fonction de la phase (Meeus 48.4) | feuille-de-route:805 |
+
+#### US-055 — Épique : interface en anglais (lot 17)
+
+- Récit : En tant qu'ami anglophone, je veux l'interface entière en anglais, afin de jouer sans comprendre le français.
+- Statut : À faire (après US-015, ordre du 06/12) · Priorité : Basse · Points : 12 · Niveau : C · ENF : ENF-6
+- Sources : feuille-de-route:663, 832 ; consigne 02:82-86.
+
+| US | Titre | Récit (je veux … afin de …) | Statut | Pts | Critères d'acceptation | Sources |
+| --- | --- | --- | --- | --- | --- | --- |
+| US-055.1 | Chaînes dans des fichiers de langue | toutes les chaînes (interface, HUD, menus, tablette, erreurs, leçons, manuel) en fr et en | À faire | 8 | aucune chaîne en dur hors fichiers de langue | consigne 02:82-84 |
+| US-055.2 | Choix de la langue dans les Réglages | la langue du navigateur par défaut, afin de démarrer dans ma langue | À faire | 2 | langue par défaut = navigateur ; ATC suit le réglage | consigne 02:85 |
+| US-055.3 | Test des clés manquantes et captures | un test rouge si une clé manque, afin de ne jamais montrer une clé brute | À faire | 2 | test Node rouge si une clé manque ; captures en anglais des écrans principaux | consigne 02:86 |
+
+#### US-056 — Épique : réalité virtuelle WebXR (lot 19)
+
+- Récit : En tant que joueur avec un casque autonome, je veux voler en VR dans le navigateur, afin d'être assis dans la
+  cabine.
+- Statut : À faire (en dernier, après US-055) · Priorité : Basse · Points : 19 · Niveau : A et B
+- Sources : feuille-de-route:665, 833 ; consigne 02:94-98.
+
+| US | Titre | Récit (je veux … afin de …) | Statut | Pts | Critères d'acceptation | Sources |
+| --- | --- | --- | --- | --- | --- | --- |
+| US-056.1 | Cabine et commandes en VR | une cabine à l'échelle et des commandes cliquables aux manettes | À faire | 8 | session WebXR depuis le navigateur ; cabine à l'échelle 1 ; commandes aux manettes ou USB | consigne 02:94-96 |
+| US-056.2 | Confort en VR | une vignette en virage et la téléportation au sol, afin de ne pas être malade | À faire | 3 | vignette active en virage ; téléportation au sol | consigne 02:97 |
+| US-056.3 | Budget Quest 3, multijoueur et tests | 72 i/s sur Quest 3 et le multijoueur en VR | À faire | 8 | 72 i/s tenus (préréglage dédié) ; partie multijoueur en VR ; e2e avec l'émulateur WebXR | consigne 02:98 |
+
+### Récapitulatif des points (hors Fait)
+
+| Bloc | Points |
+| --- | --- |
+| Engagement proposé du sprint 1 | 28 |
+| Réserve du sprint 1 | 15 |
+| Priorité haute (hors sprint 1) | 3 + 12 + 2 + 5 + 40 + 59 + 1 + 1 + 8 + 3 + 2 + 16 = 152 |
+| Priorité moyenne | 41 + 38 + 34 + 3 + 40 = 156 |
+| Priorité basse | 44 + 8 + 7 + 12 + 19 = 90 |
+
+(Détail : haute = US-011, US-012 (dont US-012.1 en réserve du sprint 1), US-013, US-014, US-015, US-016 restant, US-017,
+US-004.2, US-005.16, US-005.13, US-005.12, US-006.3 à .6 ; moyenne = US-018 à US-032, US-033, US-034, US-035 et les
+suites US-004.3 à .6, US-005.14, .15, .17, .19 ; basse = tableau (dont US-005.18), US-045, US-055, US-056.)
+
+---
+
+## 3. Idées
+
+À reprendre seulement avec un argument nouveau (source chiffrée, mesure, demande d'un ami).
+
+| US | Titre | Récit (je veux … afin de …) | Condition pour passer en À faire | Sources |
+| --- | --- | --- | --- | --- |
+| US-057 | Écarts de la vrille sans source chiffrée | (joueur) une vrille dont vitesse et rotation suivent des essais réels | source chiffrée (essais en vol, NASA) trouvée avant toute modification | feuille-de-route:179-182 |
+| US-058 | Notation de la perte d'altitude aux décrochages et de la vrille | (élève) être noté sur la perte d'altitude et la vrille | critère chiffré dans une source primaire (l'ACS PA.VII.D est une tâche de connaissances) | feuille-de-route:400-401 |
+| US-059 | Effets de nuit et d'orage sur l'ADF | (joueur IFR) une aiguille d'ADF perturbée la nuit et par orage | source sur l'effet de nuit | feuille-de-route:328 |
+| US-060 | Déclinaison magnétique | (joueur) des caps magnétiques et non vrais | décision de Milan (touche navigation, instruments, ATC) | feuille-de-route:453 |
+| US-061 | Wardog sur Provence | (ami) jouer Wardog sur Provence | un second aérodrome sur la carte | feuille-de-route:455 |
+| US-062 | Allègements écartés à remesurer | (mainteneur) remesurer `mergeStatic` sur tout le Cessna, textures par tranches, afficheurs par zone | gain mesuré texture par texture, image garantie | feuille-de-route:489-490 |
+| US-063 | Découpage de `simulator.js` au besoin et objet `S` réduit | (mainteneur) sortir `AIRCRAFT_LOOP`, `setAircraftType`, `buildWorld`, météo, fenêtre multijoueur et réduire `S` quand un besoin les touche | un récit qui touche ces parties (typologie : ~15 anomalies / 1 000 lignes) | feuille-de-route:580-581, 585-586 |
+| US-064 | Munitions limitées et vérifiées | (ami en Wardog) des munitions comptées et vérifiées par la victime | munitions limitées dans le jeu | feuille-de-route:610 |
+| US-065 | Mesures du constat refaites en jeu | (mainteneur) mesurer la sensation en jeu avec relief, vent et turbulence | décision de clore le point ou banc en jeu | feuille-de-route:839 |
+
+---
+
+## 4. Fait (historique)
+
+| US | Titre | Sources | Date |
+| --- | --- | --- | --- |
+| US-066 | Outillage de vérification (lot 0) : `package.json`, `npm run check`, tests Node à graine, e2e Playwright, mode `?test=1`, scripts npm, permissions ; jeu joué dans un navigateur | feuille-de-route:19, 57-73, 83-86, 836-838 | lot 0 (11/2026) |
+| US-067 | Performances du C172 contre le POH 172P (montée 650-800 ft/min, vitesses, décrochage, plané, virages, plafond), tableau mesuré / manuel dans les tests | feuille-de-route:20, 34, 62-65, 130-131, 138, 141 | lot 1 (11/2026) |
+| US-068 | `.gitignore` adapté, `cabin.blend1` retiré | feuille-de-route:32, 74-75 | lot 0 |
+| US-069 | ESLint sans avertissement (22 imports et variables inutilisés) | feuille-de-route:9, 76 | lot 0 |
+| US-070 | `CLAUDE.md` réécrit (architecture, commandes, règles) | feuille-de-route:77-82 | lot 0 |
+| US-071 | Format de commit `type(zone): résumé`, hook `commit-msg`, `.gitmessage` | feuille-de-route:31 | 22/11/2026 |
+| US-072 | Modèle réaliste 6 axes du Cessna : corps rigide, dérivées de stabilité, décrochage, vrille, gouvernes en moments, effets moteur, train à trois jambes | feuille-de-route:23, 97-117, 148-151 | 18/11/2026 |
+| US-073 | Atmosphère ISA (IAS, CAS, TAS), hélice et moteur selon densité, régime, mixture | feuille-de-route:21, 110-113, 259 | lot 1 (étape 1a) |
+| US-074 | Qualités de vol comparées à l'UIUC, spirale légèrement stable (décision du 18/11) | feuille-de-route:22, 132-134, 141-146 | 18/11/2026 |
+| US-075 | Non-régression des comportements réglés ; modèle simplifié ou réaliste au choix, réaliste par défaut | feuille-de-route:135-137, 148-151 | 21/11/2026 |
+| US-076 | Variante 172P partout ; données UIUC et JSBSim sous en-tête GPL | feuille-de-route:24, 121-127 | lot 1 |
+| US-077 | Masse et centrage propriétés de l'instance (plus d'écriture dans `CESSNA_172`) | feuille-de-route:29, 118-119 | lot 1 |
+| US-078 | Restes du lot 1 : tour de piste de l'initiation, oscillations au clavier, joueur naïf | feuille-de-route:157-160, 165-168, 172-175 | 20/11 et 25/11/2026 |
+| US-079 | Pompe électrique retirée, amorceur PRIMER | feuille-de-route:161-163 | 03/12/2026 |
+| US-080 | Vrille en catégorie utilitaire ; décrochage du modèle réaliste (avertisseur, buffet, hystérésis) | feuille-de-route:176-179, 183-186 | 29/11/2026 |
+| US-081 | Périphériques USB (lot 2) : détection à chaud, fenêtre, profils, freins différentiels, chapeau chinois, préréglages, e2e, R44 et F-15 assignables | feuille-de-route:25, 206-232 | 03/12/2026 |
+| US-082 | Météo (lot 3) : QNH variable, altimètre au calage, altitude-densité, « Chaud (35 °C) », METAR réel, METAR en multijoueur | feuille-de-route:26, 243-267, 282-284 | 21/11 et 03/12/2026 |
+| US-083 | Givrage carburateur et réchauffe, rappel en remise de gaz | feuille-de-route:251-252, 268-272, 329 | 21/11/2026 |
+| US-084 | Turbulence de Dryden, cisaillement, thermiques | feuille-de-route:253-254, 273-274 | lot 3 |
+| US-085 | Pilote automatique KAP 140 (modes, déconnexions, leçon, manuel) | feuille-de-route:27, 289-322 | 21/11/2026 |
+| US-086 | NDB, ADF KR 87 et radiobornes OM/MM | feuille-de-route:301-302, 316-318 | 21/11/2026 |
+| US-087 | Rejeu et débriefing (lot 5) : enregistrement 10/s, carnet de 20 vols, rejeu 3D, courbes, écarts sourcés, CSV, rejeu F-15 et R44 | feuille-de-route:333-368 | 22/11, 01/12, 03/12/2026 |
+| US-088 | VNE 158 kt et repères du badin du 172P | feuille-de-route:365-366 | 25/11/2026 |
+| US-089 | Leçons d'initiation (lot 6) : décrochages, 45°, pannes, VOR, ILS, vent de travers, vrille ; note, mention, progression, bouton Montrer | feuille-de-route:372-395 | 25/11/2026 |
+| US-090 | Pas fixe 1/120 s, pose interpolée, leçon, ILS, F-15 et R44 au pas de la physique | feuille-de-route:395-396, 403-406 | 02/12 et 03/12/2026 |
+| US-091 | Carte Provence (lot 7) : relief IGN, LFMA, OSM, initiation au tour de piste publié, piste 14/32, budgets tenus | feuille-de-route:410-453 | 29/11/2026 |
+| US-092 | Allègements du 26/11, plantage iPhone (voix neuronales), menu principal fluide | feuille-de-route:485-525 | 26/11 et 29/11/2026 |
+| US-093 | Architecture de `simulator.js` (lot 9) : `AIRCRAFT_LOOP`, `GameState`, 25 modules `js/sim/`, CSS découpé (écriture préalable des e2e non confirmée) | feuille-de-route:28, 529-579 | 03/12/2026 |
+| US-094 | Multijoueur fiable (lot 10) : vérification des coups, débit borné, interpolation, retard adaptatif, pastille de liaison | feuille-de-route:590-626 | 01/12 au 03/12/2026 |
+| US-095 | Check-list interactive du C172 (lot 12) : cochage automatique, F2, défi chronométré, urgences ouvertes seules | feuille-de-route:631-641, 656-657 ; consigne 02:45-50 | 06/12/2026 |
+| US-096 | Pannes programmables et poste instructeur (lot 11) | feuille-de-route:654-655, 667-678 ; consigne 02:29-43 | 10/12/2026 |
+| US-097 | Vol de nuit (lot 15) : balisage LFMA, PCL, ciel daté, feux, leçon de nuit | feuille-de-route:661, 776-800 ; consigne 02:68-74 | 10/12/2026 |
+| US-098 | Caméras (lot 16) : tour, spectateur, fixe, cinéma, suivi d'un joueur | feuille-de-route:662, 807-821 ; consigne 02:76-80 | 10/12/2026 |
+| US-099 | Diagnostic en temps réel et premiers défauts corrigés (NaN Cessna, lectures synchrones, `?qualite=`) | feuille-de-route:685-706 | 03/12/2026 |
+| US-100 | Rapports v650 et v653 : écran noir 1286, cibles de rendu libérées, relief, arbres, bouton de la tour, résolution au menu | feuille-de-route:708-719, 740-745 | 10/12/2026 |
+| US-101 | Programme des lots 11 à 19 inscrit dans la feuille de route | consigne 02:5-9 | 03/12/2026 |
+| US-102 | Stratégie de l'historique git proposée et validée (clone partiel, réécriture ciblée plus tard, pas de LFS) | feuille-de-route:482 ; consigne 02:27 | 11/12/2026 |
+| US-103 | resolution-rafale de l'iPad : alerte jugée juste, correction c93df02 rejetée et notée | relais/diagnostic-2026-12-11:5-7, 21-22, 64-65 | 11/12/2026 |
+| US-104 | Panneau P visible au menu et refermable par Échap (**référence 1 point**) | relais/journal-panneau:1-25 | 11/12/2026 (0fb8c6c, v0.726) |
+| US-105 | HUD du F-15 net, dessiné après le lissage temporel, sorti du chantier nuages | relais/nuages-zero-defaut:7-9, 52-54 | 11/12/2026 (276c05a) |
+| US-106 | Pistes d'optimisation rejetées par l'audit (à ne pas reproposer sans mesure nouvelle) | synthese:336-347 | 11/12/2026 |
