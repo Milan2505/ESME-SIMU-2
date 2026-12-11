@@ -482,6 +482,16 @@ Réduis le poids de ce qui est publié sans perte visible ni audible :
 6. Propose-moi (sans l'exécuter) une stratégie pour alléger l'historique git de 148 Mo (Git LFS ou réécriture).
 ```
 
+**Fait (lot 8, 11/12/2026 ; détail et mesures : `docs/poids-du-site.md`)** : copie publiée filtrée
+(`tools/publication.mjs`) et publication par GitHub Actions (`.github/workflows/publication.yml`, à mettre en service
+dans les réglages du dépôt) ; sons en Opus et AAC (`tools/sons.mjs`, `js/AudioUnlock.js` ; 8 sons gardés en FLAC,
+`js/SoundFormats.js`) ; OBJ du décor en gzip (`tools/obj-gz.mjs`, `js/Utils3d.js`) ; image du mode troll à la demande ;
+table des empreintes limitée aux fichiers publiés ; mesure `tools/mesure-poids.mjs`. Premier vol C172 Campagne en 4G,
+cache vide : PC 31,4 -> 17,9 Mo, iPhone 27,4 -> 16,1 Mo ; poids publié 176,5 -> 121,9 Mo. Écartés, mesures à l'appui :
+meshopt (GitHub Pages compresse déjà les .glb en gzip ; sans perte, pas de gain) et KTX2 (avec perte ; gain surtout en
+mémoire de la carte graphique : chantier à part). Historique git : proposition dans `docs/historique-git.md`. Point 4
+du prompt (précache pour un démarrage hors ligne) : pas fait.
+
 **Fait hors lot (26/11/2026, image identique au pixel)** : préchargement du seul modèle du Cessna utile (`media` dans
 `index.html` : 7,4 -> 3,4 Mo sur tablette) ; sons chargés une tâche après le démarrage ; côté rendu, plafonniers des
 hangars hors du groupe de leur aérodrome (programmes de shaders 130 -> 66), pièces fixes des boîtiers d'instruments

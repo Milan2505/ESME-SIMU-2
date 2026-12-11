@@ -25,6 +25,13 @@ paths:
 
 (Déplacé tel quel de CLAUDE.md le 05/12/2026 ; chargé automatiquement quand un fichier de cette partie est lu ou modifié.)
 - Chargement (02/12/2026, chargement robuste) : `Net.js` (tous les fichiers de `asset/` et `data/`, quel que soit le chargeur : `fetch` enveloppé et `ImageLoader` de three.js par `NetInstall.js`, importé juste après MemoryWatch ; file d'attente de 4, 3 essais à délai croissant, essai abandonné seulement après 20 s sans octet, reprise `Range` / `If-Range` (jamais sur un corps encodé), corps encodé (gzip de GitHub Pages : `Content-Length` = taille compressée) jugé par l'empreinte du contenu (SHA-1, `checkBody`, `contentHash`) et non par sa taille, empreinte du contenu dans l'adresse `?h=` d'après `AssetHashes.js`, généré par `tools/asset-hashes.mjs` depuis `tools/version.sh` ; journal de chaque échec : adresse, code HTTP, durée, essais, version ; `window.esmeNet`) ; `Loading.js` : lot relancé seul 3 fois (`LOT_ATTEMPTS`, `LOT_DELAYS`) avant « Réessayer », message qui nomme le fichier, blocage jugé sans octet reçu. Réseau simulé du serveur de test (`tests/e2e/server.js`, `ESME_NET_*`, `/__net/deploy` ; `.bin` servis en gzip comme par GitHub Pages, `ESME_NET_GZIP=0` : coupé). Page, modules et `lib/` : réessayés par le service worker (`robust`, réponse lue en entière), enregistré dès un démarrage raté (index.html) ; feuille de style ratée rechargée seule (`esmeRetryCss`, index.html et manuel.html).
+- Poids et publication (lot 8, 11/12/2026, `docs/poids-du-site.md`) : copie publiée = fichiers suivis par git moins
+  outillage, tests, docs, sources (`tools/publication.mjs`, publiée par `.github/workflows/publication.yml`) ; sons
+  nommés par leur WAV dans le code, servis en Opus (.ogg) ou AAC (.m4a) selon le navigateur (`AudioUnlock.soundUrls`),
+  FLAC pour les sons de `SoundFormats.js` ; copies faites par `tools/sons.mjs` (ffmpeg-static) ; OBJ lus en .obj.gz
+  (`tools/obj-gz.mjs`, `Utils3d.objText`) : **après toute modification d'un son ou d'un OBJ, relancer ces deux outils**
+  (tests/sons.test.js, tests/obj-gz.test.js les vérifient). `AssetHashes.js` : fichiers publiés seulement. Mesure :
+  `tools/mesure-poids.mjs` (serveur de test en en-têtes de GitHub Pages : `ESME_NET_PAGES`, `ESME_SERVE_ROOT`).
 - Diagnostic en temps réel (03/12/2026) : `AnomalyMonitor.js` (pur : détecteurs, une entrée par type et par minute,
   répétitions comptées), seuils dans `AnomalyThresholds.js` seulement (non relus), `OutputProbe.js` (passe avant la
   passe finale : vignette 32 × 18 de l'image linéaire, texelFetch, NaN et infini lus sur les bits, 4 images par
