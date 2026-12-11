@@ -40,6 +40,12 @@ const SKIRT = 25;
 // batterie : « relief, aérodromes, décor » en tête des images longues du relevé F9 du 10/12/2026)
 const BUILD_PER_FRAME = 1;
 const BUILD_AT_ONCE = 9;     // reconstruction complète (départ, saut de caméra) : dalles faites en entier tout de suite
+// Construction hors de l'image (voir _buildSlice) : en vol, finesse qu'aura la dalle ANTICIPATION m plus près (1,6 s au
+// F-15 à 250 m/s, 8 s au Cessna) préparée d'avance ; au plus AHEAD_MAX géométries prêtes d'avance (~0,4 Mo chacune en
+// Ultra sur le relief réel), libérées quand elles ne servent plus (AHEAD_SLACK m de marge avant de les jeter)
+const ANTICIPATION = 400;
+const AHEAD_MAX = 8;
+const AHEAD_SLACK = 400;
 // Lacs : rive à 1,4 × le rayon au plus (sol relevé au-dessus de l'eau entre 1,25 et 1,4) ; profondeur au centre (m)
 const LAKE_RIM = 1.4;
 const LAKE_DEPTH = 8;   // (assez creux : vu de loin, la précision de profondeur ne confond pas le fond et l'eau)
@@ -206,6 +212,13 @@ class Terrain {
         this._leaving = [];
         this._nearBackground = [];
         this._review = 0;
+        // Construction hors de l'image (voir _buildSlice) : dalle en cours (générateur), dalles qui ont une géométrie prête
+        // d'avance (t.ahead : { level, geometry }, jamais affichée telle quelle : update la prend quand il l'aurait
+        // construite), index partagés par finesse (voir _tileIndex) ; menu : dernière revue au menu principal (perFrame nul)
+        this._job = null;
+        this._ahead = new Set();
+        this._indices = new Map();
+        this._menu = true;
         Object.defineProperty(this.mesh, 'receiveShadow', {
             set: (value) => { for (const t of this._tiles) t.mesh.receiveShadow = value; },
             get: () => true,
@@ -254,11 +267,12 @@ class Terrain {
     // plat à flatHeight). Une seule fois, au chargement de la carte
     setReal(ground) {
         this.real = ground;
+        this._cancelBuilds();
         for (const t of this._tiles) {
-            for (const geometry of t.cache.values()) geometry.dispose();
+            for (const geometry of t.cache.values()) Terrain._free(geometry);
             t.cache.clear();
             t.keep?.clear();
-            t.old?.dispose();
+            if (t.old) Terrain._free(t.old);
             t.old = null;
             t.level = -1;
             t.mesh.visible = false;
@@ -275,6 +289,8 @@ class Terrain {
         const full = Math.max(MIN_SEGMENTS, Math.round(segments * TILE / 6000));
         if (full === this._fullSegments) return;
         this._fullSegments = full;
+        // (construction hors de l'image en cours et géométries d'avance : à l'ancienne finesse, abandonnées)
+        this._cancelBuilds();
         // Sol déjà affiché (réglage changé au menu ou en vol, par le joueur ou par la qualité automatique) : chaque dalle
         // garde à l'écran son maillage d'avant (old) jusqu'à ce que le nouveau soit construit, au rythme ordinaire de
         // update (les plus proches d'abord). Avant le 10/12/2026 : 9 dalles refaites d'un coup, plus une version
@@ -283,12 +299,12 @@ class Terrain {
         const shown = this._tiles.some((t) => t.level >= 0 || t.old);
         for (const t of this._tiles) {
             const displayed = t.level >= 0 && t.mesh.visible ? t.cache.get(t.level) : null;
-            for (const geometry of t.cache.values()) if (geometry !== displayed) geometry.dispose();
+            for (const geometry of t.cache.values()) if (geometry !== displayed) Terrain._free(geometry);
             if (displayed) {
-                t.old?.dispose();
+                if (t.old) Terrain._free(t.old);
                 t.old = displayed;
             } else if (t.old && !t.mesh.visible) {
-                t.old.dispose();
+                Terrain._free(t.old);
                 t.old = null;
             }
             t.cache.clear();
@@ -350,6 +366,12 @@ class Terrain {
     }
 
     update(viewer, range = this._range, all = false, perFrame = BUILD_PER_FRAME) {
+        // Menu principal ou vol (pas d'après une reconstruction complète : départ, image de préchauffage) ; retour au menu :
+        // construction d'avance en cours abandonnée (au menu, l'arrière-plan reprend les dalles voulues, voir _nextJob)
+        if (!all && (perFrame === 0) !== this._menu) {
+            this._menu = perFrame === 0;
+            if (this._menu) this._job = null;
+        }
         // Rien à revoir tant que la caméra n'a pas bougé de 50 m (et que tout est construit)
         if (!all && !this._pending && this._viewer.distanceToSquared(viewer) < 2500 && Math.abs(range - this._range) < 50) return;
         // Saut de caméra (autre aérodrome choisi) : tout de suite en entier, plutôt que des trous dans le sol
@@ -387,14 +409,16 @@ class Terrain {
                         if (any === undefined && coarse-- <= 0) continue;
                         if (any === undefined) {
                             any = LOD_DISTANCES.length;
-                            t.cache.set(any, this._createTile(t, Math.max(MIN_SEGMENTS, this._fullSegments >> any)));
+                            t.cache.set(any, this._take(t, any));
                         }
                         this._show(t, any);
                     }
                     continue;
                 }
+                // (dalle construite ici, dans l'image, ou prise toute prête dans l'arrière-plan, voir _take : budget compté
+                // pareil, donc mêmes dalles affichées aux mêmes images qu'avant la construction hors de l'image)
                 budget -= cost;
-                t.cache.set(level, this._createTile(t, Math.max(MIN_SEGMENTS, this._fullSegments >> level)));
+                t.cache.set(level, this._take(t, level));
             }
             this._show(t, level);
         }
@@ -412,13 +436,15 @@ class Terrain {
         leaving.sort(Terrain._closer);
         for (const t of leaving) {
             if (t.old) {
-                t.old.dispose();
+                Terrain._free(t.old);
                 t.old = null;
             }
             t.mesh.visible = false;
         }
         this._nearScratch = this._inView;
         this._inView = near;
+        // En vol : construction hors de l'image relancée (dalles voulues qui manquent, puis celles d'un peu plus près)
+        if (!this._menu) this._kick();
     }
 
     // Dalles à moins de reach m de viewer (distance au bord, voir _distance), les plus proches d'abord, dans out (vidé ;
@@ -468,7 +494,7 @@ class Terrain {
         await frameBudget.nextSlice();
         for (const [i, [t, level]] of jobs.entries()) {
             (t.keep ??= new Set()).add(level);
-            if (!t.cache.has(level)) t.cache.set(level, this._createTile(t, Math.max(MIN_SEGMENTS, this._fullSegments >> level)));
+            if (!t.cache.has(level)) t.cache.set(level, this._take(t, level));
             if (frameBudget.overBudget()) {
                 onProgress?.((i + 1) / jobs.length);
                 await frameBudget.nextSlice();
@@ -478,34 +504,162 @@ class Terrain {
         this._pending = true;   // revoir l'affichage à la prochaine image
     }
 
-    // Dalles qui manquent à la vue (finesse voulue pas encore construite), construites hors de l'image, une par tranche
-    // (voir FrameBudget), les plus proches d'abord ; update les affiche à l'image suivante (voir perFrame)
+    // Construction hors de l'image, par tranches (voir FrameBudget : une tranche s'arrête dès qu'elle a duré SLICE_MS ;
+    // une dalle s'y construit pas à pas, voir _tileSteps). Au menu principal : dalles qui manquent à la vue (finesse voulue
+    // pas encore construite), les plus proches d'abord ; update les affiche à l'image suivante (voir perFrame). En vol :
+    // les mêmes, puis la finesse qu'aura chaque dalle ANTICIPATION m plus près ; update les prend toutes prêtes là où il
+    // les aurait construites dans l'image (voir _take). Avant le 11/12/2026 : une dalle entière par tranche au menu (~12 ms
+    // d'affilée en Ultra) et, en vol, toujours construite dans l'image (12 à 14 ms toutes les 3 à 20 s sur secteur)
     async _buildInBackground() {
         if (this._building) return;
         this._building = true;
         try {
             for (;;) {
                 await frameBudget.nextSlice();
-                if (!this._buildNext()) break;
+                if (!this._buildSlice()) break;
             }
         } finally {
             this._building = false;
         }
     }
 
-    // Une tranche de l'arrière-plan : la plus proche des dalles à portée dont la finesse voulue manque, construite ;
-    // faux : rien ne manque (avant le 11/12/2026 : toutes les dalles de la carte triées à chaque tranche, voir _near)
-    _buildNext() {
-        for (const t of this._near(this._viewer, this._range + TILE * 0.75, this._nearBackground)) {
-            let level = LOD_DISTANCES.findIndex((limit) => t.dist < limit);
-            if (level < 0) level = LOD_DISTANCES.length;
-            if (level !== t.level && !t.cache.has(level)) {
-                t.cache.set(level, this._createTile(t, Math.max(MIN_SEGMENTS, this._fullSegments >> level)));
-                this._pending = true;
+    // En vol, à chaque revue (update) : arrière-plan relancé s'il s'était arrêté faute de travail
+    _kick() {
+        this._buildInBackground();
+    }
+
+    // Une tranche : la dalle en cours avancée pas à pas jusqu'à over() (tranche écoulée), ou une nouvelle commencée
+    // (_nextJob) ; finie, elle est remise (_deliver). Faux : rien à construire
+    _buildSlice(over = () => frameBudget.overBudget()) {
+        let job = this._job;
+        if (!job) {
+            job = this._nextJob();
+            if (!job) return false;
+            this._job = job;
+        }
+        for (;;) {
+            const step = job.steps.next();
+            if (step.done) {
+                this._job = null;
+                this._deliver(job.t, job.level, step.value);
                 return true;
             }
+            if (over()) return true;
         }
-        return false;
+    }
+
+    // Une dalle d'arrière-plan d'un coup (au menu : la plus proche des dalles à portée dont la finesse voulue manque,
+    // comme une tranche d'avant le 11/12/2026) ; faux : rien ne manque
+    _buildNext() {
+        return this._buildSlice(() => false);
+    }
+
+    // Prochaine dalle à construire hors de l'image, les plus proches d'abord : finesse voulue qui manque ; en vol, sinon,
+    // finesse qu'elle aura ANTICIPATION m plus près. Géométries d'avance devenues inutiles (dalle hors de portée, finesse
+    // déjà au cache, plus grossière que la voulue ou trop fine pour la distance) libérées d'abord (avant le 11/12/2026 :
+    // toutes les dalles de la carte triées à chaque tranche, voir _near)
+    _nextJob() {
+        const viewer = this._viewer, reach = this._range + TILE * 0.75, menu = this._menu;
+        for (const t of this._ahead) {
+            const { level } = t.ahead, d = this._distance(t, viewer);
+            if (!(d < reach) || t.cache.has(level) || level > Terrain._level(d)
+                || level < Terrain._level(Math.max(0, d - ANTICIPATION - AHEAD_SLACK))) this._dropAhead(t);
+        }
+        if (!menu && this._ahead.size >= AHEAD_MAX) return null;
+        for (const t of this._near(viewer, reach, this._nearBackground)) {
+            const level = Terrain._level(t.dist);
+            if (level !== t.level && !t.cache.has(level)) {
+                if (t.ahead?.level !== level) return this._startJob(t, level);
+                // (déjà prête d'avance : en vol, update la prendra ; au menu, remise tout de suite)
+                if (menu) return { t, level, steps: Terrain._ready(this._takeAhead(t)) };
+            }
+            if (menu) continue;
+            const ahead = Terrain._level(Math.max(0, t.dist - ANTICIPATION));
+            if (ahead < level && ahead !== t.level && !t.cache.has(ahead) && t.ahead?.level !== ahead) return this._startJob(t, ahead);
+        }
+        return null;
+    }
+
+    _startJob(t, level) {
+        return { t, level, steps: this._tileSteps(t, Math.max(MIN_SEGMENTS, this._fullSegments >> level)) };
+    }
+
+    // Dalle finie hors de l'image : au menu, mise au cache (update l'affiche à l'image suivante, comme avant) ; en vol,
+    // gardée à part (t.ahead) jusqu'à ce que update la veuille (voir _take). Déjà construite entre-temps : libérée
+    _deliver(t, level, geometry) {
+        if (t.cache.has(level)) {
+            Terrain._free(geometry);
+        } else if (this._menu) {
+            t.cache.set(level, geometry);
+            this._pending = true;
+        } else {
+            this._dropAhead(t);
+            t.ahead = { level, geometry };
+            this._ahead.add(t);
+        }
+    }
+
+    // Géométrie de la dalle à la finesse level, voulue tout de suite (dans l'image) : prête d'avance, ou construction en
+    // cours de cette dalle finie ici, sinon construite ici. Même géométrie dans les trois cas (même générateur, mêmes
+    // valeurs : tests/terrain-dalles.test.js)
+    _take(t, level) {
+        if (t.ahead?.level === level) return this._takeAhead(t);
+        const job = this._job;
+        if (job && job.t === t && job.level === level) {
+            this._job = null;
+            return Terrain._finish(job.steps);
+        }
+        return this._createTile(t, Math.max(MIN_SEGMENTS, this._fullSegments >> level));
+    }
+
+    _takeAhead(t) {
+        const { geometry } = t.ahead;
+        t.ahead = null;
+        this._ahead.delete(t);
+        return geometry;
+    }
+
+    _dropAhead(t) {
+        if (!t.ahead) return;
+        Terrain._free(t.ahead.geometry);
+        t.ahead = null;
+        this._ahead.delete(t);
+    }
+
+    // setDetail, setReal : construction en cours abandonnée (ancienne finesse, ancien relief), géométries d'avance libérées
+    _cancelBuilds() {
+        this._job = null;
+        for (const t of this._ahead) {
+            Terrain._free(t.ahead.geometry);
+            t.ahead = null;
+        }
+        this._ahead.clear();
+    }
+
+    // Finesse voulue à la distance d (0 : pleine ; LOD_DISTANCES.length : la plus grossière)
+    static _level(d) {
+        const level = LOD_DISTANCES.findIndex((limit) => d < limit);
+        return level < 0 ? LOD_DISTANCES.length : level;
+    }
+
+    // Construction déjà finie (géométrie prête) : un seul pas, terminé
+    static _ready(geometry) {
+        return { next: () => ({ done: true, value: geometry }) };
+    }
+
+    // Générateur mené jusqu'au bout : sa valeur
+    static _finish(steps) {
+        for (;;) {
+            const step = steps.next();
+            if (step.done) return step.value;
+        }
+    }
+
+    // Géométrie d'une dalle libérée : index partagé détaché d'abord (voir _tileIndex ; sinon three.js détruirait le tampon
+    // de toutes les dalles de même finesse)
+    static _free(geometry) {
+        geometry.setIndex(null);
+        geometry.dispose();
     }
 
     _show(tile, level) {
@@ -513,11 +667,11 @@ class Terrain {
         // celles construites d'avance autour des aérodromes (voir prebuild)
         for (const [k, geometry] of tile.cache) {
             if (k < level && !tile.keep?.has(k)) {
-                geometry.dispose();
+                Terrain._free(geometry);
                 tile.cache.delete(k);
             }
         }
-        tile.old?.dispose();
+        if (tile.old) Terrain._free(tile.old);
         tile.old = null;
         tile.level = level;
         tile.mesh.geometry = tile.cache.get(level);
@@ -532,17 +686,43 @@ class Terrain {
     }
 
     // Dalle de n × n segments : hauteurs sur une grille élargie d'un rang (normales par différences centrales, sans
-    // raccord visible avec la voisine), plus une jupe sur les quatre bords
+    // raccord visible avec la voisine), plus une jupe sur les quatre bords. D'une traite : voir _tileSteps
     _createTile(t, n) {
-        const step = TILE / n, side = n + 1;
-        const heights = new Float32Array((n + 3) * (n + 3));
+        return Terrain._finish(this._tileSteps(t, n));
+    }
+
+    // La même dalle pas à pas (générateur : une rangée de la grille ou de sommets par pas, valeur finale : la géométrie),
+    // pour la construire par tranches hors de l'image (voir _buildSlice). Mêmes calculs, dans le même ordre, que d'une
+    // traite : rien ne change entre deux pas (finesse et relief : construction abandonnée par setDetail et setReal)
+    *_tileSteps(t, n) {
+        const step = TILE / n, side = n + 1, row = n + 3;
+        const heights = new Float32Array(row * row);
+        // Facteur de relief (flatten) et lac de chaque point de la grille (relief procédural), eau (relief réel) : calculés
+        // une fois pour la hauteur et gardés pour les sommets (put). Fonctions pures, même point : mêmes valeurs (avant le
+        // 11/12/2026, recalculés pour chaque sommet : lakeAt deux fois, flatten une, waterAt une)
+        const real = this.realMode;
+        const reliefs = new Float64Array(row * row);
+        const lakes = !real && this.lakes.length ? new Array(row * row) : null;
+        const waters = real ? new Float64Array(row * row) : null;
         for (let j = -1; j <= n + 1; j++) {
             // (relief réel : la surface de l'eau est dessinée par le sol lui-même, à son niveau ; ailleurs, fond des lacs)
             for (let i = -1; i <= n + 1; i++) {
-                heights[(j + 1) * (n + 3) + (i + 1)] = this.realMode ? this.heightAt(t.x0 + i * step, t.z0 + j * step) : this.groundAt(t.x0 + i * step, t.z0 + j * step);
+                const x = t.x0 + i * step, z = t.z0 + j * step, k = (j + 1) * row + (i + 1);
+                const f = reliefs[k] = this.flatten(x, z);
+                if (real) {
+                    // (comme heightAt)
+                    const water = waters[k] = this.real ? this.real.cover.waterAt(x, z) : 0;
+                    heights[k] = this._realHeight(x, z, water, f);
+                } else {
+                    // (comme groundAt(x, z))
+                    const lake = this.lakeAt(x, z);
+                    if (lakes) lakes[k] = lake;
+                    heights[k] = this.groundAt(x, z, lake, f);
+                }
             }
+            yield;
         }
-        const h = (i, j) => heights[(j + 1) * (n + 3) + (i + 1)];
+        const h = (i, j) => heights[(j + 1) * row + (i + 1)];
         const vertexCount = side * side + 4 * side;
         const positions = new Float32Array(vertexCount * 3), normals = new Float32Array(vertexCount * 3);
         // Profondeur d'eau au sommet (m, -1 hors des lacs) : fond de lac (sable, reflets) seulement à l'intérieur de la
@@ -553,36 +733,41 @@ class Terrain {
         // des lacs. Calculé ici, une fois par sommet : rien de plus à faire par pixel pour savoir où sont les champs
         const farm = new Float32Array(vertexCount);
         // Relief réel : couleur de l'occupation du sol (rgb, part) et (eau, roche) par sommet (voir Provence.js, COVER_LOOK)
-        const cover = this.realMode ? new Float32Array(vertexCount * 4) : null;
-        const coverExtra = this.realMode ? new Float32Array(vertexCount * 2) : null;
+        const cover = real ? new Float32Array(vertexCount * 4) : null;
+        const coverExtra = real ? new Float32Array(vertexCount * 2) : null;
         const n3 = new Vector3();
         const put = (index, i, j, y) => {
-            const x = t.x0 + i * step, z = t.z0 + j * step;
+            const x = t.x0 + i * step, z = t.z0 + j * step, k = (j + 1) * row + (i + 1);
             positions[index * 3] = x;
             positions[index * 3 + 1] = y;
             positions[index * 3 + 2] = z;
-            const lake = this.lakes.length ? this.lakeAt(x, z) : null;
-            lakeDepth[index] = lake ? lake.level - y : -1;
             n3.set(h(i - 1, j) - h(i + 1, j), 2 * step, h(i, j - 1) - h(i, j + 1)).normalize();
             normals[index * 3] = n3.x;
             normals[index * 3 + 1] = n3.y;
             normals[index * 3 + 2] = n3.z;
             if (cover) {
+                // (relief réel : pas de fond de lac, l'eau est la surface du sol)
                 const look = this._look(x, z);
                 cover.set(look.tint, index * 4);
                 cover[index * 4 + 3] = look.amount;
-                const water = this.real ? this.real.cover.waterAt(x, z) : 0;
+                const water = waters[k];
                 coverExtra[index * 2] = water;
                 coverExtra[index * 2 + 1] = look.rock ?? 0;
                 lakeDepth[index] = -1;
-                farm[index] = (look.farm ?? 0) * (1 - water) * smoothstep(0.55, 0.95, this.flatten(x, z)) * smoothstep(0.93, 0.985, n3.y);
+                farm[index] = (look.farm ?? 0) * (1 - water) * smoothstep(0.55, 0.95, reliefs[k]) * smoothstep(0.93, 0.985, n3.y);
                 return;
             }
-            const shore = this.lakes.length && this.lakeAt(x, z, 60);   // (champs arrêtés à 60 m de la rive)
-            farm[index] = shore ? 0 : smoothstep(0.55, 0.95, this.flatten(x, z)) * smoothstep(0.955, 0.99, n3.y)
+            const lake = lakes ? lakes[k] : null;
+            lakeDepth[index] = lake ? lake.level - y : -1;
+            // (champs arrêtés à 60 m de la rive : dans le lac, a fortiori à moins de 60 m de sa rive)
+            const shore = lakes !== null && (lake !== null || this.lakeAt(x, z, 60) !== null);
+            farm[index] = shore ? 0 : smoothstep(0.55, 0.95, reliefs[k]) * smoothstep(0.955, 0.99, n3.y)
                 * (1 - smoothstep(45, 110, y));
         };
-        for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) put(j * side + i, i, j, h(i, j));
+        for (let j = 0; j <= n; j++) {
+            for (let i = 0; i <= n; i++) put(j * side + i, i, j, h(i, j));
+            yield;
+        }
         // Jupes : bords nord (j = 0), sud (j = n), ouest (i = 0), est (i = n)
         const skirtBase = side * side;
         const edges = [
@@ -594,6 +779,33 @@ class Terrain {
                 put(skirtBase + e * side + k, i, j, h(i, j) - SKIRT);
             }
         });
+        yield;
+        const geometry = new BufferGeometry();
+        geometry.setAttribute('position', new BufferAttribute(positions, 3));
+        geometry.setAttribute('normal', new BufferAttribute(normals, 3));
+        geometry.setAttribute('aLakeDepth', new BufferAttribute(lakeDepth, 1));
+        geometry.setAttribute('aFarm', new BufferAttribute(farm, 1));
+        if (cover) {
+            geometry.setAttribute('aCover', new BufferAttribute(cover, 4));
+            geometry.setAttribute('aCoverExtra', new BufferAttribute(coverExtra, 2));
+        }
+        geometry.setIndex(this._tileIndex(n));
+        let minY = Infinity, maxY = -Infinity;
+        for (let k = 1; k < positions.length; k += 3) { minY = Math.min(minY, positions[k]); maxY = Math.max(maxY, positions[k]); }
+        geometry.boundingSphere = new Sphere(new Vector3(t.cx, (minY + maxY) / 2, t.cz), Math.hypot(TILE / 2 * Math.SQRT2, (maxY - minY) / 2));
+        return geometry;
+    }
+
+    // Index des triangles d'une dalle de n × n segments (jupes comprises) : le même pour toutes les dalles de même
+    // finesse, fait une fois et partagé (un seul tampon sur la carte graphique ; avant le 11/12/2026 : refait pour chaque
+    // dalle, 47 430 entiers en Ultra). À détacher avant de libérer une géométrie (voir _free)
+    _tileIndex(n) {
+        let index = this._indices.get(n);
+        if (index) return index;
+        const side = n + 1, skirtBase = side * side;
+        const edges = [
+            (k) => [k, 0], (k) => [k, n], (k) => [0, k], (k) => [n, k],
+        ];
         const indices = [];
         for (let j = 0; j < n; j++) {
             for (let i = 0; i < n; i++) {
@@ -610,20 +822,10 @@ class Terrain {
                 indices.push(top0, low0, top1, top1, low0, low1, top0, top1, low0, top1, low1, low0);
             }
         });
-        const geometry = new BufferGeometry();
-        geometry.setAttribute('position', new BufferAttribute(positions, 3));
-        geometry.setAttribute('normal', new BufferAttribute(normals, 3));
-        geometry.setAttribute('aLakeDepth', new BufferAttribute(lakeDepth, 1));
-        geometry.setAttribute('aFarm', new BufferAttribute(farm, 1));
-        if (cover) {
-            geometry.setAttribute('aCover', new BufferAttribute(cover, 4));
-            geometry.setAttribute('aCoverExtra', new BufferAttribute(coverExtra, 2));
-        }
-        geometry.setIndex(indices);
-        let minY = Infinity, maxY = -Infinity;
-        for (let k = 1; k < positions.length; k += 3) { minY = Math.min(minY, positions[k]); maxY = Math.max(maxY, positions[k]); }
-        geometry.boundingSphere = new Sphere(new Vector3(t.cx, (minY + maxY) / 2, t.cz), Math.hypot(TILE / 2 * Math.SQRT2, (maxY - minY) / 2));
-        return geometry;
+        // (type d'entiers choisi par three.js comme avant : setIndex d'un tableau)
+        index = new BufferGeometry().setIndex(indices).index;
+        this._indices.set(n, index);
+        return index;
     }
 
     // Hauteur de la surface au point (x, z) : sol, ou eau d'un lac. Pour poser les objets et pour les collisions
@@ -631,15 +833,20 @@ class Terrain {
         if (this.ocean) return this.platformAt(x, z) ?? 0;
         if (this.realMode) {
             // (relief réel : surface de l'eau là où l'eau domine, fond ailleurs : rive en pente douce, sans marche)
-            const water = this.real ? this.real.cover.waterAt(x, z) : 0;
-            const surface = this._realSurface(x, z);
-            // (continue à 0,5 : creux d'au plus 0,5 m au bord, nul aux deux bouts ; avant le 01/12/2026, marche de 2 m sur
-            // toutes les rives)
-            return surface - REAL_WATER_DEPTH * water * Math.max(0, 1 - 2 * water);
+            return this._realHeight(x, z, this.real ? this.real.cover.waterAt(x, z) : 0);
         }
         const lake = this.lakeAt(x, z);
         const ground = this.groundAt(x, z, lake);
         return lake && ground < lake.level ? lake.level : ground;
+    }
+
+    // Relief réel : hauteur de la surface au point (x, z), water : part d'eau en ce point ; f : flatten(x, z) s'il est déjà
+    // calculé (voir _tileSteps)
+    _realHeight(x, z, water, f) {
+        const surface = this._realSurface(x, z, f);
+        // (continue à 0,5 : creux d'au plus 0,5 m au bord, nul aux deux bouts ; avant le 01/12/2026, marche de 2 m sur
+        // toutes les rives)
+        return surface - REAL_WATER_DEPTH * water * Math.max(0, 1 - 2 * water);
     }
 
     // Lac en (x, z) (null hors des lacs et de leurs rives) ; margin : m autour de la rive
@@ -661,11 +868,11 @@ class Terrain {
         return null;
     }
 
-    // Hauteur du sol (fond des lacs compris) : maillage du terrain
-    groundAt(x, z, lake = this.realMode ? null : this.lakeAt(x, z)) {
+    // Hauteur du sol (fond des lacs compris) : maillage du terrain ; relief : flatten(x, z) s'il est déjà calculé
+    groundAt(x, z, lake = this.realMode ? null : this.lakeAt(x, z), relief) {
         if (this.ocean) return this.platformAt(x, z) ?? -this.ocean.depth;
         if (this.realMode) return this.real ? this._realSurface(x, z) - REAL_WATER_DEPTH * this.real.cover.waterAt(x, z) : this.flatHeight;
-        const base = this._baseHeight(x, z);
+        const base = this._baseHeight(x, z, relief);
         if (!lake) return base;
         // Cuvette. s : distance à la rive (m, positive dehors). Pente douce de part et d'autre de la ligne d'eau (8 à 10 %) :
         // le maillage (une maille de ~16 m) la suit sans marches ; fond plat à LAKE_DEPTH, berge rejoignant le relief
@@ -679,8 +886,9 @@ class Terrain {
     }
 
     // Relief réel : altitude du sol (surface de l'eau comprise) ; zone aplanie (flatten = 0 : aérodrome) à flatHeight ;
-    // hors de l'emprise, le bord rejoint des collines douces (sauf la mer, qui reste à son niveau)
-    _realSurface(x, z) {
+    // hors de l'emprise, le bord rejoint des collines douces (sauf la mer, qui reste à son niveau) ; flat : flatten(x, z)
+    // s'il est déjà calculé
+    _realSurface(x, z, flat) {
         if (!this.real) return this.flatHeight;
         const relief = this.real.relief;
         let h = relief.heightAt(x, z);
@@ -689,7 +897,7 @@ class Terrain {
             const far = REAL_OUT_HEIGHT + 90 * this.noise.noise(x / 4000, z / 4000, 1.3) + 35 * this.noise.noise(x / 1300, z / 1300, 2.7);
             h += (far - h) * smoothstep(0, REAL_FADE_OUT, out);
         }
-        const f = this.flatten(x, z);
+        const f = flat ?? this.flatten(x, z);
         return f < 1 ? this.flatHeight + (h - this.flatHeight) * f : h;
     }
 
@@ -871,9 +1079,8 @@ class Terrain {
             + 0.08 * this.noise.noise(Math.cos(angle) * 4, Math.sin(angle) * 4, lake.seed + 2);
     }
 
-    // Relief sans les lacs
-    _baseHeight(x, z) {
-        const relief = this.flatten(x, z);
+    // Relief sans les lacs ; relief : flatten(x, z) s'il est déjà calculé
+    _baseHeight(x, z, relief = this.flatten(x, z)) {
         if (relief <= 0) return 0;
         const r = Math.hypot(x, z);
 

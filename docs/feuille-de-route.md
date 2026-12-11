@@ -756,10 +756,17 @@ sessions), enquêtés le 10/12/2026 (`docs/diagnostics/2026-12-10.md`) :
 - **Ouvert** : images de « rendu » de 54 à 93 ms en vol sur batterie (RTX 5070 Ti Laptop), part principale des 114
   `image-longue` du rapport ; aucune correction ne la touche. Coût de base du rendu relevé par l'enquête : ~23 appels à
   `renderer.render` et 750 appels de dessin par image, `updateMatrixWorld` en tête du profil.
-- **Ouvert** : une dalle de pleine finesse est encore construite dans l'image toutes les 3 à 20 s (12 à 14 ms sur
-  secteur sur le relief réel de Campagne, davantage sur un poste lent) ; après un changement de préréglage en vol, une
-  trentaine d'images de suite alourdies de 8 à 24 ms (coût des dalles grossières sous-estimé par le budget). Piste :
-  construire une dalle hors de l'image ou par tranches.
+- Corrigé le 11/12/2026 (lot 8 de l'optimisation, `js/Terrain.js`) : une dalle de pleine finesse n'est plus construite
+  dans l'image en vol. Construction pas à pas (une rangée par pas) hors de l'image, par tranches de FrameBudget, en vol
+  comme au menu, et finesse préparée 400 m avant la limite (8 géométries d'avance au plus) ; update la prend toute prête
+  là où il l'aurait construite, au même budget : mêmes dalles affichées aux mêmes images, géométrie identique à l'octet
+  près (`tests/terrain-dalles.test.js` : pas des dalles de pleine finesse faits dans l'image, 713 -> 26 sur une
+  trajectoire Provence de banc). Index des triangles partagé par finesse, lac, facteur de relief et eau calculés une fois
+  par point. **Ouvert** : après un changement de préréglage en vol, une bonne part des versions grossières (moitié,
+  quart, huitième) reste faite dans l'image par update (l'arrière-plan prend les dalles les plus proches d'abord), dans
+  le budget d'une dalle de pleine finesse par image, qui sous-estime toujours leur coût (8 à 24 ms sur une trentaine
+  d'images, non remesuré) ; banc : sommets construits dans l'image divisés par deux seulement. Gain en images à
+  mesurer : `tools/mesure-premier-vol.mjs`, plusieurs essais par condition.
 - **Ouvert** : `pas-manques` dans les deux premières minutes du vol (10 sessions depuis la 587, dont 5 à 0-2 kt et
   deux sur la carte Mer, sans dalles) : l'image d'entrée en vol est comptée (`AnomalyMonitor.missed` n'a pas de délai de
   stabilisation, `frame` en a 3 s). Non modifié : aucune mesure sur ces appareils.
