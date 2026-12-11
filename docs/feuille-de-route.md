@@ -778,6 +778,8 @@ sessions), enquêtés le 10/12/2026 (`docs/diagnostics/2026-12-10.md`) :
   tombait) ; qualité automatique : pas de Moyen → Bas tant que les i/s restent à 37,5 ou plus (1,25 × le plafond de
   30 i/s de Bas). Tests Node : `resolution-auto.test.js`, `quality-auto.test.js` ; à vérifier sur appareil réel
   (`tools/mesure-vol.mjs --gpu=intel` en 2560 × 1440, `tools/mesure-premier-vol.mjs --cpu=3`).
+- **Ouvert** : `Settings._load` remplace à chaque visite un préréglage baissé par la qualité automatique par celui de
+  l'appareil : l'iPad repart en Moyen et refait la descente (choix de conception à trancher ; relevé le 11/12/2026).
 - **Ouvert** : `resolution-rafale` de la v653 à 261 s de vol, inexpliquée (le rapport ne garde pas l'historique de la
   résolution). Essai rejeté le 10/12/2026 : ne plus compter les crans dans le même sens rendait muets un appareil
   durablement entre 20 et 42 i/s (seul signal du diagnostic pour ce cas) et une remise au plafond toutes les 30 s.
@@ -790,6 +792,26 @@ sessions), enquêtés le 10/12/2026 (`docs/diagnostics/2026-12-10.md`) :
   à +30 s (`hors scène (tDiffuse) <- ? / Mesh BufferGeometry / ShaderMaterial`) ; iPhone (préchauffage par
   échantillon) : `Mesh InstancedBufferGeometry / ShaderMaterial` en cabine vers +37 s (nuages ou particules) et
   `petalesL` du F-15 à +13 s en multijoueur.
+
+Rapport iPad v725 du 11/12/2026 (Mer, F-15 sur le pont, Moyen automatique ; le joueur a vu des saccades), enquêté le
+11/12/2026 (`docs/diagnostics/2026-12-11.md`) :
+- Corrigé : l'écran de chargement était noté comme un seul « hors image » à la première image d'après (les 1 332 ms du
+  rapport, les 3,0 s du relevé v653) : chaque image de l'écran compte, seuls les vrais trous sont notés, avec la part
+  « écran de chargement » (`js/sim/FreezeRecorder.js`, `simulator.js`). Lumière du ciel (`scene.environment`) posée
+  dès `setLightingLevel` et non au premier rendu (`js/Graphics.js`) : un joueur qui quitte le menu avant sa première
+  image entrait dans le préchauffage sans IBL, puis la première image compilait d'un coup le ciel (PMREM) et les
+  variantes IBL du porte-avions (1,3 à 2,8 s sans image sur ce poste). Test : `tests/e2e/entree-carte.spec.js`.
+- `resolution-rafale` de l'iPad v725 (41,4 s) : alerte juste. Cinq crans de 1,5 à 1,0 à la vitesse la plus rapide
+  permise depuis la fin du chargement, tous venus d'`adaptResolution` ; la baisse Moyen -> Bas repose sur des images
+  lentes en vol (déduit des règles et d'un appareil lent simulé, pas d'i/s réels dans le rapport).
+- **Ouvert** : `compileScene` lance d'un coup les ~38 programmes de la première vue du préchauffage : l'écran de
+  chargement gèle encore de 0,1 à 2,6 s sous Chromium selon la charge du poste et 0,3 à 0,5 s sous WebKit.
+  Essai par tranches rejeté (entrée de 3 à 5 s portée à 6,5 à 11,5 s).
+- **Ouvert** : un programme `depth` compilé pendant un rendu du préchauffage sous WebKit (55 ms, 1 lancement sur 8 de
+  `entree-carte.spec.js`) : variante d'ombre probablement absente du préchauffage.
+- **Ouvert** : la liste des à-coups garde les 40 derniers ; un appareil lent en note 37 à 40 pendant l'entrée dans la
+  carte, ce qui peut chasser les plus anciens d'un rapport. Les à-coups de 220 et 189 ms et le rendu de 144 ms au
+  chargement de la page (avant le menu) ne sont pas enquêtés.
 
 ### Lot 15. Vol de nuit (10/12/2026, fait ; consigne : `docs/consignes/02-programme-des-lots.md`)
 

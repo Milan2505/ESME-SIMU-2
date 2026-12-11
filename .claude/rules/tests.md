@@ -81,6 +81,7 @@ Dryden branché), `metar.test.js`, `land-cover.test.js` (occupation du sol Prove
 `terrain-dalles.test.js` (dalles du relief : une de pleine finesse par image en vol, finesse changée sans reconstruction d'un coup ni trou dans le sol),
 `e2e/barre-vol.spec.js` (barre du haut pas remesurée par les événements de la radio),
 `resolution-auto.test.js` et `e2e/resolution-auto.spec.js` (résolution automatique jugée contre le plafond d'images du moment : menu à 30 i/s sans baisse ni remontée (remontée reprise en vol), menu vraiment trop lent toujours suivi, descente d'un appareil lent toujours relevée ; touche P sans remise au plafond),
+`e2e/entree-carte.spec.js` (projets chromium et webkit-iphone : entrée dans la carte Mer sur le parcours d'un iPad qui quitte le menu avant sa première image ; chaque à-coup de l'écran de chargement égal à un vrai trou mesuré par une sonde à `performance.now`, aucun programme compilé pendant une image de l'entrée, lumière du ciel posée avant le préchauffage),
 `obj-worker.test.js` (OBJ lus par le worker identiques à l'OBJLoader),
 `publication.test.js` (copie publiée : fichiers demandés par le jeu publiés, rien de l'outillage ; lot 8), `sons.test.js` (AAC fidèle au WAV : durée, niveau, raccord des boucles ; copies à jour), `obj-gz.test.js` (copies .obj.gz à jour, texte relu identique), `e2e/sons-compresses.spec.js` (Opus décodé par Chromium contre le WAV : durée, niveau, raccord),
 
