@@ -1,8 +1,9 @@
 // Pannes programmables du Robinson R44 II (lot 11, étape 2 ; js/Failures.js, js/R44Systems.js, facteur controlAuthority
 // de js/HeliModel.js). Source : POH R44 II (RTR 462, PDF de l'éditeur), relu (docs/lot-11-sources.md, section 3) ;
 // formes, délais et facteurs non relus (docs/lot-11-pannes.md, « Non relu »).
-// - Sans panne : vol au banc (HeliModel + R44Systems) identique au bit près à celui d'avant l'étape 2b, module de pannes
-//   branché et controlAuthority écrit à chaque pas comme simulator.js (empreinte relevée sur le commit ea61af4).
+// - Sans panne : vol au banc (HeliModel + R44Systems) identique au bit près à l'empreinte de référence, module de pannes
+//   branché et controlAuthority écrit à chaque pas comme simulator.js (empreinte relevée sur le commit ea61af4, puis
+//   relevée de nouveau à chaque changement voulu du vol par le lot 14 : voir BEFORE).
 // - Moteur : roue libre, LOW RPM et klaxon sous 97 % (POH p. 3-10), lacet du nez à gauche (p. 3-1), rallumage refusé
 //   tant que la panne dure ; autorotation : rotor qui tourne encore (comme heli-model.test.js) ; la plage du POH
 //   (97-108 % à 70 KIAS, p. 3-2) est MESURÉE et écrite dans la sortie du test, pas exigée (modèle de l'hélicoptère non
@@ -20,11 +21,13 @@ import { Failures, catalogFor } from '../js/Failures.js';
 
 const DT = 1 / 120;
 const KT = 0.5144;
-// Empreinte du vol au banc du R44 sans panne, relevée sur le commit ea61af4 (avant l'étape 2b ; HeliModel et R44Systems
-// inchangés depuis 562e44d), Node 26. Si le modèle ou les systèmes du R44 changent volontairement plus tard, la relever
-// de nouveau sur le commit d'avant ce changement :
+// Empreinte du vol au banc du R44 sans panne, Node 26. Si le modèle ou les systèmes du R44 changent volontairement, la
+// relever de nouveau selon la procédure de docs/lot-14-r44.md § 2 (seul ce test cassé, mesure avant / après) :
 // node -e "import('./tests/helpers/aircraft-fingerprint.js').then((m) => console.log(m.heliFingerprint().digest))"
-const BEFORE = 'f9e23deeaaf6276cb2af28e3434cdb91e087d301bb43d44354723be4c49af184';
+// Historique : f9e23dee…f184 relevée sur ea61af4 (avant l'étape 2b du lot 11 ; HeliModel et R44Systems inchangés depuis
+// 562e44d) ; lot 14, étape E1, puissance du moteur selon la pression d'admission et l'air (vol de l'empreinte à 300 m :
+// moins de couple à poignée égale, poignée de départ 0,4), commit parent e7f56cc :
+const BEFORE = '9f98e3e88a5e7469e8cdfee74ad5e40f6544d1b15f91a0e5134e0124a095c1f1';
 
 // R44 en vol (hauteur m, 60 kt, collectif donné), module de pannes branché comme simulator.js
 function flying({ height = 600, collective = 0.5, seed = 3 } = {}) {
@@ -56,9 +59,9 @@ const heading = (model) => model._currentHeading() * 180 / Math.PI;   // (° ; +
 const rollDeg = ({ object }) => Math.asin(new Vector3(1, 0, 0).applyQuaternion(object.quaternion).y) * 180 / Math.PI;
 const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
 
-test('R44 sans panne : vol au banc identique au bit près à celui d\'avant l\'étape 2b (pannes branchées, autorité écrite)', () => {
+test('R44 sans panne : vol au banc identique au bit près à celui de l\'étape E1 du lot 14, moteur selon l\'admission (pannes branchées, autorité écrite)', () => {
     const plain = heliFingerprint();
-    assert.equal(plain.digest, BEFORE, 'empreinte du vol d\'avant l\'étape 2b');
+    assert.equal(plain.digest, BEFORE, 'empreinte du vol de l\'étape E1 du lot 14 (moteur)');
     assert.equal(heliFingerprint({ touch: true }).digest, BEFORE, 'module de pannes branché, controlAuthority = 1 à chaque pas');
     assert.ok(!plain.crashed && plain.minRotor > 80, JSON.stringify(plain));
     // Sans panne : autorité intacte, hydraulique, aucune vibration, aiguille d'huile d'avant le lot 11

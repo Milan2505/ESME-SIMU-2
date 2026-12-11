@@ -1,5 +1,6 @@
 import { MathUtils, Quaternion, Vector3 } from 'three';
 import { FlightModel } from './FlightModel.js';
+import { isa } from './Atmosphere.js';
 
 // Modèle de vol d'hélicoptère (Robinson R44 Raven II), à la place de FlightModel quand on pilote le R44. Même interface
 // que FlightModel pour le reste du jeu (commandes, événements 'liftoff', 'touchdown', 'crash', obstacles…) :
@@ -220,7 +221,9 @@ class HeliModel extends FlightModel {
 		const A = this.aircraft;
 		const object = this.object;
 		const q = object.quaternion;
-		const rho = this.airDensity();
+		// Air (atmosphère type et écart de température de la météo, comme FlightModel.airDensity) : rotor et moteur
+		const air = isa( object.position.y, this.temperatureOffset );
+		const rho = air.density;
 		_right.set( 1, 0, 0 ).applyQuaternion( q );
 		_up.set( 0, 1, 0 ).applyQuaternion( q );
 		_forward.set( 0, 0, - 1 ).applyQuaternion( q );
@@ -316,7 +319,7 @@ class HeliModel extends FlightModel {
 		const tailTorque = Omega > 0.5 ? tailPower / Omega : 0;
 
 		// --- Régime du rotor : moteur (embrayage, roue libre), rotor, rotor anticouple, frottements, frein ---
-		const drive = this.engine ? this.engine.drive( Omega, dt ) : 0;
+		const drive = this.engine ? this.engine.drive( Omega, dt, air ) : 0;
 		const friction = 25 + 0.6 * Omega + ( this.rotorBrake ? 900 : 0 );
 		this.rotorSpeed = Math.max( 0, Omega + ( drive - this.rotorTorque - tailTorque - friction * Math.sign( Omega ) ) / A.rotorInertia * dt );
 

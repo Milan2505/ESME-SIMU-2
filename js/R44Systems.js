@@ -12,12 +12,60 @@
 // - alarmes : klaxon et voyant LOW RPM sous 97 % de régime rotor (klaxon coupé collectif en bas), voyants ALT,
 //   CLUTCH, STARTER ON, ROTOR BRAKE, LOW FUEL, GOV OFF, OIL.
 
+import { isa } from './Atmosphere.js';
+
 const RATIO = 6.6625;                 // tours moteur par tour de rotor (100 % : 2 665 / 400 tr/min)
 const ENGINE_100 = 2665;              // tr/min moteur à 100 %
 const RPM_TO_RAD = Math.PI / 30;
-const P_MAX = 153000;                 // W : 205 ch (puissance de décollage limitée du Raven II)
-const Q_MAX = 700;                    // N·m de couple à pleine admission (le frottement en prend ~150 à 100 %)
+// Puissance du moteur selon la pression d'admission (lot 14, étape E1 ; docs/lot-14-r44.md, décision D3). Lycoming
+// IO-540-AE1A5 atmosphérique : puissance maxi CONTINUE 205 BHP et de décollage (5 min) 245 BHP, toutes deux à
+// 2 718 tr/min, 102 % (POH R44 II p. 1-5, relu) ; la plaque de pression d'admission (POH p. 2-9, relue) donne, selon
+// l'altitude-pression et la température extérieure, la pression d'admission (MAP) de la puissance maxi continue, et
+// « ajouter 2,8 inHg » pour la puissance de décollage. Loi du jeu à 102 % (forme non relue : manuel Lycoming non public) :
+// puissance au frein proportionnelle à la pression d'admission utile, corrigée de la température de l'air (√(T0 / T))
+// et de la contre-pression d'échappement (une part de la pression ambiante) :
+//   P = POWER_PER_INHG × (MAP - MAP_BACK × p_ambiante - MAP_ZERO) × √(T0 / T)
+// POWER_PER_INHG : (245 - 205) ch pour 2,8 inHg (p. 1-5 et p. 2-9, relus). MAP_BACK et MAP_ZERO : ajustés sur les 44 cases
+// chiffrées de la plaque p. 2-9 (205 ch à la MAP de chaque case : écart maxi 0,12 inHg, 0,05 en moyenne quadratique ;
+// tests/perf-r44.test.js), 205 ch tenus à 0 ft et 15 °C (22,75 inHg : moyenne des colonnes 10 et 20 °C).
+// MAP pleins gaz = pression ambiante - INTAKE_LOSS (perte d'admission, déduite des cases « pleins gaz » de la plaque : à
+// 10 000 ft, 19,9 inHg encore tenus à 0 °C, plus à +10 °C où la loi demande 20,1 inHg ; 20,58 inHg ambiants ; non relu).
+// Au-delà de la MAP de décollage (basse altitude, pleins gaz) : droite prolongée, non relue ; le jeu ne bride pas le
+// moteur (le pilote réel peut dépasser la plaque, aiguille d'admission au-delà du trait rouge). Le moteur reste un couple :
+// la loi donne le couple de combustion à 102 %, la puissance suit le régime (SN-10).
+const HP = 745.7;                     // W par ch
+const ENGINE_102 = ENGINE_100 * 1.02 * RPM_TO_RAD;   // rad/s : 2 718 tr/min (POH p. 1-5)
+const P_MCP = 205 * HP;               // W : puissance maxi continue (POH p. 1-5) ; référence de la charge relative (_load :
+                                      // débit de carburant, températures, usure sans huile)
+const POWER_PER_INHG = (245 - 205) * HP / 2.8;   // W par inHg (POH p. 1-5, p. 2-9)
+const MAP_BACK = 0.27;                // part de la pression ambiante (ajustée sur la plaque p. 2-9 ; forme non relue)
+const MAP_ZERO = 0.32;                // inHg (ajusté sur la plaque p. 2-9)
+const INTAKE_LOSS = 0.6;              // inHg (déduite de la plaque p. 2-9, non relue)
+const T0 = 288.15;                    // K
+const PA_PER_INHG = 3386.389;
+const SEA_LEVEL = isa(0);             // air de l'atmosphère type au niveau de la mer (appel sans air : drive(Ω, dt))
+// Ralenti : couple de combustion poignée fermée au niveau de la mer gardé à celui d'avant le lot 14 (0,09 × 700 N·m,
+// non relu), pour ne changer ni le ralenti ni la mise en route
+const IDLE_TORQUE = 63;               // N·m
 const ENGINE_INERTIA = 1.6;           // kg·m² (vilebrequin, volant, poulie)
+
+// Frottements et pompage du moteur (N·m) au régime w (rad/s) ; compressions en plus moteur arrêté (il s'arrête vite)
+function engineFriction(w, running) {
+    return w > 0.01 ? 18 + 0.0018 * w * w + (running ? 0 : 25) : 0;
+}
+const FRICTION_102 = engineFriction(ENGINE_102, true);
+// Moteur dans l'air donné (isa : pression en Pa, température en K) : pression ambiante, MAP pleins gaz et MAP de
+// combustion nulle (inHg), couple de combustion pleins gaz (N·m). Combustion = couple au frein de la loi + frottements à
+// 102 % : au frein, à 102 %, la loi exactement
+function engineAir(air) {
+    const ambient = air.pressure / PA_PER_INHG;
+    const perInHg = POWER_PER_INHG * Math.sqrt(T0 / air.temperature) / ENGINE_102;   // N·m de combustion par inHg
+    const full = ambient - INTAKE_LOSS;
+    const zero = MAP_BACK * ambient + MAP_ZERO - FRICTION_102 / perInHg;
+    return { ambient, full, zero, fullTorque: Math.max(0, perInHg * (full - zero)) };
+}
+// Ouverture de ralenti (part de l'admission pleine, poignée fermée), voir IDLE_TORQUE
+const IDLE_OPEN = IDLE_TORQUE / engineAir(SEA_LEVEL).fullTorque;
 const CLUTCH_TIME = 20;               // s : tension des courroies
 const CLUTCH_CAPACITY = 5000;         // N·m au rotor, courroies tendues (× tension³ : elles patinent au début)
 const BELT_STIFFNESS = 12000;         // N·m par rad/s de glissement
@@ -70,7 +118,9 @@ class R44Systems extends EventTarget {
             strobe: true, land: false, taxi: false, avionics: true, fuelPump: true };
         this.key = 3;
         this.mixture = 1;
-        this.grip = 0.6;                  // poignée tournante des gaz (0 fermée -> 1 ouverte)
+        // Poignée tournante des gaz (0 fermée -> 1 ouverte) : au départ, près de son équilibre en croisière (lot 14 : 0,4 ;
+        // 0,6 avec le moteur d'avant, 700 N·m pleins gaz à toute altitude : départ en vol à 106 % sinon)
+        this.grip = 0.4;
         this.clutch = 1;                  // tension des courroies (0 -> 1)
         this.rotorBrake = false;
         this.fuel = [FUEL_MAIN * 0.7, FUEL_AUX * 0.7];
@@ -90,6 +140,9 @@ class R44Systems extends EventTarget {
         this._time = 0;
         this._load = 0;
         this._governorIntegral = 0;
+        // Air au moteur (engineAir, posé par drive) et part d'admission du dernier pas (pression d'admission)
+        this._air = engineAir(SEA_LEVEL);
+        this._admission = 0;
         // Pannes (lot 11) : disjoncteur CLUTCH (enfoncé ; tiré : ni vérin ni voyant, POH p. 7-9), pression d'huile (1 ->
         // 0), dégâts du moteur sans huile (0 -> 1 : serré), raison du dernier arrêt ('panne', 'huile' ou null)
         this.clutchBreaker = true;
@@ -258,10 +311,13 @@ class R44Systems extends EventTarget {
         return Math.max(0, Math.min(1, this.grip + 0.45 * this.collective));
     }
 
-    // Pression d'admission (inHg) : ~13 au ralenti, ~25 en vol stationnaire, 29 à pleine admission
+    // Pression d'admission (inHg, aiguille du tableau) : celle de la loi du moteur (voir POWER_PER_INHG), de la MAP de
+    // combustion nulle à la MAP pleins gaz selon l'admission ; moteur arrêté : pression ambiante (avant le lot 14 :
+    // 10 + 19 × admission, ni altitude ni plaque p. 2-9)
     get manifoldPressure() {
-        if (!this.running && this.engineSpeed < 5) return 29.6;
-        return 10 + 19 * this.throttle * Math.min(1, this.rpm / 1200);
+        const air = this._air;
+        if (!this.running) return air.ambient;
+        return air.zero + this._admission * (air.full - air.zero);
     }
 
     get power() {
@@ -304,24 +360,28 @@ class R44Systems extends EventTarget {
         };
     }
 
-    // Couple transmis au rotor (N·m) pour sa vitesse Ω (rad/s), sur dt secondes : intègre le régime moteur
-    drive(rotorSpeed, dt) {
+    // Couple transmis au rotor (N·m) pour sa vitesse Ω (rad/s), sur dt secondes : intègre le régime moteur ; air : état
+    // de l'atmosphère au moteur (Atmosphere.isa : pression, température ; HeliModel le passe), atmosphère type au niveau
+    // de la mer s'il manque
+    drive(rotorSpeed, dt, air = SEA_LEVEL) {
         this.rotorSpeed = rotorSpeed;
         const w = this.engineSpeed;
-        // Couple de combustion : admission × couple maxi, moteur en marche et alimenté
+        const engine = this._air = engineAir(air);
+        // Couple de combustion : admission × couple pleins gaz de cet air, moteur en marche et alimenté
         let combustion = 0;
         if (this.running) {
             // Admission : à papillon partiellement ouvert, la pression d'admission monte quand le régime baisse (le
             // moteur « tient » mieux sous la charge : il ne cale pas au premier effort)
-            const throttle = 0.09 + 0.91 * this.throttle;
+            const throttle = IDLE_OPEN + (1 - IDLE_OPEN) * this.throttle;
             const admission = Math.min(1, throttle * Math.min(2.5, Math.max(1, (0.6 * ENGINE_100 * RPM_TO_RAD / Math.max(1, w)) ** 0.8)));
+            this._admission = admission;
             const mixture = this.mixture > 0.6 ? 1 : this.mixture / 0.6;
-            combustion = Q_MAX * admission * mixture * (this.key === 1 || this.key === 2 ? 0.96 : 1);
+            combustion = engine.fullTorque * admission * mixture * (this.key === 1 || this.key === 2 ? 0.96 : 1);
         }
         // (moteur serré faute d'huile : le démarreur ne le fait plus tourner)
         const starter = this.cranking && this.oilDamage < 1 ? STARTER_TORQUE * Math.max(0, 1 - w / 60) : 0;
         // Frottements et pompage (compressions à l'arrêt : le moteur s'arrête vite)
-        const friction = w > 0.01 ? 18 + 0.0018 * w * w + (this.running ? 0 : 25) : 0;
+        const friction = engineFriction(w, this.running);
         // Courroies : glissent tant qu'elles ne sont pas tendues ; roue libre (le rotor n'entraîne jamais le moteur).
         // Panne d'embrayage : courroies détendues, capacité réduite (patinage sous forte charge)
         const slip = w / RATIO - rotorSpeed;
@@ -330,7 +390,7 @@ class R44Systems extends EventTarget {
         const belt = slip > 0 ? Math.min(capacity, BELT_STIFFNESS * this.clutch * slip) : 0;
         const net = combustion + starter - friction - belt / RATIO;
         this.engineSpeed = Math.max(0, w + net / ENGINE_INERTIA * dt);
-        this._load = this.running ? Math.min(1, Math.max(0, belt * rotorSpeed / P_MAX)) : 0;
+        this._load = this.running ? Math.min(1, Math.max(0, belt * rotorSpeed / P_MCP)) : 0;
         return belt;
     }
 

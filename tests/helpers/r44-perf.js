@@ -7,8 +7,9 @@
 // HeliModel sous-découpe à 1/240 s. Masse : propriété de l'instance (model.mass), l'objet R44_HELI n'est pas copié.
 import { Object3D, Vector3 } from 'three';
 import { HeliModel, R44_HELI } from '../../js/HeliModel.js';
-import { R44Systems } from '../../js/R44Systems.js';
+import { R44Systems, R44_RATIO } from '../../js/R44Systems.js';
 import { seededRandom } from '../../js/Random.js';
+import { isa } from '../../js/Atmosphere.js';
 
 export const DT = 1 / 120;
 export const KT = 0.514444, FT = 0.3048, LB = 0.45359237;
@@ -20,6 +21,80 @@ export const mean = (a) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
 // Résultats mémorisés : une mesure n'est faite qu'une fois par exécution des tests
 const memo = new Map();
 export const once = (key, compute) => { if (!memo.has(key)) memo.set(key, compute()); return memo.get(key); };
+
+// --- Plaque de pression d'admission (POH p. 2-9, relue sur la page rendue ; docs/lot-14-sources.md § 2) ---------------
+// MAP (inHg) de la puissance maxi continue (205 ch) par altitude-pression (ft) et température extérieure (°C) ; null :
+// case « pleins gaz » (moteur pleins gaz avant cette MAP) ; puissance de décollage (245 ch, 5 min) : ajouter 2,8 inHg
+export const MAP_PLATE = {
+    hp: [0, 2000, 4000, 6000, 8000, 10000, 12000],
+    oat: [-30, -20, -10, 0, 10, 20, 30, 40],
+    cells: [
+        [21.5, 21.8, 22.1, 22.4, 22.6, 22.9, 23.1, 23.3],
+        [20.9, 21.2, 21.5, 21.8, 22.1, 22.3, 22.5, 22.8],
+        [20.4, 20.7, 21.0, 21.3, 21.5, 21.8, 22.0, 22.2],
+        [19.9, 20.2, 20.5, 20.8, 21.0, 21.3, 21.5, 21.7],
+        [19.5, 19.8, 20.1, 20.3, 20.6, 20.8, 21.0, 21.3],
+        [19.1, 19.4, 19.6, 19.9, null, null, null, null],
+        [null, null, null, null, null, null, null, null],
+    ],
+};
+export const MAP_TAKEOFF_ADD = 2.8;
+// MAP de la plaque (inHg) : interpolation linéaire entre les cases (le POH ne la décrit pas ; températures bornées à
+// -30 / +40 °C) ; Infinity : case « pleins gaz » d'un côté de l'interpolation, ou au-dessus de 12 000 ft : pas de limite
+export function plateMap(hpFt, oatC, { takeoff = false } = {}) {
+    const { hp, oat, cells } = MAP_PLATE;
+    const at = (axis, v) => {
+        const x = Math.max(axis[0], Math.min(axis[axis.length - 1], v));
+        let i = 0;
+        while (i < axis.length - 2 && x > axis[i + 1]) i++;
+        return [i, (x - axis[i]) / (axis[i + 1] - axis[i])];
+    };
+    if (hpFt >= hp[hp.length - 1]) return Infinity;
+    const [i, u] = at(hp, hpFt), [j, w] = at(oat, oatC);
+    const cell = (a, b) => cells[a][b] ?? Infinity;
+    const lerp = (a, b, k) => (k === 0 ? a : k === 1 ? b : Number.isFinite(a) && Number.isFinite(b) ? a + (b - a) * k : Infinity);
+    const v = lerp(lerp(cell(i, j), cell(i, j + 1), w), lerp(cell(i + 1, j), cell(i + 1, j + 1), w), u);
+    return v + (takeoff ? MAP_TAKEOFF_ADD : 0);
+}
+// Écart à l'atmosphère type (K) pour une température extérieure (°C) à une altitude (ft) : model.temperatureOffset
+export const deltaTFor = (altFt, oatC) => oatC + 273.15 - isa(altFt * FT).temperature;
+
+// --- Banc du moteur seul (R44Systems.drive, sans modèle de vol) ----------------------------------------------------------
+// Air de l'altitude-pression (ft, atmosphère type) à la température extérieure (°C) ; poignée grip, collectif nul,
+// régulateur sans effet (update n'est pas appelé) ; rotor tenu pour que le moteur tourne à 102 % (2 718 tr/min : régime
+// des puissances du POH p. 1-5). Rend la puissance au frein (ch : couple des courroies ramené au vilebrequin × régime du
+// moteur), la pression d'admission (inHg), le régime du moteur (%) et slip : courroies qui patinent (capacité de
+// l'embrayage dépassée, moteur qui s'emballe : bien au-delà de la plaque, à basse altitude)
+export function engineAt({ altitudeFt = 0, oatC = 15, grip = 1 } = {}) {
+    const air = isa(altitudeFt * FT, deltaTFor(altitudeFt, oatC));
+    const sys = new R44Systems();
+    sys.setGrip(grip);
+    const dt = 1 / 240;
+    let omega = sys.engineSpeed / R44_RATIO, belt = 0;
+    for (let k = 0; k < 6; k++) {
+        for (let i = 0; i < 240; i++) belt = sys.drive(omega, dt, air);
+        omega *= 102 / sys.enginePercent;
+    }
+    for (let i = 0; i < 240; i++) belt = sys.drive(omega, dt, air);
+    return { hp: belt / R44_RATIO * sys.engineSpeed / 745.7, map: sys.manifoldPressure, enginePercent: sys.enginePercent, grip,
+        slip: Math.abs(sys.enginePercent - 102) > 0.5 };
+}
+// Poignée qui donne une valeur cible (key : 'hp' ou 'map') au banc du moteur (dichotomie ; courroies qui patinent :
+// au-delà de la cible) ; full : cible hors d'atteinte pleins gaz (rend alors la mesure pleins gaz)
+export function engineFor(key, target, conditions) {
+    return once(`engine-${key}-${target}-${conditions.altitudeFt}-${conditions.oatC}`, () => {
+        const above = (r) => r.slip || r[key] >= target;
+        const full = engineAt({ ...conditions, grip: 1 });
+        if (!above(full)) return { ...full, full: true };
+        let lo = 0, hi = 1, r = full;
+        for (let k = 0; k < 30; k++) {
+            const mid = (lo + hi) / 2;
+            r = engineAt({ ...conditions, grip: mid });
+            if (above(r)) hi = mid; else lo = mid;
+        }
+        return { ...r, full: false };
+    });
+}
 
 // Banc : appareil en vol (heightFt au-dessus d'un sol plat à groundFt), à ktas nœuds vrais, cap nord ; masse en kg ;
 // deltaT : écart de température à l'atmosphère type (K)
@@ -83,13 +158,29 @@ export function holdSpeed(b, target, state) {
     state.si = Math.max(-0.6, Math.min(0.6, (state.si ?? 0) + 0.01 * e * DT));
     b.model.controls.pitch = Math.max(-1, Math.min(1, 0.04 * e + state.si));
 }
-// Puissance maxi continue : collectif levé jusqu'à l'admission pleine (205 ch au régime régulé, R44Systems), sans
-// laisser le rotor sous 101 % (POH p. 2-2)
+// MAP limite de la plaque p. 2-9 à l'altitude et à la température du banc (puissance maxi continue, ou de décollage)
+export function mapLimit(b, takeoff = false) {
+    const h = b.object.position.y, air = isa(h, b.model.temperatureOffset);
+    return plateMap(h / FT, air.temperature - 273.15, { takeoff });
+}
+// Puissance maxi continue (ou de décollage, takeoff) : collectif levé jusqu'à la MAP de la plaque p. 2-9 ou aux pleins
+// gaz, sans laisser le rotor sous 101 % (POH p. 2-2) ; au-delà de la MAP de la plaque, collectif baissé (le pilote du
+// POH respecte la plaque : D3). Avant le lot 14 (E1) : collectif levé jusqu'à l'admission pleine (moteur de 205 ch à
+// toute altitude)
 // (régime filtré sur 1 s : le régulateur oscille de ±1 % autour de 102 %)
-export function maxPower(b, st) {
+export function maxPower(b, st, takeoff = false) {
     st.rf = (st.rf ?? b.model.rotorPercent) + (b.model.rotorPercent - (st.rf ?? b.model.rotorPercent)) * DT;
-    const d = st.rf < 100.5 ? -0.04 : b.sys.throttle < 0.99 ? 0.03 : 0;
+    // (vitesse du collectif proportionnelle à l'écart de MAP (inHg) et de régime (rotor visé : 101 %, POH p. 2-2), lente
+    // devant le régulateur : en tout ou rien, les deux boucles se battaient, régime de 99 à 105 % en 5,5 s)
+    st.mf = (st.mf ?? b.sys.manifoldPressure) + (b.sys.manifoldPressure - (st.mf ?? b.sys.manifoldPressure)) * DT;
+    const byMap = 0.01 * (mapLimit(b, takeoff) - st.mf), byRotor = 0.02 * (st.rf - 101);
+    const d = Math.max(-0.04, Math.min(0.03, byMap, byRotor));
     b.model.throttle = Math.max(0, Math.min(1, b.model.throttle + d * DT));
+}
+// Collectif retenu pour ne pas dépasser la MAP de décollage de la plaque p. 2-9 (D3) : réduction intégrée de l'excès
+export function capMap(b, st, takeoff = true) {
+    st.reduce = Math.max(0, (st.reduce ?? 0) + (b.sys.manifoldPressure - mapLimit(b, takeoff)) * 0.1 * DT);
+    b.model.throttle = Math.max(0, b.model.throttle - st.reduce);
 }
 // Collectif réglé pour tenir un régime rotor (autorotation, POH p. 3-2 : 97-108 %)
 export function holdRotor(b, percent, state) {
@@ -99,24 +190,28 @@ export function holdRotor(b, percent, state) {
 }
 
 // --- Plafonds en stationnaire (POH p. 5-4, 5-5) -------------------------------------------------------------------
-// Stationnaire tenu 25 s à une hauteur de patins donnée, sol à groundFt (ISA) ; possible si le rotor reste ≥ 101 %
+// Stationnaire tenu 25 s à une hauteur de patins donnée, sol à groundFt (ISA + deltaT), puissance de décollage au plus
+// (MAP de la plaque p. 2-9 + 2,8 inHg, ou pleins gaz : p. 5-4, 5-5) ; possible si le rotor reste ≥ 101 %
 // (POH p. 2-2 : mini moteur en marche ; au banc : moyenne ≥ 100,5 %, mini ≥ 99 % : le régulateur tient le MOTEUR à 102 %, le rotor suit à
 // ~101-101,7 % selon le glissement des courroies) et la hauteur tenue. Plafond : plus haute altitude possible, par pas de 250 ft
-export function hoverAt(massKg, groundFt, skidFt) {
-    const b = bench({ massKg, groundFt, heightFt: skidFt });
+export function hoverAt(massKg, groundFt, skidFt, deltaT = 0) {
+    const b = bench({ massKg, groundFt, heightFt: skidFt, deltaT });
     const st = { base: 0.6 };
-    const rotor = [], coll = [], err = [], ff = [];
+    const rotor = [], coll = [], err = [], ff = [], map = [];
     run(b, 25, () => {
         holdHeight(b, skidFt * FT, st);
+        capMap(b, st);
+        if (b.t > 15) map.push(b.sys.manifoldPressure);
         if (b.t > 15) { rotor.push(b.model.rotorPercent); coll.push(b.model.throttle); err.push(Math.abs(agl(b) - skidFt * FT)); ff.push(b.sys.fuelFlow); }
     });
     const ok = !b.model.crashed && mean(rotor) >= 100.5 && Math.min(...rotor) >= 99 && mean(err) < 0.5;
-    return { ok, rotor: mean(rotor), coll: mean(coll), err: mean(err), grip: b.sys.grip, adm: b.sys.throttle, power: b.model.rotorPower, ff: mean(ff), crashed: b.model.crashed };
+    return { ok, rotor: mean(rotor), coll: mean(coll), err: mean(err), grip: b.sys.grip, adm: b.sys.throttle, power: b.model.rotorPower, ff: mean(ff),
+        map: mean(map), mapLimit: mapLimit(b, true), crashed: b.model.crashed };
 }
-export function ceiling(massKg, skidFt) {
+export function ceiling(massKg, skidFt, deltaT = 0) {
     let best = null, last = null;
     for (let ft = 0; ft <= 20000; ft += 500) {
-        const r = hoverAt(massKg, ft, skidFt);
+        const r = hoverAt(massKg, ft, skidFt, deltaT);
         if (!r.ok) { last = { ft, ...r }; break; }
         best = { ft, ...r };
     }
@@ -137,13 +232,14 @@ export function levelAt(massKg, target, altFt = 1000) {
     return { ok: !b.model.crashed && Math.min(...rotor) >= 100 && Math.abs(mean(vy)) < 0.3 && Math.abs(mean(ias) - target) < 3,
         rotor: Math.min(...rotor), ias: mean(ias), vy: mean(vy), hp: mean(pw) / 745.7, ff: mean(ff), coll: mean(coll), grip: b.sys.grip };
 }
-// Vario (ft/min) à la puissance maxi, vitesse indiquée tenue au cyclique, 90 s ; why : raison du crash éventuel
-export function maxPowerClimb(massKg, target, altFt = 3000) {
+// Vario (ft/min) à la puissance maxi continue (ou de décollage), vitesse indiquée tenue au cyclique, 90 s ; why : raison
+// du crash éventuel
+export function maxPowerClimb(massKg, target, altFt = 3000, { takeoff = false } = {}) {
     const b = bench({ massKg, heightFt: altFt, ktas: target });
     const st = {}, vys = [], tas = [];
     let why = null;
     b.model.addEventListener('crash', (ev) => { why = ev.reason; });
-    run(b, 90, () => { maxPower(b, st); holdSpeed(b, target, st); if (b.t > 70) { vys.push(b.model.velocity.y); tas.push(b.model.airspeed / KT); } });
+    run(b, 90, () => { maxPower(b, st, takeoff); holdSpeed(b, target, st); if (b.t > 70) { vys.push(b.model.velocity.y); tas.push(b.model.airspeed / KT); } });
     return { fpm: fpm(mean(vys)), why, t: b.t, rotor: b.model.rotorPercent, coll: b.model.throttle };
 }
 
