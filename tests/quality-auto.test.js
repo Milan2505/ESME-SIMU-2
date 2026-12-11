@@ -73,3 +73,51 @@ test('jamais sous « Bas » en vol', () => {
     const g = new FpsGovernor();
     for (let s = 0; s < 100; s++) assert.equal(g.sample({ fps: 10, target: 60, preset: 'bas', auto: true, flying: true, atFloor: true }), null);
 });
+
+// Objet factice : toute propriété lue est un objet factice appelable (sections de simulator.js lues par S) ; overrides :
+// valeurs imposées
+function stub(overrides = {}) {
+    const store = { ...overrides };
+    return new Proxy(function () {}, {
+        get(_, key) {
+            if (key in store) return store[key];
+            if (typeof key === 'symbol' || key === 'then') return undefined;
+            return (store[key] = stub());
+        },
+        set(_, key, value) { store[key] = value; return true; },
+        apply: () => stub(),
+    });
+}
+
+// Baisse par le jeu (js/sim/SettingsUi.js, lot 13a du 11/12/2026) : la résolution garde son rapport de pixels
+// (setResolution('auto', { keep: true }), voir tests/resolution-auto.test.js) ; choix du joueur : remise au plafond
+test('SettingsUi : baisse du préréglage par le jeu sans retour de la résolution au plafond, choix du joueur inchangé', async () => {
+    globalThis.document = { getElementById: () => stub() };
+    try {
+        const { installSettingsUi } = await import('../js/sim/SettingsUi.js');
+        const calls = [];
+        const graphics = stub({ setResolution: (resolution, options) => calls.push({ resolution, keep: options?.keep ?? false }) });
+        const settings = Object.assign(new EventTarget(), {
+            preset: 'ultra', auto: true, values: { ...PRESETS.ultra },
+            buildForm() {},
+            applyPreset(name, { auto = this.auto } = {}) {
+                Object.assign(this, { preset: name, auto, values: { ...PRESETS[name] } });
+                this.dispatchEvent(new CustomEvent('change', { detail: this.values }));
+            },
+        });
+        const S = stub({ graphics, settings, TEST_MODE: false, weather: null, replay: null,
+            game: { inMenu: false, inHangar: false, choosingSpawn: false } });
+        installSettingsUi(S);
+        assert.deepEqual(calls, [{ resolution: 'auto', keep: false }], 'réglages du départ : plafond');
+        // 10 s à 20 i/s en Ultra, résolution au plancher : la qualité automatique passe en Haut
+        for (let s = 0; s < FpsGovernor.WINDOW; s++) graphics.onSecond(20, true);
+        assert.equal(settings.preset, 'haut');
+        assert.deepEqual(calls.at(-1), { resolution: 'auto', keep: true });
+        // Le joueur choisit Bas : retour au plafond, comme avant
+        settings.applyPreset('bas', { auto: false });
+        assert.deepEqual(calls.at(-1), { resolution: 'auto', keep: false });
+        assert.equal(calls.length, 3);
+    } finally {
+        delete globalThis.document;
+    }
+});

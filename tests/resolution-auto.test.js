@@ -1,6 +1,8 @@
-// Résolution automatique (Graphics.adaptResolution), hystérésis de l'iPhone et de l'iPad (02/12/2026) : baisse seulement
-// après 3 s d'i/s bas, remontée seulement après 10 s d'i/s confortables, jamais plus d'un changement toutes les 5 s.
-// Ordinateur : règles d'avant (4 s, 8 s, pas d'écart minimal). Horloge et images simulées, seconde par seconde.
+// Résolution automatique (Graphics.adaptResolution), hystérésis de l'iPhone et de l'iPad (02/12/2026), et de tout
+// téléphone ou tablette depuis le 11/12/2026 : baisse seulement après 3 s d'i/s bas, remontée seulement après 10 s d'i/s
+// confortables, jamais plus d'un changement toutes les 5 s. Ordinateur : règles d'avant (4 s, 8 s, pas d'écart minimal).
+// Lot 13a (11/12/2026) : remontée gelée sous le plafond d'images, rapport gardé après une baisse du préréglage par le jeu,
+// plancher des grands écrans. Horloge et images simulées, seconde par seconde.
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -216,10 +218,13 @@ for (const [name, hysteresis] of [['ordinateur', false], ['iPhone / iPad', true]
     });
 }
 
-test('simulator.js : hystérésis sur iPhone et iPad (options memoryLimited de Graphics)', async () => {
+// Réécrit le 11/12/2026 (lot 13a) : l'hystérésis ne valait que pour iPhone et iPad (options memoryLimited, autres options
+// vides) ; elle vaut maintenant pour tout téléphone ou tablette (Android : même raison, chaque cran refait les cibles de
+// rendu ; sans effet sur l'image). Ordinateur : aucune option, règles d'avant
+test('simulator.js : hystérésis sur iPhone et iPad, et sur tout téléphone ou tablette', async () => {
     const { readFileSync } = await import('node:fs');
     const source = readFileSync(new URL('../simulator.js', import.meta.url), 'utf8');
-    assert.match(source, /memoryLimited\(\) \? \{[^}]*resolutionHysteresis: true[^}]*\} : \{\}/);
+    assert.match(source, /memoryLimited\(\) \? \{[^}]*resolutionHysteresis: true[^}]*\} : \{ resolutionHysteresis: isPhone\(\) \|\| isTablet\(\) \}\);/);
 });
 
 // Baisse du préréglage par la qualité automatique (FpsGovernor, js/sim/SettingsUi.js), lot 13a du 11/12/2026 : la

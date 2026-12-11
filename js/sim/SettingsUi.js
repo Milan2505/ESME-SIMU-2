@@ -31,7 +31,10 @@ export function installSettingsUi(S) {
     // que si l'un d'eux a changé. Avant le 10/12/2026, tout réglage la remettait au plafond, même sans effet sur le rendu
     // (touche P du panneau de fluidité, infos de vol, étiquettes, volume de la radio…) : sur un appareil qui ne tient pas
     // ce plafond, image refaite à pleine résolution puis nouvelle descente d'un cran toutes les 5 s
+    // Préréglage baissé par la qualité automatique (lot 13a, 11/12/2026) : la résolution garde son rapport de pixels, déjà au
+    // plancher, au lieu de repartir du plafond (keep, voir Graphics.setResolution) ; choix du joueur : plafond, comme avant
     let appliedQuality = null;
+    let governorLowering = false;
     function applySettings(values) {
         S.watchNewShaders();
         fpsLimit = values.fps;
@@ -39,7 +42,7 @@ export function installSettingsUi(S) {
         const quality = JSON.stringify(Object.keys(PRESETS.haut).map((key) => values[key]));
         if (quality !== appliedQuality) {
             appliedQuality = quality;
-            S.graphics.setResolution(values.resolution);
+            S.graphics.setResolution(values.resolution, { keep: governorLowering });
         }
         S.graphics.setAntialias(values.antialias);
         S.graphics.setTemporalAA(values.taa);
@@ -92,7 +95,13 @@ export function installSettingsUi(S) {
         const next = fpsGovernor.sample({ fps, target: S.graphics.targetFps, preset: S.settings.preset, auto: S.settings.auto,
             flying: !S.game.inMenu && !S.game.inHangar && !S.game.choosingSpawn && !S.replay, atFloor });
         if (!next) return;
-        S.settings.applyPreset(next, { auto: true });
+        // (applyPreset prévient applySettings sans attendre : événement « change » de Settings)
+        governorLowering = true;
+        try {
+            S.settings.applyPreset(next, { auto: true });
+        } finally {
+            governorLowering = false;
+        }
         S.showViewLabel(`Qualité ajustée à « ${PRESETS[next].label} » : images trop lentes (Paramètres pour la choisir)`);
     };
     S.settings.buildForm(document.getElementById('reglages-liste'));
