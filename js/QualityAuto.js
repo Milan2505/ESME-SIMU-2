@@ -63,15 +63,23 @@ export function stepDown(preset) {
 // sous LOW × i/s visés (10 s confirmées) : un cran plus bas, puis plus rien pendant HOLD secondes (au plus un changement
 // par minute : chaque changement recompile des shaders et refait des textures). Jamais vers le haut en vol ; jamais sous
 // « Bas » (« Très bas » retire le décor : réservé à la page qui se ferme au chargement, voir simulator.js). Annoncé à
-// l'écran (simulator.js, graphics.onSecond)
+// l'écran (js/sim/SettingsUi.js, graphics.onSecond).
+// Plafond d'images du préréglage suivant (lot 13a, 11/12/2026) : pas de baisse tant que les i/s moyennes de la fenêtre
+// restent au moins à KEEP_ABOVE_CAP × ce plafond. Bas plafonne à 30 i/s : un appareil entre 37,5 et 45 i/s en Moyen y
+// perdait des images en plus de l'image. Plus bas, la baisse reste (Bas plafonné à 30 est plus régulier qu'un Moyen sans
+// marge). presetFps : plafond d'images de chaque préréglage (0 : aucun ; fps des PRESETS de Settings.js, passé par
+// SettingsUi.js pour garder ce module pur) ; absent : aucun plafond connu, comme avant
 export class FpsGovernor {
     static WINDOW = 10;
     static LOW = 0.75;
     static HOLD = 60;
     static FLOOR = 'bas';
+    static KEEP_ABOVE_CAP = 1.25;
 
-    constructor() {
+    constructor({ presetFps = {} } = {}) {
+        this.presetFps = presetFps;
         this.lowSeconds = 0;
+        this.lowSum = 0;          // (somme des i/s des secondes basses de suite)
         this.holdUntil = 0;
         this.time = 0;
     }
@@ -80,15 +88,19 @@ export class FpsGovernor {
     sample({ fps, target, preset, auto, flying, atFloor }) {
         this.time++;
         if (!auto || !flying || !atFloor || this.time < this.holdUntil) {
-            this.lowSeconds = 0;
+            this.lowSeconds = this.lowSum = 0;
             return null;
         }
-        this.lowSeconds = fps < FpsGovernor.LOW * target ? this.lowSeconds + 1 : 0;
+        const low = fps < FpsGovernor.LOW * target;
+        this.lowSeconds = low ? this.lowSeconds + 1 : 0;
+        this.lowSum = low ? this.lowSum + fps : 0;
         if (this.lowSeconds < FpsGovernor.WINDOW) return null;
-        this.lowSeconds = 0;
+        const mean = this.lowSum / this.lowSeconds;
+        this.lowSeconds = this.lowSum = 0;
         if (PRESET_ORDER.indexOf(preset) <= PRESET_ORDER.indexOf(FpsGovernor.FLOOR)) return null;
+        const next = stepDown(preset), cap = this.presetFps[next] ?? 0;
+        if (cap > 0 && mean >= FpsGovernor.KEEP_ABOVE_CAP * cap) return null;   // (plafond du suivant : images perdues)
         this.holdUntil = this.time + FpsGovernor.HOLD;
-        const next = stepDown(preset);
         return PRESET_ORDER.indexOf(next) < PRESET_ORDER.indexOf(preset) ? next : null;   // (jamais vers le haut)
     }
 }

@@ -89,7 +89,8 @@ export function installSettingsUi(S) {
     }
 
     // Préréglage choisi par le jeu : un cran plus bas après 15 s de vol sous 75 % des i/s visées, résolution déjà au plancher
-    const fpsGovernor = new FpsGovernor();
+    // (plafond d'images de chaque préréglage : Moyen gardé à 37,5 i/s ou plus plutôt que Bas plafonné à 30, voir FpsGovernor)
+    const fpsGovernor = new FpsGovernor({ presetFps: Object.fromEntries(Object.entries(PRESETS).map(([name, preset]) => [name, preset.fps])) });
     S.graphics.onSecond = (fps, atFloor) => {
         if (S.TEST_MODE) return;
         const next = fpsGovernor.sample({ fps, target: S.graphics.targetFps, preset: S.settings.preset, auto: S.settings.auto,

@@ -91,23 +91,29 @@ function stub(overrides = {}) {
 
 // Baisse par le jeu (js/sim/SettingsUi.js, lot 13a du 11/12/2026) : la résolution garde son rapport de pixels
 // (setResolution('auto', { keep: true }), voir tests/resolution-auto.test.js) ; choix du joueur : remise au plafond
-test('SettingsUi : baisse du préréglage par le jeu sans retour de la résolution au plafond, choix du joueur inchangé', async () => {
+// Banc de js/sim/SettingsUi.js : vraie section, Settings et reste du jeu factices (préréglage choisi par le jeu, en vol)
+async function settingsUi(preset) {
     globalThis.document = { getElementById: () => stub() };
+    const { installSettingsUi } = await import('../js/sim/SettingsUi.js');
+    const calls = [];
+    const graphics = stub({ setResolution: (resolution, options) => calls.push({ resolution, keep: options?.keep ?? false }) });
+    const settings = Object.assign(new EventTarget(), {
+        preset, auto: true, values: { ...PRESETS[preset] },
+        buildForm() {},
+        applyPreset(name, { auto = this.auto } = {}) {
+            Object.assign(this, { preset: name, auto, values: { ...PRESETS[name] } });
+            this.dispatchEvent(new CustomEvent('change', { detail: this.values }));
+        },
+    });
+    const S = stub({ graphics, settings, TEST_MODE: false, weather: null, replay: null,
+        game: { inMenu: false, inHangar: false, choosingSpawn: false } });
+    installSettingsUi(S);
+    return { calls, graphics, settings };
+}
+
+test('SettingsUi : baisse du préréglage par le jeu sans retour de la résolution au plafond, choix du joueur inchangé', async () => {
     try {
-        const { installSettingsUi } = await import('../js/sim/SettingsUi.js');
-        const calls = [];
-        const graphics = stub({ setResolution: (resolution, options) => calls.push({ resolution, keep: options?.keep ?? false }) });
-        const settings = Object.assign(new EventTarget(), {
-            preset: 'ultra', auto: true, values: { ...PRESETS.ultra },
-            buildForm() {},
-            applyPreset(name, { auto = this.auto } = {}) {
-                Object.assign(this, { preset: name, auto, values: { ...PRESETS[name] } });
-                this.dispatchEvent(new CustomEvent('change', { detail: this.values }));
-            },
-        });
-        const S = stub({ graphics, settings, TEST_MODE: false, weather: null, replay: null,
-            game: { inMenu: false, inHangar: false, choosingSpawn: false } });
-        installSettingsUi(S);
+        const { calls, graphics, settings } = await settingsUi('ultra');
         assert.deepEqual(calls, [{ resolution: 'auto', keep: false }], 'réglages du départ : plafond');
         // 10 s à 20 i/s en Ultra, résolution au plancher : la qualité automatique passe en Haut
         for (let s = 0; s < FpsGovernor.WINDOW; s++) graphics.onSecond(20, true);
@@ -117,6 +123,50 @@ test('SettingsUi : baisse du préréglage par le jeu sans retour de la résoluti
         settings.applyPreset('bas', { auto: false });
         assert.deepEqual(calls.at(-1), { resolution: 'auto', keep: false });
         assert.equal(calls.length, 3);
+    } finally {
+        delete globalThis.document;
+    }
+});
+
+// Moyen → Bas (lot 13a, 11/12/2026) : Bas plafonne les images à 30 i/s (Settings.js, fps: 30). Un appareil entre 37,5 et
+// 45 i/s en Moyen (sous 75 % des 60 visées : baisse jusque-là) passait en Bas et perdait des images en plus de l'image.
+// Pas de baisse tant que les i/s moyennes de la fenêtre restent au moins à 1,25 × le plafond du préréglage suivant ; plus
+// bas, la baisse reste (Bas plafonné à 30 est plus régulier qu'un Moyen sans marge). Ultra → Haut et Haut → Moyen : 60 i/s
+// visées ou aucun plafond, rien ne change
+const presetFps = Object.fromEntries(Object.entries(PRESETS).map(([name, preset]) => [name, preset.fps]));
+const lowFor = (governor, state, seconds) => {
+    const out = [];
+    for (let s = 0; s < seconds; s++) out.push(governor.sample({ target: 60, auto: true, flying: true, atFloor: true, ...state }));
+    return out.filter(Boolean);
+};
+
+test('Moyen à 40 i/s : pas de baisse vers Bas (plafond de 30 i/s), mais à 33 i/s si', () => {
+    assert.equal(FpsGovernor.KEEP_ABOVE_CAP, 1.25);
+    assert.deepEqual(lowFor(new FpsGovernor({ presetFps }), { fps: 40, preset: 'moyen' }, 120), []);
+    assert.deepEqual(lowFor(new FpsGovernor({ presetFps }), { fps: 37.5, preset: 'moyen' }, 120), [], '1,25 × 30 : gardé');
+    assert.deepEqual(lowFor(new FpsGovernor({ presetFps }), { fps: 37, preset: 'moyen' }, 10), ['bas']);
+    assert.deepEqual(lowFor(new FpsGovernor({ presetFps }), { fps: 33, preset: 'moyen' }, 10), ['bas']);
+    // Jugé sur les i/s moyennes de la fenêtre de 10 s
+    const g = new FpsGovernor({ presetFps });
+    const out = [];
+    for (let s = 0; s < 10; s++) out.push(g.sample({ fps: s % 2 ? 44 : 34, target: 60, preset: 'moyen', auto: true, flying: true, atFloor: true }));
+    assert.deepEqual(out.filter(Boolean), [], 'moyenne de 39 i/s');
+});
+
+test('Ultra → Haut et Haut → Moyen à 40 i/s : baisse inchangée', () => {
+    assert.deepEqual(lowFor(new FpsGovernor({ presetFps }), { fps: 40, preset: 'haut' }, 10), ['moyen']);
+    assert.deepEqual(lowFor(new FpsGovernor({ presetFps }), { fps: 40, preset: 'ultra' }, 10), ['haut']);
+    // Sans table des plafonds (module seul) : comme avant
+    assert.deepEqual(lowFor(new FpsGovernor(), { fps: 40, preset: 'moyen' }, 10), ['bas']);
+});
+
+test('SettingsUi : la qualité automatique connaît le plafond d\'images de chaque préréglage (Moyen à 40 i/s gardé)', async () => {
+    try {
+        const { graphics, settings } = await settingsUi('moyen');
+        for (let s = 0; s < 60; s++) graphics.onSecond(40, true);
+        assert.equal(settings.preset, 'moyen');
+        for (let s = 0; s < FpsGovernor.WINDOW; s++) graphics.onSecond(30, true);
+        assert.equal(settings.preset, 'bas');
     } finally {
         delete globalThis.document;
     }
