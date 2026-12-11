@@ -92,6 +92,22 @@ export function voiceFailureGravity({ kind = 'calcul', status = 0 } = {}, { fall
     return 'alerte';
 }
 
+// Démarrage des voix réalistes selon l'appareil (branché par js/sim/AtcWindow.js ; tests/device.test.js) :
+// - preload : préparées dès l'ouverture de la page (prêtes au premier message), sauf en économie de mémoire
+//   (memorySaving de Device.js : iPhone, iPad, appareils de 4 Go ou moins, Android sans deviceMemory ; chaque modèle
+//   préparé garde ~400 Mo, mesurés dans WebKit) ou de données (saveData : ~200 Mo de modèles téléchargés sans rien
+//   avoir demandé) ; elles sont alors préparées à l'ouverture de la fenêtre radio, ou au premier message ;
+// - lowMemory : un seul modèle à plusieurs voix (LOW_MEMORY_CAST) sur iPhone / iPad (memoryLimited) et sur les
+//   appareils qui annoncent 2 Go ou moins (memoryGB : navigator.deviceMemory, null si non annoncé) ;
+// - systemDefault : voix de l'ordinateur par défaut, iPhone / iPad seulement (ailleurs : voix réalistes, comme avant).
+// Ordinateur bien doté : tout comme avant (préparées d'avance, trois modèles, voix réalistes par défaut)
+export function voiceStartup({ memoryLimited = false, memorySaving = false, memoryGB = null, saveData = false } = {}) {
+    return {
+        preload: !memorySaving && !saveData,
+        lowMemory: memoryLimited || (memoryGB !== null && memoryGB <= 2),
+        systemDefault: memoryLimited,
+    };
+}
 
 class RadioVoices extends EventTarget {
     constructor() {

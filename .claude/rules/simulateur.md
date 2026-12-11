@@ -75,7 +75,7 @@ programme de dessin des matières (`keepCurrentPrograms`) ; compilations faites 
 (`prepareForDisplay`) ; passe des transparents (`OverlayPass`) dessinée avec les lumières de la scène (même variante).
 
 - Interface : `Settings.js` (qualité, aides au pilotage ; `persist` ; `auto` : préréglage choisi par le jeu), `QualityAuto.js` (pur : préréglage du premier lancement d'après la carte graphique, baisse d'un cran en vol si les i/s restent bas, `FpsGovernor`), `TouchControls.js`, `TabletRegistry.js`,
-  `TabletPanels.js`, `Draggable.js`, `Device.js` (`memoryLimited` : iPhone et iPad seulement ; `memoryLimitedPhone` : iPhone), `Loading.js` (écran de
+  `TabletPanels.js`, `Draggable.js`, `Device.js` (`memoryLimited` : iPhone et iPad seulement ; `memoryLimitedPhone` : iPhone ; `memorySaving` : iPhone, iPad, appareils de 4 Go ou moins et Android sans `deviceMemory`, évalué à l'import, sans effet sur l'image : voix réalistes non préparées d'avance), `Loading.js` (écran de
   chargement, suivi des chargements, textures décodées hors du fil principal), `FrameBudget.js` (travail de fond par
   tranches entre les images),
   `Initiation.js` (moteur des leçons guidées : tour de piste niveaux 1 et 2, pilote automatique, et leçons du registre),

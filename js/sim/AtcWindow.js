@@ -5,7 +5,8 @@ import * as THREE from 'three';
 import { cleanRegistration } from '../Multiplayer.js';
 import { makeDraggable } from '../Draggable.js';
 import { parseFrequency } from '../Avionics.js';
-import { isTablet, memoryLimited } from '../Device.js';
+import { isTablet, memoryLimited, memorySaving, deviceMemoryFor, saveDataFor } from '../Device.js';
+import { voiceStartup } from '../RadioVoices.js';
 import { setRegistration } from '../C172Model.js';
 
 export function installAtcWindow(S) {
@@ -148,6 +149,12 @@ export function installAtcWindow(S) {
 
     {
         let lang = 'fr', voice = true, persons = 2;
+        // (voir voiceStartup : ordinateur bien doté comme avant ; iPhone / iPad comme avant ; appareils de 4 Go ou moins
+        // et économiseur de données : rien de préparé d'avance ; 2 Go ou moins : un seul modèle, comme sur iPhone)
+        const startup = voiceStartup({
+            memoryLimited: memoryLimited(), memorySaving: memorySaving(),
+            memoryGB: deviceMemoryFor(navigator), saveData: saveDataFor(navigator),
+        });
         try {
             lang = localStorage.getItem('atc-langue') ?? 'fr';
             voice = localStorage.getItem('atc-voix') !== '0';
@@ -156,14 +163,15 @@ export function installAtcWindow(S) {
             // iPhone / iPad : voix de l'ordinateur par défaut (aucune mémoire) ; voix réalistes seulement si le joueur les a
             // choisies, alors un seul modèle, chargé au premier message (voir RadioVoices.setLowMemory)
             const saved = localStorage.getItem('atc-voix-type');
-            S.radioVoices.mode = S.TEST_MODE ? 'silent' : saved === 'system' || (memoryLimited() && saved !== 'neural') ? 'system' : 'neural';
+            S.radioVoices.mode = S.TEST_MODE ? 'silent' : saved === 'system' || (startup.systemDefault && saved !== 'neural') ? 'system' : 'neural';
         } catch { /* stockage indisponible */ }
-        S.radioVoices.setLowMemory(memoryLimited());
+        S.radioVoices.setLowMemory(startup.lowMemory);
         atcVoiceType.value = S.radioVoices.mode;
         // Voix réalistes téléchargées et préparées dès l'ouverture de la page (fil séparé : rien ne se fige), pour être
-        // prêtes au premier message radio. Pas sur iPhone / iPad (mémoire comptée : chargées au premier message, voir
-        // RadioVoices : chaque modèle coûte ~400 Mo jamais rendus)
-        if (!memoryLimited()) S.radioVoices.preload();
+        // prêtes au premier message radio. Pas sur iPhone / iPad ni sur les appareils de 4 Go ou moins (memorySaving :
+        // chargées à l'ouverture de la fenêtre radio ou au premier message, voir RadioVoices : chaque modèle coûte ~400 Mo
+        // jamais rendus), ni avec l'économiseur de données (~200 Mo de modèles)
+        if (startup.preload) S.radioVoices.preload();
         setAtcLanguage(lang);
         setAtcVoice(voice);
         S.atc.setPersons(persons);

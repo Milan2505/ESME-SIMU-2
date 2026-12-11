@@ -71,7 +71,7 @@ paths:
   `restoreReleased` ; sans redraw, elle garde son canvas) et le vol continue (`restoreContext` dans simulator.js :
   restauration vérifiée, rechargement vers le menu seulement si elle échoue) ; sur `memoryLimited()`, rechargement
   propre vers le menu, comme avant). Sur `memoryLimited()`
-  seulement : voix de l'ordinateur par défaut et un seul modèle neuronal à la demande (`RadioVoices.setLowMemory`), sons à
+  seulement : voix de l'ordinateur par défaut et un seul modèle neuronal à la demande (`RadioVoices.setLowMemory`, aussi sur les appareils qui annoncent 2 Go ou moins ; voix réalistes non préparées à l'ouverture de la page sur `memorySaving()` (appareils de 4 Go ou moins, Android sans `deviceMemory`) et avec l'économiseur de données : `voiceStartup`, `tests/device.test.js`), sons à
   24 kHz (`AudioUnlock.js`), sons de la météo à la demande (`SoundEffects` `lazy`), ciel étoilé la nuit seulement, MSAA 2x,
   ombres 1024, cube du ciel 256, résolution automatique avec hystérésis (`resolutionHysteresis`, `RESOLUTION_RULES` : baisse après 3 s d'i/s bas, remontée après 10 s, au plus un changement toutes les 5 s), lissage temporel coupé (`Graphics` options ; nuages volumiques alors à un point par pixel CSS quelle que soit la résolution automatique, `_updateCloudResolution` : ni taille ni coût changés par un cran de résolution, historique gardé), vidéo du menu retirée ; iPhone (`memoryLimitedPhone`) : planches du tableau à
   mi-résolution (`Panel172.js`), sol des parkings, textures des bâtiments et du F-15 réduites. Pour tous (sans effet visible) : livrée du Cessna jamais plus fine que l'image
