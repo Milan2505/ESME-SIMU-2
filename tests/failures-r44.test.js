@@ -6,8 +6,9 @@
 //   relevée de nouveau à chaque changement voulu du vol par le lot 14 : voir BEFORE).
 // - Moteur : roue libre, LOW RPM et klaxon sous 97 % (POH p. 3-10), lacet du nez à gauche (p. 3-1), rallumage refusé
 //   tant que la panne dure ; autorotation : rotor qui tourne encore (comme heli-model.test.js) ; la plage du POH
-//   (97-108 % à 70 KIAS, p. 3-2) est MESURÉE et écrite dans la sortie du test, pas exigée (modèle de l'hélicoptère non
-//   réglé dans ce lot : écart noté dans docs/lot-11-pannes.md).
+//   (97-108 % à 70 KIAS, p. 3-2) est MESURÉE et écrite dans la sortie du test, pas exigée ici (modèle de l'hélicoptère
+//   non réglé au lot 11 : écart noté dans docs/lot-11-pannes.md ; exigée depuis le lot 14, étape E2, par
+//   tests/perf-r44.test.js : régime collectif en bas au poids mini, 102 % tenu au collectif, points de la p. 3-3).
 // - Régulateur : régime qui sort de 101-102 % sans pilote ; surmonté à la poignée ; coupé (GOV OFF), tenu à la poignée.
 // - Embrayage : voyant CLUTCH allumé plus de 10 s (p. 3-9), rotor qui perd des tours pendant que le moteur en prend
 //   sous forte charge (p. 3-1), rien en croisière ; disjoncteur tiré : voyant éteint.
@@ -28,7 +29,10 @@ const KT = 0.5144;
 // 562e44d) ; lot 14, étape E1, puissance du moteur selon la pression d'admission et l'air (vol de l'empreinte à 300 m :
 // moins de couple à poignée égale, poignée de départ 0,4), commit parent e7f56cc : 9f98e3e8…c1f1 ; lot 14, étape E1, couple
 // transmis par le mât appliqué au fuselage au lieu du couple aérodynamique du rotor (POH p. 3-1), commit parent c0e0cf4 :
-const BEFORE = '3098257932bf83c2e81aa580bc37a12b8d6dc034ac102f0f889af6f6855d3657';
+// 30982579…3657 ; lot 14, étape E2, rotor calé sur les plafonds, la VH et l'autorotation du POH (puissance induite × 1,59
+// sur la seule vitesse induite, effet de sol × 1,5 sous la forme de Cheeseman et Bennett, pas en butée basse 0,75°), commit
+// parent a63e46a :
+const BEFORE = '71f37474ef9f5bd29ae88ec28ea87ace1d8f49251f01cd941e7f21046c9131d2';
 
 // R44 en vol (hauteur m, 60 kt, collectif donné), module de pannes branché comme simulator.js
 function flying({ height = 600, collective = 0.5, seed = 3 } = {}) {
@@ -60,9 +64,9 @@ const heading = (model) => model._currentHeading() * 180 / Math.PI;   // (° ; +
 const rollDeg = ({ object }) => Math.asin(new Vector3(1, 0, 0).applyQuaternion(object.quaternion).y) * 180 / Math.PI;
 const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
 
-test('R44 sans panne : vol au banc identique au bit près à celui de l\'étape E1 du lot 14, couple transmis au fuselage (pannes branchées, autorité écrite)', () => {
+test('R44 sans panne : vol au banc identique au bit près à celui de l\'étape E2 du lot 14, rotor calé sur le POH (pannes branchées, autorité écrite)', () => {
     const plain = heliFingerprint();
-    assert.equal(plain.digest, BEFORE, 'empreinte du vol de l\'étape E1 du lot 14 (couple transmis)');
+    assert.equal(plain.digest, BEFORE, 'empreinte du vol de l\'étape E2 du lot 14 (rotor calé)');
     assert.equal(heliFingerprint({ touch: true }).digest, BEFORE, 'module de pannes branché, controlAuthority = 1 à chaque pas');
     assert.ok(!plain.crashed && plain.minRotor > 80, JSON.stringify(plain));
     // Sans panne : autorité intacte, hydraulique, aucune vibration, aiguille d'huile d'avant le lot 11
@@ -112,7 +116,8 @@ test('moteur : roue libre, LOW RPM et klaxon sous 97 %, lacet du nez à gauche',
     assert.ok(f.sys.engineSpeed / 6.6625 < f.sys.rotorSpeed, 'moteur plus lent que le rotor (roue libre)');
     assert.ok(lowAt !== null && lowAt < 2, `LOW RPM sous 97 % en ${lowAt?.toFixed(2)} s`);
     assert.ok(f.sys.warnings.lowRpm && f.sys.warnings.lowRpmHorn, 'voyant et klaxon (collectif levé)');
-    // Lacet : nez à gauche (POH p. 3-1) ; mesuré : ~14° en 6 s, sans panne < 1°
+    // Lacet : nez à gauche (POH p. 3-1) ; mesuré : ~14° en 6 s avant le lot 14, 5,1° après l'étape E1 (couple transmis :
+    // l'aide au lacet compense), 5,8° après l'étape E2 ; sans panne < 1° (0,5° après E2)
     const yaw = heading(f.model) - h0, yawBase = heading(base.model) - h0Base;
     console.log(`R44, panne moteur collectif tenu : cap +${yaw.toFixed(1)}° en 6 s (+ = à gauche), sans panne ${yawBase.toFixed(1)}°`);
     assert.ok(yaw > 5, `nez à gauche : ${yaw.toFixed(1)}°`);

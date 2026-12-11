@@ -7,7 +7,7 @@
 // tests/helpers/r44-perf.js, partagé avec tests/perf-r44.test.js ; ce script garde l'affichage.
 import { R44Systems } from '../js/R44Systems.js';
 import { FT, LB, bench, run, kias, holdVs, holdSpeed, hoverAt, ceiling, levelAt, maxPowerClimb, autorotation, flare,
-    yawAfterFailure, pushover, rollover, vortexRing } from '../tests/helpers/r44-perf.js';
+    yawAfterFailure, pushover, rollover, vortexRing, hoverCeiling, hoverPower, availablePower, vhAt } from '../tests/helpers/r44-perf.js';
 
 const only = process.argv[2];
 const part = (name) => !only || only === name;
@@ -18,6 +18,7 @@ const f1 = (v) => (Number.isFinite(v) ? v.toFixed(1) : String(v));
 // --- Plafonds en stationnaire (POH p. 5-4, 5-5) -------------------------------------------------------------------
 if (part('plafonds')) {
     out('\n=== Plafonds en stationnaire, ISA (POH p. 5-4 HIGE à 2 ft de patins, p. 5-5 HOGE) ===');
+    out('Banc de vol (hoverAt : pilote de test serré, régulateur du jeu, sol à l\'altitude dite ; sous-estime près des pleins gaz, cycle du régulateur : voir D32 et le bilan de puissance plus bas) :');
     for (const [label, kg] of [['2 500 lb (1 134 kg, masse maxi)', 2500 * LB], ['930 kg (masse du jeu)', 930], ['2 100 lb (953 kg)', 2100 * LB]]) {
         const ige = ceiling(kg, 2), oge = ceiling(kg, 400);
         out(`${label} : HIGE ${ige.best ? ige.best.ft : '< 0'} ft (rotor ${f1(ige.best?.rotor)} %, collectif ${ige.best?.coll?.toFixed(2)}, `
@@ -27,6 +28,16 @@ if (part('plafonds')) {
     const sl = hoverAt(2500 * LB, 0, 2), slo = hoverAt(2500 * LB, 0, 400);
     out(`Puissance rotor au niveau de la mer, 2 500 lb : IGE ${f0(sl.power / 745.7)} ch, OGE ${f0(slo.power / 745.7)} ch (moteur : 205 ch continus, 245 ch 5 min, POH p. 1-5)`);
     out('POH : HIGE 2 500 lb jour standard ~8 800 ft (lecture d\'abaque p. 5-4 ; site de l\'éditeur 8 950 ft) ; HOGE ~4 200-4 600 ft (p. 5-5 ; brochure 4 500 ft)');
+    // Bilan de puissance (lot 14, E2, D32 : banc des tests de perf-r44, sans le cycle du régulateur près des pleins gaz)
+    out('Bilan de puissance (demandée par le stationnaire tenu, rotor 101,2 % ; disponible : MAP de décollage de la plaque p. 2-9 ou pleins gaz) :');
+    for (const ft of [0, 4400, 8800]) {
+        const a = availablePower(ft), i = hoverPower(2500 * LB, ft, 2), o = hoverPower(2500 * LB, ft, 400);
+        out(`  2 500 lb, ${ft} ft : disponible ${f0(a.hp)} ch${a.full ? ' (pleins gaz)' : ''}, demandée IGE ${f0(i.hp)} ch (collectif ${i.coll.toFixed(2)}), OGE ${f0(o.hp)} ch (collectif ${o.coll.toFixed(2)})`);
+    }
+    for (const [label, oat, ige, oge] of [['jour standard', undefined, '~8 800', '~4 400'], ['+30 °C', 30, '~7 000', '~1 800'], ['-20 °C', -20, '~10 000', '~6 600']]) {
+        out(`  2 500 lb, ${label} : HIGE ${f0(hoverCeiling(2500 * LB, 2, oat))} ft (POH p. 5-4 ${ige}), HOGE ${f0(hoverCeiling(2500 * LB, 400, oat))} ft (POH p. 5-5 ${oge})`);
+    }
+    out(`  930 kg, jour standard : HIGE ${f0(hoverCeiling(930, 2))} ft, HOGE ${f0(hoverCeiling(930, 400))} ft`);
 }
 
 // --- Vitesses : VH (vitesse maxi en palier à la puissance maxi continue), Vy, Vne (POH p. 2-1, 2-9, 4-1, 5-7) -------------
@@ -59,6 +70,8 @@ if (part('vitesses')) {
         out(`${f0(kg)} kg, puissance maxi, vario (ft/min) selon KIAS : ${rows.join(' | ')}`);
         out(`  -> VH ≈ ${vh ? f0(vh) : '?'} KIAS vers 3 000 ft (POH p. 5-7 : 109 / 108 KTAS) ; montée à 55 KIAS ${f0(roc55)} ft/min (site de l'éditeur : « plus de 1 000 ft/min », non approuvé)`);
     }
+    const vh = vhAt(2500 * LB, 0), climb = maxPowerClimb(2200 * LB, 55, 1000, { groundFt: -1000, takeoff: true });
+    out(`VH au niveau de la mer, 2 500 lb, puissance maxi continue : ${f1(vh.ktas)} KTAS (${f1(vh.kias)} KIAS ; POH p. 5-7 : 108 KTAS) ; montée à 55 KIAS, 2 200 lb, puissance de décollage, niveau de la mer : ${f0(climb.fpm)} ft/min (site : « plus de 1 000 »)`);
     // Piqué : vitesse atteinte, rien ne se passe au-delà de Vne (pas de décrochage de pale reculante)
     const b = bench({ massKg: 930, heightFt: 6000, ktas: 100 });
     let maxIas = 0;
@@ -70,6 +83,7 @@ if (part('vitesses')) {
 const sayAuto = (r) => `rotor ${f1(r.rotorMin)}-${f1(r.rotorMax)} % (moy. ${f1(r.rotor)}), ${f0(r.ias)} KIAS, ${f0(r.fpm)} ft/min, finesse ${f1(r.glide)}, collectif ${r.coll.toFixed(2)}`;
 if (part('autorotation')) {
     out('\n=== Autorotation, moteur coupé (POH p. 3-2 : 70 KIAS, rotor 97-108 % au collectif ; p. 3-3) ===');
+    out('Départ à 6 000 ft (relevé vers 4 500-5 500 ft ; mesure d\'avant le lot) :');
     for (const kg of [1600 * LB, 930, 2500 * LB]) {
         out(`${f0(kg)} kg, 70 KIAS, collectif en bas : ${sayAuto(autorotation({ massKg: kg }))}`);
         out(`${f0(kg)} kg, 70 KIAS, collectif réglé sur 102 % : ${sayAuto(autorotation({ massKg: kg, rotorHold: 102 }))}`);
@@ -77,6 +91,17 @@ if (part('autorotation')) {
     for (const kg of [930, 2500 * LB]) {
         out(`${f0(kg)} kg, taux mini (55 KIAS, rotor 90 %) : ${sayAuto(autorotation({ massKg: kg, target: 55, rotorHold: 90 }))} (POH ~1 350 ft/min, finesse ~4)`);
         out(`${f0(kg)} kg, plané maxi (90 KIAS, rotor 90 %) : ${sayAuto(autorotation({ massKg: kg, target: 90, rotorHold: 90 }))} (POH finesse ~4,7)`);
+    }
+    // Près du niveau de la mer (lot 14, E2 : tests de perf-r44 ; départ à 1 500 ft, relevé autour du niveau de la mer)
+    const SL = { heightFt: 4500, groundFt: -3000 };
+    const at = (r) => `${sayAuto(r)}, relevé vers ${f0(r.altFt)} ft`;
+    out('Niveau de la mer :');
+    out(`  726 kg, 70 KIAS, collectif en bas : ${at(autorotation({ massKg: 1600 * LB, ...SL }))} (POH p. 3-2 : ≤ 97 % au poids léger ; banc 93-101 %)`);
+    for (const kg of [930, 2500 * LB]) {
+        out(`  ${f0(kg)} kg, 70 KIAS, collectif en bas : ${at(autorotation({ massKg: kg, ...SL }))}`);
+        out(`  ${f0(kg)} kg, 70 KIAS, collectif réglé sur 102 % : ${at(autorotation({ massKg: kg, rotorHold: 102, ...SL }))}`);
+        out(`  ${f0(kg)} kg, taux mini (55 KIAS, rotor 90 %) : ${at(autorotation({ massKg: kg, target: 55, rotorHold: 90, ...SL }))} (POH ~1 350 ft/min)`);
+        out(`  ${f0(kg)} kg, plané maxi (90 KIAS, rotor 90 %) : ${at(autorotation({ massKg: kg, target: 90, rotorHold: 90, ...SL }))} (POH finesse ~4,7)`);
     }
     out('Vne en autorotation : 100 KIAS (POH p. 2-1), 30 KIAS de moins que la plaque (p. 2-9) : rien dans le modèle');
 }

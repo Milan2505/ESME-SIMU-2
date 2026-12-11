@@ -8,7 +8,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isa } from '../js/Atmosphere.js';
-import { MAP_PLATE, plateMap, engineAt, engineFor, hoverAt, yawAfterFailure, FT } from './helpers/r44-perf.js';
+import { MAP_PLATE, plateMap, engineAt, engineFor, hoverAt, yawAfterFailure, hoverCeiling, vhAt, autorotation, maxPowerClimb, FT, LB }
+    from './helpers/r44-perf.js';
 
 const within = (value, low, high, what) => assert.ok(value >= low && value <= high, `${what} : ${value.toFixed(2)} hors de [${low} ; ${high}]`);
 const ambient = (ft) => isa(ft * FT).pressure / 3386.389;   // inHg (atmosphère type : altitude-pression)
@@ -98,5 +99,80 @@ for (const kt of [0, 60]) {
         const fail = yawAfterFailure({ kt, fail: true, times: [1] }), still = yawAfterFailure({ kt, fail: false, times: [1] });
         assert.ok(fail[1] > 4, `cap pris en 1 s : ${fail[1].toFixed(1)}° (+ = à gauche)`);
         assert.ok(Math.abs(still[1]) < 0.5, `sans panne : ${still[1].toFixed(2)}°`);
+    });
+}
+
+// --- Plafonds en stationnaire (lot 14, E2) ------------------------------------------------------------------------------
+// POH p. 5-4 (abaque, lecture ±200 ft) : HIGE, 2 ft de patins, pleins gaz, vent nul ; 2 500 lb : jour standard ~8 800 ft
+// (recoupé : site de l'éditeur 8 950 ft, non approuvé), +30 °C ~7 000 ft, -20 °C ~10 000 ft. POH p. 5-5 (abaque, lecture
+// ±300 ft) : HOGE, puissance de décollage ou pleins gaz ; 2 500 lb : jour standard ~4 400 ft (4 300-4 600 ; brochure
+// 4 500 ft), +30 °C ~1 800 ft, -20 °C ~6 600 ft. Températures : température extérieure à l'altitude du plafond
+// (model.temperatureOffset), altitude-pression de l'appareil. Banc : bilan de puissance (hoverCeiling, décision D32 :
+// puissance demandée par le stationnaire tenu contre puissance du moteur à la MAP de décollage de la plaque p. 2-9 ou
+// pleins gaz). Tolérances : jour standard, lecture de l'abaque + 500 ft de marge de modèle (D4 : ±700) ; ±800 ft aux
+// températures extrêmes (lecture ±300 ft sur les courbes chaudes et froides). Avant l'étape (même banc) : HIGE 12 400 ft,
+// HOGE 11 300 ft.
+const ceilingTest = (label, skidFt, oatC, expected, tolerance, source) => test(`${label} à 2 500 lb, ${oatC === undefined ? 'jour standard' : `${oatC > 0 ? '+' : ''}${oatC} °C`} : ${expected} ft ±${tolerance} (${source})`, () => {
+    const ft = hoverCeiling(2500 * LB, skidFt, oatC);
+    within(ft, expected - tolerance, expected + tolerance, `${label} (ft)`);
+});
+ceilingTest('HIGE', 2, undefined, 8800, 700, 'POH p. 5-4, abaque ±200 ft');
+ceilingTest('HIGE', 2, 30, 7000, 800, 'POH p. 5-4, abaque');
+ceilingTest('HIGE', 2, -20, 10000, 800, 'POH p. 5-4, abaque');
+ceilingTest('HOGE', 400, undefined, 4400, 700, 'POH p. 5-5, abaque ±300 ft');
+ceilingTest('HOGE', 400, 30, 1800, 800, 'POH p. 5-5, abaque');
+ceilingTest('HOGE', 400, -20, 6600, 800, 'POH p. 5-5, abaque');
+
+// --- VH (lot 14, E2) --------------------------------------------------------------------------------------------------
+// POH p. 5-7 (relu) : VH 108 KTAS à 2 500 lb, stabilisateur récent (D1) ; conditions de la mesure de bruit non dites
+// (D5 : niveau de la mer, atmosphère type, puissance maxi continue = MAP de la plaque p. 2-9). Tolérance ±6 kt (marge de
+// modèle : traînée du fuselage non relue, gardée par le plané maxi à 1 134 kg, voir plus bas). Avant l'étape : ~102 KTAS.
+test('VH à 2 500 lb, puissance maxi continue, niveau de la mer : 108 KTAS ±6 (POH p. 5-7, relu)', () => {
+    const vh = vhAt(2500 * LB, 0);
+    within(vh.ktas, 102, 114, `VH (KTAS ; ${vh.why ?? `${vh.kias?.toFixed(1)} KIAS`})`);
+});
+
+// --- Montée (recoupement, pas une valeur du POH) ------------------------------------------------------------------------
+// Le POH ne donne pas de taux de montée (docs/lot-14-sources.md § 5). Site de l'éditeur (non approuvé, masse et vitesse
+// non dites) : « plus de 1 000 ft/min ». Borne basse seulement (D21) : 2 200 lb, Vy 55 KIAS (POH p. 4-1), puissance de
+// décollage (MAP de la plaque p. 2-9 + 2,8 inHg), niveau de la mer.
+test('montée à 55 KIAS, 2 200 lb, puissance de décollage, niveau de la mer : au moins 900 ft/min (recoupement : site de l\'éditeur, non approuvé)', () => {
+    const c = maxPowerClimb(2200 * LB, 55, 1000, { groundFt: -1000, takeoff: true });
+    assert.equal(c.why, null);
+    assert.ok(c.fpm >= 900, `montée : ${c.fpm.toFixed(0)} ft/min`);
+});
+
+// --- Autorotation (lot 14, E2) ------------------------------------------------------------------------------------------
+// Plané moteur coupé (clé sur OFF), vitesse tenue au cyclique, relevé de 30 à 60 s après la coupure, près du niveau de
+// la mer (départ à 1 500 ft, sol plat plus bas : relevé à moins de 1 000 ft du niveau de la mer, vérifié).
+const SEA_LEVEL = { heightFt: 4500, groundFt: -3000 };
+const nearSeaLevel = (r) => assert.ok(Math.abs(r.altFt) < 1000 && !r.crashed, `relevé à ${r.altFt.toFixed(0)} ft, crash : ${r.crashed}`);
+// POH p. 3-2 (relu) : rotor 97-108 % au collectif ; collectif en bas si l'appareil, trop léger, ne dépasse pas 97 %. Masse
+// mini 1 600 lb (p. 2-3) : collectif en bas, rotor de 93 à 101 % (plage déduite, D6). À 930 et 1 134 kg, le collectif tient
+// 102 % avec une marge de commande (entre 0,05 et 0,6 de sa course ; critère du jeu). Avant l'étape : 112 % à 726 kg.
+test('autorotation 70 KIAS, niveau de la mer, 1 600 lb, collectif en bas : rotor 93 à 101 % (POH p. 3-2, relu ; plage déduite, D6)', () => {
+    const r = autorotation({ massKg: 1600 * LB, ...SEA_LEVEL });
+    nearSeaLevel(r);
+    within(r.rotor, 93, 101, 'rotor (%)');
+    within(r.ias, 65, 75, 'vitesse tenue (KIAS)');
+});
+for (const kg of [930, 1134]) {
+    test(`autorotation 70 KIAS, niveau de la mer, ${kg} kg : rotor tenu à 102 % au collectif, entre 0,05 et 0,6 de sa course (POH p. 3-2, relu ; marge : critère du jeu)`, () => {
+        const r = autorotation({ massKg: kg, rotorHold: 102, ...SEA_LEVEL });
+        nearSeaLevel(r);
+        within(r.rotor, 101, 103, 'rotor (%)');
+        within(r.coll, 0.05, 0.6, 'collectif');
+    });
+}
+// POH p. 3-3 (relu, masse non dite : même tolérance à 930 et 1 134 kg, D6) : taux de descente mini ~55 KIAS, rotor ~90 %,
+// ~1 350 ft/min (±200 : « ~ » du POH et marge de modèle) ; plané maxi ~90 KIAS, rotor ~90 %, finesse ~4,7 (1 NM pour
+// 1 300 ft ; ±0,5). Avant l'étape : taux mini 1 174 / 1 092 ft/min, finesse 4,7 / 5,5.
+for (const kg of [930, 1134]) {
+    test(`autorotation, ${kg} kg : taux mini à 55 KIAS, rotor 90 % : 1 350 ft/min ±200 ; plané maxi à 90 KIAS, rotor 90 % : finesse 4,7 ±0,5 (POH p. 3-3, relu)`, () => {
+        const minSink = autorotation({ massKg: kg, target: 55, rotorHold: 90, ...SEA_LEVEL });
+        const maxGlide = autorotation({ massKg: kg, target: 90, rotorHold: 90, ...SEA_LEVEL });
+        for (const r of [minSink, maxGlide]) { nearSeaLevel(r); within(r.rotor, 89, 91, 'rotor (%)'); }
+        within(-minSink.fpm, 1150, 1550, 'taux mini (ft/min)');
+        within(maxGlide.glide, 4.2, 5.2, 'finesse au plané maxi');
     });
 }

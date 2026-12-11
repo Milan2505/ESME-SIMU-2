@@ -76,8 +76,9 @@ export function engineAt({ altitudeFt = 0, oatC = 15, grip = 1 } = {}) {
         omega *= 102 / sys.enginePercent;
     }
     for (let i = 0; i < 240; i++) belt = sys.drive(omega, dt, air);
-    return { hp: belt / R44_RATIO * sys.engineSpeed / 745.7, map: sys.manifoldPressure, enginePercent: sys.enginePercent, grip,
-        slip: Math.abs(sys.enginePercent - 102) > 0.5 };
+    // (rotorHp : puissance reçue par l'arbre du rotor, après le glissement des courroies : belt × Ω)
+    return { hp: belt / R44_RATIO * sys.engineSpeed / 745.7, rotorHp: belt * omega / 745.7, map: sys.manifoldPressure,
+        enginePercent: sys.enginePercent, grip, slip: Math.abs(sys.enginePercent - 102) > 0.5 };
 }
 // Poignée qui donne une valeur cible (key : 'hp' ou 'map') au banc du moteur (dichotomie ; courroies qui patinent :
 // au-delà de la cible) ; full : cible hors d'atteinte pleins gaz (rend alors la mesure pleins gaz)
@@ -218,6 +219,52 @@ export function ceiling(massKg, skidFt, deltaT = 0) {
     return { best, last };
 }
 
+// --- Plafonds par bilan de puissance (lot 14, E2 ; décision D32 de docs/lot-14-r44.md) ---------------------------------
+// Le stationnaire au banc avec le régulateur du jeu (hoverAt) bascule près des pleins gaz : poignée en butée, intégrale du
+// régulateur qui s'emballe, rotor de 98 à 105 % en 10 s ; le plafond trouvé sautait de ±1 000 ft d'une altitude à la
+// suivante. Ici, comme l'abaque (POH p. 5-4 : pleins gaz ; p. 5-5 : puissance de décollage ou pleins gaz) : puissance
+// demandée par le stationnaire tenu (arbre du rotor : rotor principal, anticouple, frottements ; rotor tenu à 101,2 %, le
+// régime du rotor quand le moteur est à 102 % sous cette charge) contre puissance que le moteur donne à cet arbre (banc
+// du moteur seul, MAP de décollage de la plaque p. 2-9 ou pleins gaz, D3).
+// Altitude : celle de l'appareil (altitude-pression, ft) ; sol plat skidFt plus bas ; oatC : température extérieure à
+// cette altitude (°C ; omise : atmosphère type)
+const HOLD_ROTOR = 101.2;
+export function hoverPower(massKg, altFt, skidFt, oatC) {
+    return once(`hover-power-${massKg}-${altFt}-${skidFt}-${oatC}`, () => {
+        const deltaT = oatC === undefined ? 0 : deltaTFor(altFt, oatC);
+        const b = bench({ massKg, groundFt: altFt - skidFt, heightFt: skidFt, deltaT });
+        const target = R44_HELI.rotorRpm * Math.PI / 30 * HOLD_ROTOR / 100;
+        let integral = 0, shaft = 0;
+        // (régulateur idéal : couple à l'arbre pour tenir le régime, proportionnel et intégral)
+        b.model.engine = { drive: (omega, dt) => {
+            integral = Math.max(0, integral + 40000 * (target - omega) * dt);
+            shaft = Math.max(0, 20000 * (target - omega) + integral);
+            return shaft;
+        } };
+        const st = { base: 0.6 }, hp = [], err = [];
+        run(b, 20, () => {
+            holdHeight(b, skidFt * FT, st);
+            if (b.t > 12) { hp.push(shaft * b.model.rotorSpeed / 745.7); err.push(Math.abs(agl(b) - skidFt * FT)); }
+        });
+        return { hp: mean(hp), err: mean(err), coll: b.model.throttle, crashed: b.model.crashed };
+    });
+}
+// Puissance disponible à l'arbre du rotor (ch) : MAP de décollage de la plaque p. 2-9 ou pleins gaz
+export function availablePower(altFt, oatC) {
+    const oat = oatC ?? isa(altFt * FT).temperature - 273.15;
+    const r = engineFor('map', plateMap(altFt, oat, { takeoff: true }), { altitudeFt: altFt, oatC: oat });
+    return { hp: r.rotorHp, full: r.full };
+}
+// Plafond (ft) : altitude où la puissance demandée rejoint la puissance disponible (dichotomie à 50 ft près)
+export function hoverCeiling(massKg, skidFt, oatC) {
+    const margin = (ft) => availablePower(ft, oatC).hp - hoverPower(massKg, ft, skidFt, oatC).hp;
+    let lo = -1000, hi = 20000;
+    if (margin(lo) < 0) return lo;
+    if (margin(hi) > 0) return hi;
+    while (hi - lo > 50) { const mid = Math.round((lo + hi) / 2); if (margin(mid) > 0) lo = mid; else hi = mid; }
+    return (lo + hi) / 2;
+}
+
 // --- Vitesses en palier (POH p. 2-1, 2-9, 4-1, 5-7) ------------------------------------------------------------------
 // Palier tenu au collectif, vitesse au cyclique
 export function levelAt(massKg, target, altFt = 1000) {
@@ -234,32 +281,56 @@ export function levelAt(massKg, target, altFt = 1000) {
 }
 // Vario (ft/min) à la puissance maxi continue (ou de décollage), vitesse indiquée tenue au cyclique, 90 s ; why : raison
 // du crash éventuel
-export function maxPowerClimb(massKg, target, altFt = 3000, { takeoff = false } = {}) {
-    const b = bench({ massKg, heightFt: altFt, ktas: target });
+// (altFt : hauteur au-dessus du sol plat, à groundFt d'altitude)
+export function maxPowerClimb(massKg, target, altFt = 3000, { takeoff = false, groundFt = 0 } = {}) {
+    const b = bench({ massKg, heightFt: altFt, ktas: target, groundFt });
     const st = {}, vys = [], tas = [];
     let why = null;
     b.model.addEventListener('crash', (ev) => { why = ev.reason; });
     run(b, 90, () => { maxPower(b, st, takeoff); holdSpeed(b, target, st); if (b.t > 70) { vys.push(b.model.velocity.y); tas.push(b.model.airspeed / KT); } });
-    return { fpm: fpm(mean(vys)), why, t: b.t, rotor: b.model.rotorPercent, coll: b.model.throttle };
+    return { fpm: fpm(mean(vys)), ktas: mean(tas), why, t: b.t, rotor: b.model.rotorPercent, coll: b.model.throttle };
+}
+// VH (POH p. 1-6 : vitesse en palier stabilisé à la puissance maxi continue) : vitesse vraie (KTAS) où le vario à la
+// puissance maxi continue passe par zéro, interpolée entre des vitesses indiquées tenues de 5 en 5 kt (sans vent) ;
+// altFt : altitude de l'appareil au départ de chaque mesure (sol plat 1 000 ft plus bas)
+export function vhAt(massKg, altFt = 0) {
+    return once(`vh-${massKg}-${altFt}`, () => {
+        let prev = null;
+        for (let v = 80; v <= 140; v += 5) {
+            const c = maxPowerClimb(massKg, v, 1000, { groundFt: altFt - 1000 });
+            if (c.why) return { ktas: NaN, why: c.why };
+            if (prev && prev.fpm > 0 && c.fpm <= 0) return { ktas: prev.ktas + (c.ktas - prev.ktas) * prev.fpm / (prev.fpm - c.fpm), kias: prev.v + 5 * prev.fpm / (prev.fpm - c.fpm) };
+            prev = { ...c, v };
+        }
+        return { ktas: NaN, why: 'vario positif jusqu\'à 140 KIAS' };
+    });
 }
 
 // --- Autorotation (POH p. 3-2, 3-3) ---------------------------------------------------------------------------------
-export function autorotation({ massKg, target = 70, rotorHold = null, heightFt = 6000 }) {
-    const b = bench({ massKg, heightFt, ktas: target });
+// Plané moteur coupé (clé sur OFF après 10 s de palier), vitesse tenue au cyclique ; collectif baissé en 1,5 s et laissé
+// en bas (rotorHold null) ou réglé sur un régime ; relevé de 30 à 60 s après la coupure (altFt : altitude moyenne du
+// relevé). heightFt : hauteur de départ au-dessus du sol plat, à groundFt d'altitude (groundFt < 0 : relevé près du niveau
+// de la mer)
+export function autorotation({ massKg, target = 70, rotorHold = null, heightFt = 6000, groundFt = 0 }) {
+    const b = bench({ massKg, heightFt, ktas: target, groundFt });
     const st = { base: 0.5 };
     run(b, 10, () => { holdVs(b, 0, st); holdSpeed(b, target, st); });
     const yaw0 = b.model._currentHeading();
     b.sys.setKey(0);                                        // moteur coupé (clé sur OFF)
-    const rotor = [], ias = [], vy = [], coll = [];
+    const rotor = [], ias = [], vy = [], coll = [], alt = [];
     let yaw1 = null;
     run(b, 60, () => {
         if (b.t > 10 + 1 && yaw1 === null) yaw1 = b.model._currentHeading();
         if (rotorHold === null || b.t < 14) b.model.throttle = Math.max(0, b.model.throttle - DT / 1.5);
         else holdRotor(b, rotorHold, st);
         holdSpeed(b, target, st);
-        if (b.t > 40) { rotor.push(b.model.rotorPercent); ias.push(kias(b)); vy.push(b.model.velocity.y); coll.push(b.model.throttle); }
+        if (b.t > 40) {
+            rotor.push(b.model.rotorPercent); ias.push(kias(b)); vy.push(b.model.velocity.y); coll.push(b.model.throttle);
+            alt.push(b.object.position.y / FT);
+        }
     });
-    const r = { rotorMin: Math.min(...rotor), rotorMax: Math.max(...rotor), rotor: mean(rotor), ias: mean(ias), fpm: fpm(mean(vy)), coll: mean(coll), crashed: b.model.crashed };
+    const r = { rotorMin: Math.min(...rotor), rotorMax: Math.max(...rotor), rotor: mean(rotor), ias: mean(ias), fpm: fpm(mean(vy)), coll: mean(coll),
+        altFt: mean(alt), crashed: b.model.crashed };
     r.glide = r.ias * 6076.12 / 60 / -r.fpm;
     r.yaw1 = deg(yaw1 - yaw0);
     return r;
@@ -303,10 +374,15 @@ export function flare(massKg, withFlare = true, P = { h1: 40, p: 0.55, h2: 8, h3
 // Stationnaire (kt = 0, hauteur tenue) ou palier à kt KIAS, 20 s pour s'établir ; puis commandes figées à leur position
 // d'équilibre (aide coupée au moment de la panne : ni pied ni cyclique corrigés), collectif tenu ; panne : clé sur OFF.
 // Rend le cap pris (°, + = à gauche) aux instants demandés (s après la panne)
+// Lot 14 (E2) : puis 30 s collectif figé (aide en marche) avant de figer le reste : avec la puissance induite calée, la
+// hauteur tenue serrée par le pilote de test (traction constante) entretient un cycle du régulateur (rotor de 99,7 à
+// 103 %, période ~6 s, couple transmis de 2 500 à 3 600 N·m) ; collectif figé, il s'amortit (±0,4 % après 10 s, ±0,02 % après 30 s)
 export function yawAfterFailure({ kt = 0, fail = true, massKg = 930, heightFt = 3000, times = [0.25, 0.5, 1, 2, 3] } = {}) {
     const b = bench({ massKg, heightFt, ktas: kt });
     const st = { base: 0.6 };
     run(b, 20, () => { kt ? holdVs(b, 0, st) : holdHeight(b, heightFt * FT, st); if (kt) holdSpeed(b, kt, st); });
+    const settle = b.model.throttle;
+    run(b, 30, () => { b.model.throttle = settle; if (kt) holdSpeed(b, kt, st); });
     const h0 = b.model._currentHeading(), coll = b.model.throttle;
     const c = b.model.controls;
     b.model.assists.heliStability = false;

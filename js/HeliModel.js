@@ -47,10 +47,31 @@ const R44_HELI = {
 	radius: 5.03,
 	solidity: 2 * 0.254 / ( Math.PI * 5.03 ),
 	liftSlope: 5.7,
+	// Profil des pales (Cd0, non relu) : d'avant le lot 14, gardé par l'étape E2 (au-delà, le plané maxi à 1 134 kg et la
+	// VH sortaient de leurs tolérances : voir dragArea)
 	profileDrag: 0.009,
+	// Puissance induite / puissance idéale de la quantité de mouvement (sillage non uniforme, pertes en bout de pale ; et
+	// ici, en bloc, ce que le modèle ne calcule pas : pertes de la boîte, ventilateur de refroidissement, anticouple
+	// au-delà de sa puissance idéale). Non relu : calé (lot 14, E2) sur le plafond hors effet de sol à 2 500 lb, jour
+	// standard, ~4 400 ft (POH R44 II p. 5-5, abaque ±300 ft) au banc (tests/perf-r44.test.js : bilan de puissance) ;
+	// avant : 1,15, plafond 11 300 ft. Recoupé sans retouche par le taux de descente mini et le plané maxi de
+	// l'autorotation (POH p. 3-3, relu). Appliqué à la seule puissance induite (avant : à toute la puissance T·λ·ΩR,
+	// montée et traînée du fuselage comprises, et pas en autorotation)
+	inducedFactor: 1.59,
+	// Effet de sol : vitesse induite du stationnaire × (1 - groundEffect (R / 4z)², au plus groundEffectMax), z hauteur du
+	// moyeu (forme de Cheeseman et Bennett ; HFH ch. 2 : effet jusqu'à ~1 diamètre, relu sans chiffre). Coefficient non
+	// relu : calé (lot 14, E2) sur le plafond dans l'effet de sol, 2 ft de patins, 2 500 lb, jour standard, ~8 800 ft
+	// (POH p. 5-4, abaque ±200 ft ; écart HIGE - HOGE ~4 400 ft avec p. 5-5) ; avant : 1, appliqué dans le point fixe de
+	// la vitesse induite, soit une réduction réelle deux fois plus faible (HIGE 12 400 ft avec l'ancien facteur induit)
+	groundEffect: 1.5,
+	groundEffectMax: 0.28,              // (jamais atteint sur sol plat : 0,23 au posé)
 	rotorRpm: 400,
 	rotorInertia: 620,                  // kg·m² (pales et moyeu)
-	collectiveMin: deg( - 0.5 ),        // pas à 75 % du rayon, collectif en bas…
+	// Pas à 75 % du rayon, collectif en bas (butée basse, « autorotation rigging » du manuel d'entretien, non publié :
+	// non relu). Calé (lot 14, E2) sur le régime de l'autorotation collectif en bas, 70 KIAS, niveau de la mer : ~97 % à
+	// 1 600 lb, masse mini (POH p. 3-2, relu : appareil léger qui ne dépasse pas 97 % collectif en bas ; plage du banc
+	// 93-101 %, décision D6) ; avant : -0,5°, rotor à 112 % (726 kg), 128 % (930 kg), 142 % (1 134 kg)
+	collectiveMin: deg( 0.75 ),
 	collectiveMax: deg( 14 ),           // … et en haut
 	cyclicPitch: deg( 10 ),             // basculement du disque, cyclique à fond (avant / arrière)
 	cyclicRoll: deg( 8 ),               // (gauche / droite)
@@ -62,6 +83,9 @@ const R44_HELI = {
 	tailPitchPedal: 0.62,
 	tailRadius: 0.73,
 	// Fuselage : surfaces de traînée équivalentes (m²) avant, côté, dessus ; stabilité de route et de tangage
+	// (non relues, d'avant le lot 14 ; surface avant 0,8 m² gardée par l'étape E2 : VH 106 KTAS au niveau de la mer à
+	// 2 500 lb, POH p. 5-7 : 108 ; 0,72 m² donnerait 109 KTAS mais une finesse de 5,3 au plané maxi à 1 134 kg, POH p. 3-3 :
+	// ~4,7 ±0,5)
 	dragArea: new Vector3( 5.5, 5.0, 0.8 ),    // x : côté, y : dessus, z : avant
 	finStability: 3.2,                  // m² × bras (dérive et poutre de queue)
 	stabilizerStability: 2.4,           // stabilisateur horizontal
@@ -280,13 +304,17 @@ class HeliModel extends FlightModel {
 		// Effet de sol : hauteur du moyeu au-dessus du sol, en rayons (s'estompe avec la vitesse)
 		_hub.copy( A.hub ).applyQuaternion( q ).add( object.position );
 		const hubHeight = Math.max( 0.3, _hub.y - this.groundHeight( _hub.x, _hub.z ) );
-		const ige = MathUtils.clamp( ( A.radius / ( 4 * hubHeight ) ) ** 2, 0, 0.28 ) * MathUtils.clamp( 1 - muDisc / 0.12, 0, 1 );
+		const ige = MathUtils.clamp( A.groundEffect * ( A.radius / ( 4 * hubHeight ) ) ** 2, 0, A.groundEffectMax )
+			* MathUtils.clamp( 1 - muDisc / 0.12, 0, 1 );
 		this.groundEffect = ige;
 		// Vitesse induite (point fixe sur λ) : CT de l'élément de pale, λi de la quantité de mouvement (Glauert)
-		let lambda = this.inflow, ct = 0;
+		// (effet de sol au carré dans le point fixe : en stationnaire, λi = CT·k / 2λ donne λi ∝ √k ; avec k = (1 - ige)², la
+		// vitesse induite est bien × (1 - ige), forme de Cheeseman et Bennett ; lot 14, E2)
+		let lambda = this.inflow, ct = 0, lambdaI = 0;
+		const igeF = ( 1 - ige ) * ( 1 - ige );
 		for ( let k = 0; k < 6; k ++ ) {
 			ct = sa / 2 * ( theta * ( 1 / 3 + muDisc * muDisc / 2 ) - lambda / 2 );
-			const lambdaI = Math.max( 0, ct ) / ( 2 * Math.sqrt( muDisc * muDisc + lambda * lambda + 1e-4 ) ) * ( 1 - ige );
+			lambdaI = Math.max( 0, ct ) / ( 2 * Math.sqrt( muDisc * muDisc + lambda * lambda + 1e-4 ) ) * igeF;
 			lambda += ( lambdaC + lambdaI - lambda ) * 0.5;
 		}
 		this.inflow = lambda;
@@ -302,12 +330,15 @@ class HeliModel extends FlightModel {
 		const vrsLoss = 1 - 0.3 * this.vortexRing * ( 0.7 + 0.3 * Math.sin( this._airborneTime * 7.3 ) );
 		const thrust = Math.max( 0, ct ) * rho * area * tip * tip * bladeStall * vrsLoss;
 		this.rotorThrust = thrust;
-		// Puissance : induite et de montée (T·λ·ΩR) + profil des pales ; en descente rapide elle devient négative
+		// Puissance : écoulement à travers le disque (T·λ·ΩR : induite, montée, traînée du fuselage par l'inclinaison du
+		// disque) + pertes de la puissance induite + profil des pales ; en descente rapide elle devient négative
 		// (autorotation : l'air entraîne le rotor)
 		const profile = A.solidity * A.profileDrag / 8 * ( 1 + 4.65 * muDisc * muDisc ) * rho * area * tip ** 3
 			* ( 1 + 3 * ( 1 - bladeStall ) );
-		// (puissance induite : × 1,15, pertes du sillage non uniforme)
-		this.rotorPower = thrust * lambda * tip * ( lambda > 0 ? 1.15 : 1 ) / Math.max( 0.3, bladeStall ) + profile;
+		// (pertes de la puissance induite, × inducedFactor : sur la seule vitesse induite, en autorotation aussi ; avant le
+		// lot 14 (E2) : T·λ·ΩR × 1,15 quand λ > 0, d'où la montée et la traînée du fuselage majorées de 15 % et aucune
+		// perte en autorotation)
+		this.rotorPower = thrust * tip * ( lambda + ( A.inducedFactor - 1 ) * lambdaI ) / Math.max( 0.3, bladeStall ) + profile;
 		this.rotorTorque = Omega > 0.5 ? this.rotorPower / Omega : 0;
 
 		// --- Rotor anticouple ---
