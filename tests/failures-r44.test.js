@@ -26,8 +26,9 @@ const KT = 0.5144;
 // node -e "import('./tests/helpers/aircraft-fingerprint.js').then((m) => console.log(m.heliFingerprint().digest))"
 // Historique : f9e23dee…f184 relevée sur ea61af4 (avant l'étape 2b du lot 11 ; HeliModel et R44Systems inchangés depuis
 // 562e44d) ; lot 14, étape E1, puissance du moteur selon la pression d'admission et l'air (vol de l'empreinte à 300 m :
-// moins de couple à poignée égale, poignée de départ 0,4), commit parent e7f56cc :
-const BEFORE = '9f98e3e88a5e7469e8cdfee74ad5e40f6544d1b15f91a0e5134e0124a095c1f1';
+// moins de couple à poignée égale, poignée de départ 0,4), commit parent e7f56cc : 9f98e3e8…c1f1 ; lot 14, étape E1, couple
+// transmis par le mât appliqué au fuselage au lieu du couple aérodynamique du rotor (POH p. 3-1), commit parent c0e0cf4 :
+const BEFORE = '3098257932bf83c2e81aa580bc37a12b8d6dc034ac102f0f889af6f6855d3657';
 
 // R44 en vol (hauteur m, 60 kt, collectif donné), module de pannes branché comme simulator.js
 function flying({ height = 600, collective = 0.5, seed = 3 } = {}) {
@@ -59,9 +60,9 @@ const heading = (model) => model._currentHeading() * 180 / Math.PI;   // (° ; +
 const rollDeg = ({ object }) => Math.asin(new Vector3(1, 0, 0).applyQuaternion(object.quaternion).y) * 180 / Math.PI;
 const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
 
-test('R44 sans panne : vol au banc identique au bit près à celui de l\'étape E1 du lot 14, moteur selon l\'admission (pannes branchées, autorité écrite)', () => {
+test('R44 sans panne : vol au banc identique au bit près à celui de l\'étape E1 du lot 14, couple transmis au fuselage (pannes branchées, autorité écrite)', () => {
     const plain = heliFingerprint();
-    assert.equal(plain.digest, BEFORE, 'empreinte du vol de l\'étape E1 du lot 14 (moteur)');
+    assert.equal(plain.digest, BEFORE, 'empreinte du vol de l\'étape E1 du lot 14 (couple transmis)');
     assert.equal(heliFingerprint({ touch: true }).digest, BEFORE, 'module de pannes branché, controlAuthority = 1 à chaque pas');
     assert.ok(!plain.crashed && plain.minRotor > 80, JSON.stringify(plain));
     // Sans panne : autorité intacte, hydraulique, aucune vibration, aiguille d'huile d'avant le lot 11

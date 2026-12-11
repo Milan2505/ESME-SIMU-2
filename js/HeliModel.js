@@ -125,7 +125,8 @@ class HeliModel extends FlightModel {
 		this.pedal = 0;
 		this.rotorThrust = 0;               // N
 		this.rotorPower = 0;                // W absorbés par le rotor principal
-		this.rotorTorque = 0;               // N·m
+		this.rotorTorque = 0;               // N·m (couple aérodynamique du rotor principal)
+		this.shaftTorque = 0;               // N·m transmis au rotor par le mât (réaction sur le fuselage)
 		this.tailThrust = 0;
 		this.inflow = 0.03;                 // λ (écoulement à travers le disque / vitesse en bout de pale)
 		this.vortexRing = 0;                // 0 -> 1 : état d'anneaux tourbillonnaires
@@ -321,7 +322,12 @@ class HeliModel extends FlightModel {
 		// --- Régime du rotor : moteur (embrayage, roue libre), rotor, rotor anticouple, frottements, frein ---
 		const drive = this.engine ? this.engine.drive( Omega, dt, air ) : 0;
 		const friction = 25 + 0.6 * Omega + ( this.rotorBrake ? 900 : 0 );
-		this.rotorSpeed = Math.max( 0, Omega + ( drive - this.rotorTorque - tailTorque - friction * Math.sign( Omega ) ) / A.rotorInertia * dt );
+		// Couple transmis au rotor principal par le mât (boîte de transmission, réaction sur le fuselage) : couple venu
+		// des courroies, moins celui du rotor anticouple (pris dans la boîte), moins les frottements et le frein (appuyés
+		// sur la structure) ; soit le couple aérodynamique du rotor plus celui qui l'accélère. Roue libre (panne moteur) :
+		// il tombe d'un coup (seuls l'anticouple et les frottements restent, entraînés par le rotor)
+		this.shaftTorque = drive - tailTorque - friction * Math.sign( Omega );
+		this.rotorSpeed = Math.max( 0, Omega + ( this.shaftTorque - this.rotorTorque ) / A.rotorInertia * dt );
 
 		// --- Forces (repère monde) ---
 		_force.set( 0, - this.mass * G, 0 );
@@ -342,8 +348,11 @@ class HeliModel extends FlightModel {
 		_arm.copy( A.hub ).sub( A.cg );
 		_f.copy( this.disc ).applyQuaternion( _inverse ).multiplyScalar( thrust );
 		_moment.add( _w.crossVectors( _arm, _f ) );
-		// Couple du rotor (sens inverse d'horloge vu de dessus) : l'appareil tourne en sens horaire (nez à droite)
-		_moment.y -= this.rotorTorque;
+		// Couple transmis au rotor (sens inverse d'horloge vu de dessus) : l'appareil tourne en sens horaire (nez à droite).
+		// Lot 14 (E1) : avant, le couple AÉRODYNAMIQUE du rotor (rotorTorque) : à la panne moteur, le nez ne partait à gauche
+		// qu'avec le ralentissement du rotor (+0,1° en 1 s, +4° en 3 s, commandes figées) ; le couple transmis tombe d'un
+		// coup et la poussée de l'anticouple tourne le nez à gauche aussitôt (POH R44 II p. 3-1, relu : « nose left yaw »)
+		_moment.y -= this.shaftTorque;
 		// Rotor anticouple : poussée vers la droite à la queue -> nez à gauche (et un peu de roulis)
 		_arm.copy( A.tailRotor ).sub( A.cg );
 		_moment.add( _w.crossVectors( _arm, _f.set( tailThrust, 0, 0 ) ) );

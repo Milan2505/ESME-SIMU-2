@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isa } from '../js/Atmosphere.js';
-import { MAP_PLATE, plateMap, engineAt, engineFor, hoverAt, FT } from './helpers/r44-perf.js';
+import { MAP_PLATE, plateMap, engineAt, engineFor, hoverAt, yawAfterFailure, FT } from './helpers/r44-perf.js';
 
 const within = (value, low, high, what) => assert.ok(value >= low && value <= high, `${what} : ${value.toFixed(2)} hors de [${low} ; ${high}]`);
 const ambient = (ft) => isa(ft * FT).pressure / 3386.389;   // inHg (atmosphère type : altitude-pression)
@@ -86,3 +86,17 @@ test('stationnaire du jeu : 930 kg, 2 ft de patins, tenu sous 0,6 de collectif �
         assert.ok(h.coll < 0.6, `collectif ${h.coll.toFixed(3)} à ${groundFt} ft`);
     }
 });
+
+// --- Panne moteur : lacet du nez à gauche (POH p. 3-1, relu : « nose left yaw » parmi les signes de la panne) -----------
+// Le fuselage reçoit le couple transmis au rotor par le mât (lot 14, E1) : à la roue libre il tombe d'un coup, la poussée
+// de l'anticouple tourne le nez à gauche aussitôt. 930 kg, 3 000 ft, stationnaire et 60 KIAS, commandes figées à leur
+// position d'équilibre et aide coupée au moment de la panne, collectif tenu. Seuil : plus de 4° en 1 s (déduit, non relu :
+// couple de stationnaire ~2 500 N·m sur l'inertie de lacet du jeu, 1 500 kg·m² non relue, amortissement compris :
+// ~10° en 0,5 s) ; sans panne, moins de 0,5° en 1 s. Avant l'étape (couple aérodynamique au fuselage) : +0,1 et +0,2°.
+for (const kt of [0, 60]) {
+    test(`panne moteur ${kt ? 'à 60 KIAS' : 'en stationnaire'}, commandes figées : nez à gauche de plus de 4° en 1 s, sans panne moins de 0,5° (POH p. 3-1, relu ; seuil déduit, non relu)`, () => {
+        const fail = yawAfterFailure({ kt, fail: true, times: [1] }), still = yawAfterFailure({ kt, fail: false, times: [1] });
+        assert.ok(fail[1] > 4, `cap pris en 1 s : ${fail[1].toFixed(1)}° (+ = à gauche)`);
+        assert.ok(Math.abs(still[1]) < 0.5, `sans panne : ${still[1].toFixed(2)}°`);
+    });
+}

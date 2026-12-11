@@ -106,7 +106,7 @@ if (part('lacet')) {
     for (const kt of [0, 60]) {
         const yaw = { panne: yawAfterFailure({ kt, fail: true }), sans: yawAfterFailure({ kt, fail: false }) };
         const say = (at) => Object.entries(at).map(([s, v]) => `${s} s : ${v > 0 ? '+' : ''}${f1(v)}°`).join(', ');
-        out(`${kt} kt, 930 kg, commandes figées : panne ${say(yaw.panne)} | sans panne ${say(yaw.sans)} (+ = à gauche ; HeliModel applique au fuselage le couple aérodynamique du rotor, pas le couple transmis)`);
+        out(`${kt} kt, 930 kg, commandes figées : panne ${say(yaw.panne)} | sans panne ${say(yaw.sans)} (+ = à gauche ; couple transmis par le mât au fuselage depuis le lot 14, E1 ; avant : couple aérodynamique du rotor, +0,1° en 1 s en stationnaire)`);
     }
 }
 
