@@ -19,6 +19,10 @@ const ARCS = { ...C172P_SPEEDS.arcs, vne: C172P_SPEEDS.vne };
 const SPEED_MARKS = { c172: ARCS, r44: { vne: 130 }, f15: null };
 const RPM_MAX = 3000, RPM_RED = 2700;
 
+// Image en cours : temps de la ligne de temps du document, le même pour tout le travail d'une image (requestAnimationFrame,
+// puis ResizeObserver) ; null hors navigateur
+const frameTime = () => globalThis.document?.timeline?.currentTime ?? null;
+
 const COLORS = {
     panel: 'rgba(18, 22, 28, 0.78)',
     header: 'rgba(48, 54, 64, 0.92)',
@@ -39,6 +43,24 @@ class FlightHud {
         this._timer = 0;
         this._shown = false;
         this.avoid = null;   // élément posé sur le HUD (panneau du moniteur) : la rose des caps se pousse à côté
+        // Taille CSS du calque (px entiers : clientWidth, clientHeight) tenue par un ResizeObserver, lue dans son rappel
+        // (mise en page déjà faite). Avant, lue à chaque redessin : après une écriture du DOM dans l'image, elle forçait
+        // un recalcul du style et de la mise en page. Lue directement quand le calque s'affiche, ou sans ResizeObserver
+        this._size = null;
+        this._drawn = null;   // dernier dessin : { data, width, height (taille CSS utilisée), frame }
+        this._observing = typeof ResizeObserver === 'function';
+        if (this._observing) new ResizeObserver(() => this._observed()).observe(canvas);
+    }
+
+    // Taille du calque changée (rappel du ResizeObserver, après la mise en page de l'image, avant son affichage)
+    _observed() {
+        const width = this.canvas.clientWidth, height = this.canvas.clientHeight;
+        this._size = { width, height };
+        // Calque dessiné dans cette même image à l'ancienne taille (redimensionnement fait juste avant le dessin, que la
+        // taille lue au dessin voyait déjà) : redessiné tout de suite avec les mêmes données, avant l'affichage de
+        // l'image : même image que quand la taille était lue au dessin
+        const drawn = this._drawn;
+        if (drawn && drawn.frame !== null && drawn.frame === frameTime() && (drawn.width !== width || drawn.height !== height)) this._paint(drawn.data);
     }
 
     // data : { speed (m/s, anémomètre), tas (m/s), altitude (m), verticalSpeed (m/s), heading (deg), rpm, fuel (0 -> 1),
@@ -56,21 +78,33 @@ class FlightHud {
             this.canvas.hidden = false;
             this._shown = true;
             this._timer = 0;
+            this._size = null;   // (taille relevée calque caché : 0 ; lue directement)
         }
         if ((this._timer -= delta) > 0) return;
         this._timer = REFRESH;
-        this._resize();
+        this._paint(data);
+    }
+
+    _paint(data) {
+        const size = this._resize();
         this._draw(data);
+        this._drawn = { data, width: size.width, height: size.height, frame: frameTime() };
     }
 
     _resize() {
         const ratio = Math.min(window.devicePixelRatio || 1, 2);
-        const width = Math.round(this.canvas.clientWidth * ratio), height = Math.round(this.canvas.clientHeight * ratio);
+        let size = this._size;
+        if (!size) {
+            size = { width: this.canvas.clientWidth, height: this.canvas.clientHeight };
+            if (this._observing) this._size = size;
+        }
+        const width = Math.round(size.width * ratio), height = Math.round(size.height * ratio);
         if (this.canvas.width !== width || this.canvas.height !== height) {
             this.canvas.width = width;
             this.canvas.height = height;
         }
         this.ratio = ratio;
+        return size;
     }
 
     _draw(d) {

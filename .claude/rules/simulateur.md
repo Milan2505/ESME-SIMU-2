@@ -54,7 +54,9 @@ départ, hangar, livrées, réseau ; drapeaux et fonctions décrits en tête), l
 `aircraftType ===` (sons, interface tablette).
 Travail par image évité sans changer l'image : au choix de la carte, sous la vidéo, seul le réseau tourne (physique,
 sons, décor reprennent quand elle s'efface) ; avion caché sans feu allumé, seule sa propre matrice est recalculée ; DOM
-écrit seulement quand la valeur change (`setHidden`, `setText`). Plafonniers des hangars rangés hors du groupe de leur
+écrit seulement quand la valeur change (`setHidden`, `setText` ; jauge et libellé des gaz tactiles) ; mise en page pas
+lue sans besoin (lot 12 : taille du calque de `FlightHud` tenue par un ResizeObserver, rectangle du simulateur lu par
+`tabletLeftReserve` seulement moniteur affiché) ; écrans du F-15 et sons : voir `vol.md`. Plafonniers des hangars rangés hors du groupe de leur
 aérodrome (`AirportNetwork.build`) : nombre de lumières constant, pas de seconde variante des shaders.
 Menu principal sans image de plus de 50 ms (29/11/2026, première visite comprise ; mesure : `tools/mesure-menu.mjs`,
 `tools/mesure-menu-serie.mjs`) : à la première visite seulement (marqueur localStorage `esme-menu-vu`), l'écran de chargement

@@ -116,12 +116,14 @@ export function installTouchUi(S) {
             if (!S.mainMenuUi.mapPanel.hidden) S.mainMenuUi.toggleMap(false);
         },
     }) : null;
-    // Largeur occupée en haut à gauche (px) : rose des caps, panneau du moniteur
+    // Largeur occupée en haut à gauche (px) : rose des caps, panneau du moniteur. (Appelé à chaque image : la mise en page
+    // n'est lue que si le moniteur est affiché ; avant, le rectangle du simulateur était lu à chaque image, moniteur caché
+    // compris, et forçait un recalcul de la mise en page après toute écriture du DOM dans l'image)
     function tabletLeftReserve() {
         const cap = S.flightHud.boxes?.find((b) => b.name === 'CAP');
         const monitor = document.getElementById('moniteur');
-        const area = S.simulatorElement.getBoundingClientRect();
-        const monitorRight = monitor && !monitor.hidden && monitor.offsetWidth ? monitor.getBoundingClientRect().right - area.left : 0;
+        const monitorRight = monitor && !monitor.hidden && monitor.offsetWidth
+            ? monitor.getBoundingClientRect().right - S.simulatorElement.getBoundingClientRect().left : 0;
         return Math.max(cap && !document.getElementById('hud').hidden ? cap.x + cap.w : 0, monitorRight) + 8;
     }
     if (touchControls.enabled) S.spawnUi.escapeHint.textContent = '☰ Menus : afficher les menus';

@@ -198,9 +198,18 @@ class TouchControls {
             this.insetWidth = { left: 0, right: 0 };
         }
         if (shown) {
+            // Jauge et libellé écrits seulement s'ils changent (un textContent réécrit, même identique, invalide la mise en
+            // page, que la lecture suivante recalcule)
             const throttle = this.controls.getThrottle();
-            this._throttleFill.style.height = `${throttle * 100}%`;
-            this._throttleLabel.textContent = `Gaz ${Math.round(throttle * 100)} %`;
+            if (throttle !== this._throttleShown) {
+                this._throttleShown = throttle;
+                this._throttleFill.style.height = `${throttle * 100}%`;
+                const label = `Gaz ${Math.round(throttle * 100)} %`;
+                if (label !== this._throttleText) {
+                    this._throttleText = label;
+                    this._throttleLabel.textContent = label;
+                }
+            }
         }
     }
 }

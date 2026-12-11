@@ -86,7 +86,8 @@ paths:
   `WeaponHud.js` (calque d'écran des armes en vue extérieure ; en cabine du F-15, symboles des armes et état de l'arme choisie dessinés sur le verre du HUD par F15Cockpit, `hudSymbols` ; ligne d'aide masquable par F1, masquée après 5 vols : `WeaponHelp.js`, localStorage `esme-aide-armes`), `F15Stores.js`, `F15Warnings.js` : combat (F-15, multijoueur).
 - Modèles 3D et cabines : `C172Model.js`, `Cockpit.js`, `Panel172.js`, `InstrumentArt.js`, `PanelControls.js`,
   `Controls3D.js`, `ControlSurfaces.js`, `AircraftLights.js`, `LightFlare.js`, `Liveries.js` (Cessna) ; `F15Model.js`,
-  `F15Cockpit.js`, `F15Displays.js` (F-15) ; `R44Model.js`, `FGAnimator.js` (R44, animations FlightGear).
+  `F15Cockpit.js`, `F15Displays.js` (F-15 ; écrans redessinés et renvoyés seulement si leur clé de contenu change,
+  HUD sans courant effacé une fois : `tests/f15-ecrans.test.js`) ; `R44Model.js`, `FGAnimator.js` (R44, animations FlightGear).
   `Utils3d.js` (OBJ lus dans un worker : `ObjWorker.js`, `ObjData.js`), `MergeStatic.js`, `CanvasMemory.js`, `Normals.js` (normales nulles réparées au chargement des modèles : sinon points NaN) : chargement
   et optimisations.
 - Sons : `AudioUnlock.js` (contexte audio unique), `AudioTarget.js` (pur : setTargetAtTime / setValueAtTime envoyés seulement si la cible change, comparaison exacte, `forgetTarget` après toute autre automatisation du paramètre ; sons du F-15 et du R44 muets hors de leur appareil : appel muet identique au précédent sauté), `EngineSound.js`, `JetSound.js`, `R44Sound.js`, `SoundEffects.js`, `FlapMotion.js` (pur : mouvement des volets vu par les sons, jugé sur les images qui ont fait un pas de physique),
