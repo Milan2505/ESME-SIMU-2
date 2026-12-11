@@ -526,6 +526,11 @@ export const RESOLUTION_RULES = {
     standard: { low: LOW_SECONDS, high: 8, minInterval: 0 },
     hysteresis: { low: 3, high: 10, minInterval: 5000 },
 };
+// Préréglage baissé par la qualité automatique : pas de remontée de la résolution pendant 15 s (setResolution, keep)
+const KEEP_NO_RAISE = 15000;
+// Grand écran (surface CSS au-delà du budget de pixels de l'ordinateur, PIXEL_BUDGET) : plancher de la résolution
+// automatique jamais sous 0,75 (voir _autoMinRatio)
+const LARGE_SCREEN_MIN_RATIO = 0.75;
 
 // Cibles de rendu d'un effet coupé (réglage ou préréglage) rendues à la carte graphique ; three.js les recrée à leur
 // prochain dessin, et lie une texture vide là où une passe lit encore leur texture. Avant le 10/12/2026, elles restaient
@@ -732,12 +737,23 @@ class Graphics {
 
     // --- Réglages de qualité (menu Paramètres) ---
 
-    // resolution : 'auto' (adaptative) ou densité de pixels fixe (1 = un pixel calculé par pixel CSS)
-    setResolution(resolution) {
+    // resolution : 'auto' (adaptative) ou densité de pixels fixe (1 = un pixel calculé par pixel CSS). Résolution
+    // automatique : repart de son plafond. keep (préréglage baissé par la qualité automatique, js/sim/SettingsUi.js, lot 13a
+    // du 11/12/2026) : garde le rapport de pixels du moment (au plus le plafond) et ne remonte pas avant KEEP_NO_RAISE ms,
+    // le nouveau préréglage est d'abord jugé à ce rapport. Avant, la remise au plafond sur un appareil que le jeu venait de
+    // juger trop lent coûtait 5 crans de descente, environ 22 s de plus sous 42 i/s
+    setResolution(resolution, { keep = false } = {}) {
+        const kept = keep && resolution === 'auto' && this.autoResolution;
         this.autoResolution = resolution === 'auto';
-        this.setPixelRatio(this.autoResolution ? this._autoMaxRatio() : resolution);
+        const now = performance.now();
+        if (kept) {
+            this.setPixelRatio(Math.max(this._autoMinRatio(), Math.min(this.renderer.getPixelRatio(), this._autoMaxRatio())));
+            this._quality.noRaiseUntil = Math.max(this._quality.noRaiseUntil, now + KEEP_NO_RAISE);
+        } else {
+            this.setPixelRatio(this.autoResolution ? this._autoMaxRatio() : resolution);
+        }
         this._quality.goodSeconds = 0;
-        this._quality.holdUntil = performance.now() + 2000;
+        this._quality.holdUntil = now + 2000;
     }
 
     // samples : 0 (sans), 2 ou 4 (MSAA)
@@ -953,7 +969,11 @@ class Graphics {
 
         const ratio = this.renderer.getPixelRatio(), rules = this.resolutionRules ?? RESOLUTION_RULES.standard;
         const target = frameCap > 0 ? Math.min(this.targetFps, frameCap) : this.targetFps;
-        q.goodSeconds = fps > HIGH_FPS * target ? q.goodSeconds + 1 : 0;
+        // Remontée gelée tant que le plafond d'images du moment est sous les i/s visées (menu à 30 pour 60 ; lot 13a du
+        // 11/12/2026) : jugée contre ce plafond, elle remontait au menu sans rien dire du vol, et un appareil lent payait
+        // la descente au début du vol (vol, 90 s de menu, vol : 44 s sous 42 i/s contre 25). La baisse reste suivie
+        const capped = frameCap > 0 && frameCap < this.targetFps;
+        q.goodSeconds = !capped && fps > HIGH_FPS * target ? q.goodSeconds + 1 : 0;
         q.badSeconds = fps < LOW_FPS * target ? q.badSeconds + 1 : 0;
         // (au plus un changement par minInterval ms ; les secondes continuent d'être comptées)
         if (now - q.changedAt < rules.minInterval) return;
@@ -973,15 +993,26 @@ class Graphics {
         }
     }
 
-    // Densité de pixels max en résolution automatique : celle de l'écran, dans la limite du budget de pixels
+    // Densité de pixels max en résolution automatique : celle de l'écran, dans la limite du budget de pixels, jamais sous
+    // un pixel calculé par pixel CSS (ni sous la densité de l'écran si elle est plus basse). Indépendante du plancher des
+    // grands écrans (_autoMinRatio) : sinon tout grand écran, bons ordinateurs compris, calculerait en ~1080p dès le départ
     _autoMaxRatio() {
         const { width, height } = this._cssSize;
-        return Math.max(this._autoMinRatio(), Math.min(this.maxPixelRatio, Math.sqrt((this.pixelBudget ?? PIXEL_BUDGET) / (width * height))));
+        return Math.max(Math.min(MIN_PIXEL_RATIO, this.maxPixelRatio), Math.min(this.maxPixelRatio, Math.sqrt((this.pixelBudget ?? PIXEL_BUDGET) / (width * height))));
     }
 
-    // Densité de pixels min en résolution automatique (celle de l'écran si elle est plus basse)
+    // Densité de pixels min en résolution automatique (celle de l'écran si elle est plus basse). Grand écran (lot 13a du
+    // 11/12/2026 : surface CSS au-delà de PIXEL_BUDGET, 2560 × 1440 à 100 %, ultralarge, 4K à 150 %) : √(budget / surface),
+    // jamais sous 0,75. Avant, plancher et plafond y valaient 1 : la résolution automatique ne pouvait rien et seul le
+    // préréglage tombait. Le plafond ne change pas : un ordinateur qui tient ses i/s garde la même image. Le préréglage
+    // attend ce plancher (FpsGovernor, atFloor) : sur ces écrans, la résolution descend d'abord, c'est voulu. Au plancher,
+    // un pixel calculé couvre ~1,8 pixel physique sur un écran à 100 % (3,9 en 4K à 150 %, où 1 en couvrait déjà 2,25) ;
+    // sous le budget (iPad, à 0,6 jadis pixelisé ; téléphones, portables à 125-150 %), plancher d'avant
     _autoMinRatio() {
-        return Math.min(MIN_PIXEL_RATIO, this.maxPixelRatio);
+        const floor = Math.min(MIN_PIXEL_RATIO, this.maxPixelRatio);
+        const { width, height } = this._cssSize, area = width * height;
+        if (area <= PIXEL_BUDGET) return floor;
+        return Math.min(floor, Math.max(LARGE_SCREEN_MIN_RATIO, Math.sqrt((this.pixelBudget ?? PIXEL_BUDGET) / area)));
     }
 
     setPixelRatio(ratio) {
@@ -1114,8 +1145,9 @@ class Graphics {
         if (this.autoResolution) {
             // Agrandissement (plein écran) : on part directement du plafond du budget de pixels,
             // puis l'adaptation aux i/s reprend après un court délai
+            // (jamais sous le plancher : fenêtre rapetissée d'un grand écran, où il était plus bas, voir _autoMinRatio)
             const max = this._autoMaxRatio();
-            const ratio = grew ? max : Math.min(this.renderer.getPixelRatio(), max);
+            const ratio = grew ? max : Math.max(this._autoMinRatio(), Math.min(this.renderer.getPixelRatio(), max));
             this.renderer.setPixelRatio(ratio);
             this._quality.goodSeconds = 0;
             this._quality.holdUntil = performance.now() + 1500;
