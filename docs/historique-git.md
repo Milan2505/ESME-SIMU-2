@@ -1,4 +1,4 @@
-# Historique git : stratégie proposée (lot 8, 11/12/2026, rien d'exécuté)
+# Historique git : stratégie validée par Milan (lot 8, 11/12/2026), exécution plus tard
 
 ## Mesure (11/12/2026, `git count-objects`, `git rev-list --objects --all`)
 
@@ -20,7 +20,7 @@ clonage d'un nouveau poste et l'espace des copies de travail.
 | B. Réécriture ciblée (`git filter-repo --path docs/captures --path-glob '*.blend1' --invert-paths`, plus anciens fichiers du R44) | ~-50 Mo (196 -> ~145 Mo) | Tous les numéros de commit changent : chaque copie des deux postes et chaque chantier (`../ESME-SIMU-2-chantiers/*`) à recloner ou rebaser à la main ; relevés `esme-verifications/<commit>.json` caducs (check:full à refaire) ; poussée forcée sur main (interdite à Claude par `.claude/settings.json` : à faire par toi) ; liens vers d'anciens commits cassés |
 | C. Git LFS (`git lfs migrate import` des binaires) | Historique léger (pointeurs) | Réécriture complète (mêmes coûts que B, en pire) ; quota LFS gratuit de 1 Go de transfert par mois : chaque publication par Actions retélécharge ~150 Mo de binaires, quota épuisé en ~6 publications ; GitHub Pages publié depuis une branche ne sert pas les fichiers LFS |
 
-## Proposition
+## Proposition (validée par Milan le 11/12/2026 ; rien d'exécuté, B attend son feu vert le jour venu)
 
 1. **A tout de suite** (aucun risque) : nouveaux postes clonés avec `--filter=blob:none`.
 2. **B une seule fois, plus tard, si le poids gêne** : un jour où tous les chantiers sont fusionnés, sauvegarde du dépôt

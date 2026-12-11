@@ -489,7 +489,7 @@ dans les réglages du dépôt) ; sons en Opus et AAC (`tools/sons.mjs`, `js/Audi
 table des empreintes limitée aux fichiers publiés ; mesure `tools/mesure-poids.mjs`. Premier vol C172 Campagne en 4G,
 cache vide : PC 31,4 -> 17,9 Mo, iPhone 27,4 -> 16,1 Mo ; poids publié 176,5 -> 121,9 Mo. Écartés, mesures à l'appui :
 meshopt (GitHub Pages compresse déjà les .glb en gzip ; sans perte, pas de gain) et KTX2 (avec perte ; gain surtout en
-mémoire de la carte graphique : chantier à part). Historique git : proposition dans `docs/historique-git.md`. Point 4
+mémoire de la carte graphique : chantier à part). Historique git : stratégie de `docs/historique-git.md` validée par Milan le 11/12/2026 (clone partiel ; réécriture ciblée plus tard, poussée forcée par lui ; pas de LFS), rien d'exécuté. Point 4
 du prompt (précache pour un démarrage hors ligne) : pas fait.
 
 **Fait hors lot (26/11/2026, image identique au pixel)** : préchargement du seul modèle du Cessna utile (`media` dans
