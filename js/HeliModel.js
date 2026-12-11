@@ -32,18 +32,21 @@ const HELI_YAW_RATE = deg( 75 );    // par s (avant : 45°/s)
 const HYD_SHAKE = 0.03;             // part de la course du cyclique
 const HYD_SHAKE_HZ = 8;
 const HYD_BUFFET = 0.3;             // secousses de la cabine (buffet, 0 -> 1 : simulator.js, comme celui du Cessna)
-// Aide au stationnaire en faible facteur de charge (lot 14, E5 ; décision D12 de docs/lot-14-r44.md) : sous HELI_LOWG_START,
-// elle passe progressivement (à HELI_LOWG_FULL, entièrement) à la sortie du POH R44 II p. 2-5 et de SN-11 (relus) :
-// cyclique ramené en arrière doucement (HELI_LOWG_AFT de sa course par seconde) pour recharger le rotor, aucun cyclique
-// latéral de l'aide tant qu'il n'est pas rechargé (cyclique latéral gardé où il était, plus ce que demande le joueur :
-// le joueur qui force le cyclique latéral le peut). Seuils et vitesse : non relus (le POH dit « gently », sans chiffre)
+// Aide au stationnaire en faible facteur de charge (lot 14, E5 ; décision D12 de docs/lot-14-r44.md) : sous HELI_LOWG_START
+// (facteur de charge), elle passe progressivement (à HELI_LOWG_FULL, entièrement) à la sortie du POH R44 II p. 2-5 et de
+// SN-11 (relus) : cyclique ramené en arrière doucement (HELI_LOWG_AFT de sa course par seconde) pour recharger le rotor,
+// aucun cyclique latéral de l'aide tant qu'il n'est pas rechargé (cyclique latéral gardé où il était, plus ce que demande
+// le joueur : le joueur qui force le cyclique latéral le peut). Seuils et vitesse : non relus (le POH dit « gently », sans
+// chiffre)
 const HELI_LOWG_START = 0.5;
 const HELI_LOWG_FULL = 0.25;
 const HELI_LOWG_AFT = 0.3;
-// L'aide ne mène pas d'elle-même le disque à moins de HELI_FLAP_MARGIN de la butée du balancier (teeterStop) : écart
-// disque / mât prévu (cyclique demandé + part qui ne vient pas du cyclique : recul du disque, retard du battement) borné.
-// Marge non relue (D12)
+// Rotor peu chargé (facteur de charge sous HELI_FLAP_GUARD, garde pleine sous R44_HELI.unloadedLoad) : l'aide ne mène pas
+// d'elle-même le disque à moins de HELI_FLAP_MARGIN de la butée du balancier (teeterStop) : écart disque / mât prévu
+// (cyclique demandé + part qui ne vient pas du cyclique : recul du disque, retard du battement) borné. Rotor chargé : sans
+// objet (la butée retient le disque, pas de mast bumping). Marge et seuil non relus (D12)
 const HELI_FLAP_MARGIN = deg( 1.5 );
+const HELI_FLAP_GUARD = 0.8;
 
 // Caractéristiques : repère du modèle 3D (x à droite, y en haut, z vers l'arrière, mètres ; origine celle du modèle
 // FlightGear, ~2,2 m en arrière du mât)
@@ -127,13 +130,16 @@ const R44_HELI = {
 	cyclicRoll: deg( 8 ),               // (gauche / droite)
 	flapTime: 0.09,                     // s : le disque suit le cyclique et le mât
 	// Butée du balancier (lot 14, E5) : écart maxi entre le disque et le mât (rotor bipale à balancier, POH p. 1-4 relu :
-	// « free to teeter and cone ») ; au-delà, le moyeu frappe le mât (mast bumping : mât rompu, HFH p. 11-13 relu).
-	// Valeur non publiée (manuel d'entretien, non relu) : choisie (décision D11) pour que seul un cyclique latéral franc
-	// pendant un faible facteur de charge y mène (SN-11) : en vol normal, l'écart reste sous ~11,5° même aux inversions
-	// franches du cyclique sans l'aide ; pendant un faible G, le fuselage roule sous la poussée de l'anticouple sans que
-	// la traction le retienne et le disque, qui suit le cyclique avec retard (flapTime), s'écarte du mât de plus que le
-	// cyclique (mesures : docs/lot-14-r44.md, E5)
-	teeterStop: deg( 12 ),
+	// « free to teeter and cone »). Rotor chargé (facteur de charge d'au moins unloadedLoad), le moyeu sur sa butée retient
+	// le disque (écart borné, la traction ramène le fuselage vers le disque) ; rotor déchargé en vol, le fuselage ne suit
+	// plus le disque et le moyeu frappe le mât : mast bumping, mât rompu (HFH p. 11-13, SN-11, POH p. 2-5, relus).
+	// Valeurs non publiées (manuel d'entretien), non relues, choisies (décisions D11 et D41 de docs/lot-14-r44.md) : une
+	// butée seule ne sépare pas les cas dans ce modèle (cyclique arrière à fond à 100 KIAS sous 1,8 g : écart 11,9° ; cyclique
+	// latéral franc en faible G : 11 à 13°, le cyclique et la rotation du fuselage qui s'éloigne du disque) ; d'où le seuil du
+	// rotor déchargé. 10° : en faible G, poussée seule ou sortie du POH (cyclique arrière doux) 6 à 8,6°, cyclique latéral
+	// franc au-delà de 10° à 726, 930 et 1 134 kg, 80 et 100 KIAS (mesures : docs/lot-14-r44.md, E5)
+	teeterStop: deg( 10 ),
+	unloadedLoad: 0.5,                  // facteur de charge sous lequel le rotor est « déchargé » (« low G », non relu)
 	// Rotor anticouple (à gauche de la queue, poussant la queue vers la droite)
 	tailRotor: new Vector3( - 0.247, 0.395, 3.609 ),
 	tailThrust: 1350,                   // N, palonniers au neutre … (x tailPitch)
@@ -160,11 +166,12 @@ const R44_HELI = {
 	skidDamping: 9000,                  // N·s/m par point
 	skidFriction: { asphalt: 0.45, grass: 0.6, water: 0.05 },
 	crashSink: 3.6,                     // m/s : au-delà, les patins cassent
-	// Renversement (dynamic rollover) : centre de gravité au-delà du patin d'appui (géométrie des patins et de cg ; angle
-	// statique atan(1,05 / 1,34) ≈ 38° sur sol plat, non relu : géométrie du modèle 3D) ; avant le lot 14 (E5) : inclinaison
-	// fixe de 32° au sol (crashBank, non sourcée). Pales au sol : bout de pale dans le plan du disque (rayon, hauteur du
-	// moyeu, flexion et marge bladeDroop, non relue)
-	bladeDroop: 0.15,                   // m : bout de pale sous le plan du moyeu (flexion des pales, marge ; non relu)
+	// Renversement (dynamic rollover, SN-9, HFH p. 11-11, relus) : centre de gravité au-delà du patin d'appui (géométrie des
+	// patins et de cg ; angle statique atan(1,05 / 1,34) ≈ 38° sur sol plat, non relu : géométrie du modèle 3D) ; avant le
+	// lot 14 (E5) : inclinaison fixe de 32° au sol (crashBank, non sourcée). Pales au sol : bout de pale dans le plan du
+	// disque (rayon, hauteur du moyeu ; le plus bas des bouts de pale, plus devant, derrière et sur les côtés), moins
+	// bladeDroop le long de la normale du disque (0,15 m d'avant le lot, « conicité » ; non relu)
+	bladeDroop: 0.15,                   // m
 	vne: 130 * 0.5144,                  // (inutilisé : Vne du jour dans R44Limits.js, plaque p. 2-9)
 	obstacleMargin: 5.2,                // rayon du rotor
 	// (champs de FlightModel, sans objet ici)
@@ -229,6 +236,7 @@ class HeliModel extends FlightModel {
 		this.groundLoad = 1;                // part du poids sur les patins (0 -> 1)
 		this.lowG = 0;                      // s passées sous 0,25 g (relevé ; plus de règle de casse depuis le lot 14, E5)
 		this.flapping = 0;                  // rad : écart entre le disque et le mât (butée du balancier : teeterStop)
+		this.mastBump = false;              // moyeu sur sa butée, rotor déchargé en vol : mast bumping (lot 14, E5)
 		this._tiltBack = 0;                 // basculement du disque visé qui ne vient pas du cyclique (recul, décrochages ;
 		this._tiltLeft = 0;                 // rad, vers l'arrière et vers la gauche, repère du mât) : écart prévu par l'aide
 		this._lastQuaternion = new Quaternion();   // attitude à la fin du dernier pas (attitude imposée hors du calcul)
@@ -278,6 +286,7 @@ class HeliModel extends FlightModel {
 		this.disc.set( 0, 1, 0 ).applyQuaternion( this.object.quaternion );
 		this._lastQuaternion.copy( this.object.quaternion );
 		this.flapping = this._tiltBack = this._tiltLeft = 0;
+		this.mastBump = false;
 		this._unload = 0;
 		this._lowGRoll = null;
 		this._trimPitch = this._trimRoll = this._trimYaw = 0;
@@ -393,9 +402,22 @@ class HeliModel extends FlightModel {
 		// Le disque suit (battement) : plus lentement si le rotor tourne lentement
 		const follow = Omega > 3 ? Math.min( 1, dt / A.flapTime * Omega / omega100 ) : 1;
 		this.disc.lerp( _target, follow ).normalize();
-		// Écart disque / mât (balancier, lot 14, E5) : angle entre la normale au disque et l'arbre (butée : teeterStop)
+		// Écart disque / mât (balancier, lot 14, E5) : angle entre la normale au disque et l'arbre (butée : teeterStop). Rotor
+		// chargé : le moyeu sur sa butée retient le disque (écart borné à la butée) ; rotor déchargé : mast bumping
+		// (_checkHazards, écart non borné)
 		_v.copy( this.disc ).applyQuaternion( _inverse );
 		this.flapping = Math.acos( MathUtils.clamp( _v.dot( _shaft ), - 1, 1 ) );
+		// (facteur de charge et appui des patins du pas précédent)
+		const onStop = this.flapping > A.teeterStop;
+		this.mastBump = onStop && this.loadFactor < A.unloadedLoad && this.groundLoad < 0.05;
+		if ( onStop && ! this.mastBump ) {
+			_v.applyQuaternion( q );
+			_w.copy( _shaft ).applyQuaternion( q );
+			// (disque ramené vers l'arbre jusqu'à la butée, dans le plan arbre-disque)
+			this.disc.copy( _w ).multiplyScalar( Math.cos( A.teeterStop ) )
+				.addScaledVector( _v.addScaledVector( _w, - _v.dot( _w ) ).normalize(), Math.sin( A.teeterStop ) ).normalize();
+			this.flapping = A.teeterStop;
+		}
 
 		// Écoulement : composante du vent relatif perpendiculaire au disque (montée : > 0), vitesse d'avancement
 		const climb = _air.dot( this.disc );         // vitesse le long de la normale du disque (montée : > 0)
@@ -600,11 +622,20 @@ class HeliModel extends FlightModel {
 			cyclicPitch = input.pitch * 0.7;
 			cyclicRoll = input.roll * 0.7;
 		} else {
-			// L'aide ne mène pas le disque près de la butée du balancier (lot 14, E5, D12) : écart établi prévu = cyclique demandé
-			// + basculement qui ne vient pas du cyclique (recul du disque avec la vitesse, décrochages ; pas précédent) - retard du
-			// battement sur la rotation du fuselage (vitesse de rotation × constante de temps du battement), borné
-			const A = this.aircraft, limit = A.teeterStop - HELI_FLAP_MARGIN;
-			const lag = A.flapTime * this.aircraft.rotorRpm * Math.PI / 30 / Math.max( 3, this.rotorSpeed );
+			// Faible G : sortie de SN-11 (relu) : cyclique ramené en arrière doucement depuis sa position, cyclique latéral de
+			// l'aide gardé où il était
+			if ( u > 0 ) {
+				if ( this._lowGRoll === null ) this._lowGRoll = this.cyclic.roll;
+				cyclicPitch = MathUtils.lerp( cyclicPitch, this.cyclic.pitch + HELI_LOWG_AFT * dt, u );
+				cyclicRoll = MathUtils.lerp( cyclicRoll, this._lowGRoll, u );
+			} else this._lowGRoll = null;
+			// Rotor peu chargé : l'aide ne mène pas le disque près de la butée du balancier (lot 14, E5, D12) : écart établi
+			// prévu = cyclique demandé + basculement qui ne vient pas du cyclique (recul du disque avec la vitesse, décrochages ;
+			// pas précédent) - retard du battement sur la rotation du fuselage (vitesse de rotation × constante de temps du
+			// battement), borné ; la borne s'efface en douceur au-dessus de unloadedLoad (sans objet rotor chargé)
+			const A = this.aircraft;
+			const limit = A.teeterStop - HELI_FLAP_MARGIN + deg( 30 ) * MathUtils.smoothstep( this.loadFactor, A.unloadedLoad, HELI_FLAP_GUARD );
+			const lag = A.flapTime * A.rotorRpm * Math.PI / 30 / Math.max( 3, this.rotorSpeed );
 			const otherBack = this._tiltBack - this._omega.x * lag, otherLeft = this._tiltLeft - this._omega.z * lag;
 			const back = cyclicPitch * A.cyclicPitch + otherBack, left = cyclicRoll * A.cyclicRoll + otherLeft;
 			const flap = Math.hypot( back, left );
@@ -612,13 +643,8 @@ class HeliModel extends FlightModel {
 				cyclicPitch = ( back * limit / flap - otherBack ) / A.cyclicPitch;
 				cyclicRoll = ( left * limit / flap - otherLeft ) / A.cyclicRoll;
 			}
-			// Faible G : sortie de SN-11 (relu) : cyclique ramené en arrière doucement depuis sa position, cyclique latéral
-			// gardé (plus ce que demande le joueur)
-			if ( u > 0 ) {
-				if ( this._lowGRoll === null ) this._lowGRoll = this.cyclic.roll;
-				cyclicPitch = MathUtils.lerp( cyclicPitch, this.cyclic.pitch + HELI_LOWG_AFT * dt, u );
-				cyclicRoll = MathUtils.lerp( cyclicRoll, this._lowGRoll + input.roll, u );
-			} else this._lowGRoll = null;
+			// (faible G : le cyclique latéral du joueur passe tel quel, sans la borne : le joueur qui le force peut casser le mât)
+			cyclicRoll += u * input.roll;
 		}
 		// Lacet : vitesse de lacet visée (palonniers : ±HELI_YAW_RATE), cap tenu palonniers lâchés
 		// (appareil bien posé, rotor lent : cap pris tel quel ; dès qu'il s'allège, il est tenu)
@@ -748,11 +774,12 @@ class HeliModel extends FlightModel {
 		_point.copy( A.tailSkid ).applyQuaternion( q ).add( object.position );
 		const tailDepth = this.groundHeight( _point.x, _point.z ) - _point.y;
 		if ( tailDepth > 0.25 ) return this._crash( 'Le rotor anticouple a touché le sol' );
-		// Mast bumping (lot 14, E5 ; HFH p. 11-13, SN-11, relus) : le disque s'écarte du mât au-delà de la butée du
-		// balancier. En faible G, la traction ne retient plus le fuselage : il roule sous la poussée de l'anticouple pendant
-		// que le disque suit le cyclique ; un cyclique latéral franc écarte alors le disque du mât au-delà du cyclique lui-même.
+		// Mast bumping (lot 14, E5 ; HFH p. 11-13, SN-11, relus) : rotor déchargé en vol (facteur de charge sous
+		// unloadedLoad), le disque s'écarte du mât au-delà de la butée du balancier (mastBump, posé dans _physics). En faible
+		// G, la traction ne retient plus le fuselage : il roule sous la poussée de l'anticouple pendant que le disque suit le
+		// cyclique ; un cyclique latéral franc contre ce roulis écarte le disque du mât de plus que le cyclique lui-même.
 		// Avant : règle sans géométrie (moins de 0,25 g pendant 0,6 s et roulis de plus de 0,6 rad/s), jamais atteinte
-		if ( this.rotorSpeed > 5 && this.flapping > A.teeterStop ) {
+		if ( this.rotorSpeed > 5 && this.mastBump ) {
 			return this._crash( 'Mast bumping : le moyeu a heurté le mât (écart du disque au-delà de la butée du balancier)' );
 		}
 		// (relevé : secondes passées sous 0,25 g en vol)

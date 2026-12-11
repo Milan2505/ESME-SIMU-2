@@ -31,8 +31,11 @@ const KT = 0.5144;
 // transmis par le mât appliqué au fuselage au lieu du couple aérodynamique du rotor (POH p. 3-1), commit parent c0e0cf4 :
 // 30982579…3657 ; lot 14, étape E2, rotor calé sur les plafonds, la VH et l'autorotation du POH (puissance induite × 1,59
 // sur la seule vitesse induite, effet de sol × 1,5 sous la forme de Cheeseman et Bennett, pas en butée basse 0,75°), commit
-// parent a63e46a :
-const BEFORE = '71f37474ef9f5bd29ae88ec28ea87ace1d8f49251f01cd941e7f21046c9131d2';
+// parent a63e46a : 71f37474…31d2 (inchangée par E3 et E4) ; lot 14, étape E5, aide au stationnaire en faible facteur de charge
+// (sortie de SN-11 : à la coupure du moteur à 50 s, collectif en bas, le facteur de charge tombe à 0 et l'aide garde le
+// cyclique latéral et ramène le cyclique en arrière doucement ; vol identique au bit près jusque-là, butée du balancier
+// jamais atteinte : écart maxi 5,8°), mesuré contre le code de 88e9775 (E4 ; 5546a54, travail interrompu, sans relevé) :
+const BEFORE = '9de52e12890c273cbc0ee02512e86ba808064debff9c985186142a08f665967b';
 
 // R44 en vol (hauteur m, 60 kt, collectif donné), module de pannes branché comme simulator.js
 function flying({ height = 600, collective = 0.5, seed = 3 } = {}) {
@@ -64,9 +67,9 @@ const heading = (model) => model._currentHeading() * 180 / Math.PI;   // (° ; +
 const rollDeg = ({ object }) => Math.asin(new Vector3(1, 0, 0).applyQuaternion(object.quaternion).y) * 180 / Math.PI;
 const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
 
-test('R44 sans panne : vol au banc identique au bit près à celui de l\'étape E2 du lot 14, rotor calé sur le POH (pannes branchées, autorité écrite)', () => {
+test('R44 sans panne : vol au banc identique au bit près à celui de l\'étape E5 du lot 14, aide en faible G (pannes branchées, autorité écrite)', () => {
     const plain = heliFingerprint();
-    assert.equal(plain.digest, BEFORE, 'empreinte du vol de l\'étape E2 du lot 14 (rotor calé)');
+    assert.equal(plain.digest, BEFORE, 'empreinte du vol de l\'étape E5 du lot 14 (aide en faible G)');
     assert.equal(heliFingerprint({ touch: true }).digest, BEFORE, 'module de pannes branché, controlAuthority = 1 à chaque pas');
     assert.ok(!plain.crashed && plain.minRotor > 80, JSON.stringify(plain));
     // Sans panne : autorité intacte, hydraulique, aucune vibration, aiguille d'huile d'avant le lot 11

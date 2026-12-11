@@ -7,7 +7,7 @@
 // tests/helpers/r44-perf.js, partagé avec tests/perf-r44.test.js ; ce script garde l'affichage.
 import { R44Systems } from '../js/R44Systems.js';
 import { FT, LB, bench, run, kias, holdVs, holdSpeed, hoverAt, ceiling, levelAt, maxPowerClimb, autorotation, flare,
-    yawAfterFailure, pushover, rollover, vortexRing, hoverCeiling, hoverPower, availablePower, vhAt, rotorStallRpm, lowRpmStall,
+    yawAfterFailure, lowG, assisted, rollover, vortexRing, hoverCeiling, hoverPower, availablePower, vhAt, rotorStallRpm, lowRpmStall,
     diveAt, retreatingOnset, retreatingFrozen, retreatingExit }
     from '../tests/helpers/r44-perf.js';
 import { isa } from '../js/Atmosphere.js';
@@ -151,25 +151,33 @@ if (part('conso')) {
     out('Masse de l\'appareil : constante (R44_HELI.mass, 930 kg) ; le carburant brûlé ne l\'allège pas ; pas de centrage');
 }
 
-// --- Faible facteur de charge (POH p. 2-5, SN-11) ---------------------------------------------------------------------
+// --- Faible facteur de charge (POH p. 2-5, SN-11, HFH p. 11-13) -----------------------------------------------------
 if (part('lowg')) {
-    out('\n=== Faible facteur de charge : poussée sur le cyclique à 100 KIAS (POH p. 2-5, SN-11 : roulis, mast bumping) ===');
-    for (const assist of [true, false]) {
-        for (const lateral of [0, 1]) {
-            const r = pushover(assist, lateral);
-            out(`aide ${assist ? 'oui' : 'non'}, ${lateral ? 'cyclique latéral à fond pendant le faible G' : 'sans geste latéral'} : facteur de charge mini ${r.nMin.toFixed(2)}, `
-                + `roulis pris ${f0(r.bankMax)}°, ${f1(r.lowG)} s sous 0,25 g, crash : ${r.crashed}${r.crashReason ? ` (${r.crashReason})` : ''}`);
-        }
+    out('\n=== Faible facteur de charge : poussée sur le cyclique, 3 000 ft (POH p. 2-5, SN-11 : roulis, mast bumping) ===');
+    const label = { none: 'poussée gardée, rien d\'autre', lateral: 'cyclique latéral à fond contre le roulis', aft: 'cyclique arrière doux d\'abord (POH p. 2-5)' };
+    for (const kt of [80, 100]) for (const massKg of [726, 930, 1134]) for (const assist of [false, true]) for (const response of ['none', 'lateral', 'aft']) {
+        if (assist && response === 'lateral') continue;
+        const r = lowG({ massKg, kt, response, assist });
+        out(`${kt} KIAS, ${massKg} kg, aide ${assist ? 'oui' : 'non'}, ${label[response]} : facteur de charge mini ${r.nMin.toFixed(2)}, `
+            + `écart disque / mât maxi ${f1(r.flapMax)}° (rotor déchargé ${f1(r.flapLow)}°), roulis pris ${f1(r.rollLowG)}° (vitesse maxi ${f0(r.rateMax)}°/s, + = à gauche)`
+            + `${r.reloaded !== null ? `, rechargé après ${f1(r.reloaded)} s` : ''}, crash : ${r.crashed}${r.crashReason ? ` (${r.crashReason})` : ''}`);
+    }
+    for (const kt of [60, 100, 120]) {
+        const r = assisted({ kt });
+        out(`aide en marche, ${kt} KIAS, 930 kg, manche tiré à fond 2 s, poussé à fond 2 s, lâché : facteur de charge mini ${r.nMin.toFixed(2)}, `
+            + `écart maxi rotor déchargé ${f1(r.flapLow)}°, crash : ${r.crashed}${r.crashReason ? ` (${r.crashReason})` : ''}`);
     }
 }
 
-// --- Roulis dynamique au sol (SN-9 ; FAA-H-8083-21B ch. 11) ------------------------------------------------------------
+// --- Roulis dynamique (SN-9 ; HFH p. 11-11 / 11-12) --------------------------------------------------------------------
 if (part('roulis')) {
-    out('\n=== Roulis dynamique : posé, collectif « léger sur les patins », cyclique latéral (SN-9 : collectif en bas l\'arrête) ===');
-    for (const [label, lower] of [['cyclique à droite tenu', false], ['cyclique à droite puis collectif en bas à 8°', true]]) {
-        const r = rollover(lower);
-        out(`${label} : inclinaison maxi ${f1(r.maxBank)}°, décollé : ${r.lifted}, crash : ${r.crashed}${r.crashReason ? ` (${r.crashReason})` : ''} (renversement du modèle : 32° fixes, non relu)`);
+    out('\n=== Roulis dynamique : posé, patins retenus, « léger sur les patins », cyclique à droite tenu (SN-9 : collectif en bas l\'arrête, cyclique opposé seul non) ===');
+    for (const roll of [-0.5, -1]) for (const [response, at] of [['none', 0], ['lower', 5], ['lower', 8], ['lower', 10], ['cyclic', 8], ['cyclic', 15]]) {
+        const r = rollover({ roll, response, at });
+        const what = response === 'none' ? 'rien' : response === 'lower' ? `collectif en bas à ${at}°` : `cyclique opposé seul à ${at}°`;
+        out(`cyclique ${roll}, ${what} : inclinaison maxi ${f1(r.maxBank)}° (à droite), finale ${f1(r.finalBank)}°, crash : ${r.crashed}${r.crashReason ? ` (${r.crashReason})` : ''}`);
     }
+    out('Renversement statique (centre de gravité au-delà du patin, géométrie du modèle, non relu) : 38,1°');
 }
 
 // --- Anneau tourbillonnaire (SN-22 ; FAA-H-8083-21B ch. 11 : ≥ 300 ft/min, < translation, 20-100 % de puissance) --------

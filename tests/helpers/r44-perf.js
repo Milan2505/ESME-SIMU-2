@@ -587,23 +587,29 @@ export function yawAfterFailure({ kt = 0, fail = true, massKg = 930, heightFt = 
     return at;
 }
 
-// --- Faible facteur de charge (POH p. 2-5, SN-11) ---------------------------------------------------------------------
-// Poussée sur le cyclique (lot 14, E5) : palier à kt KIAS, 3 000 ft (15 s, aide en marche), puis collectif tenu et :
-// - sans l'aide (assist : false, le pilote tient le cyclique) : cyclique poussé de push (part de la course, depuis
-//   l'équilibre) pendant pushT s, puis réglé pour garder le facteur de charge vers nHold (le pilote garde la poussée) ;
-// - avec l'aide (assist : true, joueur au clavier) : assiette visée -push × 30° pendant pushT s, puis -push × 15°.
+// --- Faible facteur de charge (POH p. 2-5, SN-11, HFH p. 11-13) -----------------------------------------------------------
+// Poussée sur le cyclique (lot 14, E5) : palier à kt KIAS à 3 000 ft (15 s, aide en marche), puis collectif tenu et :
+// - sans l'aide (assist : false, le pilote tient le cyclique, palonniers figés à l'équilibre) : cyclique poussé de push
+//   (part de la course, depuis l'équilibre) pendant pushT s, puis réglé pour garder le facteur de charge vers nHold (le
+//   pilote garde la poussée) ;
+// - avec l'aide (assist : true, joueur au clavier) : manche poussé à fond (assiette visée -push × 30°) pendant pushT s, puis
+//   à moitié.
 // Réaction (response), dès que le facteur de charge passe sous 0,3 :
-// - 'lateral' : réflexe de SN-11 (relu : le pilote combat le roulis au cyclique latéral) : dès que l'appareil a roulé de
-//   seen degrés (ou 1,5 s après l'entrée en faible G), cyclique latéral à fond contre le roulis pendant 1,5 s, la poussée
-//   gardée ;
-// - 'aft' : sortie du POH p. 2-5 et de SN-11 (relus) : cyclique ramené en arrière doucement (aftRate de sa course par seconde,
-//   au plus 0,5 au-delà de l'équilibre ; aide : manche lâché), pas de cyclique latéral avant que le facteur de charge ne
-//   repasse 0,8 ; ailes remises à plat ensuite (cyclique latéral doux) ;
+// - 'lateral' : réflexe que SN-11 met en garde (relu : le pilote combat le roulis au cyclique latéral) : dès que
+//   l'appareil a roulé de seen degrés (ou 1,5 s après l'entrée en faible G), cyclique latéral à fond contre le roulis
+//   pendant 1,5 s, la poussée gardée ;
+// - 'aft' : sortie du POH p. 2-5 et de SN-11 (relus) : cyclique ramené en arrière doucement (aftRate de sa course par
+//   seconde depuis sa position, au plus 0,5 au-delà de l'équilibre, puis ramené vers l'équilibre à la même vitesse une
+//   fois le rotor rechargé ; aide : manche lâché), aucun cyclique latéral ; fin after s après que le facteur de charge est
+//   repassé au-dessus de 0,8 (rotor rechargé) ;
 // - 'none' : poussée gardée 1,5 s, ni cyclique arrière ni latéral.
-// Rend le facteur de charge mini, l'écart disque / mât maxi (°), le roulis pris pendant le faible G (°, + = à gauche ; de
-// l'entrée sous 0,3 g à 1,5 s après, ou au retour au-dessus de 0,5 g) et sa vitesse maxi (°/s, signée), le crash éventuel
-export function lowG({ massKg = 930, kt = 100, response = 'aft', assist = false, push = 1, pushT = 0.7, nHold = 0.05, seen = 10, aftRate = 0.5, seconds = 8 } = {}) {
-    const b = bench({ massKg, heightFt: 3000, ktas: kt });
+// Rend le facteur de charge mini, l'écart disque / mât maxi (°) en tout et pendant que le rotor est déchargé (facteur de
+// charge sous R44_HELI.unloadedLoad), le roulis pris pendant le faible G (°, + = à gauche ; de l'entrée sous 0,3 g à
+// 1,5 s après, ou au retour au-dessus de 0,5 g) et sa vitesse maxi (°/s, signée, + = à gauche), l'instant du
+// rechargement (s après l'entrée), le crash éventuel. aircraft : caractéristiques (banc de comparaison)
+export function lowG({ massKg = 930, kt = 100, response = 'aft', assist = false, push = 1, pushT = 0.7, nHold = 0.05, seen = 10,
+    aftRate = 0.5, after = 2, pushGain = 2, aircraft = R44_HELI } = {}) {
+    const b = bench({ massKg, heightFt: 3000, ktas: kt, aircraft });
     const m = b.model, st = { base: 0.5 };
     run(b, 15, () => { holdVs(b, 0, st); holdSpeed(b, kt, st); });
     const trim = { pitch: m.cyclic.pitch, roll: m.cyclic.roll, yaw: m.pedal, coll: m.throttle };
@@ -613,16 +619,19 @@ export function lowG({ massKg = 930, kt = 100, response = 'aft', assist = false,
     else { m.assists.heliStability = false; Object.assign(c, { pitch: trim.pitch, roll: trim.roll, yaw: trim.yaw }); }
     let crashReason = null;
     m.addEventListener('crash', (e) => { crashReason = e.reason; });
-    const t0 = b.t;
-    let nMin = Infinity, flapMax = 0, low = null, lowBank = 0, lowEnd = null, rollLowG = 0, rateMax = 0, reloaded = null, side = 0, fight = null;
-    // (poussée gardée : cyclique réglé sur le facteur de charge ; aide : assiette visée à moitié de la poussée)
+    const t0 = b.t, unloaded = aircraft.unloadedLoad;
+    let nMin = Infinity, flapMax = 0, flapLow = 0, low = null, lowBank = 0, lowEnd = null, rollLowG = 0, rateMax = 0;
+    let reloaded = null, side = 0, fight = null;
+    // (poussée gardée : cyclique réglé sur le facteur de charge ; aide : manche à moitié)
     const keepPushing = () => {
         if (assist) c.pitch = -push / 2;
-        else c.pitch = Math.max(-1, Math.min(1, c.pitch + 2 * (m.loadFactor - nHold) * DT));
+        else c.pitch = Math.max(-1, Math.min(1, c.pitch - pushGain * (m.loadFactor - nHold) * DT));
     };
-    run(b, seconds, () => {
+    run(b, 12, () => {
         const t = b.t - t0, n = m.loadFactor;
-        nMin = Math.min(nMin, n); flapMax = Math.max(flapMax, deg(m.flapping));
+        nMin = Math.min(nMin, n);
+        flapMax = Math.max(flapMax, deg(m.flapping));
+        if (n < unloaded) flapLow = Math.max(flapLow, deg(m.flapping));
         if (low === null && n < 0.3) { low = t; lowBank = bank(b); }
         if (low !== null && lowEnd === null) {
             if (Math.abs(deg(m._omega.z)) > Math.abs(rateMax)) rateMax = deg(m._omega.z);
@@ -630,7 +639,7 @@ export function lowG({ massKg = 930, kt = 100, response = 'aft', assist = false,
         }
         m.throttle = trim.coll;
         if (t < pushT) { c.pitch = assist ? -push : trim.pitch - push; return; }
-        if (low === null) { keepPushing(); return; }
+        if (low === null) { keepPushing(); return t < 6; }
         const since = t - low;
         if (response === 'lateral') {
             keepPushing();
@@ -642,54 +651,92 @@ export function lowG({ massKg = 930, kt = 100, response = 'aft', assist = false,
             if (assist) c.pitch = 0;
             else if (reloaded === null) c.pitch = Math.min(trim.pitch + 0.5, c.pitch + aftRate * DT);
             else c.pitch += Math.max(-aftRate * DT, Math.min(aftRate * DT, trim.pitch - c.pitch));
-            // (ailes remises à plat après le rechargement : cyclique latéral doux, au plus 0,3 de sa course)
-            const level = reloaded === null ? 0 : Math.max(-0.3, Math.min(0.3, -0.02 * bank(b) - 0.05 * deg(m._omega.z)));
-            c.roll = lateralTrim + (assist ? 0 : level);
+            c.roll = lateralTrim;
+            if (reloaded !== null && t - reloaded > after) return false;
         } else {
             keepPushing();
             if (since > 1.5) return false;
         }
     });
-    return { nMin, flapMax, rollLowG, rateMax, low, fight, reloaded, crashed: m.crashed, crashReason, kias: kias(b), bank: bank(b) };
-}
-export function pushover(assist, lateral = 0) {
-    const b = bench({ massKg: 930, heightFt: 3000, ktas: 100 });
-    const st = { base: 0.5 };
-    run(b, 15, () => { holdVs(b, 0, st); holdSpeed(b, 100, st); });
-    const trim = { pitch: b.model.cyclic.pitch, roll: b.model.cyclic.roll, yaw: b.model.pedal };
-    if (!assist) { b.model.assists.heliStability = false; b.model.controls.yaw = trim.yaw; }
-    let nMin = Infinity, bankMax = 0, lowG = 0, crashReason = null;
-    b.model.addEventListener('crash', (e) => { crashReason = e.reason; });
-    const t0 = b.t, bank0 = bank(b);
-    run(b, 6, () => {
-        const t = b.t - t0;
-        // (aide : -1 = assiette visée -30° ; sans aide : cyclique en avant de 0,5 de sa course pendant 1 s)
-        b.model.controls.pitch = assist ? (t < 1.5 ? -1 : 0) : trim.pitch + (t < 1 ? -0.5 : 0);
-        b.model.controls.roll = (assist ? 0 : trim.roll) + (lateral && t > 0.8 && t < 2.5 ? lateral : 0);
-        nMin = Math.min(nMin, b.model.loadFactor);
-        bankMax = Math.max(bankMax, Math.abs(bank(b) - bank0));
-        lowG = Math.max(lowG, b.model.lowG);
-    });
-    return { nMin, bankMax, lowG, crashed: b.model.crashed, crashReason };
+    return { nMin, flapMax, flapLow, rollLowG, rateMax, low, fight, reloaded: reloaded === null ? null : reloaded - low,
+        crashed: m.crashed, crashReason, kias: kias(b), bank: bank(b) };
 }
 
-// --- Roulis dynamique au sol (SN-9 ; FAA-H-8083-21B ch. 11) : posé, collectif « léger sur les patins », cyclique à
-// droite tenu ; lower : collectif baissé dès 8° d'inclinaison ------------------------------------------------------------
-export function rollover(lower) {
-    const b = bench({ massKg: 930, onGround: true });
-    let maxBank = 0, crashReason = null, lowered = false, lifted = false;
-    b.model.addEventListener('crash', (e) => { crashReason = e.reason; });
-    b.model.addEventListener('liftoff', () => { lifted = true; });
-    run(b, 3, () => { b.model.throttle = 0; });
-    run(b, 8, () => {
-        if (!lowered) b.model.throttle = Math.min(0.62, b.model.throttle + DT * 0.3);
-        b.model.controls.roll = -1;                                   // (- = à droite)
-        const k = Math.abs(bank(b));
-        maxBank = Math.max(maxBank, k);
-        if (lower && k > 8) lowered = true;
-        if (lowered) b.model.throttle = Math.max(0, b.model.throttle - DT * 2);
+// Aide au stationnaire en marche (D12) : joueur au clavier qui, depuis le palier à kt KIAS (3 000 ft), tire le manche à fond
+// pendant pull s, le pousse à fond pendant push s (la plus forte poussée que l'aide laisse faire : facteur de charge
+// jusqu'à ~0), puis le lâche ; collectif tenu. Ou turbulence (0 -> 1, 1 = tempête) pendant seconds s, manche qui bouge
+// doucement. Rend le facteur de charge mini, l'écart disque / mât maxi pendant que le rotor est déchargé (°), le crash
+export function assisted({ massKg = 930, kt = 100, pull = 2, push = 2, release = 4, turbulence = 0, seconds = 0 } = {}) {
+    const b = bench({ massKg, heightFt: 3000, ktas: kt });
+    const m = b.model, st = { base: 0.5 };
+    run(b, 15, () => { holdVs(b, 0, st); holdSpeed(b, kt, st); });
+    const coll = m.throttle, c = m.controls;
+    Object.assign(c, { pitch: 0, roll: 0, yaw: 0 });
+    m.turbulence = turbulence;
+    let crashReason = null, nMin = Infinity, flapLow = 0;
+    m.addEventListener('crash', (e) => { crashReason = e.reason; });
+    const t0 = b.t;
+    run(b, seconds || pull + push + release, () => {
+        const t = b.t - t0;
+        nMin = Math.min(nMin, m.loadFactor);
+        if (m.loadFactor < R44_HELI.unloadedLoad) flapLow = Math.max(flapLow, deg(m.flapping));
+        if (seconds) {
+            c.pitch = 0.3 * Math.sin(t * 0.5);
+            c.roll = 0.5 * Math.sin(t * 0.3);
+            holdVs(b, 0, st);
+        } else {
+            m.throttle = coll;
+            c.pitch = t < pull ? 1 : t < pull + push ? -1 : 0;
+        }
     });
-    return { maxBank, lifted, crashed: b.model.crashed, crashReason };
+    return { nMin, flapLow, seconds: b.t - t0, crashed: m.crashed, crashReason };
+}
+
+// --- Roulis dynamique (SN-9 ; HFH p. 11-11 / 11-12, relus) -------------------------------------------------------------
+// Posé sur sol plat, aide coupée (le phénomène, pas l'aide), patins retenus (SN-9 : patin bloqué par un objet ou le sol :
+// frottement de 3, banc), 930 kg, assiette tenue au cyclique longitudinal ; rotor lancé, collectif levé jusqu'à « léger sur les patins » (appui unloadedSkids du
+// poids, collectif tenu), puis cyclique à droite (roll, part de la course, + = à gauche) tenu. Réaction (response), quand
+// l'inclinaison atteint at degrés :
+// - 'none' : rien ;
+// - 'lower' : collectif en bas en lowerTime s (cyclique tenu à droite : SN-9, « baisser vite le collectif est le plus
+//   efficace ») ;
+// - 'cyclic' : cyclique à fond à gauche, collectif tenu (SN-9 : le cyclique opposé seul ne l'arrête pas).
+// Rend l'inclinaison maxi (°, à droite), l'inclinaison à la fin, l'envol éventuel (plus d'appui), le crash éventuel
+const RETAINED = { ...R44_HELI, skidFriction: { ...R44_HELI.skidFriction, asphalt: 3 } };
+export function rollover({ response = 'none', at = 8, roll = -1, unloadedSkids = 0.15, lowerTime = 0.4, seconds = 8 } = {}) {
+    const b = bench({ massKg: 930, onGround: true, assist: false, aircraft: RETAINED });
+    const m = b.model, c = m.controls;
+    let maxBank = 0, crashReason = null, lifted = false, reacted = null;
+    m.addEventListener('crash', (e) => { crashReason = e.reason; });
+    m.addEventListener('liftoff', () => { lifted = true; });
+    run(b, 3, () => { m.throttle = 0; });
+    // (collectif levé doucement jusqu'à l'appui voulu, puis tenu 2 s, ailes à plat)
+    run(b, 15, () => {
+        if (m.groundLoad <= unloadedSkids) return false;
+        m.throttle = Math.min(1, m.throttle + 0.05 * DT);
+    });
+    const light = m.throttle, loadBefore = m.groundLoad;
+    run(b, 2, () => { m.throttle = light; });
+    const t0 = b.t;
+    run(b, seconds, () => {
+        const right = -bank(b);
+        maxBank = Math.max(maxBank, right);
+        // (assiette tenue au cyclique longitudinal, comme le pilote qui reste sur place : sans cela, patins retenus, le mât
+        // incliné en avant fait basculer l'appareil sur l'avant des patins)
+        c.pitch = Math.max(-0.5, Math.min(0.5, -0.1 * pitch(b) - 0.02 * deg(m._omega.x)));
+        if (reacted === null && right >= at && response !== 'none') reacted = b.t - t0;
+        if (reacted !== null && response === 'lower') {
+            m.throttle = Math.max(0, m.throttle - light / lowerTime * DT);
+            c.roll = roll;
+        } else if (reacted !== null && response === 'cyclic') {
+            m.throttle = light;
+            c.roll = 1;
+        } else {
+            m.throttle = light;
+            c.roll = roll;
+        }
+    });
+    return { maxBank, finalBank: -bank(b), lifted, crashed: m.crashed, crashReason, light, loadBefore, reacted };
 }
 
 // --- Anneau tourbillonnaire (SN-22 ; FAA-H-8083-21B ch. 11) : descente verticale depuis le stationnaire OGE à 5 000 ft

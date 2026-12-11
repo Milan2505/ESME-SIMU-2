@@ -153,3 +153,49 @@ test('masse de l\'instance : poids et facteur de charge sur model.mass, R44_HELI
     assert.ok(heavy.velocity.y < light.velocity.y - 1, `vario : ${heavy.velocity.y.toFixed(2)} contre ${light.velocity.y.toFixed(2)} m/s`);
     assert.ok(heavy.loadFactor < light.loadFactor, `facteur de charge : ${heavy.loadFactor.toFixed(2)} contre ${light.loadFactor.toFixed(2)}`);
 });
+
+// Lot 14 (E5) : renversement par la géométrie (SN-9, HFH p. 11-11, relus) : le centre de gravité sort du polygone d'appui
+// des patins (vu de dessus) quand l'appareil, appuyé sur le patin droit, penche au-delà de atan(1,05 / 1,34) ≈ 38,1°
+// (demi-voie des patins et hauteur du centre de gravité au-dessus du bas des patins : géométrie du modèle 3D, non relue).
+// Avant : inclinaison fixe de 32° (crashBank, non sourcée)
+test('renversement : centre de gravité au-delà du patin d\'appui vers 38° d\'inclinaison (géométrie des patins)', () => {
+    const { model, object } = makeHeli();
+    const lean = (degrees) => {
+        object.quaternion.setFromAxisAngle({ x: 0, y: 0, z: 1 }, -degrees * Math.PI / 180);   // (penché à droite)
+        return model._overSkid();
+    };
+    const tip = Math.atan(1.05 / (1.64 - 0.3)) * 180 / Math.PI;
+    assert.ok(Math.abs(tip - 38.08) < 0.05, `angle statique ${tip.toFixed(2)}°`);
+    assert.equal(lean(0), false);
+    assert.equal(lean(tip - 0.5), false, 'en deçà : le poids ramène l\'appareil');
+    assert.equal(lean(tip + 0.5), true, 'au-delà : renversement');
+    assert.equal(lean(-(tip + 0.5)), true, 'du côté gauche aussi');
+});
+
+// Lot 14 (E5) : butée du balancier (teeterStop, non relue, D11) : rotor chargé, le moyeu sur sa butée retient le disque
+// (pas de casse) ; le mast bumping ne vient qu'en faible facteur de charge (tests/perf-r44.test.js, SN-11)
+test('butée du balancier, rotor chargé : cyclique à fond en diagonale sans l\'aide, écart borné à la butée, pas de casse', () => {
+    const f = makeHeli(), { model, object } = f;
+    object.position.set(0, 300, 0);
+    model.restart(false);
+    model.velocity.set(0, 0, 0);
+    model.assists.heliStability = false;
+    let flap = 0;
+    run(f, 0.4, { pilot: () => { model.controls.pitch = 1; model.controls.roll = 1; model.throttle = 0.5; flap = Math.max(flap, model.flapping); } });
+    assert.equal(model.crashed, false);
+    assert.ok(model.loadFactor > R44_HELI.unloadedLoad, `facteur de charge ${model.loadFactor.toFixed(2)}`);
+    assert.ok(flap <= R44_HELI.teeterStop + 1e-9 && flap > R44_HELI.teeterStop - 0.01, `écart maxi ${(flap * 180 / Math.PI).toFixed(2)}°`);
+});
+
+// Lot 14 (E5) : attitude imposée hors du calcul (départ, leçon, vol repris) : le disque tourne avec le mât (sinon l'écart
+// disque / mât serait faux au pas suivant : faux mast bumping)
+test('attitude imposée entre deux pas : le disque suit le mât, pas de faux écart ni de casse', () => {
+    const f = makeHeli(), { model, object } = f;
+    object.position.set(0, 300, 0);
+    model.restart(false);
+    run(f, 1);
+    object.quaternion.setFromAxisAngle({ x: 0, y: 1, z: 0 }, 2).multiply(object.quaternion.clone().setFromAxisAngle({ x: 1, y: 0, z: 0 }, 0.4));
+    model.step(DT);
+    assert.equal(model.crashed, false);
+    assert.ok(model.flapping < 6 * Math.PI / 180, `écart ${(model.flapping * 180 / Math.PI).toFixed(2)}°`);
+});

@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { isa } from '../js/Atmosphere.js';
 import { r44Vne } from '../js/R44Limits.js';
 import { MAP_PLATE, plateMap, engineAt, engineFor, hoverAt, yawAfterFailure, hoverCeiling, vhAt, autorotation, maxPowerClimb, flare,
-    rotorStallRpm, lowRpmStall, diveAt, retreatingOnset, retreatingFrozen, retreatingExit, FT, LB }
+    rotorStallRpm, lowRpmStall, diveAt, retreatingOnset, retreatingFrozen, retreatingExit, lowG, assisted, rollover, FT, LB }
     from './helpers/r44-perf.js';
 
 const within = (value, low, high, what) => assert.ok(value >= low && value <= high, `${what} : ${value.toFixed(2)} hors de [${low} ; ${high}]`);
@@ -321,5 +321,104 @@ test('décrochage de pale reculante, 2 500 lb, Vne + 15 KIAS à 6 000 et 8 000 f
         assert.ok(lower.cleared !== null && lower.cleared < 2, `${altFt} ft, collectif baissé : fini après ${lower.cleared} s`);
         assert.ok(lower.stall < 0.05, `${altFt} ft, collectif baissé : part décrochée moyenne ${lower.stall.toFixed(3)}`);
         assert.ok(hold.stall > 0.2, `${altFt} ft, collectif tenu : part décrochée moyenne ${hold.stall.toFixed(3)}`);
+    }
+});
+
+// --- Faible facteur de charge et mast bumping (lot 14, E5) ---------------------------------------------------------------
+// POH p. 2-5 (relu) : poussées sur le cyclique en faible facteur de charge interdites ; sortie : cyclique en arrière
+// doucement, et si un roulis commence, cyclique arrière doux pour recharger le rotor AVANT le cyclique latéral. SN-11
+// (relu) : roulis qui s'accélère ; grands gestes du pilote -> mast bumping. HFH p. 11-13 (relu) : rotor bipale à
+// balancier, plus de contrôle du fuselage en faible G, le cyclique latéral fait dépasser l'écart disque / mât permis par
+// le moyeu. Banc : lowG de tests/helpers/r44-perf.js (palier, 3 000 ft, poussée franche : cyclique 1 en avant de
+// l'équilibre 0,7 s puis poussée gardée, collectif tenu, palonniers figés, aide coupée sauf mention). Butée du balancier
+// (teeterStop) et seuil du rotor déchargé (unloadedLoad) : non relus (D11, D41).
+const MASSES = [726, 930, 1134];
+test('poussée franche à 100 KIAS, sans l\'aide : facteur de charge mini ≤ 0,2 (POH p. 2-5, SN-11 : la poussée décharge le rotor ; seuil du plan, non relu)', () => {
+    for (const massKg of MASSES) {
+        const r = lowG({ massKg, response: 'none' });
+        assert.ok(r.nMin <= 0.2, `${massKg} kg : facteur de charge mini ${r.nMin.toFixed(2)}`);
+    }
+});
+// Sens : poussée de l'anticouple au-dessus du centre de gravité, à droite (D1 : stabilisateur récent, SN-11 : à droite ou
+// à gauche) ; amplitude non relue (mesuré à l'écriture : 19 à 30° en 1,5 s)
+test('faible G sans geste latéral : roulis non commandé à droite, plus de 10° en 1,5 s, et qui s\'accélère ; pas de casse (SN-11, HFH p. 11-13, relus)', () => {
+    for (const massKg of MASSES) {
+        const r = lowG({ massKg, response: 'none' });
+        assert.ok(!r.crashed, `${massKg} kg : ${r.crashReason}`);
+        assert.ok(r.rollLowG < -10, `${massKg} kg : roulis pris ${r.rollLowG.toFixed(1)}° (+ = à gauche)`);
+        assert.ok(r.rateMax < -10, `${massKg} kg : vitesse de roulis maxi ${r.rateMax.toFixed(1)}°/s`);
+        assert.ok(r.flapLow < 9, `${massKg} kg : écart disque / mât maxi rotor déchargé ${r.flapLow.toFixed(2)}° (butée 10°)`);
+    }
+});
+for (const kt of [80, 100]) {
+    test(`faible G à ${kt} KIAS, cyclique latéral franc contre le roulis : mast bumping, à 726, 930 et 1 134 kg (SN-11, HFH p. 11-13, relus)`, () => {
+        for (const massKg of MASSES) {
+            const r = lowG({ massKg, kt, response: 'lateral' });
+            assert.ok(r.fight !== null, `${massKg} kg : pas de geste latéral (banc)`);
+            assert.match(r.crashReason ?? '', /Mast bumping/, `${massKg} kg : ${JSON.stringify(r)}`);
+        }
+    });
+    test(`faible G à ${kt} KIAS, sortie du POH p. 2-5 (cyclique arrière doux d'abord, pas de latéral) : rotor rechargé en moins de 5 s, pas de casse (relu)`, () => {
+        for (const massKg of MASSES) {
+            const r = lowG({ massKg, kt, response: 'aft' });
+            assert.ok(!r.crashed, `${massKg} kg : ${r.crashReason}`);
+            assert.ok(r.reloaded !== null && r.reloaded < 5, `${massKg} kg : rechargé après ${r.reloaded} s`);
+            assert.ok(r.flapLow < 9, `${massKg} kg : écart disque / mât maxi rotor déchargé ${r.flapLow.toFixed(2)}°`);
+        }
+    });
+}
+// Aide au stationnaire (réglage par défaut, D12) : elle n'amène jamais d'elle-même le disque sur la butée en faible G ; le
+// joueur qui pousse ou tire le manche à fond ne casse pas le mât s'il ne force pas le cyclique latéral
+test('aide en marche : manche tiré à fond 2 s puis poussé à fond 2 s puis lâché, 60 à 120 KIAS, 726 à 1 134 kg : pas de mast bumping (D12)', () => {
+    for (const kt of [60, 100, 120]) for (const massKg of MASSES) {
+        const r = assisted({ massKg, kt });
+        assert.ok(!r.crashed, `${kt} kt, ${massKg} kg : ${r.crashReason}`);
+        assert.ok(r.flapLow < 9, `${kt} kt, ${massKg} kg : écart maxi rotor déchargé ${r.flapLow.toFixed(2)}°`);
+    }
+    assert.ok(assisted({ massKg: 930, kt: 100 }).nMin < 0.1, 'la poussée décharge bien le rotor (banc)');
+});
+test('aide en marche, poussée et manche lâché, ou poussée gardée : pas de casse, 726 à 1 134 kg (D12)', () => {
+    for (const massKg of MASSES) for (const response of ['aft', 'none']) {
+        const r = lowG({ massKg, response, assist: true });
+        assert.ok(!r.crashed, `${massKg} kg, ${response} : ${r.crashReason}`);
+    }
+});
+test('turbulence de tempête 10 min, aide en marche, stationnaire et 100 KIAS : aucune fausse casse (D22)', () => {
+    for (const kt of [0, 100]) {
+        const r = assisted({ kt, turbulence: 1, seconds: 600 });
+        assert.ok(!r.crashed && r.seconds > 599, `${kt} kt : ${r.crashReason}`);
+    }
+});
+
+// --- Roulis dynamique (lot 14, E5) ---------------------------------------------------------------------------------------
+// SN-9 (relu) : patin bloqué par un objet ou le sol -> pivot ; le cyclique opposé seul ne l'arrête pas ; baisser vite le
+// collectif est le plus efficace. HFH p. 11-11 / 11-12 (relu) : moment de roulis, pivot autre que le centre de gravité,
+// traction ; angle critique plus petit si la vitesse de roulis est grande ; seul remède : baisser le collectif. Banc :
+// rollover de tests/helpers/r44-perf.js (930 kg, aide coupée, patins retenus, collectif « léger sur les patins », 15 % du
+// poids sur les patins, cyclique à droite tenu). Renversement : centre de gravité au-delà du patin (géométrie) ou pales au
+// sol ; angles de réaction : banc, non relus.
+test('roulis dynamique, patin retenu, léger sur les patins, cyclique à droite (moitié ou à fond) tenu : renversement (SN-9, HFH p. 11-11, relus)', () => {
+    for (const roll of [-0.5, -1]) {
+        const r = rollover({ roll });
+        assert.match(r.crashReason ?? '', /Renversement|pales/, `cyclique ${roll} : ${JSON.stringify(r)}`);
+        assert.ok(r.loadBefore < 0.2, `banc : appui avant le geste ${r.loadBefore.toFixed(2)}`);
+    }
+});
+test('roulis dynamique : collectif baissé tôt (5° d\'inclinaison), cyclique encore à droite : roulis arrêté, retour sur les patins, pas de casse (SN-9, relu)', () => {
+    for (const roll of [-0.5, -1]) {
+        const r = rollover({ roll, response: 'lower', at: 5 });
+        assert.ok(!r.crashed, `cyclique ${roll} : ${r.crashReason}`);
+        assert.ok(Math.abs(r.finalBank) < 2, `cyclique ${roll} : inclinaison finale ${r.finalBank.toFixed(1)}°`);
+    }
+});
+test('roulis dynamique : collectif baissé à 8°, sauvé si le roulis est lent (cyclique à moitié), pas s\'il est rapide (à fond) : angle critique plus petit (HFH p. 11-11, relu)', () => {
+    const slow = rollover({ roll: -0.5, response: 'lower', at: 8 }), fast = rollover({ roll: -1, response: 'lower', at: 8 });
+    assert.ok(!slow.crashed && Math.abs(slow.finalBank) < 2, `lent : ${JSON.stringify(slow)}`);
+    assert.ok(fast.crashed, `rapide : ${JSON.stringify(fast)}`);
+});
+test('roulis dynamique : au-delà de l\'angle critique (15°), cyclique opposé à fond seul, collectif tenu : renversement (SN-9, relu)', () => {
+    for (const roll of [-0.5, -1]) {
+        const r = rollover({ roll, response: 'cyclic', at: 15 });
+        assert.match(r.crashReason ?? '', /Renversement sur un patin/, `cyclique ${roll} : ${JSON.stringify(r)}`);
     }
 });
