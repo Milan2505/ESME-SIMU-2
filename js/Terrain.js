@@ -183,6 +183,10 @@ class Terrain {
         // (mer : aucune dalle de sol, tout est sous l'eau)
         const countX = ocean ? 0 : Math.ceil((this.bounds.maxX - this.bounds.minX) / TILE);
         const countZ = ocean ? 0 : Math.ceil((this.bounds.maxZ - this.bounds.minZ) / TILE);
+        // (dalle (i, j) au rang i × countZ + j : voir _near ; dist, seen : distance à la caméra et revue où elle était à
+        // portée, notées par _near et update)
+        this._countX = countX;
+        this._countZ = countZ;
         this._tiles = [];
         for (let i = 0; i < countX; i++) {
             for (let j = 0; j < countZ; j++) {
@@ -192,9 +196,16 @@ class Terrain {
                 mesh.visible = false;
                 mesh.matrixAutoUpdate = false;
                 this.mesh.add(mesh);
-                this._tiles.push({ x0, z0, cx: x0 + TILE / 2, cz: z0 + TILE / 2, mesh, level: -1, cache: new Map() });
+                this._tiles.push({ x0, z0, cx: x0 + TILE / 2, cz: z0 + TILE / 2, mesh, level: -1, cache: new Map(),
+                    index: this._tiles.length, dist: 0, seen: 0 });
             }
         }
+        // Dalles à portée à la dernière revue (update) ; tableaux réutilisés (voir _near)
+        this._inView = [];
+        this._nearScratch = [];
+        this._leaving = [];
+        this._nearBackground = [];
+        this._review = 0;
         Object.defineProperty(this.mesh, 'receiveShadow', {
             set: (value) => { for (const t of this._tiles) t.mesh.receiveShadow = value; },
             get: () => true,
@@ -350,17 +361,17 @@ class Terrain {
         let budget = allowed;
         // (perFrame nul : au plus deux versions grossières de dalles jamais affichées par image ; les autres aux suivantes)
         let coarse = perFrame === 0 && !all ? 2 : Infinity;
-        // Les plus proches d'abord (la dalle sous l'avion est prête en premier)
-        const order = this._tiles.map((t) => [t, this._distance(t, viewer)]).sort((a, b) => a[1] - b[1]);
-        for (const [t, d] of order) {
-            const visible = d < range + TILE * 0.75;
-            // (old : maillage d'avant un changement de finesse, gardé à l'écran en attendant le nouveau ; voir setDetail)
-            if (!visible && t.old) {
-                t.old.dispose();
-                t.old = null;
-            }
-            t.mesh.visible = visible && (t.level >= 0 || !!t.old);
-            if (!visible) continue;
+        // Les plus proches d'abord (la dalle sous l'avion est prête en premier). Seulement les dalles à portée, prises dans
+        // la fenêtre d'indices autour de la caméra (voir _near ; avant le 11/12/2026 : toutes les dalles de la carte triées
+        // à chaque revue, 3 224 sur Provence, 676 sur Campagne). Même ordre qu'avant, donc mêmes dalles construites, dans le
+        // même ordre, aux mêmes finesses (tests/terrain-dalles.test.js : ancien et nouvel algorithme comparés)
+        const reach = range + TILE * 0.75;
+        const near = this._near(viewer, reach, this._nearScratch);
+        const review = ++this._review;
+        for (const t of near) {
+            const d = t.dist;
+            t.seen = review;
+            t.mesh.visible = t.level >= 0 || !!t.old;
             let level = LOD_DISTANCES.findIndex((limit) => d < limit);
             if (level < 0) level = LOD_DISTANCES.length;
             if (level === t.level) continue;
@@ -387,6 +398,54 @@ class Terrain {
             }
             this._show(t, level);
         }
+        // Dalles sorties de la portée depuis la revue précédente : cachées, maillage d'avant libéré (old : gardé à l'écran
+        // en attendant le nouveau après un changement de finesse, voir setDetail). Seules celles-là peuvent être affichées
+        // ou garder un maillage d'avant (update seul affiche une dalle, et seulement à portée) ; prises dans l'ordre d'avant
+        // (après toutes les dalles à portée, les plus proches d'abord)
+        const leaving = this._leaving;
+        leaving.length = 0;
+        for (const t of this._inView) {
+            if (t.seen === review) continue;
+            t.dist = this._distance(t, viewer);
+            leaving.push(t);
+        }
+        leaving.sort(Terrain._closer);
+        for (const t of leaving) {
+            if (t.old) {
+                t.old.dispose();
+                t.old = null;
+            }
+            t.mesh.visible = false;
+        }
+        this._nearScratch = this._inView;
+        this._inView = near;
+    }
+
+    // Dalles à moins de reach m de viewer (distance au bord, voir _distance), les plus proches d'abord, dans out (vidé ;
+    // dist : leur distance). Seulement la fenêtre d'indices qui peut en contenir (une dalle de marge de chaque côté),
+    // parcourue dans l'ordre de _tiles : à distance égale, même ordre que le tri de toutes les dalles d'avant (tri stable)
+    _near(viewer, reach, out) {
+        out.length = 0;
+        const { minX, minZ } = this.bounds;
+        const i0 = Math.max(0, Math.floor((viewer.x - reach - minX) / TILE) - 1);
+        const i1 = Math.min(this._countX - 1, Math.floor((viewer.x + reach - minX) / TILE) + 1);
+        const j0 = Math.max(0, Math.floor((viewer.z - reach - minZ) / TILE) - 1);
+        const j1 = Math.min(this._countZ - 1, Math.floor((viewer.z + reach - minZ) / TILE) + 1);
+        for (let i = i0; i <= i1; i++) {
+            for (let j = j0; j <= j1; j++) {
+                const t = this._tiles[i * this._countZ + j];
+                const d = this._distance(t, viewer);
+                if (!(d < reach)) continue;
+                t.dist = d;
+                out.push(t);
+            }
+        }
+        return out.sort(Terrain._closer);
+    }
+
+    // Plus proche d'abord ; à distance égale, rang dans _tiles
+    static _closer(a, b) {
+        return a.dist - b.dist || a.index - b.index;
     }
 
     // Construit d'avance (écran de chargement) les dalles vues depuis chacun des points donnés, à la finesse qu'elles y
@@ -427,25 +486,26 @@ class Terrain {
         try {
             for (;;) {
                 await frameBudget.nextSlice();
-                const viewer = this._viewer, range = this._range;
-                let next = null;
-                for (const [t, d] of this._tiles.map((t) => [t, this._distance(t, viewer)]).sort((a, b) => a[1] - b[1])) {
-                    if (d >= range + TILE * 0.75) continue;
-                    let level = LOD_DISTANCES.findIndex((limit) => d < limit);
-                    if (level < 0) level = LOD_DISTANCES.length;
-                    if (level !== t.level && !t.cache.has(level)) {
-                        next = [t, level];
-                        break;
-                    }
-                }
-                if (!next) break;
-                const [t, level] = next;
-                t.cache.set(level, this._createTile(t, Math.max(MIN_SEGMENTS, this._fullSegments >> level)));
-                this._pending = true;
+                if (!this._buildNext()) break;
             }
         } finally {
             this._building = false;
         }
+    }
+
+    // Une tranche de l'arrière-plan : la plus proche des dalles à portée dont la finesse voulue manque, construite ;
+    // faux : rien ne manque (avant le 11/12/2026 : toutes les dalles de la carte triées à chaque tranche, voir _near)
+    _buildNext() {
+        for (const t of this._near(this._viewer, this._range + TILE * 0.75, this._nearBackground)) {
+            let level = LOD_DISTANCES.findIndex((limit) => t.dist < limit);
+            if (level < 0) level = LOD_DISTANCES.length;
+            if (level !== t.level && !t.cache.has(level)) {
+                t.cache.set(level, this._createTile(t, Math.max(MIN_SEGMENTS, this._fullSegments >> level)));
+                this._pending = true;
+                return true;
+            }
+        }
+        return false;
     }
 
     _show(tile, level) {
