@@ -3,6 +3,7 @@
 // reste du jeu utilise (dans simulator.js : settingsUi.<nom>).
 import { PRESETS } from '../Settings.js';
 import { FpsGovernor } from '../QualityAuto.js';
+import { HIGH_FPS } from '../Graphics.js';
 import { autoRudderEnabled } from '../GamepadMapping.js';
 
 export function installSettingsUi(S) {
@@ -30,16 +31,26 @@ export function installSettingsUi(S) {
     // Réglages de qualité appliqués en dernier (ceux des préréglages) : la résolution automatique ne repart de son plafond
     // que si l'un d'eux a changé. Avant le 10/12/2026, tout réglage la remettait au plafond, même sans effet sur le rendu
     // (touche P du panneau de fluidité, infos de vol, étiquettes, volume de la radio…) : sur un appareil qui ne tient pas
-    // ce plafond, image refaite à pleine résolution puis nouvelle descente d'un cran toutes les 5 s
-    let appliedQuality = null;
+    // ce plafond, image refaite à pleine résolution puis nouvelle descente d'un cran toutes les 5 s.
+    // Préréglage baissé par la qualité automatique (FpsGovernor ; gameLowering : i/s de la seconde qui l'a décidé) : la
+    // résolution ne repart du plafond que si ces i/s, mesurés au plancher avec le préréglage d'avant, tiennent déjà la cible du
+    // nouveau (au-dessus de HIGH_FPS × ses i/s visés, critère de remontée de Graphics : Moyen -> Bas, 30 i/s visés, iPad à
+    // 35 i/s du rapport v725, comme avant). Sinon (même cible : Ultra -> Haut, Haut -> Moyen) : gardée au plancher, mesure
+    // reprise de zéro, remontée cran par cran tant que le nouveau préréglage le permet. Avant le 11/12/2026, toujours du
+    // plafond : sur un appareil que le jeu venait de juger trop lent, image refaite à pleine résolution puis nouvelle
+    // descente (Haut -> Moyen, appareil qui tient Moyen à 1,2 : 12 s de plus sous 42 i/s et une seconde « resolution-rafale »,
+    // tests/resolution-prereglage-auto.test.js)
+    let appliedQuality = null, gameLowering = null;
     function applySettings(values) {
         S.watchNewShaders();
         fpsLimit = values.fps;
         S.graphics.targetFps = values.fps || 60;
         const quality = JSON.stringify(Object.keys(PRESETS.haut).map((key) => values[key]));
         if (quality !== appliedQuality) {
+            const first = appliedQuality === null;
             appliedQuality = quality;
-            S.graphics.setResolution(values.resolution);
+            if (gameLowering && !first && !(gameLowering.fps > HIGH_FPS * S.graphics.targetFps)) S.graphics.holdResolution();
+            else S.graphics.setResolution(values.resolution);
         }
         S.graphics.setAntialias(values.antialias);
         S.graphics.setTemporalAA(values.taa);
@@ -91,7 +102,12 @@ export function installSettingsUi(S) {
         const next = fpsGovernor.sample({ fps, target: S.graphics.targetFps, preset: S.settings.preset, auto: S.settings.auto,
             flying: !S.game.inMenu && !S.game.inHangar && !S.game.choosingSpawn && !S.replay, atFloor });
         if (!next) return;
-        S.settings.applyPreset(next, { auto: true });
+        gameLowering = { fps };   // (résolution gardée au plancher ou non : voir applySettings)
+        try {
+            S.settings.applyPreset(next, { auto: true });
+        } finally {
+            gameLowering = null;
+        }
         S.showViewLabel(`Qualité ajustée à « ${PRESETS[next].label} » : images trop lentes (Paramètres pour la choisir)`);
     };
     S.settings.buildForm(document.getElementById('reglages-liste'));

@@ -516,7 +516,7 @@ const PIXEL_BUDGET = 2.1e6;
 const PIXEL_RATIO_STEP = 0.1;
 const LOW_FPS = 0.7;            // sous 70 % des i/s visées (42 i/s pour 60)…
 const LOW_SECONDS = 4;          // …pendant 4 s de suite : on baisse la résolution
-const HIGH_FPS = 0.9;           // au-dessus de 90 % pendant plusieurs secondes : on la remonte
+export const HIGH_FPS = 0.9;    // au-dessus de 90 % pendant plusieurs secondes : on la remonte
 // Règles de la résolution automatique : secondes d'i/s bas avant une baisse (low), d'i/s confortables avant une remontée
 // (high), écart minimal entre deux changements (ms, minInterval). Ordinateur : comme avant. iPhone et iPad (02/12/2026,
 // option resolutionHysteresis de Graphics, memoryLimited) : baisse après 3 s, remontée après 10 s, jamais plus d'un

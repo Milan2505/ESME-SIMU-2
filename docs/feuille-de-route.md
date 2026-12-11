@@ -753,9 +753,22 @@ sessions), enquêtés le 10/12/2026 (`docs/diagnostics/2026-12-10.md`) :
 - **Ouvert** : `pas-manques` dans les deux premières minutes du vol (10 sessions depuis la 587, dont 5 à 0-2 kt et
   deux sur la carte Mer, sans dalles) : l'image d'entrée en vol est comptée (`AnomalyMonitor.missed` n'a pas de délai de
   stabilisation, `frame` en a 3 s). Non modifié : aucune mesure sur ces appareils.
-- **Ouvert** : quand la qualité automatique baisse le préréglage, `setResolution` remet la résolution au plafond,
-  qui redescend ensuite de 5 crans (environ 22 s de plus sous 42 i/s sur un appareil que le jeu vient de juger trop
-  lent ; simulation de la vérification indépendante).
+- **Corrigé** (11/12/2026, enquête 2 du diagnostic, rapport iPad v725) : quand la qualité automatique baisse le
+  préréglage, la résolution ne repart du plafond que si les i/s mesurés au plancher tiennent déjà la cible du nouveau
+  préréglage (Moyen -> Bas, 30 i/s visés : comme avant) ; sinon (Ultra -> Haut, Haut -> Moyen) elle reste au plancher et
+  remonte cran par cran (`js/sim/SettingsUi.js`). Avant : toujours du plafond, puis nouvelle descente (Haut -> Moyen,
+  appareil qui tient Moyen à 1,2 : 12 s de plus sous 42 i/s et une seconde `resolution-rafale` ; après : aucune).
+  Test : `tests/resolution-prereglage-auto.test.js` (vraie fenêtre des réglages, vrai FpsGovernor).
+- Rapport iPad v725 du 11/12/2026 (Mer, F-15 immobile sur le pont, Moyen automatique) : `resolution-rafale` à 41,4 s,
+  puis qualité baissée à Bas : **alerte juste**, pas de changement créé par le jeu. La rafale tombe 24 s après la fin de
+  l'écran de chargement, la descente la plus rapide que permettent les règles de l'iPad (3 s basses, 5 s entre deux
+  crans) : presque chaque seconde jugée était sous 42 i/s, de l'aérodrome au vol. Même parcours sur le banc
+  (`tools/mesure-resolution-ipad.spec.js`, profil iPad dans Chromium, RTX) : aucun changement ; avec un appareil lent
+  simulé, la même rafale (43,2 s) ; les changements d'écran n'ajoutent qu'une seconde basse chacun. Bas : décidé par le
+  FpsGovernor sur 10 s de vol sous 45 i/s au plancher, en vol seulement, hors des 2 s qui suivent chaque cran.
+- **Ouvert** : préréglage baissé par la qualité automatique oublié à la visite suivante (`Settings._load` : un
+  préréglage « auto » est remplacé par celui de l'appareil, Moyen sur tablette) : l'iPad du rapport v725 repart en Moyen à
+  chaque visite et refait la descente (5 crans, rafale, puis Bas). Choix à faire (garder la baisse, et jusqu'à quand).
 - **Ouvert** : depuis la correction du menu, la résolution remonte pendant le menu (jugée contre 30 i/s) et un
   appareil lent paie la descente au début du vol (vol, 90 s de menu, vol : 44 s sous 42 i/s contre 25 avant ; premier
   vol après 30 s de menu : 25 s contre 0, où le vol commençait au plancher pour tous). Piste : geler la remontée tant
