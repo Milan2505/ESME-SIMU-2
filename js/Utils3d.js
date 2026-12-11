@@ -56,6 +56,20 @@ function stopWhenIdle() {
     }, 10000);
 }
 
+// OBJ compressé (lot 8, tools/obj-gz.mjs) : GitHub Pages sert les .obj sans compression ; la copie .obj.gz à côté est
+// demandée quand le navigateur sait la décompresser (DecompressionStream : Safari 16.4 et plus), le .obj sinon.
+// Décompressée seulement si les octets commencent par la signature gzip (un serveur qui ajouterait
+// « Content-Encoding: gzip » les rendrait déjà décompressés, comme pour js/ReliefTiles.js)
+const OBJ_GZ = typeof DecompressionStream === 'function';
+export async function objText(data) {
+    if (typeof data === 'string') return data;
+    const bytes = new Uint8Array(data);
+    if (bytes[0] === 0x1f && bytes[1] === 0x8b) {
+        return new Response(new Blob([ bytes ]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+    }
+    return new TextDecoder().decode(bytes);
+}
+
 class Utils3dLoader {
     constructor() {
         this.cache = { };
@@ -76,9 +90,12 @@ class Utils3dLoader {
                 file.setPath(objloader.path);
                 file.setRequestHeader(objloader.requestHeader);
                 file.setWithCredentials(objloader.withCredentials);
+                if (OBJ_GZ) file.setResponseType('arraybuffer');
                 file.load(
-                    `${url}.obj`,
-                    (text) => {
+                    OBJ_GZ ? `${url}.obj.gz` : `${url}.obj`,
+                    async (data) => {
+                        let text;
+                        try { text = await objText(data); } catch (error) { onError(error); return; }
                         parseInWorker(text)
                             .then((data) => rebuildObj(data, mtl, THREE_CLASSES), () => objloader.parse(text))
                             .then((obj) => onLoad(this.cache[url] = obj))

@@ -337,9 +337,10 @@
 <button type="button" id="rapports-oui">Envoyer</button> <button type="button" id="rapports-non">Non merci</button></div>
 	<!-- Mise à jour publiée pendant qu'on joue : installée d'elle-même au prochain moment calme (voir updateWhenCalm) -->
 	<div id="maj" hidden><span></span><button type="button">Installer maintenant</button></div>
-	<!-- Wardog troll : abattu -> cette image avec le refrain de « What is Love » (voir showTroll dans simulator.js) -->
+	<!-- Wardog troll : abattu -> cette image avec le refrain de « What is Love » (voir showTroll dans js/sim/Combat.js).
+	     Chargée à son premier affichage seulement (lot 8 : 2,3 Mo téléchargés avant par chaque joueur), comme la musique -->
 	<div id="troll" hidden>
-		<img src="asset/troll/wardog-troll.png" alt="">
+		<img src="asset/troll/wardog-troll.png" alt="" loading="lazy" decoding="async">
 		<strong>WHAT IS LOVE ?</strong>
 	</div>
 	<!-- Tableau des scores (multijoueur) : victoires, fois abattu, points ; voir updateScores. En Wardog, en tête : points

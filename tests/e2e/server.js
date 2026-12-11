@@ -9,7 +9,8 @@ import { gzipSync } from 'node:zlib';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const ROOT = resolve(fileURLToPath(new URL('../..', import.meta.url)));
+// (ESME_SERVE_ROOT : autre copie servie par ce serveur, même réseau simulé ; mesure du poids avant / après, lot 8)
+const ROOT = process.env.ESME_SERVE_ROOT ? resolve(process.env.ESME_SERVE_ROOT) : resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const PORT = Number(process.env.PORT) || 8765;   // (Playwright : port libre de chaque lancement, voir playwright.config.js ; à la main : 8765)
 const PACKAGES = ['three', 'mqtt'];   // (servis depuis node_modules, versions de package.json)
 const MIME = {
@@ -44,6 +45,10 @@ function localize(html) {
 // en gzip quand le navigateur l'accepte, Content-Length = taille compressée (plus grande que le fichier : incompressible).
 // Net.js ne doit pas les prendre pour des réponses incomplètes (tests/e2e/provence.spec.js). ESME_NET_GZIP=0 : coupé
 const GZIP = process.env.ESME_NET_GZIP !== '0';
+// ESME_NET_PAGES=1 (mesure du poids, tools/mesure-poids.mjs ; lot 8) : en-têtes de cache comme GitHub Pages
+// (Cache-Control: max-age=600) et réponse 304 sans corps quand l'ETag demandé (If-None-Match) est le bon : une
+// revérification du service worker ne retélécharge pas un fichier inchangé. Sans : no-store, comme avant (tests)
+const PAGES = process.env.ESME_NET_PAGES === '1';
 const NET = {
     rate: Number(process.env.ESME_NET_RATE) || 0, latency: Number(process.env.ESME_NET_LATENCY) || 0,
     drop: Number(process.env.ESME_NET_DROP) || 0, error: Number(process.env.ESME_NET_ERROR) || 0,
@@ -124,7 +129,12 @@ const server = createServer(async (request, response) => {
         const stat = await fs.stat(file).catch(() => null);
         if (!stat?.isFile()) { entry.status = 404; return deny(response, 404); }
         const type = MIME[extname(file).toLowerCase()] ?? 'application/octet-stream';
-        const headers = { 'Content-Type': type, 'Cache-Control': 'no-store', 'Accept-Ranges': 'bytes', 'x-esme-deploy': String(deployCount), 'ETag': `"${stat.size}-${stat.mtimeMs}"` };
+        const headers = { 'Content-Type': type, 'Cache-Control': PAGES ? 'max-age=600' : 'no-store', 'Accept-Ranges': 'bytes', 'x-esme-deploy': String(deployCount), 'ETag': `"${stat.size}-${stat.mtimeMs}"` };
+        if (PAGES && request.headers['if-none-match'] === headers.ETag) {
+            entry.status = 304;
+            response.writeHead(304, { 'Cache-Control': headers['Cache-Control'], 'ETag': headers.ETag });
+            return response.end();
+        }
         if (relative === 'index.html') {
             const body = localize(await fs.readFile(file, 'utf8'));
             response.writeHead(200, { ...headers, 'Content-Length': Buffer.byteLength(body) });

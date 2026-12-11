@@ -4,7 +4,7 @@
 // graphique, comme tools/mesure-commun.mjs) et iPhone (WebKit en profil iPhone 13, tests/e2e/webkit-iphone.js).
 // Relevé par partie : temps jusqu'au menu principal et jusqu'au vol (vrais boutons : Vol libre, Campagne, aérodrome,
 // hangar, départ), octets envoyés par le serveur (journal /__net/log : seul le serveur voit ce que le service worker
-// sert de son cache sans le redemander) et par type de fichier.
+// sert de son cache sans le redemander ; réponses 304 sans corps, comme GitHub Pages) et par type de fichier.
 // Mode test (?test=1) : qualité « Bas », sans arbres EZ-Tree du CDN ; même parcours avant et après, la comparaison seule
 // compte. Le serveur de test ne compresse que les .bin ; GitHub Pages compresse aussi html, js, css et json (gzip) :
 // octets réels en ligne plus bas pour ces fichiers, identiques pour les sons, images, vidéos et modèles.
@@ -12,7 +12,8 @@
 //   node tools/mesure-poids.mjs [--copie=dossier] [--nom=avant] [--profils=pc,iphone] [--repeter=1]
 // Sortie : test-results/mesure-poids/<nom>.json et résumé sur la console. Prend le verrou de la carte graphique.
 import { createRequire } from 'node:module';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
 import { resolve } from 'node:path';
 import { serve, verrouGpu, LAUNCH, CONTEXT, ROOT } from './mesure-commun.mjs';
 import { publishedFiles, trackedFiles, weigh } from './publication.mjs';
@@ -27,14 +28,29 @@ const COPY = resolve(option('copie', ROOT));
 const NAME = option('nom', 'mesure');
 const PROFILES = option('profils', 'pc,iphone').split(',');
 const REPEAT = Number(option('repeter', 1));
-const NET = { ESME_NET_RATE: String(1.1 * 1048576), ESME_NET_LATENCY: '60', ESME_NET_DROP: '0', ESME_NET_ERROR: '0' };
+// (ESME_NET_PAGES : en-têtes de cache et réponses 304 comme GitHub Pages, tests/e2e/server.js)
+const NET = { ESME_NET_RATE: String(1.1 * 1048576), ESME_NET_LATENCY: '60', ESME_NET_DROP: '0', ESME_NET_ERROR: '0', ESME_NET_PAGES: '1' };
 const LOADING = 15 * 60_000;
 
 const mo = (n) => `${(n / 1048576).toFixed(1)} Mo`;
+
+// Octets en ligne : GitHub Pages compresse (gzip) html, js, css, json, csv, .bin, .glb, manifeste (relevé du 11/12/2026,
+// en-têtes Content-Encoding du site publié), pas les .obj (servis en application/x-tgif), images, vidéos ni sons
+const GZIPPED = /\.(html|js|mjs|css|json|webmanifest|csv|bin|glb|svg|txt|mtl)$/i;
+const gzipCache = new Map();
+function online(url, bytes) {
+    const path = decodeURIComponent(url.split('?')[0]).replace(/^\//, '') || 'index.html';
+    if (!GZIPPED.test(path)) return bytes;
+    if (!gzipCache.has(path)) {
+        const file = resolve(COPY, path.startsWith('lib/') || existsSync(resolve(COPY, path)) ? path : `node_modules/${path}`);
+        gzipCache.set(path, existsSync(file) ? gzipSync(readFileSync(file), { level: 6 }).length : bytes);
+    }
+    return Math.min(bytes, gzipCache.get(path));
+}
 const kind = (url) => {
     const path = url.split('?')[0];
     if (/\.(wav|flac|ogg|m4a|mp3|webm|opus)$/i.test(path)) return 'sons';
-    if (/\.(glb|gltf|bin|obj|mtl|ktx2)$/i.test(path)) return 'modèles';
+    if (/\.(glb|gltf|bin|obj|mtl|ktx2|obj\.gz)$/i.test(path)) return 'modèles';
     if (/\.(png|jpe?g|webp|avif|svg)$/i.test(path)) return 'images';
     if (/\.(mp4|webm)$/i.test(path)) return 'vidéos';
     if (/\.(js|mjs|wasm)$/i.test(path)) return 'code';
@@ -66,14 +82,19 @@ async function play(page, base) {
     await phase(page, 'vol');
     const flight = Date.now() - start;
     const log = await (await fetch(`${base}__net/log`)).json();
-    const byKind = {};
-    let bytes = 0;
+    const byKind = {}, byFile = {};
+    let bytes = 0, net = 0;
     for (const e of log) {
-        if (!(e.status >= 200 && e.status < 300)) continue;
+        if (!(e.status >= 200 && e.status < 300) || !e.bytes) continue;
+        const o = online(e.url, e.bytes);
         bytes += e.bytes;
-        byKind[kind(e.url)] = (byKind[kind(e.url)] ?? 0) + e.bytes;
+        net += o;
+        byKind[kind(e.url)] = (byKind[kind(e.url)] ?? 0) + o;
+        const path = e.url.split('?')[0];
+        byFile[path] = (byFile[path] ?? 0) + o;
     }
-    return { menuMs: menu, volMs: flight, octets: bytes, requetes: log.length, parType: byKind };
+    const top = Object.entries(byFile).sort((a, b) => b[1] - a[1]).slice(0, 12);
+    return { menuMs: menu, volMs: flight, octets: bytes, enLigne: net, requetes: log.length, parType: byKind, plusGros: top };
 }
 
 async function profile(name, base) {
@@ -99,7 +120,8 @@ async function profile(name, base) {
             for (const cache of [ 'vide', 'plein' ]) {
                 const res = await play(page, base);
                 results.push({ profil: name, cache, ...res, erreurs: errors.splice(0) });
-                console.log(`${name.padEnd(6)} cache ${cache.padEnd(5)} : menu ${(res.menuMs / 1000).toFixed(1)} s, vol ${(res.volMs / 1000).toFixed(1)} s, ${mo(res.octets)} (${Object.entries(res.parType).map(([k, v]) => `${k} ${mo(v)}`).join(', ')})`);
+                if (cache === 'vide') console.log(`   plus gros (en ligne) : ${res.plusGros.slice(0, 8).map(([ p, o ]) => `${p.split('/').pop()} ${mo(o)}`).join(', ')}`);
+                console.log(`${name.padEnd(6)} cache ${cache.padEnd(5)} : menu ${(res.menuMs / 1000).toFixed(1)} s, vol ${(res.volMs / 1000).toFixed(1)} s, ${mo(res.octets)} servis, ${mo(res.enLigne)} en ligne (${Object.entries(res.parType).map(([k, v]) => `${k} ${mo(v)}`).join(', ')})`);
             }
             await context.close();
         }
@@ -113,8 +135,9 @@ const pub = weigh(COPY, publishedFiles(COPY));
 const all = weigh(COPY, trackedFiles(COPY));
 console.log(`poids suivi par git ${mo(all.total)} ; publié ${mo(pub.total)} (${pub.files} fichiers)`);
 await verrouGpu();
-Object.assign(process.env, NET);   // (réseau simulé : serve() passe process.env au serveur de test)
-const server = await serve(COPY);
+// (serveur de test de CETTE copie, qui sert la copie mesurée : même réseau simulé et mêmes en-têtes avant et après)
+Object.assign(process.env, NET, { ESME_SERVE_ROOT: COPY });
+const server = await serve(ROOT);
 const results = [];
 try {
     for (const p of PROFILES) results.push(...await profile(p, server.url));
