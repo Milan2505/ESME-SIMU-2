@@ -817,6 +817,21 @@ class Graphics {
         this.final.uniforms.uSaturation.value = level === 'coupe' ? 1.1 : 1.05;
         this.hemiScale = level === 'coupe' ? 1 : HEMI_SCALE;
         if (level === 'coupe') this.scene.environment = null;
+        // Lumière du ciel en place tout de suite, pas seulement au premier rendu : la présence de scene.environment (et la
+        // taille de sa texture) entre dans la clé du programme de chaque matière éclairée. Posée au premier rendu, toutes
+        // les compilations d'avance faites avant lui (menu, écran de chargement : warmUpWorld) préparaient la variante sans
+        // IBL, et ce premier rendu compilait d'un coup, au premier usage, les programmes du ciel (PMREM) et la variante IBL
+        // de chaque matière à l'écran (11/12/2026, rapport v725 sur iPad, carte Mer, menu quitté avant sa première image :
+        // tests/e2e/entree-carte.spec.js : première image du préchauffage, porte-avions, 1,35 à 2,8 s sans image sous
+        // Chromium sur carte graphique, 1,6 à 2,6 s sous WebKit ; ensuite 0,1 à 0,4 s au plus)
+        else this.updateEnvironment();
+    }
+
+    // Lumière du ciel (IBL, voir Lighting.js) : texture d'environnement recalculée si le ciel a changé, posée sur la scène
+    updateEnvironment() {
+        if (this.lightingLevel === 'coupe') return;
+        this._updateEnvironment();
+        this.scene.environment = this.environment.update();
     }
 
     // Profondeur de la scène (texture de la cible du rendu) : seulement si l'occlusion ambiante ou les nuages volumiques
@@ -1207,8 +1222,7 @@ class Graphics {
             if (this.scene.fog) this.clouds3d.setFogColor(this.scene.fog.color);
         }
         if (this.lightingLevel !== 'coupe') {
-            this._updateEnvironment();
-            this.scene.environment = this.environment.update();
+            this.updateEnvironment();
             this.final.uniforms.tExposure.value = this.exposure.texture;
             const target = this.ao.target;
             this.final.uniforms.uAOTexel.value.set(1 / target.width, 1 / target.height);

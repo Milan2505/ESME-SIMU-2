@@ -4184,8 +4184,12 @@ function drawFrame(time) {
     freezeWatch.lastLoopAt = performance.now();   // (filet de sécurité : la boucle tourne, voir watchFreeze)
     if (menuCover.active) warmup.watchMenuCover(time);
     // Écran de chargement : rien n'est dessiné derrière lui (sauf les images du préchauffage, voir warmUpWorld) ; toute
-    // la puissance va au chargement
-    if (worldLoading.loadingScreen.active) return;
+    // la puissance va au chargement. Chaque image de l'écran compte quand même pour l'enregistreur d'à-coups (sinon toute
+    // la durée de l'écran était notée comme un seul trou hors image, voir freezeLoadingFrame)
+    if (worldLoading.loadingScreen.active) {
+        freezes.freezeLoadingFrame();
+        return;
+    }
     // Limite d'images par seconde (réglage) : on saute les rafraîchissements d'écran en trop
     // Menu principal : décor du fond (survol lent de l'aérodrome) à MENU_FPS images/s au plus. Avant, il était redessiné
     // à pleine vitesse pendant que tout le reste se chargeait derrière lui (relief, arbres, avions, sons) : la moitié du

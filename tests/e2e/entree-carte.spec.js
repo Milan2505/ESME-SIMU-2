@@ -7,6 +7,11 @@
 // chaque appel WebGL et de quelques méthodes du rendu pendant chacun. Le test vérifie que les à-coups relevés par le jeu
 // (esmeFreezes().aCoups, ceux du rapport envoyé par le joueur) sont de vrais trous : avant, drawFrame rendait la main
 // avant l'enregistreur pendant tout l'écran de chargement, et toute sa durée était notée comme un seul trou « hors image ».
+// Il vérifie aussi qu'aucun programme n'est compilé pendant une image du préchauffage (graphics.render) : tous le sont
+// d'avance, en parallèle (compileScene). Avant, la lumière du ciel (scene.environment) n'était posée qu'au premier rendu ;
+// le joueur qui quitte le menu avant sa première image (vidéo du choix de la carte) entrait dans le préchauffage sans
+// elle : variantes sans IBL compilées d'avance, puis programmes du ciel (PMREM) et variantes IBL du porte-avions compilés
+// d'un coup à la première image (WebKit : 2,4 à 2,6 s sans image ; voir Graphics.setLightingLevel).
 // Profil : iPad du rapport (user agent de Safari sur iPadOS, écran tactile : Device.js reconnaît l'iPad, memoryLimited),
 // 1180 × 788 en densité 2, préréglage Moyen ; Chromium (projet chromium) et WebKit (projet webkit-iphone).
 // Mesure (pas jugée ici, les durées dépendent du poste) : relevé dans test-results (pièce jointe « entree-carte ») ;
@@ -42,6 +47,18 @@ function probe() {
         const descriptor = Object.getOwnPropertyDescriptor(proto, name);
         if (typeof descriptor.value === 'function' && name !== 'constructor') proto[name] = timed(descriptor.value, name, () => calls);
     }
+    // (premier usage lent d'un programme : getProgramInfoLog attend la fin de sa compilation ; programme nommé à la fin)
+    const slowUses = [];
+    const infoLog = proto?.getProgramInfoLog;
+    if (infoLog) {
+        proto.getProgramInfoLog = function (program) {
+            const start = performance.now();
+            try { return infoLog.call(this, program); } finally {
+                const ms = performance.now() - start;
+                if (ms >= 20) slowUses.push({ at: Math.round(start), ms: Math.round(ms), program });
+            }
+        };
+    }
     window.__entreeWrap = (object, name, label) => { object[name] = timed(object[name], label, () => jsCalls); };
     const top = (map) => [...map].sort((a, b) => b[1][0] - a[1][0]).slice(0, 6).map(([name, [ms, n]]) => `${name} ${Math.round(ms)} ms × ${n}`).join(', ');
     const loop = (now) => {
@@ -55,16 +72,18 @@ function probe() {
     };
     requestAnimationFrame(loop);
     document.addEventListener('visibilitychange', () => { last = 0; });
-    window.__entree = { gaps };
+    window.__entree = { gaps, slowUses };
 }
 
 test.describe('entrée dans la carte', () => {
     test.use({ viewport: { width: 1180, height: 788 }, deviceScaleFactor: 2, hasTouch: true, isMobile: false, userAgent: IPAD_UA });
 
-    test('carte Mer depuis le menu, iPad, Moyen : à-coups du rapport = vrais trous entre deux images', async ({ page, browserName }, testInfo) => {
+    test('carte Mer depuis le menu, iPad, Moyen : à-coups du rapport = vrais trous, programmes compilés d\'avance', async ({ page, browserName }, testInfo) => {
         // (maxTouchPoints à 5 comme un vrai iPad ; WebKit : Web Audio factice, voir webkit-iphone.js)
         await page.addInitScript(iphoneInit);
         await page.addInitScript(probe);
+        // (joueur qui revient, comme celui du rapport : pas d'écran de chargement sur le menu, voir menuCover)
+        await page.addInitScript(() => localStorage.setItem('esme-menu-vu', '1'));
         await page.route('**/*', (route) => {
             const url = new URL(route.request().url());
             return !url.protocol.startsWith('http') || url.hostname === 'localhost' || url.hostname === '127.0.0.1' ? route.continue() : route.abort();
@@ -88,13 +107,28 @@ test.describe('entrée dans la carte', () => {
             for (const name of ['compile', 'compileAsync', 'render', 'initTexture']) window.__entreeWrap(renderer, name, `renderer.${name}`);
             window.__entreeWrap(graphics, 'render', 'graphics.render');
             window.__entreeWrap(scene, 'traverse', 'scene.traverse');
+            // (programmes créés pendant une image du rendu : ceux que la compilation d'avance n'a pas couverts)
+            const render = graphics.render;
+            window.__entree.created = [];
+            graphics.render = function (...args) {
+                const before = new Set(renderer.info.programs), start = performance.now();
+                try { return render.apply(this, args); } finally {
+                    const fresh = renderer.info.programs.filter((p) => !before.has(p));
+                    if (fresh.length) window.__entree.created.push({ at: Math.round(start), ms: Math.round(performance.now() - start), phase: window.__sim.phase, programmes: fresh.map((p) => `${p.name} [${String(p.cacheKey).slice(0, 60)}]`) });
+                }
+            };
         });
-        // (menu prêt : écran du lancement effacé, comme pour le joueur resté au menu puis au choix de la carte)
-        await page.waitForFunction(() => !window.esmeDebug.menuCover().active, null, { timeout: LOADING, polling: 250 });
+        // (Vol libre tout de suite, comme le joueur du rapport, 2 s après le menu : la première image du menu, retenue tant que
+        // ses programmes ne sont pas prêts, n'est pas encore dessinée ; ensuite, la vidéo du choix de la carte couvre tout)
         await page.evaluate(() => document.querySelector('#mp-vol-libre').click());
         await waitPhase(page, 'carte');
         await page.evaluate(() => document.querySelector('#carte-liste button[data-carte="mer"]').click());
         await frames(10);
+        const renderState = () => page.evaluate(() => {
+            const { graphics, scene, renderer } = window.esmeDebug;
+            return `éclairage ${graphics.lightingLevel}, environnement ${graphics.environment.level} ${graphics.environment.target ? graphics.environment.target.height : 'pas calculé'}, scene.environment ${scene.environment ? 'oui' : 'non'}, ${renderer.info.programs.length} programmes, préréglage ${window.__sim.preset}`;
+        });
+        const menuState = await renderState();
         const profiling = cdp && process.env.ESME_PROFIL;
         if (profiling) {
             await cdp.send('Profiler.enable');
@@ -108,14 +142,26 @@ test.describe('entrée dans la carte', () => {
         await waitPhase(page, 'aerodrome', LOADING);
         await frames(20);   // (premières images du choix de l'aérodrome : la première après l'écran porte l'ancien trou)
         const to = await page.evaluate(() => performance.now());
-        const { gaps } = await page.evaluate(() => window.__entree);
+        const afterState = await renderState();
+        const { gaps, created, slow } = await page.evaluate(() => {
+            const { gaps, created, slowUses } = window.__entree;
+            const programs = window.esmeDebug.renderer.info.programs;
+            const slow = slowUses.map(({ at, ms, program }) => {
+                const p = programs.find((candidate) => candidate.program === program);
+                return { at, ms, name: p ? `${p.name} [${String(p.cacheKey).slice(0, 80)}]` : '(programme libéré)' };
+            });
+            return { gaps, created, slow };
+        });
         // (à-coups relevés par le jeu, ceux du rapport du joueur : at en secondes de performance.now, arrondi)
         const freezes = (await page.evaluate(() => window.esmeFreezes().aCoups)).filter((a) => a.at * 1000 >= from - 500 && a.at * 1000 <= to + 500);
         const during = gaps.filter((g) => g.at >= from - 50 && g.at <= to);
         const longest = Math.max(0, ...during.map((g) => g.ms));
         const lines = [`Entrée dans la carte Mer (${testInfo.project.name}${process.env.ESME_CPU_LENT ? `, processeur ÷${process.env.ESME_CPU_LENT}` : ''}) : ${Math.round(to - from)} ms, plus long trou entre deux images ${longest} ms`,
+            `rendu au choix de la carte : ${menuState} ; au choix de l'aérodrome : ${afterState}`,
             `trous > 50 ms : ${during.map((g) => `${g.ms} ms (+${Math.round(g.at - from)} ms, ${g.phase})`).join(' ; ') || 'aucun'}`,
             ...during.map((g) => `  ${g.ms} ms : ${g.js || '-'} | WebGL : ${g.webgl || '-'}`),
+            ...created.filter((c) => c.at >= from - 50 && c.at <= to).map((c) => `programmes créés au rendu (+${Math.round(c.at - from)} ms, ${c.ms} ms, ${c.phase}) : ${c.programmes.join(', ')}`),
+            ...slow.filter((u) => u.at >= from - 50 && u.at <= to).map((u) => `premier usage lent (+${Math.round(u.at - from)} ms) : ${u.ms} ms ${u.name}`),
             `à-coups du jeu : ${freezes.map((a) => `image ${a.image} ms, hors image ${a.horsImage} ms (${a.parts.join(', ') || '-'}, at ${a.at} s)`).join(' ; ') || 'aucun'}`];
         if (profiling) {
             const { profile } = await cdp.send('Profiler.stop');
@@ -127,10 +173,17 @@ test.describe('entrée dans la carte', () => {
         console.log(lines.join('\n'));
         await testInfo.attach('entree-carte', { body: lines.join('\n'), contentType: 'text/plain' });
         expect(errors, 'aucune erreur de page').toEqual([]);
-        // Chaque à-coup du jeu pendant l'entrée est un vrai trou : jamais la durée de tout l'écran de chargement
+        // Chaque à-coup du jeu pendant l'entrée est un vrai trou : jamais la durée de tout l'écran de chargement. (at : fin de
+        // l'à-coup, arrondie à la seconde ; comparé aux vrais trous qui finissent dans la même seconde, à 0,6 s près)
         for (const freeze of freezes) {
-            expect(freeze.horsImage, `à-coup du jeu « hors image » ${freeze.horsImage} ms (at ${freeze.at} s) : plus long vrai trou ${longest} ms\n${lines.join('\n')}`)
-                .toBeLessThanOrEqual(longest + MARGIN_MS);
+            const near = gaps.filter((g) => Math.abs(g.at + g.ms - freeze.at * 1000) <= 600).map((g) => g.ms);
+            const real = Math.max(0, ...near);
+            expect(freeze.horsImage, `à-coup du jeu « hors image » ${freeze.horsImage} ms (at ${freeze.at} s) : plus long vrai trou à ce moment ${real} ms\n${lines.join('\n')}`)
+                .toBeLessThanOrEqual(real + MARGIN_MS);
         }
+        // Aucun programme compilé pendant une image du préchauffage : au premier usage, il fige l'écran le temps de sa
+        // compilation (et de celle de tous les programmes lancés avant lui)
+        const inFrames = created.filter((c) => c.at >= from - 50 && c.at <= to);
+        expect(inFrames.flatMap((c) => c.programmes), `programmes compilés pendant une image de l'entrée\n${lines.join('\n')}`).toEqual([]);
     });
 });

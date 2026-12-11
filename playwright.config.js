@@ -61,7 +61,8 @@ export default defineConfig({
     // SwiftShader ; suffixe -gpu, ex. dessus-gpu-chromium-win32.png)
     ...(GPU ? { snapshotPathTemplate: '{snapshotDir}/{testFileDir}/{testFileName}-snapshots/{arg}-gpu{-projectName}{-snapshotSuffix}{ext}' } : {}),
     // Chromium (ordinateur) : tous les scénarios sauf le parcours iPhone ; webkit-iphone : WebKit, profil iPhone 13
-    // (tests/e2e/webkit-iphone.js), le parcours iPhone seulement (mémoire sous le budget, voir iphone.spec.js). Mêmes
+    // (tests/e2e/webkit-iphone.js), le parcours iPhone seulement (mémoire sous le budget, voir iphone.spec.js), la
+    // postcombustion du F-15 et l'entrée dans la carte Mer sur iPad (entree-carte.spec.js, aussi sous Chromium). Mêmes
     // workers pour les deux projets
     projects: [
         { name: 'chromium', use: { browserName: 'chromium' }, testIgnore: ['**/initiation.spec.js', '**/initiation-provence.spec.js', '**/initiation-nuit.spec.js', '**/iphone.spec.js', '**/parcours-iphone.spec.js', '**/chargement-robuste.spec.js', '**/anomalies-vol.spec.js', '**/images-vol.spec.js'] },

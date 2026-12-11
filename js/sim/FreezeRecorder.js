@@ -35,6 +35,21 @@ export function installFreezeRecorder(S) {
         if (frame < FREEZE_MS && gap < FREEZE_MS) return;
         const parts = Object.entries(frameSections).filter(([, ms]) => ms >= 5).sort((a, b) => b[1] - a[1])
             .map(([name, ms]) => `${name} ${Math.round(ms)} ms`);
+        recordFreeze(now, frame, gap, parts);
+    }
+    // Écran de chargement (préchauffage du monde à l'entrée dans la partie, voir warmUpWorld) : drawFrame ne dessine rien
+    // et rendait la main avant freezeFrameStart ; toute la durée de l'écran était alors notée comme un seul trou « hors
+    // image » à la première image de la partie (rapport v725, iPad, carte Mer : 1 332 ms ; relevé F9 v653 : 3,0 s à
+    // l'entrée dans la carte ; mesure tests/e2e/entree-carte.spec.js : 2 583 ms notés pour un plus long vrai trou de 983 ms),
+    // alors que les images de l'écran continuaient. Ici, chaque image de l'écran compte : seul un vrai trou entre deux
+    // (fil principal ou carte graphique tenus par le préchauffage) est noté, avec la part « écran de chargement »
+    function freezeLoadingFrame() {
+        const now = performance.now();
+        const gap = lastFrameEnd ? now - lastFrameEnd : 0;
+        lastFrameEnd = now;
+        if (gap >= FREEZE_MS) recordFreeze(now, 0, gap, ['écran de chargement']);
+    }
+    function recordFreeze(now, frame, gap, parts) {
         freezeLog.push({
             at: Math.round(now / 1000), image: Math.round(frame), horsImage: Math.round(gap), parts,
             joueurs: S.multiplayer.players.size, missiles: S.weapons.inFlight.length + S.weapons.aaInFlight.length,
@@ -177,6 +192,7 @@ export function installFreezeRecorder(S) {
         freezeFrameStart,
         lap,
         freezeFrameEnd,
+        freezeLoadingFrame,
         loopErrors,
         recordError,
         guard,

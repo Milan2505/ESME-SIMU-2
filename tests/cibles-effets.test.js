@@ -34,6 +34,8 @@ async function bench() {
         environment: { setLevel() {} }, exposure: { enabled: true, reset() {} }, scene: {},
         composer: { renderTarget2: target('seconde cible du composeur') },
         _setShadowSize() {}, _updateDepth() {}, _updateAO() {}, _updateCloudResolution() {},
+        // (lumière du ciel calculée dès le réglage de l'éclairage, 11/12/2026 : sans carte graphique, rien à calculer)
+        updateEnvironment() {},
     });
     // (carte d'ombres créée par three.js au premier dessin des ombres)
     const drawShadows = () => {
