@@ -534,8 +534,8 @@ test('panne moteur à 70 KIAS : LOW RPM collectif tenu, plus rien collectif en b
 // catastrophique sous 80 % (+ 1 % par 1 000 ft) ; p. 3-11 : klaxon et voyant LOW RPM sous 97 %. Banc : fullCollective
 // (stationnaire tenu à 10 et 50 ft de patins, niveau de la mer, collectif à fond tenu 8 s), 930 kg (masse du jeu) et
 // 2 500 lb. Attendu : klaxon et voyant avant que le rotor passe sous 80 %, rotor qui s'effondre (sous 60 %), crash en
-// moins de 8 s. (726 kg : non exigé : à la masse mini, le rotor tient ~70-77 % pleins gaz et l'appareil monte, la charge
-// des pales restant sous sa borne ; mesure d'E6.)
+// moins de 8 s. (Faible masse : chargements réels de l'enveloppe dans le test suivant, en todo ; mesure d'E6 à 726 kg,
+// masse seule : rotor ~70-77 % pleins gaz, l'appareil monte, la charge des pales restant sous sa borne.)
 test('collectif à fond tenu 8 s depuis le stationnaire (10 et 50 ft, 930 kg et 2 500 lb) : LOW RPM d\'abord, puis rotor effondré et crash (SN-10, POH p. 3-11, 4-11, relus)', () => {
     for (const massKg of [930, 2500 * LB]) for (const heightFt of [10, 50]) {
         const r = fullCollective({ massKg, heightFt });
@@ -546,6 +546,27 @@ test('collectif à fond tenu 8 s depuis le stationnaire (10 et 50 ft, 930 kg et 
         assert.ok(r.crashed && r.crashAt < 8, `${what} : crash`);
     }
 });
+// Même règle aux chargements réels les plus légers de l'enveloppe (p. 2-4, relue ; lot 14, E7) : pilote seul de 150 lb (note
+// de la p. 6-2) ou de 116 lb, 3 gal (761 et 746 kg, 101,4 et 102,5 in), mêmes critères que ci-dessus. Écart connu (docs/lot-14-r44.md,
+// E7, « Écarts restants ») : la ligne de décrochage du modèle (D35, charge des pales) baisse avec la masse ; à 746 kg le
+// rotor tient 67,5 % et l'appareil monte, à 761 kg le crash vient à 8,7 s. Garder D35 ou fixer un plancher à 80 % (p. 4-11) :
+// en attente de Milan, test laissé visible en todo (lot 14 de la feuille de route)
+for (const pilotLb of [150, 116]) {
+    const load = { pilot: pilotLb * LB, copilot: 0, rearRight: 0, rearLeft: 0, baggageFront: 0, baggageRear: 0, fuelMain: 3, fuelAux: 0 };
+    test(`collectif à fond tenu 8 s depuis le stationnaire (10 et 50 ft), pilote seul de ${pilotLb} lb, 3 gal : LOW RPM d'abord, puis rotor effondré et crash (SN-10, POH p. 3-11, 4-11, 2-4, relus)`,
+        { todo: 'en attente de Milan (lot 14, E7) : ligne de décrochage selon la masse (D35) ou plancher à 80 %' }, () => {
+            const c = r44Compute(load);
+            assert.ok(r44InsideEnvelope(c.arm, c.lb, c.lateral), `chargement hors de l'enveloppe : ${c.lb.toFixed(0)} lb à ${c.arm.toFixed(1)} in`);
+            for (const heightFt of [10, 50]) {
+                const r = fullCollective({ load, heightFt });
+                const what = `${c.kg.toFixed(0)} kg, ${heightFt} ft : ${JSON.stringify(r)}`;
+                assert.ok(r.hornAt !== null && r.lightAt !== null, `${what} : LOW RPM`);
+                assert.ok(r.below80At !== null && r.hornAt < r.below80At, `${what} : klaxon avant 80 %`);
+                assert.ok(r.rotorMin < 60, `${what} : rotor effondré`);
+                assert.ok(r.crashed && r.crashAt < 8, `${what} : crash`);
+            }
+        });
+}
 
 // --- Anneau tourbillonnaire (lot 14, E6) -------------------------------------------------------------------------------
 // SN-22 (relu, rév. janv. 2024) : descente verticale ou approche à forte pente ; lever le collectif peut AUGMENTER la
@@ -715,13 +736,33 @@ test('centrage : cyclique de compensation en arrière avec le centrage avant, en
     assert.ok(Math.min(...hover) === hover[4] && Math.min(...cruise) === cruise[4], `cyclique avant : ${fmt(hover)} ; ${fmt(cruise)}`);
 });
 
+const flares = {};
+const flareOf = (n) => (flares[n] ??= flare(null, true, { load: LOADS[n] }));
 test('centrage : arrondi du POH (70 KIAS, 40 / 8 ft) plus longtemps en butée arrière du cyclique avec le centrage avant ; hors de l\'enveloppe avant, posé impossible (POH p. 6-1, 3-2, relus ; constat sans chiffre)', () => {
-    const r = Object.fromEntries(['tresAvant', 'avant', 'defaut', 'arriere'].map((n) => [n, flare(null, true, { load: LOADS[n] })]));
+    const r = Object.fromEntries(['tresAvant', 'avant', 'defaut', 'arriere'].map((n) => [n, flareOf(n)]));
     const t = (n) => r[n].stopTime.toFixed(2);
     assert.ok(r.tresAvant.stopTime > r.defaut.stopTime && r.avant.stopTime > r.defaut.stopTime && r.defaut.stopTime > r.arriere.stopTime,
         `temps en butée arrière : très avant ${t('tresAvant')} s, avant ${t('avant')} s, défaut ${t('defaut')} s, arrière ${t('arriere')} s`);
     assert.ok(r.tresAvant.crashed, `très avant (hors enveloppe) : ${JSON.stringify(r.tresAvant.touch)} ${r.tresAvant.crashReason}`);
-    for (const n of ['defaut', 'arriere']) {
-        assert.ok(!r[n].crashed && r[n].touch.fpm < 360 && r[n].touch.gs < 20, `${n} : posé ${JSON.stringify(r[n].touch)}`);
-    }
 });
+
+// Dans l'enveloppe (p. 2-4, relue ; liste tirée de r44InsideEnvelope au décollage, pas de la sortie du modèle), le débattement
+// du cyclique suffit (p. 6-1, relue : seuls les chargements hors limites peuvent en manquer) : l'arrondi du POH pose
+// l'appareil selon les mêmes critères qu'à 930 et 1 134 kg (E3 : < 360 ft/min et < 15 kt sol, D8 ; rotor ≥ 90 %, p. 2-2 ;
+// assiette à ±5°). Écarts connus, laissés visibles en todo (lot 14 de la feuille de route, docs/lot-14-r44.md, E7,
+// « Écarts restants ») : le remède change le vol du R44 et relève de Milan
+const FLARE_PENDING = {
+    avant: 'en attente de Milan (lot 14, E7) : à 92,8 in, cyclique en butée arrière 1,1 s, posé à 56,5 kt et -5,0° d\'assiette',
+    arriere: 'en attente de Milan (lot 14, E7) : à 101,8 in, posé à 16,5 kt (critère du jeu : 15 kt, D8)',
+};
+for (const n of Object.keys(LOADS).filter((k) => { const c = r44Compute(LOADS[k]); return r44InsideEnvelope(c.arm, c.lb, c.lateral); })) {
+    test(`centrage : arrondi du POH, chargement « ${n} » dans l'enveloppe : posé à moins de 360 ft/min et 15 kt sol, rotor ≥ 90 %, à plat (POH p. 6-1, 3-2, 2-2, relus ; critères du jeu, D8)`,
+        { todo: FLARE_PENDING[n] }, () => {
+            const r = flareOf(n);
+            assert.ok(r.touch && !r.crashed, `crash : ${r.crashReason}`);
+            assert.ok(r.touch.fpm < 360, `taux au toucher : ${r.touch.fpm.toFixed(0)} ft/min`);
+            assert.ok(r.touch.gs < 15, `vitesse sol au toucher : ${r.touch.gs.toFixed(1)} kt`);
+            assert.ok(r.touch.rotor >= 90, `rotor au toucher : ${r.touch.rotor.toFixed(1)} %`);
+            assert.ok(Math.abs(r.touch.pitch) < 5, `assiette au toucher : ${r.touch.pitch.toFixed(1)}°`);
+        });
+}
