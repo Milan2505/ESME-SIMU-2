@@ -2,7 +2,8 @@
 // réservoirs, enveloppe longitudinale et latérale du POH tracée avec les points « décollage » et « sans carburant »
 // (calculs : R44WeightBalance.js, pur, POH p. 6-4, 6-6, 2-3, 2-4). Même fenêtre que le Cessna (WeightBalance.js, inchangé) :
 // deux onglets, la page de l'appareil choisi s'ouvre ; le chargement est appliqué à la fermeture, comme pour le Cessna.
-// Hors limites : statut en rouge, comme le Cessna (le jeu n'interdit pas le décollage ; en attente de Milan, plan E7).
+// Hors limites : statut en rouge, comme le Cessna, sans refus au départ (décidé par Milan le 12/12/2026, pour les deux
+// appareils : docs/lot-14-r44.md, D48).
 import {
     R44_LB, R44_FUEL_MAIN, R44_FUEL_AUX, R44_LIMITS, R44_ENVELOPE, R44_LATERAL, R44_DEFAULT_LOAD, r44Check,
 } from './R44WeightBalance.js';
@@ -12,7 +13,7 @@ const LITRES = 3.785;           // L par gal US
 // Consommation affichée pour l'autonomie : ~18 gal/h en croisière, déduit du POH p. 3-9 (LOW FUEL : ~3 gal = 10 min ;
 // décision D16), sans réserve
 const CRUISE_GPH = 18;
-// Bornes des curseurs (kg) : au-delà des limites du POH pour pouvoir les dépasser et voir le refus (300 lb par siège :
+// Bornes des curseurs (kg) : au-delà des limites du POH pour pouvoir les dépasser et voir le statut en rouge (300 lb par siège :
 // 136 kg ; 50 lb par soute, deux soutes par rangée : 45 kg)
 const KEYS = {
     pilot: { min: 40, max: 150 }, copilot: { min: 0, max: 150 }, rearRight: { min: 0, max: 150 }, rearLeft: { min: 0, max: 150 },
