@@ -622,15 +622,19 @@ export function autorotation({ massKg, target = 70, rotorHold = null, heightFt =
 // - arrondi (sous h1, 40 ft) : cyclique en arrière, réglé pour une descente qui décroît avec la hauteur jusqu'à ~10 ft
 //   (descente visée (h - ha) / tau ; « réduire la descente et la vitesse », sans ballon) ; collectif laissé ;
 // - remise à plat (sous h2, 8 ft, dès que la vitesse sol tombe sous 20 kt ou que l'appareil s'enfonce à plus de
-//   ~400 ft/min) : cyclique un peu en avant (assiette visée -1,8°, ce qui coupe aussi le maintien en stationnaire de
-//   l'aide, qui relèverait le nez pour arrêter la glissade) ;
+//   ~400 ft/min) : cyclique un peu en avant (manche à level : -0,9° sous l'assiette de référence de l'aide, soit -3,4° ;
+//   au-delà de 0,05 de course, ce qui coupe aussi le maintien en stationnaire de l'aide, qui relèverait le nez pour
+//   arrêter la glissade) ;
 // - amorti : collectif levé tant que la descente dépasse une descente visée qui décroît avec la hauteur, tenu ensuite,
 //   baissé si l'appareil remonte (vitesse de levée proportionnelle à l'écart, au plus toute la course en 1 s).
 // Avant le lot 14 (E3), le collectif montait sous 4 ft jusqu'au toucher sans jamais s'arrêter (0,71 de sa course) :
 // l'appareil, rotor à 110 %, remontait à 89 ft et retombait rotor à 52 % (crash à 4 425 ft/min) ; et l'arrondi à assiette
 // fixe (16°) touchait à ~50 kt. Paramètres (assiettes, gains, vitesse de levée du collectif) : ceux du banc, non relus
-// (le POH ne les chiffre pas), choisis au balayage du 11/12/2026 (docs/lot-14-r44.md, état de l'étape E3).
-export const FLARE_POH = { h1: 40, h2: 8, ha: 10, tau: 2, kp: 0.6, kd: 0.2, level: -0.06, gsLevel: 20, sinkLevel: 2,
+// (le POH ne les chiffre pas), choisis au balayage du 11/12/2026 (docs/lot-14-r44.md, état de l'étape E3). Centrage
+// aligné sur le POH (D46, 12/12/2026 ; l'aide vise alors -2,5° manche au neutre) : level -0,06 -> -0,03 (balayage du
+// 12/12/2026 ; avec -0,06, 1 134 kg touchait à 371 ft/min et le chargement « arriere » à 17,1 kt). Hauteurs : celles du
+// POH (40 et 8 ft), gardées
+export const FLARE_POH = { h1: 40, h2: 8, ha: 10, tau: 2, kp: 0.6, kd: 0.2, level: -0.03, gsLevel: 20, sinkLevel: 2,
     cushionTau: 1, cushionMin: 0.3, kc: 0.3, raise: 1, lower: 0.5 };
 // options.load : chargement (R44WeightBalance.js ; lot 14, E7) à la place de massKg. Rend aussi le cyclique (part de sa
 // course, + = en arrière) le plus en arrière pendant l'arrondi et l'amorti (cyclicMax) et le temps passé en butée arrière

@@ -165,6 +165,8 @@ test('chargement de l\'instance : setLoad (masse, centre de gravité, inertie), 
         run(f, 3);
         return f;
     };
+    // (centre de gravité de l'objet relevé avant les vols : D46 l'a aligné sur le POH, le test vérifie qu'il n'est pas modifié)
+    const cg0 = R44_HELI.cg.toArray();
     const plain = fly(null), zero = fly({ massShift: 0, cgShift: { x: 0, y: 0, z: 0 }, inertiaShift: { x: 0, y: 0, z: 0 } });
     assert.deepEqual(zero.object.position.toArray(), plain.object.position.toArray(), 'écarts nuls : même trajectoire au bit près');
     assert.deepEqual(zero.object.quaternion.toArray(), plain.object.quaternion.toArray());
@@ -173,7 +175,7 @@ test('chargement de l\'instance : setLoad (masse, centre de gravité, inertie), 
     assert.equal(m.mass, 980);
     assert.ok(Math.abs(m.cg.z - (R44_HELI.cg.z - 0.1)) < 1e-12 && m.cg.x === R44_HELI.cg.x && m.cg.y === R44_HELI.cg.y);
     assert.deepEqual(m.inertia.toArray(), [1750, 1620, 610]);
-    assert.deepEqual(R44_HELI.cg.toArray(), [0, -0.3, -2.25], 'objet des caractéristiques inchangé');
+    assert.deepEqual(R44_HELI.cg.toArray(), cg0, 'objet des caractéristiques inchangé');
     assert.deepEqual(R44_HELI.inertia.toArray(), [1650, 1500, 600]);
     m.aircraft = { ...R44_HELI };
     assert.equal(m.mass, 930);

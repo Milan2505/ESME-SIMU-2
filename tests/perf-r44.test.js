@@ -753,15 +753,13 @@ test('centrage : arrondi du POH (70 KIAS, 40 / 8 ft) plus longtemps en butée ar
 // Dans l'enveloppe (p. 2-4, relue ; liste tirée de r44InsideEnvelope au décollage, pas de la sortie du modèle), le débattement
 // du cyclique suffit (p. 6-1, relue : seuls les chargements hors limites peuvent en manquer) : l'arrondi du POH pose
 // l'appareil selon les mêmes critères qu'à 930 et 1 134 kg (E3 : < 360 ft/min et < 15 kt sol, D8 ; rotor ≥ 90 %, p. 2-2 ;
-// assiette à ±5°). Écarts connus, laissés visibles en todo (lot 14 de la feuille de route, docs/lot-14-r44.md, E7,
-// « Écarts restants ») : le remède change le vol du R44 et relève de Milan
-const FLARE_PENDING = {
-    avant: 'en attente de Milan (lot 14, E7) : à 92,8 in, cyclique en butée arrière 1,1 s, posé à 56,5 kt et -5,0° d\'assiette',
-    arriere: 'en attente de Milan (lot 14, E7) : à 101,8 in, posé à 16,5 kt (critère du jeu : 15 kt, D8)',
-};
+// assiette à ±5°). Écarts d'E7 (todo « en attente de Milan ») : Milan a décidé le 12/12/2026 de les corriger dans le lot 14
+// (D46 : centrage du modèle aligné sur le POH, nouveau réglage de l'arrondi) ; plus de todo. « arriere » passe ; « avant »
+// (92,8 in) reste rouge : l'arrondi commencé à 40 ft (POH p. 3-2) n'a pas le temps de ralentir, cyclique en butée arrière
+// (docs/lot-14-r44.md, D46 et note de reprise de la décision du 12/12/2026)
 for (const n of Object.keys(LOADS).filter((k) => { const c = r44Compute(LOADS[k]); return r44InsideEnvelope(c.arm, c.lb, c.lateral); })) {
     test(`centrage : arrondi du POH, chargement « ${n} » dans l'enveloppe : posé à moins de 360 ft/min et 15 kt sol, rotor ≥ 90 %, à plat (POH p. 6-1, 3-2, 2-2, relus ; critères du jeu, D8)`,
-        { todo: FLARE_PENDING[n] }, () => {
+        () => {
             const r = flareOf(n);
             assert.ok(r.touch && !r.crashed, `crash : ${r.crashReason}`);
             assert.ok(r.touch.fpm < 360, `taux au toucher : ${r.touch.fpm.toFixed(0)} ft/min`);

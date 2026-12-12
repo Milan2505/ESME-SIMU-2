@@ -14,12 +14,13 @@
 // de l'éditeur donne ~1 505 lb, non approuvé). Unités du POH (lb, in, gal US) dans les calculs ; le chargement du jeu
 // est en kg (occupants, bagages) et en gal (carburant, comme R44Systems).
 //
-// Lien avec le modèle de vol (HeliModel) : le jeu volait avant le lot 14 à 930 kg, centre de gravité R44_HELI.cg (station
-// ~98,7 in : 3,2 cm devant le moyeu, axe du mât à la station 100, p. 2-4). Le chargement par défaut (R44_DEFAULT_LOAD :
-// pilote et passager avant de 172,5 lb, carburant à 70 % comme R44Systems.reset) pèse 2 050,3 lb (929,998 kg) à 96,7 in
-// selon le POH : le modèle reçoit la masse, le centrage et l'inertie du chargement en ÉCART à ce chargement par défaut
-// (r44ModelLoad), d'où le vol par défaut identique au bit près (décision du plan, E7). Écart connu : le centre de gravité du
-// modèle est ~2 in en arrière de celui que le POH donne à ce chargement (docs/lot-14-r44.md, notes d'E7).
+// Lien avec le modèle de vol (HeliModel) : le chargement par défaut (R44_DEFAULT_LOAD : pilote et passager avant de
+// 172,5 lb, carburant à 70 % comme R44Systems.reset) pèse 2 050,3 lb (929,998 kg) à 96,72 in selon le POH ; R44_HELI (930 kg,
+// centre de gravité R44_HELI.cg) est ce chargement, et le modèle reçoit la masse, le centrage et l'inertie de tout autre
+// chargement en ÉCART à celui-ci (r44ModelLoad) : chargement par défaut, vol identique au bit près (décision du plan, E7).
+// Depuis D46 (décidé par Milan le 12/12/2026), R44_HELI.cg est le centre de gravité du POH à ce chargement (station
+// 96,72 in, bras latéral -0,064 in ; axe du mât à la station 100, p. 1-7 et 2-4) ; avant, ~98,7 in (~2 in en arrière,
+// centrage d'avant le lot 14, non relu ; docs/lot-14-r44.md, notes d'E7 et D46).
 
 const LB = 0.45359237;          // kg par lb
 const IN = 0.0254;              // m par in

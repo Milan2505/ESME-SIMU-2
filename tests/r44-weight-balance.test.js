@@ -115,6 +115,18 @@ test('chargement par défaut = vol d\'avant le lot (930 kg, centre de gravité R
     assert.equal(R44_DEFAULT_LOAD.fuelAux, 17.0 * 0.7);
 });
 
+// D46 (décidé par Milan le 12/12/2026) : le centre de gravité du modèle au chargement par défaut est celui du POH (station
+// et bras latéral de r44Compute : p. 6-4, exemple p. 6-6, relus), l'axe du mât (moyeu, R44_HELI.hub) étant la station 100
+// (p. 1-7, 2-4). Avant : ~98,7 in, ~2 in en arrière
+test('centre de gravité du modèle au chargement par défaut : celui du POH (station 96,72 in, moyeu à la station 100) (D46)', () => {
+    const r = r44Compute(R44_DEFAULT_LOAD);
+    const IN = 0.0254;
+    const station = 100 + (R44_HELI.cg.z - R44_HELI.hub.z) / IN, lateral = (R44_HELI.cg.x - R44_HELI.hub.x) / IN;
+    close(station, r.arm, 0.01, 'station du centre de gravité (in)');
+    close(lateral, r.lateral, 0.01, 'bras latéral (in, + = à droite)');
+    close(r.arm, 96.72, 0.01, 'station du POH au chargement par défaut (in)');
+});
+
 test('écarts donnés au modèle : masse en kg, centrage en m (z vers l\'arrière comme les stations, x à droite), inertie par le théorème de Huygens', () => {
     const base = R44_DEFAULT_LOAD;
     // Carburant brûlé (tout l'auxiliaire, qui se vide le premier, p. 7-11) : plus léger, centrage plus avant (p. 6-1)

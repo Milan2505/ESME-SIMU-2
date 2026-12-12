@@ -70,14 +70,22 @@ const R44_HELI = {
 	mass: 930,                          // kg : à vide 685 + pilote, passager et ~2/3 du carburant (masse de départ de
 	                                    // l'instance : les forces lisent this.mass, propriété de FlightModel ; lot 14)
 	// Centre de gravité et inertie du chargement par défaut (R44WeightBalance.js : R44_DEFAULT_LOAD, 930 kg) ; ceux de
-	// l'instance (this.cg, this.inertia) suivent le chargement et le carburant (setLoad ; lot 14, E7). Centre de gravité à
-	// la station ~98,7 in (3,2 cm devant le moyeu ; axe du mât à la station 100, POH p. 2-4) : d'avant le lot, non relu (le
-	// POH donne 96,7 in à ce chargement : écart noté, docs/lot-14-r44.md, E7) ; inertie non relue
-	cg: new Vector3( 0, - 0.3, - 2.25 ),
+	// l'instance (this.cg, this.inertia) suivent le chargement et le carburant (setLoad ; lot 14, E7). Centre de gravité
+	// du POH à ce chargement (D46, décidé par Milan le 12/12/2026) : station 96,72 in, bras latéral -0,064 in
+	// (R44WeightBalance.js, p. 6-4 et exemple p. 6-6, relus), l'axe du mât (moyeu) étant la station 100 (POH p. 1-7, 2-4) :
+	// 8,33 cm devant le moyeu, 0,16 cm à gauche. Avant (lot 14, E7) : (0 ; -0,3 ; -2,25), station ~98,7 in, ~2 in en
+	// arrière du POH, d'avant le lot, non relu. Hauteur (-0,3 m, 1,905 m sous le moyeu) et inertie non relues
+	cg: new Vector3( - 0.0016347, - 0.3, - 2.3012664 ),
 	inertia: new Vector3( 1650, 1500, 600 ),   // kg·m² : tangage (x), lacet (y), roulis (z)
 	// Rotor principal : bipale, 10,06 m, 400 tr/min (100 %)
 	hub: new Vector3( 0, 1.605, - 2.218 ),
-	mastTilt: deg( 3 ),                 // mât incliné vers l'avant
+	// Mât incliné vers l'avant (non relu). Avant (lot 14, E7) : 3°, avec le centre de gravité ~2 in en arrière du POH.
+	// Centrage aligné sur le POH (D46) : 1,46°, pour que la ligne de traction, cyclique au neutre, passe toujours à 13,2 cm
+	// derrière le centre de gravité à sa hauteur (1,905 tan 3° + 3,2 cm = 1,905 tan 1,46° + 8,33 cm) : même cyclique de
+	// compensation et même marge du cyclique qu'avant à chaque vitesse, donc même débattement jusqu'aux butées (aucune
+	// valeur relue ne les chiffre ; elles étaient calées sur les bancs d'E3 à E7 : arrondi, faible G, centrage hors
+	// enveloppe). Le fuselage pend 1,5° plus bas qu'avant (centre de gravité sous le moyeu : physique, pas réglage)
+	mastTilt: deg( 1.4606 ),
 	radius: 5.03,
 	solidity: 2 * 0.254 / ( Math.PI * 5.03 ),
 	liftSlope: 5.7,
@@ -720,7 +728,18 @@ class HeliModel extends FlightModel {
 		const hold = this._hold;
 		// Assiettes visées (rad) : manche à fond = ±30° en tangage, ±45° en roulis (avant : ±18° et ±22°, l'appareil
 		// semblait bridé : virages et accélérations mous) ; près du stationnaire, manche lâché, contre la glissade
-		const pitchTarget = input.pitch * HELI_PITCH_RANGE + hold * MathUtils.clamp( vForward * 0.035, - 0.18, 0.18 );
+		// Assiette de référence (manche au neutre) : celle où le fuselage pend en stationnaire au chargement par défaut,
+		// centre de gravité sous le moyeu (rotor en balancier : pas de moment au moyeu), soit -2,5° avec le centrage du POH
+		// (D46, décidé par Milan le 12/12/2026). Avant : 0°, l'aide basculait la traction vers l'arrière de l'écart (1° avec
+		// l'ancien centrage, 2,5° avec celui du POH). Centrage du POH et référence à 0° : en stationnaire, glissade vers
+		// l'arrière de ~1 m/s que le maintien ne rattrapait pas (gain seul ; plafond hors effet de sol du banc +450 ft, hors
+		// tolérance), en vol lent manche agité (turbulence de tempête, D22) l'appareil restait sous l'ETL et entrait dans
+		// l'anneau, et manche lâché en croisière il ralentissait jusqu'au stationnaire. Fixe : celle du chargement
+		// par défaut (avec celle du chargement courant, les centrages hors enveloppe avant visaient -7,5° et le banc de
+		// compensation à 100 KIAS oscillait sans fin)
+		const hub = this.aircraft.hub, cg0 = this.aircraft.cg;
+		const hang = - Math.atan2( hub.z - cg0.z, hub.y - cg0.y );
+		const pitchTarget = hang + input.pitch * HELI_PITCH_RANGE + hold * MathUtils.clamp( vForward * 0.035, - 0.18, 0.18 );
 		// Rotor peu chargé (facteur de charge sous HELI_FLAP_GUARD, en vol ; facteur du pas précédent) : le roulis demandé au
 		// manche est réduit, plus rien rotor déchargé (unloadedLoad) (D41, décidé par Milan le 12/12/2026 : l'aide reprend
 		// l'assiette plus tôt ; sans cela, un manche tourné en rond à fond engageait un roulis que le rotor déchargé ne pouvait
