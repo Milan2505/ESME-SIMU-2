@@ -368,6 +368,14 @@ test('R44 : faible facteur de charge en vol et mât rompu expliqués (contact ro
     assert.match(broken[1].message, /^Accident : Mast bumping/);
     assert.equal(broken[1].message.includes(MAST_BUMPING_TEXT), true);
     assert.equal(broken[0].message.includes(MAST_BUMPING_TEXT), false);
+    // Relecture de D41 : faible G venu du collectif baissé (entrée en autorotation, POH p. 3-1 et 4-11) : rien ; sauf
+    // cyclique poussé pendant l'épisode, collectif baissé plus de 2 s avant, ou baissé de moins de 0,15 (plus haut : poussée
+    // à collectif fixe, BASE : 0,7)
+    const lowered = (t) => ({ throttle: t < 3 ? 0.5 : Math.max(0, 0.5 - (t - 3) * 0.5), load: t > 3.3 && t < 4.5 ? 0.2 : 1 });
+    assert.deepEqual(review(r44(10, lowered), CONTEXT), []);
+    assert.deepEqual(kinds(review(r44(10, (t) => ({ ...lowered(t), pitchIn: t > 3.3 ? -0.5 : 0 })), CONTEXT)), ['low-g']);
+    assert.deepEqual(kinds(review(r44(10, (t) => ({ throttle: t < 1 ? 0.5 : 0, load: t > 3.3 && t < 4.5 ? 0.2 : 1 })), CONTEXT)), ['low-g']);
+    assert.deepEqual(kinds(review(r44(10, (t) => ({ throttle: t < 3 ? 0.5 : 0.4, load: t > 3.3 && t < 4.5 ? 0.2 : 1 })), CONTEXT)), ['low-g']);
     // Cessna, F-15 : ni écart de faible G (le Cessna a ses limites de facteur de charge), ni explication
     assert.deepEqual(review(flight(10, (t) => ({ load: t > 3 && t < 4.5 ? 0.1 : 1 })), CONTEXT), []);
     const f15 = review(flight(5, () => ({}), [{ ...crash, text: 'Mast bumping' }], 'f15'), CONTEXT);

@@ -298,6 +298,37 @@ export function autorotationWarnings({ massKg = 930, kt = 70, delay = 1.5 } = {}
     return { up, down, overspeedAt, rotorEnd: m.rotorPercent, overspeedEnd: b.sys.warnings.overspeed, grip0, grip: b.sys.grip,
         running: b.sys.running, crashed: m.crashed };
 }
+// Entrée en autorotation depuis le palier à kt KIAS (3 000 ft), échantillons du carnet de vols (10 par seconde : champs lus
+// par le débriefing, FlightReview.review) : mode 'failure', panne moteur (clé sur OFF) et collectif baissé tout de suite
+// (POH p. 3-1) ; 'practice', autorotation d'entraînement sans panne (POH p. 4-11 : collectif en butée basse, régulateur
+// coupé, poignée fermée en 1 s). Collectif baissé en lowerTime s jusqu'en butée et laissé ; vitesse tenue au cyclique
+// (holdSpeed), ou cyclique poussé à push (part de la course, vers l'avant) pendant pushTime s, à partir de pushAt s après
+// le début de l'entrée ; seconds s. Rend les échantillons, le facteur de charge mini et la durée passée sous 0,5 g
+export function autorotationEntry({ massKg = 930, kt = 70, mode = 'failure', lowerTime = 1, push = 0, pushAt = 4, pushTime = 1.5, seconds = 12 } = {}) {
+    const b = bench({ massKg, heightFt: 3000, ktas: kt });
+    const m = b.model, c = m.controls, st = { base: 0.5 };
+    run(b, 20, () => { holdVs(b, 0, st); holdSpeed(b, kt, st); });
+    const coll = m.throttle, t0 = b.t, samples = [];
+    if (mode === 'failure') b.sys.setKey(0);
+    else b.sys.switches.governor = false;
+    const grip0 = b.sys.grip;
+    let nMin = Infinity, lowFor = 0, next = 0;
+    run(b, seconds, () => {
+        const t = b.t - t0;
+        m.throttle = Math.max(0, coll * (1 - t / lowerTime));
+        if (mode === 'practice') b.sys.setGrip(Math.max(0, grip0 * (1 - t)));
+        holdSpeed(b, kt, st);
+        if (push && t >= pushAt && t < pushAt + pushTime) c.pitch = -push;
+        nMin = Math.min(nMin, m.loadFactor);
+        if (m.loadFactor < 0.5) lowFor += DT;
+        if (t >= next - 1e-9) {
+            next += 0.1;
+            samples.push({ t, load: m.loadFactor, agl: agl(b) / FT, ground: 0, throttle: m.throttle, pitchIn: c.pitch, rollIn: c.roll,
+                ias: kias(b), vs: fpm(m.velocity.y), bank: bank(b), rpm: m.rotorPercent, stall: 0 });
+        }
+    });
+    return { samples, nMin, lowFor, crashed: m.crashed };
+}
 // Collectif levé à fond et tenu (SN-10, relu : lever le collectif à bas régime fait décrocher le rotor presque tout de
 // suite) depuis un stationnaire tenu à heightFt de patins (sol plat, niveau de la mer), seconds s. Rend l'instant du klaxon
 // LOW RPM (s), celui où le rotor passe sous la ligne de décrochage de p. 4-11 (80 % au niveau de la mer), celui du

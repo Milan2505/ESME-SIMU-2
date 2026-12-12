@@ -10,8 +10,9 @@ import assert from 'node:assert/strict';
 import { isa } from '../js/Atmosphere.js';
 import { r44Vne } from '../js/R44Limits.js';
 import { MAP_PLATE, plateMap, engineAt, engineFor, hoverAt, yawAfterFailure, hoverCeiling, vhAt, autorotation, maxPowerClimb, flare,
-    rotorStallRpm, lowRpmStall, diveAt, retreatingOnset, retreatingFrozen, retreatingExit, lowG, assisted, stickCircle, rollover, governorHover, autorotationWarnings, fullCollective, vrsDescent, vrsPull, vrsExit, vrsAutorotation, FT, LB }
+    rotorStallRpm, lowRpmStall, diveAt, retreatingOnset, retreatingFrozen, retreatingExit, lowG, assisted, stickCircle, rollover, governorHover, autorotationWarnings, fullCollective, vrsDescent, vrsPull, vrsExit, vrsAutorotation, autorotationEntry, FT, LB }
     from './helpers/r44-perf.js';
+import { review } from '../js/FlightReview.js';
 
 const within = (value, low, high, what) => assert.ok(value >= low && value <= high, `${what} : ${value.toFixed(2)} hors de [${low} ; ${high}]`);
 const ambient = (ft) => isa(ft * FT).pressure / 3386.389;   // inHg (atmosphère type : altitude-pression)
@@ -433,6 +434,26 @@ test('aide en marche, manche tiré puis poussé à fond : avertissement de conta
     assert.ok(!r.crashed && r.contactMax >= 0.3, `avertissement ${r.contactMax.toFixed(2)}`);
     const calm = assisted({ massKg: 930, kt: 100, pull: 0, push: 0, release: 10 });
     assert.equal(calm.contactMax, 0);
+});
+// Relecture de D41 : le débriefing (FlightReview, écart low-g) ne reproche pas le faible G d'une entrée en autorotation
+// faite selon le POH (panne moteur, p. 3-1 : baisser le collectif tout de suite ; autorotation d'entraînement, p. 4-11 :
+// collectif en butée basse), échantillons du modèle à 10 par seconde comme le carnet de vols ; il relève la poussée franche
+// sur le cyclique (SN-11, POH p. 2-5), collectif en bas ou pendant l'entrée. Avant : relevé à chaque entrée (0 à 0,47 g
+// pendant 0,6 à 1,8 s).
+test('débriefing du R44 : entrée en autorotation selon le POH (panne p. 3-1, entraînement p. 4-11), 60 à 100 KIAS, collectif baissé en 0,5 à 1,5 s : pas d\'écart de faible G ; poussée franche sur le cyclique : relevée (SN-11, POH p. 2-5)', () => {
+    const flight = (samples) => ({ meta: { aircraft: 'r44' }, samples, events: [] });
+    const lowGs = (r) => review(flight(r.samples), {}).filter((f) => f.kind === 'low-g');
+    for (const mode of ['failure', 'practice']) for (const kt of [60, 70, 90, 100]) for (const lowerTime of [0.5, 1, 1.5]) {
+        const r = autorotationEntry({ mode, kt, lowerTime });
+        const what = `${mode}, ${kt} KIAS, collectif baissé en ${lowerTime} s`;
+        assert.ok(r.nMin < 0.5 && r.lowFor > 0.5 && !r.crashed, `${what} : banc (faible G à l'entrée) ${r.nMin.toFixed(2)} g, ${r.lowFor.toFixed(2)} s`);
+        assert.deepEqual(lowGs(r).map((f) => f.message), [], what);
+        // (cyclique poussé à fond 4 s après, collectif en bas ; ou dès 0,2 s, pendant la baisse)
+        for (const pushAt of [4, 0.2]) {
+            const pushed = autorotationEntry({ mode, kt, lowerTime, push: 1, pushAt, pushTime: 1.5 });
+            assert.ok(lowGs(pushed).length >= 1, `${what}, cyclique poussé à fond à ${pushAt} s : non relevé`);
+        }
+    }
 });
 
 // --- Roulis dynamique (lot 14, E5) ---------------------------------------------------------------------------------------

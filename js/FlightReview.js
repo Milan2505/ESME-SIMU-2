@@ -92,8 +92,13 @@ export const THRESHOLDS = {
     // facteur de charge (traction du rotor / poids) sous 0,5, le seuil du rotor « déchargé » du modèle
     // (js/HeliModel.js R44_HELI.unloadedLoad, non relu), tenu 0,3 s (comme le facteur de charge du Cessna), à plus de
     // 10 ft du sol (pas les posés ; critère du jeu, non relu). Le POH R44 II (p. 2-5, relu) interdit les poussées en
-    // faible G sans chiffrer le facteur de charge
-    lowGR44: { load: 0.5, minDuration: 0.3, above: 10 },
+    // faible G sans chiffrer le facteur de charge. Pas relevé quand le faible G vient du collectif baissé (relecture de
+    // D41) : panne moteur (POH p. 3-1, relu : « baisser le collectif tout de suite ») ou autorotation d'entraînement
+    // (p. 4-11, relu : collectif en butée basse) ; au banc, 0 à 0,47 g pendant 0,6 à 1,8 s à l'entrée, sans faute du
+    // pilote. Collectif baissé : au moins lowered (part de la course) sous le plus haut des window s d'avant l'épisode ;
+    // sauf si le cyclique a été poussé pendant l'épisode d'au moins pushed (part de la course) par rapport au début de cette
+    // fenêtre (poussée : SN-11, POH p. 2-5). Valeurs non relues (window couvre l'entrée du banc : baisse en 0,5 à 1,5 s)
+    lowGR44: { load: 0.5, minDuration: 0.3, above: 10, window: 2, lowered: 0.15, pushed: 0.3 },
 };
 
 // Contact rotor-mât (mast bumping) du R44, expliqué au débriefing (D41) : faible facteur de charge relevé, ou mât rompu.
@@ -465,7 +470,21 @@ function lowGR44(samples, events, out) {
     const L = THRESHOLDS.lowGR44;
     const explain = !events.some(mastBroken);
     const low = (s) => airborne(s) && num(s.load) && s.load < L.load && (!num(s.agl) || s.agl > L.above);
+    // (faible G venu du collectif baissé, sans poussée sur le cyclique : entrée en autorotation, pas une faute ; voir
+    // THRESHOLDS.lowGR44)
+    const fromCollective = (ep) => {
+        const t0 = samples[ep.i0].t;
+        const before = samples.filter((s) => s.t >= t0 - L.window && s.t <= t0);
+        const during = samples.slice(ep.i0, ep.i1 + 1);
+        const coll = before.concat(during).map((s) => s.throttle).filter(num);
+        const high = Math.max(...before.map((s) => s.throttle).filter(num));
+        if (!coll.length || !Number.isFinite(high) || high - Math.min(...coll) < L.lowered) return false;
+        const p0 = before.find((s) => num(s.pitchIn))?.pitchIn;
+        const pMin = Math.min(...during.map((s) => s.pitchIn).filter(num));
+        return !(num(p0) && Number.isFinite(pMin) && p0 - pMin >= L.pushed);
+    };
     for (const ep of episodes(samples, low, L.minDuration)) {
+        if (fromCollective(ep)) continue;
         const s = extreme(samples, ep, (x) => -x.load);
         const g = round(s.load, 0.1).toFixed(1).replace('.', ',');
         const seconds = round(ep.t1 - ep.t0, 0.1).toFixed(1).replace('.', ',');
