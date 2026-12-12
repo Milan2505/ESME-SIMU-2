@@ -270,6 +270,58 @@ export function governorHover(massKg, altFt, { skidFt = 400, seconds = 60, windo
     return { rotor: span(rotor), engine: span(engine), grip: span(grip), crashed: b.model.crashed, held: Math.abs(agl(b) / FT - skidFt) < 10 };
 }
 
+// --- Alarmes du régime rotor (lot 14, E6 ; POH p. 3-10, 3-11, relus) ------------------------------------------------------
+// Panne moteur en palier à kt KIAS (3 000 ft, clé sur OFF), collectif tenu delay s (le pilote qui n'a pas encore réagi),
+// puis baissé en 1,5 s jusqu'en butée et laissé, vitesse tenue au cyclique, 30 s. Rend les alarmes vues collectif encore
+// levé (LOW RPM, klaxon), celles d'après (collectif en bas : LOW RPM, klaxon, survitesse ; rotor maxi), l'instant où la
+// survitesse s'allume, le régime à cet instant, et la poignée des gaz avant / après (régulateur inactif moteur arrêté)
+export function autorotationWarnings({ massKg = 930, kt = 70, delay = 1.5 } = {}) {
+    const b = bench({ massKg, heightFt: 3000, ktas: kt });
+    const m = b.model, st = { base: 0.5 };
+    run(b, 20, () => { holdVs(b, 0, st); holdSpeed(b, kt, st); });
+    const grip0 = b.sys.grip, coll = m.throttle;
+    b.sys.setKey(0);
+    const t0 = b.t;
+    const up = { lowRpm: false, horn: false }, down = { lowRpm: false, horn: false, overspeed: false, rotorMax: 0 };
+    let overspeedAt = null;
+    run(b, 30, () => {
+        const t = b.t - t0, w = b.sys.warnings;
+        m.throttle = t < delay ? coll : Math.max(0, m.throttle - coll / 1.5 * DT);
+        holdSpeed(b, kt, st);
+        if (t < delay) { up.lowRpm ||= w.lowRpm; up.horn ||= w.lowRpmHorn; }
+        else if (m.throttle === 0) {
+            down.lowRpm ||= w.lowRpm; down.horn ||= w.lowRpmHorn; down.overspeed ||= w.overspeed;
+            down.rotorMax = Math.max(down.rotorMax, m.rotorPercent);
+        }
+        if (overspeedAt === null && w.overspeed) overspeedAt = { t, rotor: m.rotorPercent };
+    });
+    return { up, down, overspeedAt, rotorEnd: m.rotorPercent, overspeedEnd: b.sys.warnings.overspeed, grip0, grip: b.sys.grip,
+        running: b.sys.running, crashed: m.crashed };
+}
+// Collectif levé à fond et tenu (SN-10, relu : lever le collectif à bas régime fait décrocher le rotor presque tout de
+// suite) depuis un stationnaire tenu à heightFt de patins (sol plat, niveau de la mer), seconds s. Rend l'instant du klaxon
+// LOW RPM (s), celui où le rotor passe sous la ligne de décrochage de p. 4-11 (80 % au niveau de la mer), celui du
+// décrochage installé (part décrochée ≥ 0,5), le régime mini, la hauteur maxi (ft), le crash et son instant
+export function fullCollective({ massKg = 930, heightFt = 10, seconds = 8 } = {}) {
+    const b = bench({ massKg, heightFt });
+    const m = b.model, st = { base: 0.5 };
+    run(b, 15, () => holdHeight(b, heightFt * FT, st));
+    let crashAt = null, crashReason = null, hornAt = null, lightAt = null, below80At = null, stallAt = null, rotorMin = Infinity, maxFt = 0;
+    const t0 = b.t;
+    m.addEventListener('crash', (e) => { crashAt = b.t - t0; crashReason = e.reason; });
+    run(b, seconds, () => {
+        const t = b.t - t0, w = b.sys.warnings;
+        m.throttle = 1;
+        if (hornAt === null && w.lowRpmHorn) hornAt = t;
+        if (lightAt === null && w.lowRpm) lightAt = t;
+        if (below80At === null && m.rotorPercent < 80) below80At = t;
+        if (stallAt === null && m.rotorStall >= 0.5) stallAt = t;
+        rotorMin = Math.min(rotorMin, m.rotorPercent);
+        maxFt = Math.max(maxFt, agl(b) / FT);
+    });
+    return { hornAt, lightAt, below80At, stallAt, rotorMin, maxFt, crashed: m.crashed, crashAt, crashReason };
+}
+
 // --- Décrochage du rotor à bas régime (lot 14, E3 ; POH p. 4-11, relu : « catastrophic rotor stall could occur if the
 // rotor RPM ever drops below 80 % plus 1 % per 1000 feet of altitude ») ---------------------------------------------------
 // Stationnaire hors effet de sol (400 ft de patins, sol plat ; altFt : altitude de l'appareil), hauteur tenue au collectif

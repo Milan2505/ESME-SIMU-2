@@ -128,10 +128,12 @@ test('moteur : roue libre, LOW RPM et klaxon sous 97 %, lacet du nez à gauche',
     console.log(`R44, panne moteur collectif tenu : cap +${yaw.toFixed(1)}° en 6 s (+ = à gauche), sans panne ${yawBase.toFixed(1)}°`);
     assert.ok(yaw > 5, `nez à gauche : ${yaw.toFixed(1)}°`);
     assert.ok(Math.abs(yawBase) < 1, `sans panne : ${yawBase.toFixed(1)}°`);
-    // Collectif tout en bas : klaxon coupé, voyant gardé tant que le rotor est sous 97 %
+    // Collectif tout en bas : klaxon ET voyant coupés (POH p. 3-11, relu : « horn and light are disabled when collective
+    // is full down » ; avant le lot 14, E6, le voyant restait allumé : écart du lot 11 corrigé, pas un seuil desserré)
     f.model.throttle = 0;
     step(f);
     assert.equal(f.sys.warnings.lowRpmHorn, false);
+    assert.equal(f.sys.warnings.lowRpm, false);
 });
 
 test('moteur : autorotation, rotor qui tourne encore ; plage 97-108 % du POH mesurée (pas exigée)', () => {

@@ -9,8 +9,8 @@
 // - régulateur (GOVERNOR, interrupteur sur le collectif) : au-dessus de 80 % de régime moteur, il tourne la poignée des
 //   gaz pour tenir 102 % ; le corrélateur ouvre aussi les gaz quand on lève le collectif ;
 // - roue libre : le moteur entraîne le rotor, jamais l'inverse (autorotation moteur coupé) ;
-// - alarmes : klaxon et voyant LOW RPM sous 97 % de régime rotor (klaxon coupé collectif en bas), voyants ALT,
-//   CLUTCH, STARTER ON, ROTOR BRAKE, LOW FUEL, GOV OFF, OIL.
+// - alarmes : klaxon et voyant LOW RPM sous 97 % de régime rotor (coupés collectif en bas), avertisseur de survitesse,
+//   voyants FULL THROTTLE, ALT, CLUTCH, STARTER ON, ROTOR BRAKE, LOW FUEL (retard de 2 s), GOV OFF, OIL.
 
 import { isa } from './Atmosphere.js';
 
@@ -115,6 +115,23 @@ const OIL_SEIZE_TIME_FULL = 180;      // s à pleine charge (non relu, comme Sys
 const OIL_PSI_LIGHT = 25;             // psi : voyant OIL (manocontact, POH p. 7-25 : seuil non chiffré, non relu ; pris au
                                       // minimum du POH, 25 psi au ralenti, section 2, relu)
 
+// Alarmes du régime rotor et voyants (lot 14, E6 ; docs/lot-14-sources.md § 3 et 7)
+const LOW_RPM = 97;                   // % rotor : klaxon et voyant LOW RPM en dessous (POH p. 3-10, 3-11, relu)
+// Collectif « tout en bas » : klaxon ET voyant LOW RPM coupés (POH p. 3-11, relu : « Horn and light are disabled when
+// collective is full down » ; avant E6, seul le klaxon était coupé). Course du contacteur : non relue (celle d'avant)
+const COLLECTIVE_DOWN = 0.03;
+// Avertisseur de survitesse (appareils récents, POH p. 3-11, relu : modulation aiguë / grave dans le casque quand le rotor
+// « approche les 108 % », seuil exact non donné) : 106 % (décision D14, non relu)
+const OVERSPEED_WARN = 106;
+// Voyant FULL THROTTLE (POH p. 3-10, relu : « si installé » ; moteur presque plein gaz, le régulateur ne pourra plus tenir
+// le régime ; baisser le collectif) : appareil équipé (D1) ; « presque plein gaz » : admission (poignée + corrélateur) d'au
+// moins 0,98 (non relu)
+const FULL_THROTTLE = 0.98;
+// LOW FUEL (POH p. 3-9, relu : ~3 gal utilisables, 10 min de croisière ; p. 7-26, relu : retard de 2 s contre le
+// ballottement) : capteur au fond du réservoir principal (p. 7-11)
+const LOW_FUEL_GAL = 3;
+const LOW_FUEL_DELAY = 2;             // s
+
 class R44Systems extends EventTarget {
     constructor() {
         super();
@@ -150,6 +167,7 @@ class R44Systems extends EventTarget {
         this._time = 0;
         this._load = 0;
         this._governorError = null;
+        this._lowFuelTime = 0;            // s passées sous le seuil LOW FUEL (retard du voyant)
         // Air au moteur (engineAir, posé par drive) et part d'admission du dernier pas (pression d'admission)
         this._air = engineAir(SEA_LEVEL);
         this._admission = 0;
@@ -350,20 +368,23 @@ class R44Systems extends EventTarget {
         return this.switches.clutch ? this.clutch < 1 : this.clutch > 0;
     }
 
-    // Voyants et klaxon
+    // Voyants et alarmes sonores (lot 14, E6 : LOW RPM coupé collectif en bas, survitesse, FULL THROTTLE, LOW FUEL retardé)
     get warnings() {
         const powered = this.busPowered;
         const rotor = this.rotorPercent;
-        const lowRpm = powered && rotor < 97 && (this.running || rotor > 5);
+        // (rotor arrêté moteur arrêté : rien, comme avant)
+        const lowRpm = powered && rotor < LOW_RPM && (this.running || rotor > 5) && this.collective > COLLECTIVE_DOWN;
         return {
             lowRpm,
-            lowRpmHorn: lowRpm && this.collective > 0.03,   // (coupé collectif tout en bas)
+            lowRpmHorn: lowRpm,                 // (klaxon et voyant ensemble, POH p. 3-11)
+            overspeed: powered && rotor >= OVERSPEED_WARN,
+            fullThrottle: powered && this.running && this.throttle >= FULL_THROTTLE,
             // (panne d'embrayage : allumé en permanence, le vérin cherche à retendre ; disjoncteur tiré : éteint)
             clutch: powered && this.clutchBreaker && (this.clutchMoving || this._failed('clutch')),
             starter: powered && this.cranking,
             alt: powered && !this.alternatorOn,
             brake: powered && this.rotorBrake,
-            lowFuel: powered && this.fuel[0] < 3,
+            lowFuel: powered && this._lowFuelTime >= LOW_FUEL_DELAY,
             govOff: powered && !this.switches.governor,
             // (sans panne, oilPsi ≥ 50 dès 1 000 tr/min : le seuil de pression ne change rien)
             oil: powered && (!this.running || this.rpm < 1000 || this.oilPsi < OIL_PSI_LIGHT),
@@ -471,6 +492,8 @@ class R44Systems extends EventTarget {
             if (this.fuel[1] > 0) this.fuel[1] = Math.max(0, this.fuel[1] - burn);
             else this.fuel[0] = Math.max(0, this.fuel[0] - burn);
         }
+        // Capteur LOW FUEL : voyant après LOW_FUEL_DELAY s sous le seuil (POH p. 7-26)
+        this._lowFuelTime = this.fuel[0] < LOW_FUEL_GAL ? this._lowFuelTime + delta : 0;
         // Batterie et températures
         if (this.switches.masterBat) {
             const load = 0.5 + (this.switches.land ? 0.3 : 0) + (this.cranking ? 5 : 0);

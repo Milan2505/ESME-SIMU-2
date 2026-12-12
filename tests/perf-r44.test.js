@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { isa } from '../js/Atmosphere.js';
 import { r44Vne } from '../js/R44Limits.js';
 import { MAP_PLATE, plateMap, engineAt, engineFor, hoverAt, yawAfterFailure, hoverCeiling, vhAt, autorotation, maxPowerClimb, flare,
-    rotorStallRpm, lowRpmStall, diveAt, retreatingOnset, retreatingFrozen, retreatingExit, lowG, assisted, rollover, governorHover, FT, LB }
+    rotorStallRpm, lowRpmStall, diveAt, retreatingOnset, retreatingFrozen, retreatingExit, lowG, assisted, rollover, governorHover, autorotationWarnings, fullCollective, FT, LB }
     from './helpers/r44-perf.js';
 
 const within = (value, low, high, what) => assert.ok(value >= low && value <= high, `${what} : ${value.toFixed(2)} hors de [${low} ; ${high}]`);
@@ -436,5 +436,44 @@ test('régulateur, stationnaire hors effet de sol tenu serré, 930 kg à 3 000 f
         assert.ok(!r.crashed && r.held, `${what} : ${JSON.stringify(r)}`);
         within(r.rotor.min, 101, 102, `${what}, rotor mini`);
         within(r.rotor.max, 101, 102, `${what}, rotor maxi`);
+    }
+});
+
+// --- Alarmes du régime rotor (lot 14, E6) ------------------------------------------------------------------------------
+// POH p. 3-10 / 3-11 (relus) : klaxon et voyant LOW RPM sous 97 %, tous deux coupés collectif tout en bas ; avertisseur de
+// survitesse à l'approche de 108 % (106 % : D14, non relu) ; régulateur inactif sous 80 % moteur (p. 4-11, 7-6). Banc :
+// autorotationWarnings (panne moteur en palier à 70 KIAS, 3 000 ft, collectif tenu 1,5 s puis baissé en 1,5 s et laissé
+// en bas ; 930 et 1 134 kg : le rotor monte au-delà de 108 % collectif en bas, il faut le collectif pour le tenir, p. 3-2 ;
+// 726 kg : le rotor reste sous 101 %, mesure d'E2).
+test('panne moteur à 70 KIAS : LOW RPM collectif tenu, plus rien collectif en bas ; survitesse au-delà de 106 % collectif en bas (930, 1 134 kg), pas à 726 kg ; poignée laissée (POH p. 3-10, 3-11, 7-6, relus)', () => {
+    for (const massKg of [726, 930, 1134]) {
+        const r = autorotationWarnings({ massKg });
+        const what = `${massKg} kg : ${JSON.stringify(r)}`;
+        assert.ok(!r.crashed && !r.running, what);
+        assert.ok(r.up.lowRpm && r.up.horn, `${what} : LOW RPM collectif encore levé`);
+        assert.ok(!r.down.lowRpm && !r.down.horn, `${what} : collectif en bas, klaxon et voyant coupés`);
+        assert.equal(r.grip, r.grip0, `${what} : régulateur inactif moteur arrêté`);
+        if (massKg === 726) assert.ok(!r.down.overspeed, what);
+        else {
+            assert.ok(r.down.overspeed && r.overspeedEnd, `${what} : survitesse`);
+            within(r.overspeedAt.rotor, 106, 106.5, `${massKg} kg, rotor à l'avertisseur`);
+        }
+    }
+});
+
+// SN-10 (relu) : lever le collectif fait décrocher le rotor presque tout de suite ; POH p. 4-11 (relu) : décrochage
+// catastrophique sous 80 % (+ 1 % par 1 000 ft) ; p. 3-11 : klaxon et voyant LOW RPM sous 97 %. Banc : fullCollective
+// (stationnaire tenu à 10 et 50 ft de patins, niveau de la mer, collectif à fond tenu 8 s), 930 kg (masse du jeu) et
+// 2 500 lb. Attendu : klaxon et voyant avant que le rotor passe sous 80 %, rotor qui s'effondre (sous 60 %), crash en
+// moins de 8 s. (726 kg : non exigé : à la masse mini, le rotor tient ~70-77 % pleins gaz et l'appareil monte, la charge
+// des pales restant sous sa borne ; mesure d'E6.)
+test('collectif à fond tenu 8 s depuis le stationnaire (10 et 50 ft, 930 kg et 2 500 lb) : LOW RPM d\'abord, puis rotor effondré et crash (SN-10, POH p. 3-11, 4-11, relus)', () => {
+    for (const massKg of [930, 2500 * LB]) for (const heightFt of [10, 50]) {
+        const r = fullCollective({ massKg, heightFt });
+        const what = `${massKg.toFixed(0)} kg, ${heightFt} ft : ${JSON.stringify(r)}`;
+        assert.ok(r.hornAt !== null && r.lightAt !== null, `${what} : LOW RPM`);
+        assert.ok(r.below80At !== null && r.hornAt < r.below80At, `${what} : klaxon avant 80 %`);
+        assert.ok(r.rotorMin < 60, `${what} : rotor effondré`);
+        assert.ok(r.crashed && r.crashAt < 8, `${what} : crash`);
     }
 });

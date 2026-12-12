@@ -4,6 +4,8 @@
 // - rotor : battement des pales (« wop-wop »), hauteur selon le régime du rotor, plus marqué sous forte traction et en
 //   descente (claquement des pales dans leur propre sillage) ; version de la cabine ;
 // - démarreur (boucle, cabine ou extérieur), vent sur la verrière, klaxon de bas régime rotor (alarme, non étouffé) ;
+// - avertisseur de survitesse du rotor (lot 14, E6 ; POH R44 II p. 3-11, relu : modulation aiguë / grave dans le casque
+//   quand le rotor approche les 108 %) : synthétisé (aucun enregistrement), non étouffé ;
 // - bruits ponctuels : déclic des interrupteurs, portes.
 // Fournit aussi les R44 des autres joueurs, placés dans l'espace (distance, gauche/droite, Doppler).
 
@@ -17,6 +19,9 @@ const SOUND_SPEED = 343;
 const CABIN_CUTOFF = 3200, OUTSIDE_CUTOFF = 20000;
 const ENGINE_REF = 2665;              // régime (tr/min) de l'enregistrement du moteur
 const ROTOR_REF = 400;                // … du rotor
+// Avertisseur de survitesse : deux tons alternés (Hz), cadence (alternances par seconde), volume ; non relus (le POH dit
+// seulement « high/low tone » dans le casque)
+const OVERSPEED_TONE = { high: 1100, low: 700, rate: 4, gain: 0.25 };
 
 class Loop {
     constructor(audio, buffer, output) {
@@ -120,6 +125,17 @@ class R44Sound {
         this._master.connect(this._muffle).connect(limiter).connect(audioOutput());
         this._alarm = this._audio.createGain();          // klaxon : pas étouffé
         this._alarm.connect(audioOutput());
+        // Avertisseur de survitesse : ton dont la fréquence saute entre high et low (onde carrée lente sur la fréquence)
+        this._overspeed = this._audio.createGain();
+        this._overspeed.gain.value = 0;
+        const { high, low, rate } = OVERSPEED_TONE;
+        const tone = new OscillatorNode(this._audio, { type: 'sine', frequency: (high + low) / 2 });
+        const swing = new OscillatorNode(this._audio, { type: 'square', frequency: rate / 2 });
+        const depth = new GainNode(this._audio, { gain: (high - low) / 2 });
+        swing.connect(depth).connect(tone.frequency);
+        tone.connect(this._overspeed).connect(this._alarm);
+        tone.start();
+        swing.start();
         const entries = await Promise.all(NAMES.map(async (name) => [name, await loadSound(this._audio, `${DIR}${name}.wav`)]));
         this._buffers = Object.fromEntries(entries);
         const b = this._buffers;
@@ -160,7 +176,8 @@ class R44Sound {
         source.start();
     }
 
-    // state : { engineRpm, running, cranking, rotorRpm, load (0 -> 1), slap (0 -> 1), speed (m/s), horn } ; volume 0 -> 1
+    // state : { engineRpm, running, cranking, rotorRpm, load (0 -> 1), slap (0 -> 1), speed (m/s), horn, overspeed } ;
+    // volume 0 -> 1
     update(state, volume = 1) {
         if (!this._loops) return;
         // Muet (hors du R44 : à chaque image, volume nul) : tous les gains visés sont nuls, les vitesses ne dépendent que
@@ -177,6 +194,8 @@ class R44Sound {
         this._loops.wind.set(Math.min(0.5, (state.speed ?? 0) / 120) * volume * (this._cabin ? 0.7 : 0.4), 0.8 + (state.speed ?? 0) / 150, now, 0.3);
         // Klaxon de bas régime : son continu tant que l'alarme dure (cabine ou dehors : on l'entend)
         this._loops.horn.set(state.horn && volume > 0 ? 0.55 : 0, 1, now, 0.02);
+        // Survitesse du rotor (R44Systems.warnings.overspeed)
+        this._overspeed.gain.setTargetAtTime(state.overspeed && volume > 0 ? OVERSPEED_TONE.gain : 0, now, 0.02);
         // (retenu une fois tout envoyé : une valeur refusée en chemin sera renvoyée)
         if (volume === 0) this._quiet = { engineRpm: state.engineRpm, rotorRpm: state.rotorRpm, speed: state.speed };
     }

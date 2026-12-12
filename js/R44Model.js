@@ -192,6 +192,12 @@ async function loadR44() {
             .replace(/controls\/engines\/engine\/clutch/g, 'controls/electric/engine/generator');
         Object.assign(entry, JSON.parse(text));
     }
+    // Voyant LOW FUEL : le modèle FlightGear l'allume sous 6 lb de carburant au total (1 gal, sans retard ni alimentation) ;
+    // relié au capteur du jeu (R44Systems.warnings.lowFuel : ~3 gal dans le réservoir principal, retard de 2 s, POH R44 II
+    // p. 3-9, 7-26, relus ; lot 14, E6)
+    for (const entry of data.animations) {
+        if (entry.type === 'select' && entry.file?.endsWith('lamps/low-fuel.xml')) entry.condition = { property: 'sim/r44/low-fuel' };
+    }
     prepareMaterials(exterior.scene, false);
     prepareMaterials(cockpit.scene, true);
     return { exterior: exterior.scene, cockpit: cockpit.scene, data };
@@ -559,6 +565,7 @@ class R44Cockpit {
             'systems/electrical/outputs/instrument-lights': powered ? Math.max(0.02, panelLight) : 0,
             'systems/electrical/outputs/starter': warn.starter ? 12 : 0,
             'instrumentation/alerts/rpm': Boolean(warn.lowRpm),
+            'sim/r44/low-fuel': Boolean(warn.lowFuel),
             'controls/lighting/turn-off-light': false,
             'sim/current-view/name': this._exterior ? 'Chase View' : 'Cockpit View',
             // Radios du jeu (kHz -> MHz) sur les tambours du KX 165, code et mode du transpondeur sur le KT 76A

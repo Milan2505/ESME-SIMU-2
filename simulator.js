@@ -1603,6 +1603,8 @@ function updateHeli() {
         // Claquement des pales : descente dans son propre sillage, arrondi (forte traction), anneaux tourbillonnaires
         slap: THREE.MathUtils.clamp(-model.velocity.y / 6, 0, 1) * 0.6 + model.vortexRing * 0.6 + Math.max(0, model.loadFactor - 1.2),
         speed: model.airspeed, horn: warn.lowRpmHorn && !quiet,
+        // (avertisseur de survitesse du rotor, lot 14, E6 : POH p. 3-11)
+        overspeed: warn.overspeed && !quiet,
     }, volume);
 }
 
