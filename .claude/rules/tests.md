@@ -102,7 +102,8 @@ InstrumentReadings ; meilleure mention, une erreur provoquée par étape fait ba
 (fenêtre, déclencheurs, instruments, carnet, rejeu, R pendant une leçon, dans la vraie page), `e2e/lecon-pannes.spec.js`.
 `lessons-autorotation.test.js` (leçon « Autorotation » du R44 jouée au banc `helpers/heli-lesson-bench.js` par la
 démonstration : réussie ; une erreur provoquée par critère la fait échouer ; leçons du Cessna sans `c.heli`),
-`e2e/lecon-autorotation.spec.js` (la leçon dans la vraie page ; grisée sur la carte Mer).
+`e2e/lecon-autorotation.spec.js` (la leçon dans la vraie page ; grisée sur la carte Ville, où l'initiation est ouverte ;
+en mer, tout le bouton « Initiation » est désactivé).
 R44 confronté à son manuel (lot 14, `docs/lot-14-r44.md`) : `perf-r44.test.js` (performances contre le POH R44 II, banc
 `helpers/r44-perf.js` : plafonds, VH, autorotation, arrondi, décrochage du rotor, Vne et pale reculante, faible G, anneau,
 régulateur, alarmes, consommation, centrage ; à relancer en entier à chaque changement du modèle), `r44-limits.test.js`

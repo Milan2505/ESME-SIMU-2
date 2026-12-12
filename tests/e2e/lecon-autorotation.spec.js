@@ -3,7 +3,8 @@
 // condition est remplie : les gestes sont faits par la leçon (_autoDo : le moniteur prend les commandes par le pilote de
 // l'hélicoptère, js/HeliInstructorPilot.js), une fois puis toutes les 5 s. À la fin : posé sans casse, note donnée et
 // affichée, progression enregistrée, note rangée dans le carnet de vols avec la panne moteur de la leçon (cause
-// « lecon »). Second test : leçon grisée hors de la carte Campagne (setup.maps).
+// « lecon »). Second test : leçon grisée hors de la carte Campagne (setup.maps), joué sur la carte Ville (initiation ouverte,
+// leçons du Cessna ouvertes ; sur la carte Mer, tout le bouton « Initiation » du menu est désactivé, js/sim/MainMenu.js).
 // Écrit à l'étape E8, pas encore lancé (une chaîne de fusion tenait la carte graphique) : à lancer avant la fusion du lot.
 import { writeFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
@@ -109,12 +110,13 @@ test('leçon Autorotation : autorotation d\'entraînement, contrôle des 100 ft,
 
 test('leçon Autorotation grisée hors de la carte Campagne', async ({ page }) => {
     await page.route('**/*', (route) => (new URL(route.request().url()).hostname === 'localhost' ? route.continue() : route.abort()));
-    await page.goto('/?test=1&carte=mer');
+    // Carte Ville : le bouton « Initiation » y est ouvert (en mer il est désactivé : le clic attendrait sans fin)
+    await page.goto('/?test=1&carte=ville');
     await waitStarted(page);
     await page.click('#mp-initiation');
     const button = page.locator('#initiation-dialog [data-niveau="autorotation"]');
     await expect(button).toBeDisabled();
     await expect(button).toContainText('Sur la carte Campagne');
-    // Les leçons du Cessna faites pour toutes les cartes restent ouvertes
+    // Les leçons du Cessna faites pour les cartes Campagne et Ville restent ouvertes
     await expect(page.locator('#initiation-dialog [data-niveau="pannes"]')).toBeEnabled();
 });
