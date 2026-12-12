@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isa } from '../js/Atmosphere.js';
 import { r44Vne } from '../js/R44Limits.js';
-import { MAP_PLATE, plateMap, engineAt, engineFor, hoverAt, yawAfterFailure, hoverCeiling, vhAt, autorotation, maxPowerClimb, flare,
+import { MAP_PLATE, plateMap, engineAt, engineFor, hoverAt, yawAfterFailure, hoverCeiling, vhAt, autorotation, maxPowerClimb, flare, flareArrest, flareGrid,
     rotorStallRpm, lowRpmStall, diveAt, retreatingOnset, retreatingFrozen, retreatingExit, lowG, assisted, stickCircle, liftoffRoll, groundRun, rollover, governorHover, autorotationWarnings, fullCollective, vrsDescent, vrsPull, vrsExit, vrsAutorotation, autorotationEntry,
     levelAt, bench, run, holdVs, holdSpeed, holdHeight, FT, LB }
     from './helpers/r44-perf.js';
@@ -192,7 +192,10 @@ for (const kg of [930, 1134]) {
 // jeu, crashSink 3,6 m/s, non relu), vitesse sol < 15 kt (critère du jeu), rotor ≥ 90 % au toucher (POH p. 2-2, relu :
 // régime mini moteur coupé), assiette à ±5° (« level attitude », p. 3-2 ; tolérance du jeu). Avant l'étape : crash à 930 kg
 // (le banc levait le collectif sans s'arrêter : remontée à 89 ft, retombée rotor à 52 %, 4 425 ft/min) et à 1 134 kg
-// (« mast bumping » pendant la retombée).
+// (« mast bumping » pendant la retombée). Loi du pilote de banc refaite le 12/12/2026 (relecture des décisions : remise à plat
+// toujours à 8 ft, assiette nulle, rotor tenu sous 108 % au collectif ; plus de seuil de vario ni de réglage choisi contre le
+// critère) : 930 kg posé, 1 134 kg ROUGE (rotor 87 % au toucher : l'arrondi tenu vers 10 ft use le régime, de 114 à 101 %
+// à 8 ft) ; docs/lot-14-r44.md, note de reprise « Loi d'arrondi du banc refaite ».
 for (const kg of [930, 1134]) {
     test(`arrondi aux gestes du POH, ${kg} kg : posé à moins de 360 ft/min et 15 kt sol, rotor ≥ 90 %, à plat (POH p. 3-2, relu ; critères du jeu, D8)`, () => {
         const r = flare(kg);
@@ -776,24 +779,31 @@ test('centrage : cyclique de compensation en arrière avec le centrage avant, en
     assert.ok(Math.min(...hover) === hover[4] && Math.min(...cruise) === cruise[4], `cyclique avant : ${fmt(hover)} ; ${fmt(cruise)}`);
 });
 
-const flares = {};
-const flareOf = (n) => (flares[n] ??= flare(null, true, { load: LOADS[n] }));
-test('centrage : arrondi du POH (70 KIAS, 40 / 8 ft) plus longtemps en butée arrière du cyclique avec le centrage avant ; hors de l\'enveloppe avant, posé impossible (POH p. 6-1, 3-2, relus ; constat sans chiffre)', () => {
-    const r = Object.fromEntries(['tresAvant', 'avant', 'defaut', 'arriere'].map((n) => [n, flareOf(n)]));
-    const t = (n) => r[n].stopTime.toFixed(2);
-    assert.ok(r.tresAvant.stopTime > r.defaut.stopTime && r.avant.stopTime > r.defaut.stopTime && r.defaut.stopTime > r.arriere.stopTime,
-        `temps en butée arrière : très avant ${t('tresAvant')} s, avant ${t('avant')} s, défaut ${t('defaut')} s, arrière ${t('arriere')} s`);
-    assert.ok(r.tresAvant.crashed, `très avant (hors enveloppe) : ${JSON.stringify(r.tresAvant.touch)} ${r.tresAvant.crashReason}`);
+// Centrage et arrondi (D49, POH p. 6-1, relu : « insufficient control travel », sans chiffre) : même geste pour tous les
+// chargements, cyclique arrière à fond dès 40 ft (flareArrest : la marge du cyclique, pas une loi de pilotage) jusqu'à ce
+// que l'appareil ne descende plus ; le centrage avant laisse moins de course depuis la compensation du plané (0,38 en
+// arrière au chargement par défaut) : butée arrière tenue plus longtemps et descente arrêtée plus bas. Constat sourcé dans
+// le sens, sans chiffre. Avant (relecture du 12/12/2026) : « hors de l'enveloppe avant, posé impossible » (crash exigé du
+// chargement « tresAvant »), sans source : critère retiré (décision technique, docs/lot-14-r44.md, D49) ; et le temps en
+// butée pris sur l'arrondi du banc (flare) dépendait de la loi de pilotage (« defaut », qui tient l'arrondi vers 10 ft,
+// restait plus longtemps en butée que « avant »)
+test('centrage : cyclique arrière à fond dès 40 ft en autorotation, butée tenue plus longtemps et descente arrêtée plus bas avec le centrage avant qu\'au chargement par défaut, l\'inverse avec le centrage arrière (POH p. 6-1, 3-2, relus ; D49, constat sans chiffre)', () => {
+    const r = Object.fromEntries(['tresAvant', 'avant', 'defaut', 'arriere'].map((n) => [n, flareArrest(null, { load: LOADS[n] })]));
+    const t = (n) => `${n} ${r[n].stopTime.toFixed(2)} s, ${r[n].heightFt.toFixed(1)} ft`;
+    const what = ['tresAvant', 'avant', 'defaut', 'arriere'].map(t).join(' ; ');
+    assert.ok(r.tresAvant.stopTime > r.avant.stopTime && r.avant.stopTime > r.defaut.stopTime && r.defaut.stopTime > r.arriere.stopTime, `temps en butée arrière : ${what}`);
+    assert.ok(r.tresAvant.heightFt < r.avant.heightFt && r.avant.heightFt < r.defaut.heightFt && r.defaut.heightFt < r.arriere.heightFt, `descente arrêtée à : ${what}`);
 });
 
 // Dans l'enveloppe (p. 2-4, relue ; liste tirée de r44InsideEnvelope au décollage, pas de la sortie du modèle), le débattement
 // du cyclique suffit (p. 6-1, relue : seuls les chargements hors limites peuvent en manquer) : l'arrondi du POH pose
 // l'appareil selon les mêmes critères qu'à 930 et 1 134 kg (E3 : < 360 ft/min et < 15 kt sol, D8 ; rotor ≥ 90 %, p. 2-2 ;
-// assiette à ±5°). Écarts d'E7 (todo « en attente de Milan ») : Milan a décidé le 12/12/2026 de les corriger dans le lot 14
-// (D46 : centrage du modèle aligné sur le POH, nouveau réglage de l'arrondi) ; plus de todo. « arriere » passe ; « avant »
-// (92,8 in) reste rouge : l'arrondi commencé à 40 ft (POH p. 3-2) n'a pas le temps de ralentir, cyclique en butée arrière
-// (docs/lot-14-r44.md, D46 et note de reprise de la décision du 12/12/2026). « arriere » passe de justesse (14,94 kt), avec un
-// réglage du banc choisi contre le critère (FLARE_POH.level, tests/helpers/r44-perf.js) ; balayage de l'enveloppe : test suivant
+// assiette à ±5°). Loi du banc refaite le 12/12/2026 (remise à plat toujours à 8 ft) : « defaut » posé ; « avant » (92,8 in)
+// ROUGE : cyclique en butée arrière dès 40 ft, la descente ne s'arrête qu'à 2,4 ft (flareArrest), l'appareil passe 8 ft à
+// ~60 kt et touche à 55 kt ; « arriere » ROUGE (17,5 kt : 24 kt à 8 ft, remis à plat) ; docs/lot-14-r44.md, note de reprise
+// « Loi d'arrondi du banc refaite »
+const flares = {};
+const flareOf = (n) => (flares[n] ??= flare(null, true, { load: LOADS[n] }));
 for (const n of Object.keys(LOADS).filter((k) => { const c = r44Compute(LOADS[k]); return r44InsideEnvelope(c.arm, c.lb, c.lateral); })) {
     test(`centrage : arrondi du POH, chargement « ${n} » dans l'enveloppe : posé à moins de 360 ft/min et 15 kt sol, rotor ≥ 90 %, à plat (POH p. 6-1, 3-2, 2-2, relus ; critères du jeu, D8)`,
         () => {
@@ -806,29 +816,28 @@ for (const n of Object.keys(LOADS).filter((k) => { const c = r44Compute(LOADS[k]
         });
 }
 
-// Relecture du 12/12/2026 (D46, consigne de Milan « tout chargement de l'enveloppe ») : deux points (« avant », « arriere »)
-// ne tiennent pas la consigne ; balayage d'une grille de chargements tirée de r44InsideEnvelope au décollage (pilote 150,
-// 200, 250 lb ; passager avant 0, 170, 250 lb ; deux passagers arrière de 0 ou 170 lb ; 0 ou 100 lb de bagages avant ;
-// plein ou quart des réservoirs : 51 chargements dans l'enveloppe), mêmes critères. ROUGE à l'écriture (32 sur 51, pas de
-// todo : consigne de Milan) : le banc d'arrondi (loi d'E3 calée à 930 et 1 134 kg) ne pose qu'au-dessus de ~930 kg ; plus
-// léger, même au centrage par défaut (740 à 900 kg), le vario est encore au-delà de 2 m/s à 8 ft, l'appareil est remis à
-// plat à ~60 kt et touche à 50-56 kt. À trancher par Milan (docs/lot-14-r44.md, note de reprise « Relecture des décisions
-// du 12/12/2026 ») : loi de pilotage de l'arrondi, ou débattements du modèle
-const GRID = [];
-for (const pilot of [150, 200, 250]) for (const copilot of [0, 170, 250]) for (const rear of [0, 170]) for (const bag of [0, 100]) for (const fuel of [1, 0.25]) {
-    const load = { pilot: kgOf(pilot), copilot: kgOf(copilot), rearRight: kgOf(rear), rearLeft: kgOf(rear), baggageFront: kgOf(bag), baggageRear: 0,
-        fuelMain: 29.5 * fuel, fuelAux: 17 * fuel };
-    const c = r44Compute(load);
-    if (r44InsideEnvelope(c.arm, c.lb, c.lateral)) GRID.push({ load, what: `${c.lb.toFixed(0)} lb à ${c.arm.toFixed(1)} in (${pilot} / ${copilot} / 2 × ${rear} lb, ${bag} lb de bagages, ${fuel * 100} % du carburant)` });
-}
+// Relecture du 12/12/2026 (D46, consigne de Milan « tout chargement de l'enveloppe ») : grille de chargements tirée de
+// r44InsideEnvelope au décollage (flareGrid de tests/helpers/r44-perf.js : pilote 150, 200, 250 lb ; passager avant 0, 170,
+// 250 lb ; deux passagers arrière de 0 ou 170 lb ; 0 ou 100 lb de bagages avant ; plein ou quart des réservoirs :
+// 51 chargements dans l'enveloppe), mêmes critères. ROUGE (pas de todo : consigne de Milan). À l'écriture (loi d'E3, remise à
+// plat sur un seuil de vario) : 32 échecs sur 51. Loi refaite le 12/12/2026 (remise à plat toujours à 8 ft) : 42 sur 51.
+// Limite du modèle, chiffrée pour chaque échec (flareArrest : hauteur où le cyclique arrière à fond dès 40 ft arrête la
+// descente) : 34 chargements ne s'arrêtent que sous 8 ft (0 à 7,8 ft) ; ils passent 8 ft à 56-65 kt et touchent à
+// 47-58 kt. Les 8 autres échecs (descente arrêtée à 8,5-10,8 ft) : rotor 88-89,9 % au toucher de 1 056 à 1 111 kg ;
+// 16-17,5 kt de 785 à 902 kg au centrage arrière (100,5-101,8 in). docs/lot-14-r44.md, note de reprise « Loi d'arrondi du
+// banc refaite » (remèdes du modèle essayés et rejetés)
+const GRID = flareGrid();
 test('centrage : arrondi du POH sur une grille de 51 chargements dans l\'enveloppe : posé à moins de 360 ft/min et 15 kt sol, rotor ≥ 90 %, à plat (D46, consigne « tout chargement de l\'enveloppe » ; POH p. 2-4, 3-2, 2-2, relus ; critères du jeu, D8)', () => {
     assert.equal(GRID.length, 51, 'chargements de la grille dans l\'enveloppe');
     const failed = [];
     for (const { load, what } of GRID) {
         const r = flare(null, true, { load });
         const t = r.touch;
-        if (!t || r.crashed || t.fpm >= 360 || t.gs >= 15 || t.rotor < 90 || Math.abs(t.pitch) >= 5)
-            failed.push(`${what} : ${t ? `${t.fpm.toFixed(0)} ft/min, ${t.gs.toFixed(1)} kt, ${t.pitch.toFixed(1)}°, rotor ${t.rotor.toFixed(0)} %` : r.crashReason}`);
+        if (!t || r.crashed || t.fpm >= 360 || t.gs >= 15 || t.rotor < 90 || Math.abs(t.pitch) >= 5) {
+            const a = flareArrest(null, { load });
+            failed.push(`${what} : ${t ? `${t.fpm.toFixed(0)} ft/min, ${t.gs.toFixed(1)} kt, ${t.pitch.toFixed(1)}°, rotor ${t.rotor.toFixed(0)} %` : r.crashReason}`
+                + ` (à 8 ft : ${r.at8 ? `${r.at8.gs.toFixed(0)} kt` : '-'} ; descente arrêtée à ${a.heightFt.toFixed(1)} ft, cyclique arrière à fond dès 40 ft)`);
+        }
     }
     assert.equal(failed.length, 0, `${failed.length} chargements sur ${GRID.length} :\n${failed.join('\n')}`);
 });
