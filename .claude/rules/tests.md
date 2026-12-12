@@ -100,3 +100,6 @@ sourcée), `failure-reactions.test.js`, `failures-window.test.js`, `replay-failu
 `lessons-pannes.test.js` (leçon « Pannes » jouée au banc `helpers/systems-bench.js` : vrais Systems, Failures, Gyros,
 InstrumentReadings ; meilleure mention, une erreur provoquée par étape fait baisser la note), `e2e/pannes.spec.js`
 (fenêtre, déclencheurs, instruments, carnet, rejeu, R pendant une leçon, dans la vraie page), `e2e/lecon-pannes.spec.js`.
+`lessons-autorotation.test.js` (leçon « Autorotation » du R44 jouée au banc `helpers/heli-lesson-bench.js` par la
+démonstration : réussie ; une erreur provoquée par critère la fait échouer ; leçons du Cessna sans `c.heli`),
+`e2e/lecon-autorotation.spec.js` (la leçon dans la vraie page ; grisée sur la carte Mer).

@@ -28,6 +28,7 @@ paths:
   - "js/lessons/**"
   - "js/LessonGrade.js"
   - "js/InstructorPilot.js"
+  - "js/HeliInstructorPilot.js"
   - "js/Initiation.js"
 ---
 
@@ -73,3 +74,9 @@ paths:
   `demo(c).gestures` = [{ at, name, value }] appliqués une fois par étape par `Initiation._gestures` via `setSwitch`
   (`js/sim/Lessons.js`, comme un clic en cabine). Banc Node avec les vrais Systems, Failures, Gyros, InstrumentReadings :
   `tests/helpers/systems-bench.js`.
+  Leçon « Autorotation » du R44 (lot 14, E8, `autorotation.js`) : `setup.aircraft` 'r44' (Lessons.js charge le R44 avant
+  le départ, chargement par défaut `R44_DEFAULT_LOAD`, aide au stationnaire imposée, rendus à la fin), `setup.maps`
+  (leçon grisée hors des cartes listées), `aboveGround` ; démonstration par `HeliInstructorPilot.js` (pur, séparé de
+  `InstructorPilot.js` : régulateurs du banc `r44-perf`, arrondi = `FLARE_POH`), choisi par `Initiation.heliLesson` ;
+  contexte `c.heli` (rotor, moteur, collectif, poignée, régulateur, autorotation, Vne moteur coupé, posé). Banc Node :
+  `tests/helpers/heli-lesson-bench.js`.
