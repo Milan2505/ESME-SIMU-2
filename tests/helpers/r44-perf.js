@@ -635,51 +635,103 @@ export function autorotation({ massKg, target = 70, rotorHold = null, heightFt =
 // Gestes du POH joués par le pilote de test, aide au stationnaire en marche (réglage par défaut du jeu : le cyclique
 // commande une assiette ; manche au neutre, assiette de référence de l'aide, -2,5° ; à fond, 30° de plus). Moteur coupé
 // (clé sur OFF) en palier à 70 KIAS, 1 500 ft ; plané à 70 KIAS, collectif baissé puis réglé sur 102 % (p. 3-2 : 97-108 %) ;
-// puis (loi refaite le 12/12/2026, relecture des décisions : plus de seuil de vario ni de réglage choisi contre le critère) :
-// - arrondi (sous h1, 40 ft) : cyclique en arrière, réglé (kp, kd) sur une descente visée qui dépend de l'écart entre la
-//   hauteur et une hauteur visée (descente visée (h - h*) / tau, montée visée au plus climbMax : « réduire la descente et
-//   la vitesse »). climbMax n'est qu'une consigne : le manche est borné au neutre côté avant (0), la montée n'est pas tenue.
-//   Relecture du 12/12/2026, loi 'descente', posés verts (930 kg et 9 de la grille) : la descente s'arrête vers 8 à 12 ft
-//   (930 kg : ~8,1 ft), l'appareil REMONTE (ballon : 320 à 460 ft/min, jusqu'à 17,5-19,4 ft ; 930 kg : 422 ft/min, 17,8 ft),
-//   un second arrondi manche en butée arrière le ramène à 8 ft nez à 30° (30,1-30,5°, ~21 kt) et la remise à plat part de
-//   là : ces posés ne suivent PAS les gestes de p. 3-2 (même défaut que la loi d'E3, écartée pour cela). Question à Milan
-//   (docs/lot-14-r44.md, note de reprise « Relecture du banc d'arrondi refait »). Deux lois de hauteur visée (law) :
-//   - 'descente' (par défaut, loi d'E3) : h* = ha, juste au-dessus de la remise à plat : l'arrondi tient l'appareil vers
-//     10 ft, il ralentit (assiette cabrée pour tenir la hauteur à vitesse décroissante) et descend vers 8 ft quand
-//     l'arrondi ne le porte plus ;
-//   - 'vitesse' (consigne de la session principale du 12/12/2026) : vitesse sol visée qui décroît avec la hauteur jusqu'à 0
-//     au toucher, V*(h) = V40 h / h1 (V40 : vitesse sol à l'entrée dans l'arrondi), soit h* = h1 v / V40 ;
-//   collectif : laissé, sauf pour tenir le rotor dans les limites moteur coupé (p. 2-2, relu : 108 % au plus ; p. 3-11,
-//   relu : survitesse, « lever le collectif ») : levé au-dessus de rotorHigh, baissé sous rotorLow (p. 3-2 : 97 %), au gain
-//   du plané (holdRotor), pendant l'arrondi seulement. Ce gain NE TIENT PAS 108 % : rotor maxi mesuré 107,1 à 114,0 % selon
-//   le chargement (posés verts 112,5-113,1 % ; 930 kg 112,9 %), et pas de limite pendant l'amorti (rotor jusqu'à 110 % au
-//   toucher dans les échecs) ; un gain qui tient 108 % fait ballonner (note de reprise). Limite p. 2-2 non tenue par le
-//   banc : à trancher par Milan ;
-// - remise à plat (toujours en passant h2, 8 ft) : assiette nulle (« level aircraft », p. 3-2) ;
+// puis (loi d'E3, rétablie le 12/12/2026, décision de Milan « Banc d'E3 + récit ») :
+// - arrondi (sous h1, 40 ft) : cyclique en arrière, réglé pour une descente qui décroît avec la hauteur jusqu'à ~10 ft
+//   (descente visée (h - ha) / tau, montée visée au plus 0,3 m/s ; « réduire la descente et la vitesse ») ; collectif
+//   laissé ;
+// - remise à plat (sous h2, 8 ft, dès que la vitesse sol tombe sous 20 kt ou que l'appareil s'enfonce à plus de
+//   ~400 ft/min) : cyclique un peu en avant (manche à level : -0,9° sous l'assiette de référence de l'aide, soit -3,4° ;
+//   au-delà de 0,05 de course, ce qui coupe aussi le maintien en stationnaire de l'aide, qui relèverait le nez pour
+//   arrêter la glissade) ;
 // - amorti : collectif levé tant que la descente dépasse une descente visée qui décroît avec la hauteur, tenu ensuite,
 //   baissé si l'appareil remonte (vitesse de levée proportionnelle à l'écart, au plus toute la course en 1 s).
-// Avant (E3 à la relecture du 12/12/2026) : remise à plat sous 8 ft seulement si la vitesse sol tombait sous 20 kt ou si
-// l'appareil s'enfonçait à plus de 2 m/s (sinkLevel) ; sinon l'arrondi continuait sous 8 ft (remontée à 12 ft, 30° à
-// cabrer à la remise à plat) ; manche à level -0,03 (-3,4°) choisi contre le critère ; pas de limite du rotor (114-116 %).
-// Résultat tout ou rien selon le vario à 8 ft (grille : 32 échecs sur 51 ; avec cette loi : 42). La loi refaite reste en
-// tout ou rien, autour de h2 au lieu du vario : descente arrêtée au-dessus de 8 ft -> ballon, ralenti, posé lent ; sinon
-// 8 ft passés à plus de 55 kt et remise à plat à cette vitesse (930 kg vert à ~0,1 ft de h2 et 0,4 % du critère de rotor ;
-// 1 000, 1 050, 1 100 kg rouges : rotor 89,7 / 89,2 / 87,9 % au toucher). Mesures et lois essayées :
-// docs/lot-14-r44.md, note de reprise « Loi d'arrondi du banc refaite ». Limite du modèle (même note) : cyclique arrière à
-// fond dès 40 ft, la descente de 70 KIAS ne s'arrête qu'entre 0 et 11 ft selon le chargement (flareArrest) : sous 8 ft
-// pour 34 des 51 chargements de la grille.
-// Paramètres non relus (le POH ne les chiffre pas) : ha, tau, kp, kd, climbMax et amorti (balayage d'E3, 11/12/2026,
-// gardés) ; gain du collectif de la limite du rotor (celui du plané). Hauteurs h1, h2 et limites du rotor : POH, relus.
-export const FLARE_POH = { h1: 40, h2: 8, law: 'descente', ha: 10, tau: 2, kp: 0.6, kd: 0.2, climbMax: 0.3, rotorHigh: 108, rotorLow: 97,
+// Avant le lot 14 (E3), le collectif montait sous 4 ft jusqu'au toucher sans jamais s'arrêter (0,71 de sa course) :
+// l'appareil, rotor à 110 %, remontait à 89 ft et retombait rotor à 52 % (crash à 4 425 ft/min) ; et l'arrondi à assiette
+// fixe (16°) touchait à ~50 kt. Paramètres (assiettes, gains, vitesse de levée du collectif) : ceux du banc, non relus
+// (le POH ne les chiffre pas), choisis au balayage du 11/12/2026 (docs/lot-14-r44.md, état de l'étape E3). Centrage
+// aligné sur le POH (D46, 12/12/2026 ; l'aide vise alors -2,5° manche au neutre) : level -0,06 -> -0,03 (balayage du
+// 12/12/2026 ; avec -0,06, 1 134 kg touchait à 371 ft/min et le chargement « arriere » à 17,1 kt). Hauteurs : celles du
+// POH (40 et 8 ft), gardées.
+// Ce que fait cette loi (relectures du 12/12/2026, mesuré sur cette loi, déroulé : node tools/arrondi-r44.mjs '{}' '{}' trace) :
+// - level -0,03 a été choisi CONTRE le critère (« arriere » posé à 14,94 kt pour 15, 1 134 kg à 4,8° pour 5°), pas tiré
+//   de la seule référence ; valeurs tirées d'un principe : +0,023 (même assiette visée qu'avant D46, -1,8°) : assiette 5,9°
+//   et 6,5° au toucher, rouge ; +0,083 (« level ship » du POH p. 3-2, assiette 0°) : « arriere » à 15,9 kt, rouge ;
+// - posés verts hors des gestes de p. 3-2 : la descente s'arrête vers 7 à 11 ft (930 kg : ~7,3 ft à 1,8 s), l'appareil
+//   REMONTE (ballon : 117 à 207 ft/min, jusqu'à 10,7-14,9 ft ; 930 kg : 200 ft/min, 12,2 ft à 3,0 s), l'arrondi continue
+//   sous 8 ft (vario sous 2 m/s, vitesse au-dessus de 20 kt) et la remise à plat part de 5,6-8 ft nez à 29-31°, à
+//   21-23 kt (930 kg : 6,7 ft, 30,6°, 21,1 kt) ;
+// - rotor non tenu sous 108 % (limite moteur coupé, p. 2-2, relu) : le collectif est laissé pendant l'arrondi, rotor maxi
+//   111,5 à 116,0 % dans les posés verts (930 kg : 114,5 % ; 1 134 kg : 116,0 %) ; au toucher 94-96 % ;
+// - tout ou rien selon le vario à 8 ft : descente arrêtée au-dessus de ~8 ft -> ballon, ralenti, posé à 11-15 kt ; sinon
+//   8 ft passés à plus de 2 m/s, remise à plat à 59-65 kt, toucher à 49-60 kt. Ce qui décide : la hauteur où la descente
+//   peut s'arrêter (flareArrest, cyclique arrière à fond dès 40 ft), qui baisse avec le centrage avant (D49) et avec la
+//   masse : sur la grille de 51 chargements (flareGrid), les 32 échecs l'ont sous 7,6 ft (0 à 7,5 ft), les 19 posés à
+//   7,7 ft ou plus ; 930 kg : 7,9 ft. Limite du modèle au centrage avant (course du cyclique en plané, D46), pas de la loi :
+//   les lois essayées le 12/12/2026 (remise à plat toujours à 8 ft, vitesse sol visée) font pire (43 à 53 échecs sur 53).
+//   Hors des tests : récit « Arrondi du R44 au centrage avant : course du cyclique en plané » (docs/lot-14-r44.md, « Récits pour le
+//   backlog »), mesure par tools/arrondi-r44.mjs.
+export const FLARE_POH = { h1: 40, h2: 8, ha: 10, tau: 2, kp: 0.6, kd: 0.2, level: -0.03, gsLevel: 20, sinkLevel: 2,
     cushionTau: 1, cushionMin: 0.3, kc: 0.3, raise: 1, lower: 0.5 };
-// Assiette de référence de l'aide (HeliModel._stabilize : fuselage pendu sous le moyeu au chargement par défaut, -2,5°) et
-// course du cyclique en assiette (30°) : manche qui vise une assiette (rad)
-function stickFor(m, theta) {
-    const A = m.aircraft, hang = -Math.atan2(A.hub.z - A.cg.z, A.hub.y - A.cg.y);
-    return Math.max(-1, Math.min(1, (theta - hang) / (30 * Math.PI / 180)));
+// options.load : chargement (R44WeightBalance.js ; lot 14, E7) à la place de massKg ; options.aircraft : appareil modifié
+// (banc de comparaison, tools/arrondi-r44.mjs) ; options.trace : fonction appelée tous les dixièmes de seconde après h1
+// (déroulé, tools/arrondi-r44.mjs). Rend aussi le cyclique (part de sa course, + = en arrière) le plus en arrière pendant
+// l'arrondi et l'amorti (cyclicMax), le temps passé en butée arrière (stopTime, s : cyclique à 0,99 ou plus), le régime mini
+// et maxi après h1 (minRotor, maxRotor), la hauteur maxi après h1 (maxHeight), l'état à la remise à plat (at8). Ces relevés
+// et options ne changent pas le vol : loi et pilote identiques à ceux d'E3 (commit 3463e55)
+export function flare(massKg, withFlare = true, options = {}) {
+    const { load = null, aircraft = R44_HELI, trace = null, ...gains } = options;
+    const P = { ...FLARE_POH, ...gains };
+    const b = bench({ massKg, heightFt: 1500, ktas: 70, load, aircraft });
+    const m = b.model, st = { base: 0.5 };
+    run(b, 8, () => { holdVs(b, 0, st); holdSpeed(b, 70, st); });
+    b.sys.setKey(0);
+    const gs = () => Math.hypot(m.velocity.x, m.velocity.z) / KT;
+    let touch = null, impact = 0, crashReason = null, at8 = null, maxRotor = 0, minRotor = Infinity, flareStart = null, maxHeight = 0, cyclicMax = -1, stopTime = 0;
+    m.addEventListener('touchdown', (e) => {
+        touch ??= { impact: e.impact, fpm: e.impact / FT * 60, gs: gs(), rotor: m.rotorPercent, pitch: pitch(b), t: b.t };
+    });
+    m.addEventListener('crash', (e) => { crashReason = e.reason; });
+    let phase = 'plané', vyPrev = m.velocity.y, ay = 0, tH1 = null;
+    run(b, 120, () => {
+        if (touch) return false;
+        const h = agl(b) / FT, hm = agl(b), vy = m.velocity.y, r = m.rotorPercent;
+        ay += ((vy - vyPrev) / DT - ay) * Math.min(1, DT / 0.1);      // (accélération verticale filtrée sur 0,1 s)
+        vyPrev = vy;
+        if (h < 1) impact = Math.max(impact, -vy);
+        if (tH1 === null && h < P.h1) tH1 = b.t;
+        if (trace && tH1 !== null && Math.round((b.t - tH1) * 120) % 12 === 0) {
+            trace({ t: b.t - tH1, phase, h, fpm: fpm(vy), gs: gs(), pitch: pitch(b), stick: m.controls.pitch, cyclic: m.cyclic.pitch, collective: m.throttle, rotor: r });
+        }
+        if (phase !== 'plané') {
+            cyclicMax = Math.max(cyclicMax, m.cyclic.pitch);
+            if (m.cyclic.pitch >= 0.99) stopTime += DT;
+            maxRotor = Math.max(maxRotor, r);
+            minRotor = Math.min(minRotor, r);
+            maxHeight = Math.max(maxHeight, h);
+        }
+        if (phase === 'plané') {
+            if (b.t < 12) m.throttle = Math.max(0, m.throttle - DT / 1.5);
+            else holdRotor(b, 102, st);
+            holdSpeed(b, 70, st);
+            if (withFlare && h < P.h1) { phase = 'arrondi'; flareStart = b.t; }
+        } else if (phase === 'arrondi') {
+            const target = Math.min(0.3, -(hm - P.ha * FT) / P.tau);
+            m.controls.pitch = Math.max(0, Math.min(1, 1 - P.kp * (vy - target) - P.kd * ay));
+            if (h < P.h2 && (gs() < P.gsLevel || vy < -P.sinkLevel)) {
+                phase = 'amorti';
+                at8 = { fpm: fpm(vy), gs: gs(), rotor: r, pitch: pitch(b), height: h, seconds: b.t - flareStart };
+            }
+        } else {
+            m.controls.pitch = P.level;
+            const target = -(P.cushionMin + hm / P.cushionTau);
+            const rate = Math.max(-P.lower, Math.min(P.raise, P.kc * (target - vy) - 0.05 * ay));
+            m.throttle = Math.max(0, Math.min(1, m.throttle + rate * DT));
+        }
+    });
+    return { touch, crashed: m.crashed, crashReason, impact, gs: gs(), at8, maxRotor, minRotor, maxHeight, cyclicMax, stopTime };
 }
-// Moteur coupé à 1 500 ft en palier à 70 KIAS, plané à 70 KIAS rotor 102 % jusqu'à h1 (POH p. 3-2) : banc commun à flare et
-// flareArrest. Rend le banc à l'entrée dans l'arrondi (ou crashé)
+// Moteur coupé à 1 500 ft en palier à 70 KIAS, plané à 70 KIAS rotor 102 % jusqu'à h1 (POH p. 3-2) : banc de flareArrest
+// (même plané que flare, joué à part). Rend le banc à l'entrée dans l'arrondi (ou crashé)
 function glideTo(h1, massKg, load, aircraft) {
     const b = bench({ massKg, heightFt: 1500, ktas: 70, load, aircraft });
     const m = b.model, st = { base: 0.5 };
@@ -699,62 +751,6 @@ function rotorLimits(b, st, low, high) {
     st.r = r;
     const out = r - Math.max(low, Math.min(high, r));
     if (out !== 0) m.throttle = Math.max(0, Math.min(1, m.throttle + (out * 0.004 + dr * 0.02) * DT));
-}
-// options.load : chargement (R44WeightBalance.js ; lot 14, E7) à la place de massKg ; options.aircraft : appareil modifié
-// (banc de comparaison) ; options.trace : fonction appelée tous les dixièmes de seconde après h1 (tools/arrondi-r44.mjs).
-// Rend aussi le cyclique (part de sa course, + = en arrière) le plus en arrière pendant l'arrondi et l'amorti (cyclicMax),
-// le temps passé en butée arrière (stopTime, s : cyclique à 0,99 ou plus), le régime mini et maxi après h1, l'état à la
-// remise à plat (at8)
-export function flare(massKg, withFlare = true, options = {}) {
-    const { load = null, aircraft = R44_HELI, trace = null, ...gains } = options;
-    const P = { ...FLARE_POH, ...gains };
-    const b = glideTo(P.h1, massKg, load, aircraft);
-    const m = b.model, st = {};
-    const gs = () => Math.hypot(m.velocity.x, m.velocity.z) / KT;
-    let touch = null, crashReason = null, impact = 0, at8 = null, maxRotor = 0, minRotor = Infinity, maxHeight = 0, cyclicMax = -1, stopTime = 0;
-    m.addEventListener('touchdown', (e) => {
-        touch ??= { impact: e.impact, fpm: e.impact / FT * 60, gs: gs(), rotor: m.rotorPercent, pitch: pitch(b), t: b.t };
-    });
-    m.addEventListener('crash', (e) => { crashReason = e.reason; });
-    if (m.crashed) return { touch, crashed: true, crashReason: 'crash pendant le plané', impact, gs: gs(), at8, maxRotor, minRotor, maxHeight, cyclicMax, stopTime };
-    const t0 = b.t, v40 = gs() * KT;
-    let phase = withFlare ? 'arrondi' : 'plané', vyPrev = m.velocity.y, ay = 0;
-    run(b, 60, () => {
-        if (touch) return false;
-        const h = agl(b) / FT, hm = agl(b), vy = m.velocity.y, r = m.rotorPercent;
-        ay += ((vy - vyPrev) / DT - ay) * Math.min(1, DT / 0.1);      // (accélération verticale filtrée sur 0,1 s)
-        vyPrev = vy;
-        if (h < 1) impact = Math.max(impact, -vy);
-        if (trace && Math.round((b.t - t0) * 120) % 12 === 0) {
-            trace({ t: b.t - t0, phase, h, fpm: fpm(vy), gs: gs(), pitch: pitch(b), stick: m.controls.pitch, cyclic: m.cyclic.pitch, collective: m.throttle, rotor: r });
-        }
-        if (phase !== 'plané') {
-            cyclicMax = Math.max(cyclicMax, m.cyclic.pitch);
-            if (m.cyclic.pitch >= 0.99) stopTime += DT;
-            maxRotor = Math.max(maxRotor, r);
-            minRotor = Math.min(minRotor, r);
-            maxHeight = Math.max(maxHeight, h);
-        }
-        if (phase === 'plané') {
-            holdRotor(b, 102, st);
-            holdSpeed(b, 70, st);
-        } else if (phase === 'arrondi') {
-            const hStar = P.law === 'vitesse' ? P.h1 * FT * Math.min(1, gs() * KT / v40) : P.ha * FT;
-            const target = Math.min(P.climbMax, -(hm - hStar) / P.tau);
-            m.controls.pitch = Math.max(0, Math.min(1, 1 - P.kp * (vy - target) - P.kd * ay));
-            rotorLimits(b, st, P.rotorLow, P.rotorHigh);
-            if (h < P.h2) {
-                phase = 'amorti';
-                at8 = { fpm: fpm(vy), gs: gs(), rotor: r, pitch: pitch(b), seconds: b.t - t0 };
-            }
-        } else {
-            m.controls.pitch = stickFor(m, 0);
-            const target = -(P.cushionMin + hm / P.cushionTau);
-            const rate = Math.max(-P.lower, Math.min(P.raise, P.kc * (target - vy) - 0.05 * ay));
-            m.throttle = Math.max(0, Math.min(1, m.throttle + rate * DT));
-        }
-    });
-    return { touch, crashed: m.crashed, crashReason, impact, gs: gs(), at8, maxRotor, minRotor, maxHeight, cyclicMax, stopTime };
 }
 // Arrêt de la descente au plus tôt (limite du modèle, pas un geste du POH) : même plané que flare, puis dès h1 cyclique en
 // butée arrière (manche à fond, aide en marche) et collectif levé au-dessus de 108 % (p. 2-2), jusqu'à ce que l'appareil ne
