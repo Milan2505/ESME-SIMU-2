@@ -149,7 +149,7 @@ function pageInit() {
     };
     window.__hm = (name, detail, ms) => { marks.push({ t: performance.now(), name, detail: label(detail), ms }); };
     // Point le plus bas (y monde) des maillages visibles sous root : boîte de la géométrie passée par la matrice du monde
-    const lowest = (root) => {
+    const lowest = (root, limit = Infinity) => {
         let min = Infinity, name = null;
         root.traverseVisible((o) => {
             if (!o.isMesh || !o.geometry) return;
@@ -159,7 +159,16 @@ function pageInit() {
             const b = g.boundingBox;
             if (!b || b.isEmpty()) return;
             const e = o.matrixWorld.elements;
-            const y = e[13] + Math.min(e[1] * b.min.x, e[1] * b.max.x) + Math.min(e[5] * b.min.y, e[5] * b.max.y) + Math.min(e[9] * b.min.z, e[9] * b.max.z);
+            let y = e[13] + Math.min(e[1] * b.min.x, e[1] * b.max.x) + Math.min(e[5] * b.min.y, e[5] * b.max.y) + Math.min(e[9] * b.min.z, e[9] * b.max.z);
+            // (boîte d'une pièce tournée hors du cap, hélice du Cessna arrêtée en biais : 6 cm plus bas que la pièce, relevé
+            // du 12/12/2026 ; boîte sous limit, les roues de la fiche moins 1 cm, et plus basse que la plus basse trouvée :
+            // revue sommet par sommet)
+            if (y < min && y < limit && o.geometry.attributes.position && !o.isSkinnedMesh) {
+                const p = o.geometry.attributes.position;
+                let exact = Infinity;
+                for (let k = 0; k < p.count; k++) exact = Math.min(exact, e[1] * p.getX(k) + e[5] * p.getY(k) + e[9] * p.getZ(k) + e[13]);
+                y = Math.max(y, exact);
+            }
             if (y < min) { min = y; name = o.name || o.parent?.name || o.type; }
         });
         return { min: Number.isFinite(min) ? min : null, name };
@@ -170,8 +179,8 @@ function pageInit() {
         const fr = aircraftFrames();
         if (fr.length !== 3) throw new Error('extérieurs des appareils introuvables');
         const vis = TYPES.filter((_, i) => fr[i]?.visible);
-        const all = ac.visible ? lowest(ac) : { min: null, name: null };
-        const own = ac.visible && vis.length === 1 ? lowest(fr[TYPES.indexOf(vis[0])]) : { min: null, name: null };
+        const all = ac.visible ? lowest(ac, ac.position.y - d.controls.minAltitude - 0.01) : { min: null, name: null };
+        const own = ac.visible && vis.length === 1 ? lowest(fr[TYPES.indexOf(vis[0])], ac.position.y - d.controls.minAltitude - 0.01) : { min: null, name: null };
         draws.push({ t: performance.now(), vis: vis.join('+'), ac: ac.visible, y: ac.position.y, minAll: all.min, lowAll: all.name,
             min: own.min, low: own.name, type: window.__sim?.aircraftType, minAlt: d.controls.minAltitude });
     };

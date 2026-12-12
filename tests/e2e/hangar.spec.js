@@ -38,6 +38,14 @@ function installProbe() {
     if (index < 0 || frames.length !== 3 || !frames.every((f) => f.children.filter((x) => x.isSpotLight).length >= 2)) throw new Error('extérieurs des appareils introuvables');
     const spot = d.airport.hangars[0].spot;
     const floor = d.controls.groundHeight(spot.x, spot.z) + 0.05;   // (sol du hangar : 5 cm au-dessus du terrain, js/Airport.js)
+    // (boîte d'une pièce tournée hors du cap, hélice arrêtée en biais par exemple : plus basse que la pièce, de 6 cm pour
+    // le cône de l'hélice du Cessna, relevé du 12/12/2026 ; une boîte sous la tolérance est revue sommet par sommet)
+    const exactLowest = (o) => {
+        const p = o.geometry.attributes.position, e = o.matrixWorld.elements;
+        let min = Infinity;
+        for (let k = 0; k < p.count; k++) min = Math.min(min, e[1] * p.getX(k) + e[5] * p.getY(k) + e[9] * p.getZ(k) + e[13]);
+        return min;
+    };
     const lowest = (root) => {
         let min = Infinity, name = null;
         root.traverseVisible((o) => {
@@ -45,7 +53,8 @@ function installProbe() {
             if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
             const b = o.geometry.boundingBox, e = o.matrixWorld.elements;
             if (b.isEmpty()) return;
-            const y = e[13] + Math.min(e[1] * b.min.x, e[1] * b.max.x) + Math.min(e[5] * b.min.y, e[5] * b.max.y) + Math.min(e[9] * b.min.z, e[9] * b.max.z);
+            let y = e[13] + Math.min(e[1] * b.min.x, e[1] * b.max.x) + Math.min(e[5] * b.min.y, e[5] * b.max.y) + Math.min(e[9] * b.min.z, e[9] * b.max.z);
+            if (y < floor - 0.01 && o.geometry.attributes.position && !o.isSkinnedMesh) y = exactLowest(o);
             if (y < min) { min = y; name = o.name || o.parent?.name || o.type; }
         });
         return { min, name };

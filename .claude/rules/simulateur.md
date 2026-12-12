@@ -71,7 +71,10 @@ hors du fil principal (`Loading.loadTexture`, ImageBitmap ; pas sur iPhone / iPa
 `ObjData.js` ; pas sur iPhone / iPad).
 Première minute de vol sans image de plus de 100 ms (04/12/2026, `npm run test:images`, `docs/images-premier-vol.md`) :
 appareil choisi au hangar préparé avant de pouvoir partir, boutons grisés (`prepareAircraft` de `js/sim/WorldLoading.js` :
-extérieur, cockpit, pièces cachées, passe d'ombre, premier usage des programmes, textures par tranches, variantes de nuit) ;
+extérieur, cockpit, pièces cachées, passe d'ombre, premier usage des programmes, textures par tranches) ; posé sur le sol du
+hangar dès qu'il est montré (`placeInHangar`, juste après `setAircraftType` ; `tests/e2e/hangar.spec.js`) ; ses variantes
+de nuit faites ensuite en tâche de fond (`nightLightsInBackground`, lancé par `openHangar`, abandonné hors du hangar),
+attendues par le bouton Partir (12/12/2026, `docs/hangar-enquete.md`) ;
 variantes de nuit de l'appareil du départ compilées sous l'écran de chargement (`precompileNightLightsNow`), sans changer le
 programme de dessin des matières (`keepCurrentPrograms`) ; compilations faites avec les lumières de la scène seulement
 (`prepareForDisplay`) ; passe des transparents (`OverlayPass`) dessinée avec les lumières de la scène (même variante).
