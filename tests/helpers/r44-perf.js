@@ -253,6 +253,23 @@ export function hoverPower(massKg, altFt, skidFt, oatC) {
         return { hp: held ? mean(hp) : Infinity, err: mean(err), coll: b.model.throttle, crashed: b.model.crashed, stall: b.model.rotorStall };
     });
 }
+// --- Régulateur du jeu (lot 14, E6 ; POH p. 2-2, 4-7, 7-6, relus) ------------------------------------------------------
+// Stationnaire hors effet de sol (skidFt de patins au-dessus d'un sol plat, altFt : altitude de l'appareil), hauteur tenue
+// serrée au collectif par le pilote de test (holdHeight : c'est elle qui entretenait le cycle du régulateur d'avant E6),
+// MAP de décollage de la plaque p. 2-9 au plus (capMap), régulateur et moteur du jeu ; seconds s, relevé sur les
+// window dernières. Rend le régime du rotor et du moteur (mini, maxi, moyenne, %), la poignée (mini, maxi), le crash
+export function governorHover(massKg, altFt, { skidFt = 400, seconds = 60, window = 30 } = {}) {
+    const b = bench({ massKg, groundFt: altFt - skidFt, heightFt: skidFt });
+    const st = { base: 0.6 }, rotor = [], engine = [], grip = [];
+    run(b, seconds, () => {
+        holdHeight(b, skidFt * FT, st);
+        capMap(b, st);
+        if (b.t > seconds - window) { rotor.push(b.model.rotorPercent); engine.push(b.sys.enginePercent); grip.push(b.sys.grip); }
+    });
+    const span = (a) => ({ min: Math.min(...a), max: Math.max(...a), mean: mean(a) });
+    return { rotor: span(rotor), engine: span(engine), grip: span(grip), crashed: b.model.crashed, held: Math.abs(agl(b) / FT - skidFt) < 10 };
+}
+
 // --- Décrochage du rotor à bas régime (lot 14, E3 ; POH p. 4-11, relu : « catastrophic rotor stall could occur if the
 // rotor RPM ever drops below 80 % plus 1 % per 1000 feet of altitude ») ---------------------------------------------------
 // Stationnaire hors effet de sol (400 ft de patins, sol plat ; altFt : altitude de l'appareil), hauteur tenue au collectif

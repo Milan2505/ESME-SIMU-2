@@ -66,6 +66,16 @@ function engineAir(air) {
 }
 // Ouverture de ralenti (part de l'admission pleine, poignée fermée), voir IDLE_TORQUE
 const IDLE_OPEN = IDLE_TORQUE / engineAir(SEA_LEVEL).fullTorque;
+// Régulateur (POH R44 II p. 4-7 et p. 7-6, relus : tient 101-102 %, actif au-dessus de 80 % du régime moteur, ne prévient
+// pas les sous-vitesses et survitesses des manœuvres brutales ; « en altitude-densité élevée, sa réponse peut être trop
+// lente », sans chiffre : rien d'ajouté) : poignée tournée selon l'écart au régime visé, 102 % du moteur ; correcteur
+// proportionnel et intégral sur la position de la poignée. Gains non relus. Lot 14 (E6) : avant, la vitesse de la poignée
+// suivait l'écart ET son intégrale (0,06 et 0,2 × 0,02 : la poignée intégrait deux fois l'écart) : cycle entretenu dès que
+// le pilote tient sa hauteur serrée (stationnaire hors effet de sol, 930 kg, 3 000 ft : rotor 100,5-102,3 %, période
+// ~6 s ; 2 500 lb, 3 000 à 4 500 ft : poignée de butée en butée, rotor 65-115 %, appareil au sol) ; après, rotor
+// 101,0-101,3 % aux mêmes bancs (docs/lot-14-r44.md, E6)
+const GOV_P = 0.03;                   // part de la course de la poignée par % d'écart (proportionnel)
+const GOV_I = 0.06;                   // … par % d'écart et par seconde (intégral : vitesse d'avant le lot 14 pour un écart)
 const CLUTCH_TIME = 20;               // s : tension des courroies
 const CLUTCH_CAPACITY = 5000;         // N·m au rotor, courroies tendues (× tension³ : elles patinent au début)
 const BELT_STIFFNESS = 12000;         // N·m par rad/s de glissement
@@ -93,7 +103,7 @@ const KEY = ['OFF', 'R', 'L', 'BOTH', 'START'];
 // - alternator : alternatorOn faux, voyant ALT, batterie seule (POH p. 3-10, 7-12, relu) ; les compte-tours restent
 //   alimentés (ligne protégée, p. 7-12 : ceux du jeu ne dépendent d'aucune alimentation) ;
 // - oilPressure : pression qui tombe, voyant OIL (POH p. 3-8, relu), moteur qui serre après un délai (stopReason 'huile').
-const GOV_RUNAWAY_RATE = 0.1;         // part de la course de la poignée par s, poussée par le régulateur en panne (non relu ;
+const GOV_RUNAWAY_RATE = 0.1;        // part de la course de la poignée par s, poussée par le régulateur en panne (non relu ;
                                       // le pilote la tourne à 0,35 par s aux touches : il le surmonte, POH p. 7-6)
 const CLUTCH_FAILED_CAPACITY = 0.7;   // part de la capacité des courroies laissée par la panne d'embrayage (non relu ; mesuré :
                                       // ~2 700 N·m au rotor en croisière à 60 kt, ~3 600 en stationnaire ou en montée plein
@@ -139,7 +149,7 @@ class R44Systems extends EventTarget {
         this._cranked = 0;
         this._time = 0;
         this._load = 0;
-        this._governorIntegral = 0;
+        this._governorError = null;
         // Air au moteur (engineAir, posé par drive) et part d'admission du dernier pas (pression d'admission)
         this._air = engineAir(SEA_LEVEL);
         this._admission = 0;
@@ -166,7 +176,7 @@ class R44Systems extends EventTarget {
         this.oilTemp = 15;
         this.cht = 15;
         this._load = 0;
-        this._governorIntegral = 0;
+        this._governorError = null;
         this._changed();
     }
 
@@ -447,20 +457,14 @@ class R44Systems extends EventTarget {
         // Régulateur : au-dessus de 80 % moteur, poignée tournée pour tenir 102 % (rotor) ; coupé, la poignée reste là
         // Panne : il pousse la poignée vers l'ouverture (survitesse), le pilote le surmonte à la poignée, puis le coupe
         if (this.switches.governor && this.busPowered && this.running && this.enginePercent > 80 && this._failed('governor')) {
-            this._governorIntegral = 0;
+            this._governorError = null;
             this.grip = Math.min(1, this.grip + GOV_RUNAWAY_RATE * delta);
         } else if (this.switches.governor && this.busPowered && this.running && this.enginePercent > 80) {
             const error = 102 - this.enginePercent;
-            const E = globalThis.__GOV ?? { kd: 0, kp: 0.06, ki: 0.2, aw: false };
-            const de = this._governorError === undefined || this._governorError === null ? 0 : error - this._governorError;
+            const de = this._governorError === null ? 0 : error - this._governorError;
             this._governorError = error;
-            const stop = 1 - 0.45 * this.collective;
-            const saturated = E.aw && ((error > 0 && this.grip >= stop) || (error < 0 && this.grip <= 0));
-            if (!saturated) this._governorIntegral = Math.max(-0.6, Math.min(0.6, this._governorIntegral + error * 0.02 * delta));
-            let grip = this.grip + E.kd * de + (error * E.kp + this._governorIntegral * E.ki) * delta;
-            if (E.aw && grip > stop) grip = Math.min(grip, Math.max(this.grip, stop));
-            this.grip = Math.max(0, Math.min(1, grip));
-        } else { this._governorIntegral = 0; this._governorError = null; }
+            this.grip = Math.max(0, Math.min(1, this.grip + GOV_P * de + GOV_I * error * delta));
+        } else this._governorError = null;
         // Carburant : réservoir principal, puis auxiliaire (ils communiquent)
         const burn = this.fuelFlow * delta / 3600;
         if (burn > 0) {

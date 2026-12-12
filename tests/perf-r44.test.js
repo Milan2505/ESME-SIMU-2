@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { isa } from '../js/Atmosphere.js';
 import { r44Vne } from '../js/R44Limits.js';
 import { MAP_PLATE, plateMap, engineAt, engineFor, hoverAt, yawAfterFailure, hoverCeiling, vhAt, autorotation, maxPowerClimb, flare,
-    rotorStallRpm, lowRpmStall, diveAt, retreatingOnset, retreatingFrozen, retreatingExit, lowG, assisted, rollover, FT, LB }
+    rotorStallRpm, lowRpmStall, diveAt, retreatingOnset, retreatingFrozen, retreatingExit, lowG, assisted, rollover, governorHover, FT, LB }
     from './helpers/r44-perf.js';
 
 const within = (value, low, high, what) => assert.ok(value >= low && value <= high, `${what} : ${value.toFixed(2)} hors de [${low} ; ${high}]`);
@@ -420,5 +420,21 @@ test('roulis dynamique : au-delà de l\'angle critique (15°), cyclique opposé 
     for (const roll of [-0.5, -1]) {
         const r = rollover({ roll, response: 'cyclic', at: 15 });
         assert.match(r.crashReason ?? '', /Renversement sur un patin/, `cyclique ${roll} : ${JSON.stringify(r)}`);
+    }
+});
+
+// --- Régulateur (lot 14, E6) ------------------------------------------------------------------------------------------
+// POH p. 2-2 (relu) : rotor moteur en marche 101-102 % ; p. 4-7 (relu) : régulateur en marche, 101-102 % ; p. 7-6 (relu) :
+// actif au-dessus de 80 % moteur. Banc : governorHover de tests/helpers/r44-perf.js (stationnaire hors effet de sol, 400 ft
+// de patins, hauteur tenue serrée au collectif, MAP de décollage au plus), 30 dernières secondes de 60. Tolérance : la plage
+// du POH, sans marge. Avant E6, le régulateur intégrait deux fois l'écart : 930 kg, 3 000 ft : 100,5-102,3 % ; 2 500 lb,
+// 3 000 à 4 500 ft : rotor 65-115 %, appareil au sol.
+test('régulateur, stationnaire hors effet de sol tenu serré, 930 kg à 3 000 ft et 2 500 lb jusqu\'à 4 000 ft : rotor dans 101-102 % (POH p. 2-2, 4-7, relus)', () => {
+    for (const [massKg, altFt] of [[930, 3000], [2500 * LB, 0], [2500 * LB, 2000], [2500 * LB, 4000]]) {
+        const r = governorHover(massKg, altFt);
+        const what = `${massKg.toFixed(0)} kg, ${altFt} ft`;
+        assert.ok(!r.crashed && r.held, `${what} : ${JSON.stringify(r)}`);
+        within(r.rotor.min, 101, 102, `${what}, rotor mini`);
+        within(r.rotor.max, 101, 102, `${what}, rotor maxi`);
     }
 });
