@@ -3,7 +3,9 @@
 Backlog unique du projet, tenu selon la méthode de travail du 11/12/2026 (`docs/methode.md`), écrit au sprint 0
 (« Repartir propre », jusqu'au 13/12/2026).
 
-- Cahier des charges (exigences ENF-1 à ENF-8) : [docs/cahier-des-charges.md](cahier-des-charges.md)
+- Cahier des charges (exigences ENF-1 à ENF-8) : [docs/cahier-des-charges.md](cahier-des-charges.md). Décisions de
+  Milan du 11/12/2026 : **ENF-3 = 60 images/s tenues en Ultra** (PC à carte dédiée) ; **ENF-5 = premier vol en 4G en
+  45 s au plus**. Les récits qui touchent ces exigences les mesurent contre ces cibles.
 - Registre des risques (AMDEC) : [docs/risques.md](risques.md)
 - Historique : `docs/feuille-de-route.md` reste la source historique (lots 0 à 19, constats, « Ouvert »). Il passera
   en archive (`docs/archive/`) à la fin du sprint 0, quand les chantiers ouverts seront fusionnés. Les consignes
@@ -35,21 +37,35 @@ Backlog unique du projet, tenu selon la méthode de travail du 11/12/2026 (`docs
   backlog et note de sprint à jour, bêta et test de fumée verts).
 - **3 récits ouverts au plus** en même temps. Une branche commitée sur laquelle aucune session ne travaille est
   « en pause » : elle ne compte pas parmi les 3, mais elle reste un risque de conflit (risque Organisation, C = 12).
+- **Test instable** (règle de `CLAUDE.md`, décision du 11/12/2026) : un test en échec qui passe rejoué seul, échoue
+  pareil sur main et ne touche aucun fichier du récit ne compte pas dans le plafond de 3 check:full rouges, mais il
+  devient un récit du backlog (Bug ouvert, créneau de bugs, US-119), ou complète le récit qui le couvre déjà
+  (ex. US-010, US-011). Il n'est jamais rendu vert en élargissant un seuil sans cause prouvée.
+- **Récits issus de la méthode** (§ 7 de `docs/methode.md`) : hors des trois règles gardées dans `CLAUDE.md` (Gherkin
+  pour A et B, plafond de 3 check:full rouges, seuils de couverture), chaque complément de la méthode est un récit
+  (US-063, US-107 à US-127).
 
 ## Dépendances (chemin critique)
 
-- Fiabilité du train : US-002 (verrou GPU), US-010 (pas-manques) et US-011 (multijoueur instable) → toutes les fusions
-  par `npm run fusion`.
+- Fiabilité du train : US-002 (verrou GPU), US-010 (détecteur pas-manques sous charge) et US-011 (multijoueur instable)
+  → toutes les fusions par `npm run fusion`.
 - US-007 (intégration continue) → US-008 (train de fusion) → US-009 (test de fumée).
 - US-004.1 (lot 8) → US-004.2 (publication par Actions) → première publication vérifiée par US-009.
 - Optimisation : US-005.8 → US-005.9 → US-005.10 (lots 6, 7, 8 dans cet ordre) ; US-005.3 (13a) → US-005.15 (13b) ;
   US-016 (nuages) → US-005.14 (lot 9) → cran « nuages allégés » de US-005.15.
 - US-016.2 (causes 1 et 2 à la cible) bloque US-016.5, .7 et .8 (causes 3, 5, 6). Fichiers réservés au chantier
   nuages : `VolumetricClouds.js`, `TemporalAA.js`, `CloudMap.js`, `CloudField.js`, ordre des passes de `Graphics.js`.
-- US-006 (lot 14 R44) → US-040 (badin du R44). US-033.1 (accord de Milan) → lot 13. US-004 (lot 8) → US-034 (lot 18).
+- US-006 (lot 14 R44, fusion par US-006.6) → US-040 (badin du R44, chantier séparé, décision du 11/12). US-033.1
+  (accord de Milan) → lot 13. US-004 (lot 8) → US-034 (lot 18).
 - US-015 (multijoueur) → US-055 (anglais) → US-056 (réalité virtuelle). US-035 (code mort) : suppression en dernier.
+- Méthode : US-107 (critères relus) et US-109 (note de sprint) avant la planification du 14/12 ; US-109 → US-110
+  (absence de progrès) ; US-007 → US-112 (c8) → US-127 (mutation) ; US-112 → US-113 (tsc) ; US-121 (vision) →
+  US-122 (story map) → US-123 (estimation) ; US-120 (entretiens) → US-122.
+- Écran noir : US-114 (arbre de défaillance) → US-115 (fusibles), US-116 (partitionnement) → US-118 (test de chaos) ;
+  US-117 (relais de secours) après US-015 ; US-063 (découpage de `simulator.js`) facilite US-116 (à trancher à la
+  planification).
 - Après un récit à risque (rendu, nuages, démarrage GPU : US-005.5, US-016.x), prévoir un récit « marge » explicite
-  à la planification.
+  à la planification (règle portée par US-124).
 
 ---
 
@@ -63,15 +79,17 @@ Vélocité : inconnue (premier sprint mesuré). Le tableau donne l'ordre d'ouver
 | Ordre | Créneau | US | Titre | Pts | Statut |
 | --- | --- | --- | --- | --- | --- |
 | 1 | 1 (train) | US-001 | Méthode de travail en place | 2 | En cours (chantier/methode) |
-| 2 | 1 (train) | US-002 | Verrou GPU sur tout lancement de navigateur | 1 | En cours (chantier/verrou-gpu-tous) |
-| 3 | 1 (train) | US-003 | Gel à l'entrée sur la carte Mer | 2 | En cours (chantier/diagnostic-2026-12-11) |
-| 4 | 1 (train) | US-004.1 | Lot 8 : fin et fusion du poids du site | 3 | En cours (chantier/lot-08-poids) |
-| 5 | 1 (train) | US-005.1 à .5 | Optimisation série 1 : lots 1, 2, 13a, 12, 4 | 7 | En cours (branches d'optimisation) |
-| 6 | 2 (DevOps) | US-007 | Intégration continue : `npm run check` à chaque push | 2 | À faire |
-| 7 | 2 (DevOps) | US-008 | Tableau des chantiers et train de fusion | 5 | À faire |
-| 8 | 2 (DevOps) | US-009 | Test de fumée en ligne | 3 | À faire |
-| 9 | 3 (bugs) | US-010 | Alertes pas-manques à l'entrée en vol | 3 | Bug ouvert |
-| | | | **Total engagement proposé** | **28** | |
+| 2 | 1 (train) | US-107 | Critères d'acceptation écrits avant le code et relus par Milan | 2 | À faire (chantier/methode) |
+| 3 | 1 (train) | US-109 | Note de sprint : budget temps et tokens, TCO, burn down | 3 | À faire (chantier/methode) |
+| 4 | 1 (train) | US-002 | Verrou GPU sur tout lancement de navigateur | 1 | En cours (chantier/verrou-gpu-tous) |
+| 5 | 1 (train) | US-003 | Gel à l'entrée sur la carte Mer | 2 | En cours (chantier/diagnostic-2026-12-11) |
+| 6 | 1 (train) | US-004.1 | Lot 8 : fin et fusion du poids du site | 3 | En cours (chantier/lot-08-poids) |
+| 7 | 1 (train) | US-005.1 à .5 | Optimisation série 1 : lots 1, 2, 13a, 12, 4 | 7 | En cours (branches d'optimisation) |
+| 8 | 2 (DevOps) | US-007 | Intégration continue : `npm run check` à chaque push | 2 | À faire |
+| 9 | 2 (DevOps) | US-008 | Tableau des chantiers et train de fusion | 5 | À faire |
+| 10 | 2 (DevOps) | US-009 | Test de fumée en ligne | 3 | À faire |
+| 11 | 3 (bugs) | US-010 | Fiabiliser le détecteur pas-manques sous charge | 5 | Bug ouvert |
+| | | | **Total engagement proposé** | **35** | |
 | R1 | 3 | US-006.2 | Lot 14 R44, E5 : low-G et roulis dynamique | 5 | En cours (chantier/lot-14-r44) |
 | R2 | 1 | US-005.6 à .11 | Optimisation série 2 : lots 10, 3, 6, 7, 8, 11 | 8 | En cours (chantier/optimisation-2) |
 | R3 | 3 | US-012.1 | Hangar : banc de mesure lancé, enquête contre-examinée | 2 | En cours (chantier/hangar) |
@@ -80,10 +98,13 @@ Vélocité : inconnue (premier sprint mesuré). Le tableau donne l'ordre d'ouver
 Créneaux (3 récits ouverts au plus) :
 
 1. **Train de fusion** : un récit à la fois, chacun ne demande plus que vérification et fusion
-   (`check:full` vert, `npm run fusion`). Un récit rouge 3 fois sort du train avec un rapport (méthode § 7).
+   (`check:full` vert, `npm run fusion`). Un récit rouge 3 fois sort du train avec un rapport (méthode § 7) ; un test
+   instable repéré selon la règle de `CLAUDE.md` ne compte pas, mais devient un récit. US-107 et US-109 sont des
+   documents de méthode : ils se font sur `chantier/methode` avec US-001 (même récit ouvert, pas un de plus) et
+   doivent être prêts pour la planification du lundi 14/12 (critères du sprint relus, burn down du jour 1).
 2. **DevOps** : les trois objectifs du sprint 1, dans l'ordre US-007 → US-008 → US-009.
-3. **Bugs** (créneau de maintenance réservé, méthode § 7) : US-010 d'abord, car il rend les `check:full` rouges
-   et bloque le créneau 1 ; puis la réserve R1.
+3. **Bugs** (créneau de maintenance réservé, méthode § 7, US-119) : US-010 d'abord, car il rend les `check:full`
+   rouges et bloque le créneau 1 ; puis la réserve R1.
 
 En pause pendant le sprint 1 (branches gardées, aucune session dessus) : US-016 nuages (attend aussi le choix de Milan,
 US-016.3 : s'il tranche lundi, le chantier peut prendre le créneau 3 à la place de R1), US-012 hangar (sauf R3),
@@ -127,7 +148,7 @@ US-006.3 à .6 lot 14.
 - Récit : En tant que joueur sur iPad, je veux entrer sur la carte Mer sans blocage d'une seconde, afin de commencer
   mon vol sur le porte-avions sans croire que le jeu a planté.
 - Statut : En cours (chantier/diagnostic-2026-12-11, b76c210, v0.730 ; check:full rouge sur `pannes.spec.js:108`,
-  alerte pas-manques verte rejouée seule : voir US-010)
+  alerte pas-manques verte rejouée seule : voir US-010, où un gel réel à l'entrée en vol n'est pas encore écarté)
 - Priorité : Haute (ENF-4, ENF-6 ; risque Rendu iPhone C = 12) · Points : 2 · Niveau : A · ENF : ENF-4, ENF-6, ENF-8
 - Critères d'acceptation :
   - Étant donné la carte Mer, le F-15 sur le pont et le préréglage Moyen automatique, quand le jeu passe de l'écran de
@@ -147,6 +168,10 @@ US-006.3 à .6 lot 14.
   le jeu démarre vite et que le site publié ne contienne que ce qui sert.
 - Priorité : Haute (ENF-5, ENF-1 ; risque Publication C = 9) · Points : 18 (enfants ci-dessous et en Backlog trié) · Niveau : A
 - Enfants : US-004.1 (sprint 1), US-004.2 à US-004.6 (Backlog trié). Stratégie de l'historique git validée : US-102 (Fait).
+- Critère de l'épique (ENF-5 = 45 s, décision de Milan du 11/12) : Étant donné un cache vide et la 4G simulée du
+  serveur de test (1,1 Mo/s, 60 ms), quand le joueur lance un premier vol C172 sur Campagne depuis l'ouverture de la
+  page, alors l'appareil est en vol (commandes rendues) en 45 s au plus, sur PC et sur le profil iPhone ; durée
+  mesurée sur plusieurs essais et écrite dans `docs/poids-du-site.md`.
 - Sources : feuille-de-route:463-483 ; consigne 02:21-27 ; relais/lot-08-poids:7-67.
 
 #### US-004.1 — Lot 8 : fin et fusion (publication filtrée, sons Opus, modèles .obj.gz, mesures)
@@ -160,6 +185,9 @@ US-006.3 à .6 lot 14.
   - Étant donné un cache vide et la 4G simulée, quand le joueur lance un premier vol C172 sur Campagne, alors il
     télécharge au plus 17,9 Mo sur PC (31,4 avant) et 16,1 Mo sur iPhone (27,4 avant) (`tools/mesure-poids.mjs`,
     résultats dans `docs/poids-du-site.md`).
+  - Étant donné la même 4G simulée, quand le premier vol est lancé, alors la durée jusqu'au vol est mesurée avant et
+    après le lot et comparée à la cible ENF-5 de 45 s ; si elle n'est pas tenue, l'écart est écrit dans
+    `docs/poids-du-site.md` et dit à Milan avant la fusion.
   - Étant donné la copie publiée, quand on la liste, alors elle pèse 121,9 Mo au plus (176,5 avant) et ne contient ni
     `asset/blender/`, ni sources, ni outils, tests, docs, ni WAV/FLAC (sauf les 8 sons gardés en FLAC)
     (`tests/publication.test.js`).
@@ -183,6 +211,8 @@ US-006.3 à .6 lot 14.
   rouge n'est pas fusionné et ses échecs sont dits à Milan ; si origin/main bouge pendant le check:full, le lot est relancé.
 - Accord de Milan : lots 1, 2, 3, 4, 6, 7, 8, 10, 11, 12, 13a fusionnables si check:full vert, une fusion par lot ;
   compte rendu avant fusion pour les lots 5, 13b, 14, 15.
+- Cibles (décisions du 11/12) : un lot qui touche ENF-3 se mesure contre 60 i/s tenues en Ultra sur PC à carte dédiée ; un lot
+  qui touche ENF-5, contre un premier vol en 4G en 45 s au plus.
 - Sources : relais/optimisation:23-57 ; relais/optimisation-2:27-43 ; synthese.
 
 Série 1 (engagement du sprint 1) :
@@ -324,11 +354,18 @@ agent interrompu) · Moyenne · 5 pts · B · ENF : aucune
 
 - En tant que joueur en R44, je veux que le low-G et le roulis dynamique au sol soient calculés sur la géométrie, afin
   que les erreurs mortelles décrites par les Safety Notices soient reproduites.
-- Critères : Étant donné un low-G, quand le collectif est baissé, alors le roulis s'arrête (SN-9) ; aide au
-  stationnaire selon SN-11 ; étant donné un patin au sol et le collectif à 8°, quand le pilote baisse le collectif,
-  alors l'appareil ne se renverse plus (test qui le montre) ; `crashBank` 32° fixe remplacé ; empreinte R44
-  (`failures-r44`) refaite selon le § 2 du plan, raison dans le commit ; `perf-r44` relancé entier ; E5 cochée dans
-  `docs/lot-14-r44.md` avec une note de reprise.
+- Critères :
+  - Étant donné un low-G, quand le collectif est baissé, alors le roulis s'arrête (SN-9) ; aide au stationnaire selon
+    SN-11 ; étant donné un patin au sol et le collectif à 8°, quand le pilote baisse le collectif, alors l'appareil ne
+    se renverse plus (test qui le montre).
+  - Décision D41 de Milan (11/12), aide faible G : étant donné l'aide faible G **désactivée**, quand le joueur met
+    l'appareil en low-G et braque le cyclique latéralement, alors le contact rotor-mât peut aller jusqu'à la rupture
+    du mât ; étant donné l'aide **activée**, quand le joueur fait le même geste, alors l'aide borne aussi le geste du
+    joueur et le mât ne casse pas ; dans les deux cas, étant donné un contact rotor-mât, alors vibrations et bruit de
+    contact sont rendus avant toute rupture, et le débriefing explique le contact rotor-mât (cause, geste fautif,
+    bonne réaction) ; un test Node par cas (aide activée, aide désactivée).
+  - `crashBank` 32° fixe remplacé ; empreinte R44 (`failures-r44`) refaite selon le § 2 du plan, raison dans le
+    commit ; `perf-r44` relancé entier ; E5 cochée dans `docs/lot-14-r44.md` avec une note de reprise.
 - Sources : consigne 02:65 ; relais/lot-14-r44:17, 20-22, 34-35.
 
 ### US-007 — Intégration continue : `npm run check` à chaque push de branche
@@ -361,7 +398,10 @@ agent interrompu) · Moyenne · 5 pts · B · ENF : aucune
     touchés ; deux chantiers qui touchent le même fichier sont signalés ; un 4e chantier ouvert est signalé.
   - Le train fusionne une branche à la fois, dans l'ordre de la file : rebase sur main, `version.sh`, `check:full`,
     `npm run fusion` ; une branche rouge (intégration continue ou check:full) sort du train avec la liste de ses échecs.
-  - Plafond de 3 check:full rouges sur un même récit, puis arrêt et rapport à Milan (méthode § 7).
+  - Plafond de 3 check:full rouges sur un même récit, puis arrêt et rapport à Milan (méthode § 7). Un rouge dont les
+    tests en échec passent rejoués seuls, échouent pareil sur main et ne touchent aucun fichier du récit ne compte pas
+    (règle de `CLAUDE.md`) : le train l'indique et chaque test instable ainsi repéré est inscrit au backlog comme récit
+    (ou ajouté au récit qui le couvre déjà, ex. US-010, US-011).
   - Tests Node portant US-008 (tableau sur un dépôt de test : chevauchement signalé ; train : branche rouge refusée),
     rouges avant, verts après ; `tests/fusion-verrou.test.js` reste vert.
 - Sources : `docs/methode.md` § 1 (registre), § 5, § 6 (sprint 1), § 7 (boucle de travail) ; `tools/fusion.mjs`.
@@ -382,19 +422,44 @@ agent interrompu) · Moyenne · 5 pts · B · ENF : aucune
     le verrou GPU (US-002).
 - Sources : `docs/methode.md` § 1 (« Test de fumée (à créer) »), § 4 (DoD), § 5, § 6 ; relais/lot-08-poids:53-55.
 
-### US-010 — Alertes pas-manques à l'entrée en vol (tests instables qui bloquent les fusions)
+### US-010 — Fiabiliser le détecteur pas-manques sous charge
 
-- Récit : En tant que mainteneur, je veux que le détecteur de pas manqués ne compte plus l'image d'entrée en vol, sans
-  perdre les vrais pas manqués, afin que les check:full ne soient plus rouges parce que le poste est chargé.
+- Récit : En tant que mainteneur, je veux que le détecteur de pas manqués ne lève plus d'alerte due à la charge du
+  poste, sans jamais masquer un vrai gel du jeu, afin que les check:full ne soient plus rouges sans lien avec le
+  chantier et que les gels vécus par les joueurs restent relevés.
+- Décision de Milan (11/12) : **un seul récit** couvre les deux tests instables `tests/e2e/anomalies.spec.js:130` et
+  `tests/e2e/pannes.spec.js:108` (il reprend l'ancien US-010 « Alertes pas-manques à l'entrée en vol ») ; chercher la
+  cause commune avant d'élargir un seuil.
 - Statut : Bug ouvert (créneau de bugs du sprint 1) · Priorité : Haute (bloque US-003, US-004.1 et toutes les fusions ;
-  risque Machine C = 6) · Points : 3 · Niveau : C (E si la cause est dans le banc) · ENF : ENF-4
-- Critères d'acceptation :
-  - Cause de l'alerte à l'entrée en vol trouvée et prouvée par une mesure (piste : `AnomalyMonitor.missed` n'a pas de
-    délai de stabilisation, `frame` en a 3 s ; 10 sessions depuis la 587, dont 5 à 0-2 kt et deux sur Mer).
-  - `pannes.spec.js:108` et `anomalies.spec.js:130` verts dans un check:full sous charge normale (3 simulateurs en
-    parallèle).
-  - Aucune alerte pas-manques en plus sur un vol réel (`test:anomalies` non dégradé) ; vrais pas manqués toujours relevés.
-- Sources : feuille-de-route:753-755 ; relais/diagnostic-2026-12-11:39-44 ; relais/lot-08-poids:39-40.
+  risque Machine C = 6 ; un gel réel masqué toucherait ENF-4) · Points : 5 · Niveau : A (diagnostic temps réel et
+  entrée en vol ; une correction limitée au banc d'essai reste dans `tests/helpers/`) · ENF : ENF-4, ENF-8
+- Acquis de l'enquête du 11/12 :
+  - `anomalies.spec.js:130` : **charge extérieure prouvée** (rejeux manuels lancés sans verrou GPU pendant un
+    check:full ; rejeu du moniteur sur la chronologie relevée).
+  - `pannes.spec.js:108` (t = 10 s, au sol) : **non tranché**. Un gel réel à l'entrée en vol reste possible :
+    `AnomalyMonitor.missed` n'a pas de délai de stabilisation (`frame` en a 3 s), point « Ouvert » du 10/12 ;
+    sur les 10 sessions de joueurs avec l'alerte depuis la 587, 5 la lèvent à 0-2 kt (au sol, entrée en vol) ;
+    deux sont sur Mer.
+- Critères d'acceptation (Gherkin) :
+  - Étant donné la chronologie relevée de chaque échec (anomalies:130 et pannes:108), quand le moniteur est rejoué
+    dessus, alors la cause de chaque alerte est écrite (charge extérieure, gel réel du jeu ou défaut du détecteur) avec
+    la mesure qui la prouve, et la cause commune éventuelle est nommée, **avant** toute modification de seuil.
+  - Étant donné un vrai gel injecté par le mode test (boucle bloquante sur le fil principal) à l'entrée en vol (t
+    entre 0 et 10 s, au sol) et en croisière, quand le détecteur tourne, alors l'alerte pas-manques est levée dans les
+    deux cas (test portant US-010, vert avant et après la correction : aucun vrai gel masqué, y compris par un délai
+    de stabilisation).
+  - Étant donné que pannes:108 vient d'un gel réel à l'entrée en vol, quand la correction est faite, alors c'est le
+    gel qui est supprimé (mesure avant/après de la pire image à l'entrée en vol), pas l'alerte.
+  - Étant donné une charge extérieure prouvée (banc hors verrou GPU), quand le test est rejoué sous le verrou
+    (US-002), alors il est vert ; la correction éventuelle porte sur le banc (`tests/helpers/`), jamais sur un seuil
+    du simulateur.
+  - Étant donné la charge normale d'un check:full (3 simulateurs en parallèle, verrou GPU tenu), quand les deux tests
+    tournent dans 3 check:full de suite, alors ils sont verts à chaque fois.
+  - Étant donné une modification de `AnomalyThresholds.js` ou de `AnomalyMonitor.js`, quand elle est relue, alors
+    chaque seuil changé cite la mesure qui prouve sa cause ; `npm run test:anomalies` sans fausse alerte nouvelle et
+    sans alerte vraie perdue.
+- Sources : feuille-de-route:753-755 ; relais/diagnostic-2026-12-11:39-44 ; relais/lot-08-poids:39-40 ; enquête du
+  11/12/2026 (rejeu du moniteur) ; règle « test instable » de `CLAUDE.md`.
 
 ---
 
@@ -696,7 +761,8 @@ Moyenne · 2 pts · D · ENF-1
 - Statut : Bug ouvert · Priorité : Moyenne (ENF-4 ; 114 images longues du rapport v653) · Points : 5 · Niveau : A ·
   ENF : ENF-3, ENF-4
 - Critères : plus d'image de rendu au-delà de 50 ms en vol sur batterie (RTX 5070 Ti Laptop) ; appels à
-  `renderer.render` (~23) et appels de dessin (~750) par image réduits, mesurés avant/après (voir US-005.8).
+  `renderer.render` (~23) et appels de dessin (~750) par image réduits, mesurés avant/après (voir US-005.8) ; sur
+  secteur, images par seconde en Ultra mesurées avant/après contre la cible ENF-3 de 60 i/s (décision du 11/12).
 - Sources : feuille-de-route:746-748.
 
 #### US-023 — Cabine mobile du R44 (`r44-cockpit-mobile.glb`)
@@ -907,7 +973,8 @@ séparables, à découper) · A · ENF-1, ENF-5
 
 - En tant que Milan, je veux des gains mesurés et non annoncés, afin de juger les lots d'optimisation.
 - Critères : `mesure-vol --gpu=intel --preset=moyen` avant/après ; fenêtre 2560×1440 : plancher et plafond de
-  résolution ; profil Pixel `deviceMemory=4` : `MemoryInventory` au menu et en vol.
+  résolution ; profil Pixel `deviceMemory=4` : `MemoryInventory` au menu et en vol ; en Ultra sur PC à carte dédiée,
+  images par seconde tenues relevées contre la cible ENF-3 de 60 i/s (décision du 11/12), par carte.
 - Sources : relais/optimisation:57.
 
 ### Priorité basse
@@ -918,7 +985,7 @@ séparables, à découper) · A · ENF-1, ENF-5
 | US-037 | Écarts du décrochage réaliste | (joueur) une perte d'altitude conforme au POH, afin d'apprendre la bonne sortie | À faire | 3 | B | perte ≤ 230 ft manche tenu 2 s (238 aujourd'hui) ou source qui la justifie ; test propre pour avertisseur sonore, buffet et tremblements | feuille-de-route:186-191 | — |
 | US-038 | Turbulence de Dryden au-dessus de 2 000 ft | (joueur) une turbulence d'intensité normée en altitude, afin d'un vol réaliste | À faire | 2 | D | intensité selon la table MIL-F-8785C (`tests/turbulence.test.js`) | feuille-de-route:281 | — |
 | US-039 | Indicateur de dépression : panne de pompe à vide | (élève) voir l'indicateur réagir à la panne, afin de reconnaître la panne au panneau partiel | À faire (à confirmer : la leçon « Pannes » du lot 11 simule la dépression) | 1 | C | indicateur réagit à une panne de pompe à vide (test Node) ; voltmètre déjà fait | feuille-de-route:302, 327-328 | — |
-| US-040 | Badin du R44 conforme au POH | (joueur en R44) un badin avec arc jaune 110-130 et hachures à 100, afin de lire les vraies limites | À faire (après US-006) | 2 | D | cadran conforme au POH R44 II p. 2-7 ; `tools/asset-hashes.mjs` à jour ; test:images vert | relais/lot-14-r44:42-43 | — |
+| US-040 | Badin du R44 conforme au POH | (joueur en R44) un badin avec arc jaune 110-130 et hachures à 100, afin de lire les vraies limites | À faire : chantier séparé (branche à part), ouvert après la fusion du lot 14 (US-006.6), décision de Milan du 11/12 | 2 | D | cadran conforme au POH R44 II p. 2-7 ; `tools/asset-hashes.mjs` à jour ; test:images vert | relais/lot-14-r44:42-43 | — |
 | US-041 | Rejeu d'un vol d'une autre carte | (joueur) rejouer en 3D un vol fait sur une autre carte, afin de revoir tous mes vols | À faire | 3 | C | rejeu 3D proposé (carte chargée à la demande) | feuille-de-route:368 | — |
 | US-042 | Panne en campagne : champ quelconque jugé | (élève) que tout champ convenable soit accepté, afin de choisir comme en vrai | À faire | 3 | C | champ choisi par le pilote jugé (dimensions, pente, obstacles) | feuille-de-route:399 | — |
 | US-043 | Pilote de test de la leçon « Pannes » aux seuls instruments | (mainteneur) un pilote qui ne lit que les instruments affichés, afin de prouver que la leçon se réussit en panneau partiel | À faire | 3 | C | `lecon-pannes.spec.js` réussi en lisant `InstrumentReadings` seulement | feuille-de-route:680-681 ; consigne 02 (lot 11) | — |
