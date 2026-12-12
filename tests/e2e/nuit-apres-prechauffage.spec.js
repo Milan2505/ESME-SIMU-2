@@ -95,7 +95,9 @@ test('objet caché pendant la précompilation de nuit, montré de nuit : dessin�
         window.__essaiEtiquette = sprite;
     });
     await page.click('#hangar-avions [data-avion="f15"]');
-    await page.waitForFunction(() => window.__sim.aircraftType === 'f15' && !document.querySelector('#hangar-avions button:disabled'), null, { timeout: LOADING, polling: 250 });
+    // (variantes de nuit faites en tâche de fond après la remise des boutons depuis le 12/12/2026 : attendues ici)
+    await page.waitForFunction(() => window.__sim.aircraftType === 'f15' && !document.querySelector('#hangar-avions button:disabled')
+        && !window.esmeDebug.nightLights().running, null, { timeout: LOADING, polling: 250 });
     const compiled = await sim(() => {
         const properties = window.esmeDebug.renderer.properties.get(window.__essaiEtiquette.material);
         return { lights: window.esmeDebug.nightLights(), programs: properties.programs?.size ?? 0 };

@@ -151,23 +151,56 @@ export function installWorldLoading(S) {
     // compilation des ~70 programmes de nuit occupait le processus graphique du navigateur (Chromium : traduction ANGLE et
     // compilation Direct3D) : images de 100 à 183 ms sans travail du fil principal à +4 s de vol (mesure du 04/12/2026,
     // docs/images-premier-vol.md, cause A). En vol, precompileNightLights ne fait plus rien pour cet appareil
-    async function precompileNightLightsNow(maxWait = 8000) {
+    // keepGoing : faux -> file abandonnée (appareil de nouveau à faire). File abandonnée aussi quand l'appareil change en
+    // route : l'appareil n'est plus marqué fait (avant le 12/12/2026, il le restait, variantes de nuit à moitié faites)
+    async function precompileNightLightsNow(maxWait = 8000, keepGoing = () => true) {
         if ((S.weather?.night ?? 0) >= 0.3 || nightLightsCompiled.has(S.aircraftType)) return;
         const start = performance.now();
         const before = new Set(S.renderer.info.programs);
         nightLightsDue = 0;
         buildNightQueue();
-        while (nightQueue) {
+        const queue = nightQueue;
+        while (queue.length) {
             await frameBudget.nextSlice();
-            if (nightQueue?.type !== S.aircraftType) return;   // (appareil changé entretemps : la file de l'autre est abandonnée)
+            // (file remplacée par celle d'un autre appel, appareil changé, ou keepGoing : abandonnée, appareil de nouveau à
+            // faire, sauf si la file qui la remplace est celle du même appareil)
+            const replaced = nightQueue !== queue;
+            if (replaced || queue.type !== S.aircraftType || !keepGoing()) {
+                if (!replaced) nightQueue = null;
+                if (nightQueue?.type !== queue.type) nightLightsCompiled.delete(queue.type);
+                return;
+            }
             nightStep(Infinity, 8);
         }
+        if (nightQueue === queue) nightQueue = null;
         const programs = S.renderer.info.programs.filter((program) => !before.has(program));
         while (programs.some((program) => !program.isReady()) && performance.now() - start < maxWait) {
             await new Promise((resolve) => setTimeout(resolve, 10));
         }
     }
-    const nightLightsState = () => ({ compiled: [...nightLightsCompiled], pending: nightQueue?.length ?? 0 });
+    // Variantes de nuit de l'appareil choisi au hangar, en tâche de fond (12/12/2026, docs/hangar-enquete.md, S5). Faites
+    // avant de rendre les boutons du hangar, elles en étaient la plus grosse part (relevé du 12/12/2026 : F-15 1,7 à 1,9 s
+    // sur 2,6 à 3 s, R44 1,4 à 1,6 s sur 1,7 à 2 s, RTX 5070 Ti ; bien plus sur iPhone), alors qu'elles ne servent qu'à la
+    // première nuit de la partie. Même travail, aux mêmes tranches entre les images, mais après la remise des boutons
+    // (openHangar), pendant que le joueur regarde l'appareil ou choisit sa livrée ; le départ les attend (bouton Partir,
+    // SpawnChoice.js) : rien de ce travail ne passe en vol (cause A bis de docs/images-premier-vol.md), et l'appareil est
+    // visible au hangar pendant tout ce temps (ses feux comptent dans les variantes : un parent caché les en retirerait,
+    // WebGLRenderer.compile ne prend que les lumières visibles). Hors du hangar (retour au choix de l'aérodrome, menu) ou
+    // appareil changé : abandonnée, refaite au prochain passage au hangar. Une seule à la fois ; rend sa promesse
+    let nightJob = null;
+    function nightLightsInBackground() {
+        if (nightJob?.type === S.aircraftType) return nightJob.promise;
+        if ((S.weather?.night ?? 0) >= 0.3 || nightLightsCompiled.has(S.aircraftType)) return Promise.resolve();
+        const job = { type: S.aircraftType };
+        nightJob = job;
+        job.promise = precompileNightLightsNow(8000, () => S.game.inHangar && S.aircraft.visible && nightJob === job)
+            .catch((error) => console.error('Précompilation de nuit :', error))
+            .finally(() => { if (nightJob === job) nightJob = null; });
+        return job.promise;
+    }
+    // (tâche de fond en cours : sa promesse ; sinon null)
+    const nightLightsPending = () => nightJob?.promise ?? null;
+    const nightLightsState = () => ({ compiled: [...nightLightsCompiled], pending: nightQueue?.length ?? 0, running: Boolean(nightJob) });
 
     // Textures envoyées à la carte graphique maintenant (sinon : à la première image qui les montre, 200 ms d'à-coup)
     function uploadTextures() {
@@ -382,8 +415,10 @@ export function installWorldLoading(S) {
     // premier passage en cabine figé le temps de finir chaque programme (cause C de docs/images-premier-vol.md : F-15 200
     // à 483 ms au départ, R44 197 ms). 8 s au plus. Lumières : celles de la scène au hangar, les mêmes qu'en vol de jour
     // (phares et feux réels présents la nuit seulement, voir applyLights)
+    // night : variantes de nuit faites ici aussi (écran de chargement) ; au hangar, faites après, en tâche de fond (voir
+    // nightLightsInBackground)
     const usedPrograms = new WeakSet();
-    async function prepareAircraft(roots, maxWait = 8000) {
+    async function prepareAircraft(roots, maxWait = 8000, { night = true } = {}) {
         const start = performance.now();
         await Promise.all(roots.map((root) => prepareForDisplay(root).catch(() => {})));
         const meshes = [];
@@ -413,9 +448,22 @@ export function installWorldLoading(S) {
         // hangar, dessiné pour la première fois à +9,7 s de vol, F-15 sur la Ville)
         await frameBudget.nextSlice();
         drawOnce(roots, { hidden: true });
+        // (combinaisons dessinées ici, toutes, pièces cachées comprises : prepareHidden de l'extérieur, lancé par setupJet /
+        // setupHeli au chargement, et celui des avions des autres joueurs, copies de ces modèles, ne les redessinent plus
+        // une par image ; avant le 12/12/2026, 13 dessins de plus au premier choix du F-15, docs/hangar-enquete.md, S6).
+        // Seulement si l'appareil était vraiment dessiné : sous un parent caché (avion caché sous l'écran de chargement),
+        // drawOnce ne le dessine pas
+        const drawn = roots.every((root) => { for (let p = root.parent; p; p = p.parent) if (!p.visible) return false; return true; });
+        if (drawn) {
+            for (const mesh of meshes) {
+                const key = comboKey(mesh);
+                drawnCombos.add(key);
+                wholeDrawn.add(key);
+            }
+        }
         await frameBudget.nextSlice();
         drawOnce([S.scene], { extra: hiddenByDistance() });
-        await precompileNightLightsNow(Math.max(0, maxWait - (performance.now() - start)));
+        if (night) await precompileNightLightsNow(Math.max(0, maxWait - (performance.now() - start)));
     }
 
     // Objet caché à préparer pour son affichage pendant que le jeu tourne : avion d'un autre joueur qui arrive en vol
@@ -430,6 +478,7 @@ export function installWorldLoading(S) {
     // dessin. attach(fn) : fn appelée avec toutes les pièces de l'avion attachées (version complète et fusionnée du F-15,
     // étiquette), le temps de l'appel. 8 s au plus pour la peinture, les images et la compilation
     const drawnCombos = new Set();
+    const wholeDrawn = new Set();   // (combinaisons dessinées par prepareAircraft, avec tout l'appareil)
     function comboKey(mesh) {
         const parts = [];
         for (const material of [mesh.material].flat()) {
@@ -489,17 +538,19 @@ export function installWorldLoading(S) {
             usedPrograms.add(program);
         }
         // (un maillage par combinaison pas encore dessinée : les autres ne coûtent rien de plus à leur premier dessin)
-        const fresh = [];
+        const fresh = [], freshKeys = new Map();
         for (const mesh of meshes) {
             const key = comboKey(mesh);
             if (drawnCombos.has(key)) continue;
             drawnCombos.add(key);
             fresh.push(mesh);
+            freshKeys.set(mesh, key);
         }
         // (un maillage par image : son premier dessin fait compiler au processus graphique de Chromium la variante Direct3D
         // de ses programmes pour sa disposition des sommets, et tout ce qui suit l'attend, relecture du diagnostic comprise.
         // Par lots de 8 entre deux tranches : 117 ms d'image à l'arrivée d'un F-15, getBufferSubData 88 ms ; voir cause K)
         for (const mesh of fresh) {
+            if (wholeDrawn.has(freshKeys.get(mesh))) continue;   // (dessinée entre-temps avec tout l'appareil, prepareAircraft)
             await frameBudget.afterFrame();
             attach(() => drawOnce([mesh], { hidden: true, ancestors: true }));
         }
@@ -682,6 +733,8 @@ export function installWorldLoading(S) {
         compileScene,
         precompileNightLights,
         precompileNightLightsNow,
+        nightLightsInBackground,
+        nightLightsPending,
         nightLightsState,
         singlePassTransparents,
         prepareForDisplay,

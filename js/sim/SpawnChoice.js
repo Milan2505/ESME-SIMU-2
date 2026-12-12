@@ -520,8 +520,16 @@ export function installSpawnChoice(S) {
     const hangarPanel = document.getElementById('hangar-panneau');
     let viewBeforeHangar = null;
     let hangarCanopyTimer = 0;
-    function openHangar() {
+    // Appareil au milieu du hangar de l'aérodrome choisi, nez vers les portes, roues (patins) sur le sol du hangar : hauteur
+    // des roues de l'appareil du moment (WHEEL_HEIGHT, minAltitude : placeOnGround)
+    function placeInHangar() {
         const hangar = S.airport.hangars[0];   // (aérodrome choisi)
+        S.aircraft.position.set(hangar.spot.x, 0, hangar.spot.z);
+        S.aircraft.rotation.set(0, hangar.spot.heading, 0);
+        S.controls.placeOnGround();
+        S.aircraft.position.y += 0.05;   // sol du hangar, un peu au-dessus du terrain
+    }
+    function openHangar() {
         const entering = !S.game.inHangar;   // (changement d'avion au hangar : rouvert sans en sortir)
         S.game.hangar();
         airportPanel.hidden = true;
@@ -530,11 +538,7 @@ export function installSpawnChoice(S) {
         S.systems.coldAndDark();
         S.controls.throttle = 0;
         S.applyLights();
-        // Au milieu du hangar, nez vers les portes
-        S.aircraft.position.set(hangar.spot.x, 0, hangar.spot.z);
-        S.aircraft.rotation.set(0, hangar.spot.heading, 0);
-        S.controls.placeOnGround();
-        S.aircraft.position.y += 0.05;   // sol du hangar, un peu au-dessus du terrain
+        placeInHangar();
         S.aircraft.visible = true;
         // F-15 : verrière d'abord ouverte, puis elle se ferme sous les yeux du joueur (animation, sans bruit au hangar)
         clearTimeout(hangarCanopyTimer);
@@ -551,6 +555,8 @@ export function installSpawnChoice(S) {
             S.chaseView = true;
             S.updateView();
         }
+        // Variantes de nuit de l'appareil en tâche de fond, s'il en manque (voir nightLightsInBackground ; Partir les attend)
+        S.nightLightsInBackground();
     }
     function leaveHangar() {
         if (!S.game.inHangar) return;
@@ -599,9 +605,17 @@ export function installSpawnChoice(S) {
             if ((type === 'f15' && !S.jetModel) || (type === 'r44' && !S.heliCockpit.ready)) button.textContent = 'Chargement…';
             try {
                 await S.setAircraftType(type);
+                // Nouvel appareil posé sur le sol du hangar dès qu'il est montré : setAircraftType le rend visible et change la
+                // hauteur de ses roues sans le déplacer ; avant le 12/12/2026, il restait à la hauteur de l'ancien pendant toute
+                // sa préparation, jusqu'à openHangar (F-15 enfoncé de 1,23 m pendant 3 s au premier choix, Cessna 1,18 m en
+                // l'air en venant du F-15 : docs/hangar-enquete.md, cause 1). Posé avant toute image : setAircraftType a fini
+                // sans rendre la main au navigateur depuis qu'il l'a montré (suite de l'await : microtâche, avant l'image
+                // suivante). Aussi quand la préparation échoue (cause 2 : openHangar sauté)
+                if (S.game.inHangar) placeInHangar();
                 // Programmes, ombres et textures de l'appareil prêts avant de pouvoir partir (voir prepareAircraft) : tous les
-                // boutons du hangar grisés pendant ce temps (openHangar, après, remet ceux du choix de l'appareil)
-                if (type === S.aircraftType) await S.prepareAircraft();
+                // boutons du hangar grisés pendant ce temps (openHangar, après, remet ceux du choix de l'appareil). Variantes
+                // de nuit : après, en tâche de fond (openHangar), attendues au départ (bouton Partir)
+                if (type === S.aircraftType) await S.prepareAircraft({ night: false });
                 if (S.game.inHangar) openHangar();   // l'avion choisi, éteint, au milieu du hangar
             } catch (error) {
                 console.error(error);
@@ -616,7 +630,28 @@ export function installSpawnChoice(S) {
         });
     }
 
-    document.getElementById('hangar-partir').addEventListener('click', () => {
+    // Partir : variantes de nuit de l'appareil finies d'abord (tâche de fond lancée par openHangar, le plus souvent déjà
+    // finie pendant que le joueur regardait l'appareil) : rien de ce travail ne passe en vol (cause A bis de
+    // docs/images-premier-vol.md). Boutons du hangar grisés pendant l'attente, comme pendant un changement d'appareil
+    const departButton = document.getElementById('hangar-partir');
+    departButton.addEventListener('click', async () => {
+        const pending = S.nightLightsPending();
+        if (pending) {
+            const hangarButtons = [...hangarPanel.querySelectorAll('button:not([disabled])')];
+            for (const b of hangarButtons) b.disabled = true;
+            aircraftChanging = true;
+            const label = departButton.textContent;
+            departButton.textContent = 'Préparation…';
+            try {
+                await pending;
+            } finally {
+                departButton.textContent = label;
+                aircraftChanging = false;
+                for (const b of hangarButtons) b.disabled = false;
+                updateAircraftChoice();
+            }
+            if (!S.game.inHangar) return;
+        }
         leaveHangar();
         openSpawnDialog();
     });

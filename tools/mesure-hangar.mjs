@@ -21,6 +21,9 @@
 //   -> visible (nouvel appareil montré, AVANT sa préparation) -> setType-fin -> pa-debut -> pa-prepareForDisplay
 //   (compileAsync lancé, textures envoyées) -> pa-compilation (programmes prêts) -> pa-premier-usage -> drawOnce de
 //   l'appareil -> drawOnce de la scène -> pa-nuit-fin (variantes de nuit) -> bouclier-fin -> openHangar -> boutons-reactives.
+//   Depuis le 12/12/2026 : pose (appareil posé au sol juste après setType-fin) ; variantes de nuit en tâche de fond après
+//   openHangar (nuit-fond-debut -> nuit-fond-fin : le départ les attend) ; le relevé d'un changement va jusqu'à leur fin
+//   (+ 1,5 s), « départ » = clic -> boutons réactivés et variantes de nuit finies (comparable à l'ancien total).
 //   drawOnce : durée de chaque appel (prepareHidden du F-15 et du R44, lancé en arrière-plan par setupJet / setupHeli,
 //   compris). Téléchargements : Resource Timing de la page (serveur local : la durée n'est pas celle d'un joueur en ligne,
 //   les octets oui).
@@ -65,12 +68,12 @@ const PATCHES = {
         ['    jetLoading ??= Promise.all([loadF15(), jetCockpit.load()]).then(async ([{ model }]) => {\n',
             `    jetLoading ??= Promise.all([loadF15(), jetCockpit.load()]).then(async ([{ model }]) => {\n        ${M('jet-telecharge')}\n`],
         ['    heliLoading ??= heliCockpit.load().then(() => {\n', `    heliLoading ??= heliCockpit.load().then(() => {\n        ${M('heli-telecharge')}\n`],
-        ["cockpit.group]);\n    await worldLoading.prepareHidden(combat.shieldMesh);\n}\n",
-            `cockpit.group]);\n    ${M('prepare-fin')}\n    await worldLoading.prepareHidden(combat.shieldMesh);\n    ${M('bouclier-fin')}\n}\n`],
+        ["cockpit.group], 8000, { night });\n    await worldLoading.prepareHidden(combat.shieldMesh);\n}\n",
+            `cockpit.group], 8000, { night });\n    ${M('prepare-fin')}\n    await worldLoading.prepareHidden(combat.shieldMesh);\n    ${M('bouclier-fin')}\n}\n`],
     ],
     '/js/sim/WorldLoading.js': [
-        ['    async function prepareAircraft(roots, maxWait = 8000) {\n        const start = performance.now();\n',
-            `    async function prepareAircraft(roots, maxWait = 8000) {\n        const start = performance.now();\n        ${M('pa-debut', 'roots')}\n`],
+        ['    async function prepareAircraft(roots, maxWait = 8000, { night = true } = {}) {\n        const start = performance.now();\n',
+            `    async function prepareAircraft(roots, maxWait = 8000, { night = true } = {}) {\n        const start = performance.now();\n        ${M('pa-debut', 'roots')}\n`],
         ['        await Promise.all(roots.map((root) => prepareForDisplay(root).catch(() => {})));\n',
             `        await Promise.all(roots.map((root) => prepareForDisplay(root).catch(() => {})));\n        ${M('pa-prepareForDisplay')}\n`],
         ['        while ([...programs].some((program) => !program.isReady()) && performance.now() - start < maxWait) {\n            await new Promise((resolve) => setTimeout(resolve, 10));\n        }\n',
@@ -78,10 +81,15 @@ const PATCHES = {
             + `        ${M('pa-compilation', '{ programmes: programs.size, pasPrets: [...programs].filter((p) => !p.isReady()).length }')}\n`],
         ['            usedPrograms.add(program);\n        }\n        // (premier dessin de chaque programme',
             `            usedPrograms.add(program);\n        }\n        ${M('pa-premier-usage')}\n        // (premier dessin de chaque programme`],
-        ['        await frameBudget.nextSlice();\n        drawOnce(roots, { hidden: true });\n        await frameBudget.nextSlice();\n        drawOnce([S.scene], { extra: hiddenByDistance() });\n        await precompileNightLightsNow(Math.max(0, maxWait - (performance.now() - start)));\n',
-            `        await frameBudget.nextSlice();\n        ${M('pa-drawOnce-avion-debut')}\n        drawOnce(roots, { hidden: true });\n        ${M('pa-drawOnce-avion-fin')}\n`
-            + `        await frameBudget.nextSlice();\n        ${M('pa-drawOnce-scene-debut')}\n        drawOnce([S.scene], { extra: hiddenByDistance() });\n        ${M('pa-drawOnce-scene-fin')}\n`
-            + `        await precompileNightLightsNow(Math.max(0, maxWait - (performance.now() - start)));\n        ${M('pa-nuit-fin')}\n`],
+        ['        await frameBudget.nextSlice();\n        drawOnce(roots, { hidden: true });\n',
+            `        await frameBudget.nextSlice();\n        ${M('pa-drawOnce-avion-debut')}\n        drawOnce(roots, { hidden: true });\n        ${M('pa-drawOnce-avion-fin')}\n`],
+        ['        await frameBudget.nextSlice();\n        drawOnce([S.scene], { extra: hiddenByDistance() });\n        if (night) await precompileNightLightsNow(Math.max(0, maxWait - (performance.now() - start)));\n',
+            `        await frameBudget.nextSlice();\n        ${M('pa-drawOnce-scene-debut')}\n        drawOnce([S.scene], { extra: hiddenByDistance() });\n        ${M('pa-drawOnce-scene-fin')}\n`
+            + `        if (night) await precompileNightLightsNow(Math.max(0, maxWait - (performance.now() - start)));\n        ${M('pa-nuit-fin')}\n`],
+        // (variantes de nuit en tâche de fond après la remise des boutons, 12/12/2026 : début et fin)
+        ['        nightJob = job;\n', `        nightJob = job;\n        ${M('nuit-fond-debut', 'job.type')}\n`],
+        ['            .finally(() => { if (nightJob === job) nightJob = null; });\n',
+            `            .finally(() => { if (nightJob === job) nightJob = null; ${M('nuit-fond-fin', 'job.type')} });\n`],
         ['    async function prepareHidden(object, attach = (fn) => fn(), { painted = false, maxWait = 8000 } = {}) {\n',
             `    async function prepareHidden(object, attach = (fn) => fn(), { painted = false, maxWait = 8000 } = {}) {\n        ${M('ph-debut', 'object')}\n`],
         ['            attach(() => drawOnce([mesh], { hidden: true, ancestors: true }));\n        }\n    }\n',
@@ -91,7 +99,8 @@ const PATCHES = {
     ],
     '/js/sim/SpawnChoice.js': [
         ['    function openHangar() {\n', `    function openHangar() {\n        ${M('openHangar-debut')}\n`],
-        ['            S.updateView();\n        }\n    }\n    function leaveHangar() {\n', `            S.updateView();\n        }\n        ${M('openHangar-fin')}\n    }\n    function leaveHangar() {\n`],
+        ['        S.nightLightsInBackground();\n    }\n    function leaveHangar() {\n', `        ${M('openHangar-fin')}\n        S.nightLightsInBackground();\n    }\n    function leaveHangar() {\n`],
+        ['                if (S.game.inHangar) placeInHangar();\n', `                if (S.game.inHangar) placeInHangar();\n                ${M('pose')}\n`],
         ['            if (type === S.aircraftType) return;\n            const label = button.textContent;\n',
             `            if (type === S.aircraftType) return;\n            ${M('clic', 'type')}\n            const label = button.textContent;\n`],
         ['                updateAircraftChoice();   // (Wardog : Cessna toujours grisé)\n',
@@ -225,6 +234,9 @@ async function change(page, to) {
         return t;
     }, to);
     await page.waitForFunction(() => window.__hangarMarks.some((m) => m.name === 'boutons-reactives'), null, { timeout: 180_000, polling: 100 });
+    // (variantes de nuit en tâche de fond : finies avant de passer au changement suivant, comme avant elles l'étaient avant
+    // la remise des boutons)
+    await page.waitForFunction(() => !window.esmeDebug.nightLights().running, null, { timeout: 180_000, polling: 50 });
     await page.waitForTimeout(AFTER);
     return page.evaluate(async (t0) => {
         window.__hangarRec = false;
@@ -263,6 +275,7 @@ function analyse(raw, { floor, wheels, from, to }) {
     const at = (name, after = -Infinity) => raw.marks.find((m) => m.name === name && m.t >= after)?.t ?? null;
     const span = (a, b) => (a != null && b != null ? round(b - a) : null);
     const end = at('boutons-reactives');
+    const nightEnd = at('nuit-fond-fin', end ?? -Infinity);
     const tDownloaded = at(to === 'f15' ? 'jet-telecharge' : 'heli-telecharge');
     const sync = (name) => round(raw.marks.filter((m) => m.name === name && m.t <= end).reduce((a, m) => a + (m.ms ?? 0), 0), 1);
     const draws = raw.marks.filter((m) => m.name === 'drawOnce');
@@ -282,10 +295,12 @@ function analyse(raw, { floor, wheels, from, to }) {
         bouclier: span(at('pa-nuit-fin'), at('bouclier-fin')),
         openHangar: span(at('openHangar-debut'), at('openHangar-fin')),
         avantPrepare: span(at('setType-fin'), at('pa-debut')),
+        nuitFond: span(at('nuit-fond-debut'), nightEnd),
+        depart: span(0, nightEnd ?? end),
     };
     const compil = raw.marks.find((m) => m.name === 'pa-compilation')?.detail;
     // Images (rAF) et dessins dans la fenêtre clic -> fin
-    const until = end + AFTER;
+    const until = Math.max(end, nightEnd ?? end) + AFTER;
     const frames = raw.frames.filter((t) => t >= 0 && t <= until);
     let worst = 0, worstAt = null;
     for (let i = 1; i < frames.length; i++) if (frames[i] - frames[i - 1] > worst) { worst = frames[i] - frames[i - 1]; worstAt = frames[i - 1]; }
@@ -400,11 +415,12 @@ try {
 // Tableau : une ligne par changement
 const COLUMNS = [['carte', 9], ['de', 5], ['vers', 5], ['total', 7], ['telechargement', 7], ['mo', 5], ['construction', 7], ['setType', 6], ['avantPrepare', 6],
     ['prepareForDisplay', 7], ['compilation', 7], ['premierUsage', 6], ['drawOnceAvion', 7], ['drawOnceScene', 7], ['nuit', 6], ['bouclier', 6], ['openHangar', 5],
-    ['pireImage', 6], ['ecranFige', 6], ['enfoncementMax', 6], ['enfonceDuree', 6], ['enLAirMax', 6], ['finalBas', 6], ['finalExact', 6]];
+    ['nuitFond', 6], ['depart', 6], ['pireImage', 6], ['ecranFige', 6], ['enfoncementMax', 6], ['enfonceDuree', 6], ['enLAirMax', 6], ['finalBas', 6], ['finalExact', 6]];
 const HEAD = { carte: 'carte', de: 'de', vers: 'vers', total: 'total', telechargement: 'téléch', mo: 'Mo', construction: 'constr', setType: 'setTyp',
     avantPrepare: 'attente', prepareForDisplay: 'prepFD', compilation: 'compil', premierUsage: '1usage', drawOnceAvion: 'dOavion', drawOnceScene: 'dOscene',
-    nuit: 'nuit', bouclier: 'boucl', openHangar: 'openH', pireImage: 'pireIm', ecranFige: 'figé', enfoncementMax: 'enfcm', enfonceDuree: 'enfms', enLAirMax: 'airCm', finalBas: 'final', finalExact: 'exact' };
-console.log('\nDurées en ms (téléch : clic -> fichiers lus ; constr : modèle construit ; attente : setType-fin -> prepareAircraft ; dOavion / dOscene : tranche + drawOnce ;'
+    nuit: 'nuit', bouclier: 'boucl', openHangar: 'openH', nuitFond: 'nuitFd', depart: 'départ', pireImage: 'pireIm', ecranFige: 'figé', enfoncementMax: 'enfcm', enfonceDuree: 'enfms', enLAirMax: 'airCm', finalBas: 'final', finalExact: 'exact' };
+console.log('\nDurées en ms (total : clic -> boutons réactivés ; téléch : clic -> fichiers lus ; constr : modèle construit ; attente : setType-fin -> prepareAircraft ; dOavion / dOscene : tranche + drawOnce ;'
+    + ' nuitFd : variantes de nuit en tâche de fond ; départ : clic -> boutons réactivés et variantes de nuit finies ;'
     + ' pireIm : plus longue image ; figé : plus long écart entre deux dessins ; enfcm / enfms : enfoncement max (cm) et durée affichée ; airCm : au-dessus du sol (cm) ; final : cm après openHangar, boîtes ; exact : sommet le plus bas)');
 console.log(COLUMNS.map(([k, w]) => HEAD[k].padEnd(w)).join(' '));
 for (const map of all) {
