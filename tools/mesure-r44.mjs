@@ -1,17 +1,18 @@
 // Lot 14 : mesure du R44 (HeliModel + R44Systems, au banc, sans navigateur) contre le POH R44 II (RTR 462).
 // Relevé de l'état du modèle AVANT le lot (docs/lot-14-r44.md, « Écarts mesurés ») ; à relancer après chaque étape.
 //   node tools/mesure-r44.mjs            tout
-//   node tools/mesure-r44.mjs plafonds   une partie : plafonds, vitesses, autorotation, arrondi, lacet, conso, lowg,
-//                                        roulis, anneau, alarmes, decrochage, pale
+//   node tools/mesure-r44.mjs plafonds   une partie : plafonds, vitesses, autorotation, arrondi, lacet, conso, masse,
+//                                        lowg, roulis, anneau, alarmes, decrochage, pale
 // Sources et pages : docs/lot-14-sources.md. Procédures de mesure (banc, régulateurs du pilote de test) :
 // tests/helpers/r44-perf.js, partagé avec tests/perf-r44.test.js ; ce script garde l'affichage.
 import { R44Systems } from '../js/R44Systems.js';
-import { FT, LB, bench, run, kias, holdVs, holdSpeed, hoverAt, ceiling, levelAt, maxPowerClimb, autorotation, flare,
+import { FT, LB, bench, run, kias, holdVs, holdSpeed, holdHeight, hoverAt, ceiling, levelAt, maxPowerClimb, autorotation, flare,
     yawAfterFailure, lowG, assisted, stickCircle, rollover, vrsDescent, vrsPull, vrsExit, vrsAutorotation, governorHover, autorotationWarnings,
     fullCollective, hoverCeiling, hoverPower, availablePower, vhAt, rotorStallRpm, lowRpmStall,
     diveAt, retreatingOnset, retreatingFrozen, retreatingExit }
     from '../tests/helpers/r44-perf.js';
 import { isa } from '../js/Atmosphere.js';
+import { R44_DEFAULT_LOAD, r44Compute, r44Check } from '../js/R44WeightBalance.js';
 import { r44Vne } from '../js/R44Limits.js';
 
 const only = process.argv[2];
@@ -148,8 +149,43 @@ if (part('conso')) {
         out(`${f0(kg)} kg : stationnaire IGE ${f1(h.ff)} gal/h ; 100 KIAS ${f1(c.ff)} gal/h (${f0(c.hp)} ch) ; 110 KIAS ${f1(m.ff)} gal/h (${f0(m.hp)} ch)`);
     }
     const s = new R44Systems();
-    out(`Réservoirs du jeu : ${s.fuel.map((x) => x.toFixed(1)).join(' + ')} gal au départ ; utilisables POH p. 2-6 : 29,5 + 17,0 gal (le jeu : 29,5 + 17,2)`);
-    out('Masse de l\'appareil : constante (R44_HELI.mass, 930 kg) ; le carburant brûlé ne l\'allège pas ; pas de centrage');
+    out(`Réservoirs du jeu : ${s.fuel.map((x) => x.toFixed(1)).join(' + ')} gal au départ (70 %) ; utilisables POH p. 2-6 : 29,5 + 17,0 gal`);
+    out('Débit (lot 14, E7, D16) : proportionnel à la puissance de combustion, 0,55 lb/ch/h au frein à 205 ch (non relu) ; masse et centrage suivis au carburant (partie « masse »)');
+}
+
+// --- Masse et centrage (lot 14, E7 ; R44WeightBalance.js : POH p. 6-4, 6-6, 2-3, 2-4) ---------------------------------
+// Chargements (kg et gal) : centrage du POH ; le modèle reçoit masse, centrage et inertie en écarts au chargement par défaut
+if (part('masse')) {
+    out('\n=== Masse et centrage : cyclique de compensation, arrondi, faible G, collectif plein selon le chargement ===');
+    const kg = (lb) => lb * LB;
+    const L = (pilot, copilot, bagFront, main, aux) => ({ ...R44_DEFAULT_LOAD, pilot: kg(pilot), copilot: kg(copilot), baggageFront: kg(bagFront), fuelMain: main, fuelAux: aux });
+    const loads = {
+        'très avant (hors enveloppe)': L(250, 250, 100, 1, 0), 'avant, plein (dans l\'enveloppe au décollage)': L(220, 220, 100, 29.5, 17),
+        'défaut': R44_DEFAULT_LOAD, 'pilote seul 150 lb, plein': L(150, 0, 0, 29.5, 17), 'pilote seul 120 lb, plein (hors enveloppe)': L(120, 0, 0, 29.5, 17),
+    };
+    const describe = (load) => { const c = r44Compute(load); return `${f0(c.kg)} kg à ${f1(c.arm)} / ${c.lateral.toFixed(1)} in${r44Check(load).problems.length ? ' (hors limites)' : ''}`; };
+    for (const [name, load] of Object.entries(loads)) {
+        const trim = (kt) => {
+            const b = bench({ load, heightFt: 1000, ktas: kt });
+            const st = { base: 0.5 }, target = b.object.position.y - 1.64 - b.ground, c = [];
+            run(b, 30, () => {
+                if (kt) { holdVs(b, 0, st); holdSpeed(b, kt, st); } else holdHeight(b, target, st);
+                if (b.t > 20) c.push(b.model.cyclic.pitch);
+            });
+            return b.model.crashed ? NaN : c.reduce((x, y) => x + y, 0) / c.length;
+        };
+        const f = flare(null, true, { load });
+        out(`${name}, ${describe(load)} : cyclique de compensation (+ = arrière) stationnaire ${trim(0).toFixed(3)}, 100 KIAS ${trim(100).toFixed(3)} ; `
+            + `arrondi du POH : ${f.crashed ? `crash (${f.crashReason})` : `posé à ${f0(f.touch?.fpm)} ft/min, ${f1(f.touch?.gs)} kt`}, butée arrière ${f.stopTime.toFixed(2)} s`);
+    }
+    for (const [name, load] of [['léger (pilote 150 lb, 3 gal)', L(150, 0, 0, 3, 0)], ['défaut', R44_DEFAULT_LOAD], ['lourd (200 + 200 lb, 60 lb de bagages, plein)', L(200, 200, 60, 29.5, 17)]]) {
+        const r = lowG({ kt: 100, response: 'none', assist: false, load });
+        out(`faible G, ${name}, ${describe(load)}, 100 KIAS, poussée gardée : roulis pris ${f1(r.rollLowG)}° (vitesse maxi ${f0(r.rateMax)}°/s), crash : ${r.crashed}`);
+    }
+    for (const [name, load] of [['pilote 116 lb, 3 gal', L(116, 0, 0, 3, 0)], ['pilote 150 lb, 3 gal', L(150, 0, 0, 3, 0)]]) {
+        const r = fullCollective({ heightFt: 10, seconds: 20, load });
+        out(`collectif plein 20 s depuis 10 ft, ${name}, ${describe(load)} : ${JSON.stringify(r)}`);
+    }
 }
 
 // --- Faible facteur de charge (POH p. 2-5, SN-11, HFH p. 11-13) -----------------------------------------------------
