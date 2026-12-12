@@ -3,6 +3,95 @@
 Rapport du joueur : « chargement des avions dans le hangar très lent et il rentre parfois dans le sol ».
 Deux enquêtes par lecture du code (sans navigateur), rendues avant l'arrêt demandé pour le relais ; la mesure dans le navigateur (tools/mesure-hangar.mjs) n'a pas tourné (verrou GPU tenu par un autre chantier), et le contre-examen par un sceptique n'a pas été fait : **conclusions à vérifier par la mesure avant toute correction**.
 
+## Corrections du 12/12/2026, mesurées (chantier/hangar)
+
+Mesures : `node tools/mesure-hangar.mjs` (vrai simulateur, joueur ordinaire, Ultra, RTX 5070 Ti, vrais boutons, profil
+neuf par carte, sous le verrou de la carte graphique, poste libre). Avant : relevé `mesures/hangar/2026-12-12T19-52-31-586Z.json`
+(main cb655aa + banc). Après : `mesures/hangar/2026-12-12T20-13-57-593Z.json` (90af8b2) ; second relevé
+`mesures/hangar/2026-12-12T20-35-28-293Z.json` (41e9ba5, banc corrigé pour les pièces tournées). Valeurs « après » : premier / second relevé. La mesure a confirmé les causes 1 et 3 et la part de S5 ; elle a infirmé la durée de l'enfoncement
+annoncée (« plusieurs secondes » seulement au premier choix ; ensuite 40 à 90 ms, 5 à 8 images).
+
+### Fait
+1. **Enfoncement (cause 1, et cause 2)** : `placeInHangar` (`js/sim/SpawnChoice.js`, extrait d'`openHangar`) pose
+   l'appareil juste après `setAircraftType`, avant `prepareAircraft`. Aucune image entre les deux : `setAircraftType`
+   montre le nouvel appareil et rend la main sans attendre ; la suite de l'`await` est une microtâche, faite avant
+   l'image suivante. Une préparation en échec laisse aussi l'appareil posé. Pas de calque caché pendant la
+   préparation : l'appareil est montré posé, ce qui suffit (le calque aurait aussi évité le premier dessin d'un
+   F-15 pas compilé, voir « Reste »).
+2. **Roulette du Cessna (cause 3)** : venait du modèle 3D, pas de la hauteur de pose (roues principales à -1,3259,
+   roulette à -1,3679 dans `asset/c172p.glb` et `c172p-mobile.glb` ; `GROUND_Y` réglé sur les roues principales,
+   juste). `buildGear` (`js/C172Model.js`) remonte la jambe de nez entière (partie orientable et biellettes du compas)
+   de l'écart lu sur la géométrie, comme un amortisseur tassé au sol ; le haut de la jambe (-0,656) entre dans le
+   capot (-0,795 à -0,670 à son aplomb) : caché. Affichage seulement : modèle de vol, `WHEEL_HEIGHT`, empreintes
+   inchangés ; corrige aussi la piste, les avions garés et ceux des autres joueurs (copies du même modèle).
+   Test Node : `tests/c172-train.test.js`.
+3. **Variantes de nuit hors du chemin bloquant (S5)** : au hangar, `prepareAircraft({ night: false })`, puis
+   `nightLightsInBackground` (`js/sim/WorldLoading.js`), lancé par `openHangar` : même travail, mêmes tranches entre les
+   images, après la remise des boutons. Abandonné (appareil démarqué, refait au prochain passage au hangar) hors du
+   hangar, si l'appareil est caché ou s'il change. Écran de chargement inchangé (variantes faites avant d'entrer en
+   partie). **Pas d'image figée au premier vol ni au passage à la nuit, garanti ainsi :**
+   - le bouton Partir attend la fin de la tâche (« Préparation… », boutons grisés), compilation finie comprise (attente
+     des programmes, 8 s au plus comme avant) : au départ, l'appareil est marqué fait. `precompileNightLights` ne
+     compile donc rien en vol, comme avant (cause A bis de `docs/images-premier-vol.md`). Hors du hangar, la tâche
+     s'arrête : elle ne peut pas déborder sur le vol ;
+   - la tâche ne tourne que l'appareil visible au hangar (`keepGoing`). Ses feux comptent donc dans les variantes :
+     `WebGLRenderer.compile` ne prend que les lumières visibles, un parent caché les retirerait. Les variantes de nuit
+     sont celles du vol de nuit, comme avant ;
+   - le passage à la nuit pendant la tâche n'est pas possible au hangar : pas de barre de menus, donc pas de météo.
+     Une nuit venue d'ailleurs (partie à plusieurs) rendrait les feux visibles ; la file compilerait alors directement
+     les programmes du dessin, les restants à leur premier usage.
+   - Une file abandonnée démarque son appareil (avant, il restait marqué fait avec des variantes à moitié faites, cas
+     limite noté plus bas).
+4. **Double travail (S6)** : les combinaisons dessinées par `prepareAircraft` (tout l'appareil, d'un coup) sont rangées
+   (`wholeDrawn`, `drawnCombos`) ; `prepareHidden` de l'extérieur (`setupJet` / `setupHeli`) et des avions des autres
+   joueurs ne les redessinent plus une par image (premier choix du F-15 : 15 `drawOnce` -> 3). Seulement si l'appareil
+   était vraiment dessiné (aucun parent caché).
+
+### Mesures avant / après (ms ; « boutons » : clic -> boutons rendus ; « départ possible » : boutons et variantes de nuit finies)
+
+| Changement | Avant : boutons | Après : boutons | Après : départ possible | Avant : enfoncé / en l'air | Après |
+|---|---|---|---|---|---|
+| Campagne C172 -> F-15 (1er) | 2 994 (dont nuit 1 928) | **864 / 856** | 2 761 / 2 544 (nuit en fond 1 898 / 1 690) | 123 cm pendant 2,99 s | 0 |
+| Campagne F-15 -> R44 (1er) | 1 990 (dont nuit 1 645) | **338 / 319** | 1 960 / 1 800 (nuit 1 624 / 1 482) | en l'air 41 cm, 1,8 s | 0 |
+| Campagne R44 -> C172 | 168 | 121 / 93 | idem | roulette -5 cm permanent ; en l'air 78 cm | 0 |
+| Campagne C172 -> F-15 | 76 | 78 / 81 | idem | 123 cm, 70 ms | 0 |
+| Campagne F-15 -> C172 | 68 | 69 / 74 | idem | en l'air 118 cm, 62 ms | 0 |
+| Campagne C172 -> R44 | 51 | 74 / 56 | idem | 83 cm, 48 ms | 0 |
+| Campagne R44 -> F-15 | 78 | 101 / 64 | idem | 41 cm, 71 ms | 0 |
+| Provence C172 -> F-15 (1er) | 2 578 (dont nuit 1 735) | **910 / 855** | 2 579 / 2 427 (nuit 1 671 / 1 574) | 123 cm pendant 2,58 s | 0 |
+| Provence F-15 -> R44 (1er) | 1 738 (dont nuit 1 415) | **321 / 331** | 1 737 / 1 712 (nuit 1 418 / 1 383) | en l'air 41 cm, 1,6 s | 0 |
+| Provence, changements suivants | 46 à 98 | 47 à 117 | idem | 41 à 123 cm / 78 à 118 cm, 43 à 89 ms ; roulette -5 cm | 0 |
+
+Appareil posé (sommet exact) : Cessna -4,9 cm -> **0 cm** ; F-15 0 ; R44 +0,1 cm. À chaque image dessinée, plus aucun
+enfoncement ni appareil en l'air. Second relevé : 0 enfoncement, 0 en l'air, sur les 14 changements. Exception dans le premier relevé après correction : 6 cm « enfoncé » sur Provence,
+avant tout changement. C'était la boîte englobante de l'hélice du Cessna, arrêtée en biais, pas l'hélice elle-même ;
+le banc et le test e2e revoient maintenant sommet par sommet une pièce dont la boîte passe sous le sol.
+Pire image du changement : inchangée (premier F-15 : 367 / 525 puis 350 / 463 ms après, contre 483 / 404 ms avant ; R44
+50 à 58 ms ; suivants 13 à 25 ms). `drawOnce` au premier choix du F-15 : 15 appels avant, 2 ou 3 après (S6). Le travail total jusqu'au départ possible est le même (variantes de nuit déplacées, pas
+supprimées) ; le joueur récupère les boutons (livrée, choix) 2,1 à 1,4 s plus tôt sur ce PC. Sur iPhone, où la nuit
+prend bien plus, l'écart sera plus grand, sous réserve de mesure.
+
+### Reste
+- **Pire image au premier choix du F-15 (367 à 525 ms)** : l'image commence avant la fin du téléchargement
+  (`jet-telecharge` à +285 / +331 ms) ; elle couvre la lecture du glTF, la construction, `prepareForDisplay` et le
+  premier dessin du F-15 montré avant d'être compilé (S2, S3). Sans profil, la part de chacun n'est pas connue.
+  Piste : garder les maillages du nouvel appareil sur un calque caché (pas `visible`) jusqu'à la fin de la compilation,
+  et mesurer avec un profil.
+- **Écran de chargement : variantes de nuit de l'appareil du départ faites avion caché (constat, non corrigé)**.
+  `openMainMenu` cache l'avion. `warmUpWorld` remet la visibilité d'avant, donc caché. `prepareAircraft` lance alors
+  `precompileNightLightsNow` sans que les feux de l'appareil comptent (`compile` ne prend que les lumières visibles),
+  et l'appareil est quand même marqué fait. Les vraies variantes de nuit du Cessna du départ ne seraient donc jamais
+  compilées, d'où une image figée possible à la première nuit d'une partie en Cessna. Par lecture du code, non mesuré
+  ni reproduit. Le même `drawOnce(roots)` ne dessine pas non plus l'appareil caché sous l'écran de chargement.
+  Corrections possibles, à décider : montrer l'avion le temps de chaque `compile` de la file (chargement plus long
+  d'environ 1,5 à 2 s sur ce PC, plus sur iPhone), ou faire ces variantes au hangar en tâche de fond comme ci-dessus
+  (les leçons, qui ne passent pas par le hangar, les compileraient alors en vol : cause A bis).
+- S7 (tranches espacées), S8 (toute la scène redessinée à chaque changement : `drawOnce` scène 15 à 25 ms par
+  changement), S9, plan § 3 points 2, 6 à 9 : non faits. Cause annexe « carte Mer : 5 cm au-dessus du pont » : non
+  faite.
+- Le test e2e `tests/e2e/hangar.spec.js` est écrit mais n'a pas encore tourné (check:full).
+
+
 ## Avion enfoncé dans le sol au hangar : causes trouvées par lecture du code
 
 Enquête faite par lecture seule dans C:/Users/melia/Documents/IronCraft 25/ESME-SIMU-2-chantiers/hangar (branche chantier/hangar, 0fb8c6c). Je n'ai modifié aucun fichier du projet. J'ai aussi mesuré le bas réel des trois modèles 3D avec deux scripts jetables, qui lisent les sommets des GLB :
