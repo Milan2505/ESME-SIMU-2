@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { isa } from '../js/Atmosphere.js';
 import { r44Vne } from '../js/R44Limits.js';
 import { MAP_PLATE, plateMap, engineAt, engineFor, hoverAt, yawAfterFailure, hoverCeiling, vhAt, autorotation, maxPowerClimb, flare,
-    rotorStallRpm, lowRpmStall, diveAt, retreatingOnset, retreatingFrozen, retreatingExit, lowG, assisted, stickCircle, rollover, governorHover, autorotationWarnings, fullCollective, vrsDescent, vrsPull, vrsExit, vrsAutorotation, autorotationEntry,
+    rotorStallRpm, lowRpmStall, diveAt, retreatingOnset, retreatingFrozen, retreatingExit, lowG, assisted, stickCircle, liftoffRoll, rollover, governorHover, autorotationWarnings, fullCollective, vrsDescent, vrsPull, vrsExit, vrsAutorotation, autorotationEntry,
     levelAt, bench, run, holdVs, holdSpeed, holdHeight, FT, LB }
     from './helpers/r44-perf.js';
 import { R44Systems } from '../js/R44Systems.js';
@@ -431,9 +431,15 @@ test('aide coupée, manche en rond à fond à 100 KIAS : mât rompu (mast bumpin
 // balayage (3 masses, tours de 1 à 6 s, deux sens, 60, 100 et 120 KIAS : 126 cas). Avant : 6 cas sur 126 finissaient sur le
 // dos (60 KIAS 726 et 930 kg, 100 KIAS 930 kg, 120 KIAS 726 kg) ; l'aide reprend maintenant l'assiette plus tôt (HeliModel,
 // HELI_UNLOAD_ROLL, HELI_RESCUE_*)
-test('aide en marche, manche en rond à fond à 60, 100 et 120 KIAS (tour en 1 à 6 s, deux sens, 726 à 1 134 kg) : ni rupture du mât ni appareil sur le dos, butée jamais atteinte rotor déchargé ; avertissement au plus près de la butée (D41)', () => {
-    for (const kt of [60, 100, 120]) for (const massKg of MASSES) for (const period of [1, 1.5, 2, 2.5, 3, 4, 6]) for (const turn of [1, -1]) {
-        const r = stickCircle({ massKg, period, turn, kt, assist: true, seconds: 12 });
+// Relecture du 12/12/2026 : l'ancienne grille (tours de 1, 1,5, 2, 2,5, 3, 4, 6 s, 12 s de vol) sautait des cas sur le dos
+// (100 KIAS, 930 kg, tour de 2,25 s, sens -1 : à 4,3 s ; tour de 2,5 s sur 20 s : à 19,9 s ; 120 KIAS, 726 kg, tour de
+// 3,75 s : à 16,4 s). Grille au pas de 0,25 s, 20 s de vol (546 cas). Corrigés : banc parti d'un palier impossible à
+// 120 KIAS (holdVsMcp, tests/helpers/r44-perf.js) ; faible G, cyclique arrière d'abord sous la borne de l'écart (HeliModel)
+const PERIODS = [];
+for (let p = 1; p <= 6; p += 0.25) PERIODS.push(p);
+test('aide en marche, manche en rond à fond à 60, 100 et 120 KIAS (tour en 1 à 6 s au pas de 0,25 s, 20 s, deux sens, 726 à 1 134 kg) : ni rupture du mât ni appareil sur le dos, butée jamais atteinte rotor déchargé ; avertissement au plus près de la butée (D41)', () => {
+    for (const kt of [60, 100, 120]) for (const massKg of MASSES) for (const period of PERIODS) for (const turn of [1, -1]) {
+        const r = stickCircle({ massKg, period, turn, kt, assist: true, seconds: 20 });
         const what = `${kt} KIAS, ${massKg} kg, tour en ${period} s, sens ${turn}`;
         assert.ok(!r.crashed, `${what} : ${r.crashReason} à ${r.crashT?.toFixed(2)} s`);
         assert.ok(r.flapLow < 10, `${what} : écart maxi rotor déchargé ${r.flapLow.toFixed(2)}° (butée 10°)`);
@@ -442,6 +448,18 @@ test('aide en marche, manche en rond à fond à 60, 100 et 120 KIAS (tour en 1 �
     const r = stickCircle({ massKg: 930, period: 2, kt: 100, assist: true });
     assert.ok(!r.crashed, r.crashReason);
     assert.ok(r.contactMax >= 0.5 && r.buffetMax >= 0.5, `avertissement ${r.contactMax.toFixed(2)}, vibrations ${r.buffetMax.toFixed(2)}`);
+});
+// Relecture du 12/12/2026 : la garde du roulis (rotor peu chargé, de 0,8 à 0,5 g) lisait la traction seule ; appareil léger
+// sur les patins au décollage (appui 0,2 à 0,5 du poids, traction 0,5 à 0,8 g), elle supprimait le cyclique latéral du
+// joueur (0,04 pour un geste de 0,3 à 0,46 d'appui) sans aucun faible G. Facteur de charge compté avec la réaction du sol :
+// le cyclique latéral ne tombe pas sous ce que le joueur a posé (0,7 × son geste, au sol ; 0,01 de marge d'intégration)
+test('aide en marche, décollage cyclique latéral tenu (760 à 1 134 kg, ±0,3) : léger sur les patins, le geste latéral du joueur passe (D41, pas de faible G au sol)', () => {
+    for (const massKg of [760, 930, 1134]) for (const roll of [0.3, -0.3]) {
+        const r = liftoffRoll({ massKg, roll });
+        const what = `${massKg} kg, cyclique latéral ${roll}`;
+        assert.ok(!r.crashed && r.samples > 0, `${what} : ${r.crashReason}, ${r.samples} pas légers sur les patins`);
+        assert.ok(r.minRoll >= 0.7 * Math.abs(roll) - 0.01, `${what} : cyclique latéral ${r.minRoll.toFixed(2)} dans le sens du geste`);
+    }
 });
 test('aide en marche, manche tiré puis poussé à fond : avertissement de contact sans rupture ; vol en croisière : aucun avertissement (D41)', () => {
     const r = assisted({ massKg: 930, kt: 100 });

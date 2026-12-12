@@ -198,6 +198,22 @@ export function capMap(b, st, takeoff = true) {
     st.reduce = Math.max(0, (st.reduce ?? 0) + (b.sys.manifoldPressure - mapLimit(b, takeoff)) * 0.1 * DT);
     b.model.throttle = Math.max(0, b.model.throttle - st.reduce);
 }
+// Vario nul au collectif (holdVs) sans dépasser la puissance maxi continue (MAP de la plaque p. 2-9, POH p. 1-5 : 205 ch en
+// continu) : collectif réduit de l'excès de MAP intégré (gain mcpGain par inHg et par seconde), intégrateur du vario figé
+// pendant la réduction (sans cela, il s'emballait et le collectif repartait au-dessus à la fin de la réduction). Au-delà
+// de la VH (120 KIAS à 3 000 ft), le palier est impossible : l'appareil descend à la puissance maxi continue. Avant
+// (relecture du 12/12/2026) : holdVs seul, collectif levé à fond, rotor décroché à 82-85 %, 2 800 à 3 400 ft/min de
+// descente avant même le geste (stickCircle à 120 KIAS)
+export const MCP_GAIN = 1;
+export function holdVsMcp(b, st, mcpGain = MCP_GAIN) {
+    const i = st.i;
+    holdVs(b, 0, st);
+    st.mcp = Math.max(0, (st.mcp ?? 0) + (b.sys.manifoldPressure - mapLimit(b, false)) * mcpGain * DT);
+    if (st.mcp > 0) {
+        b.model.throttle = Math.max(0, b.model.throttle - st.mcp);
+        if (i !== undefined && st.i > i) st.i = i;
+    }
+}
 // Collectif réglé pour tenir un régime rotor (autorotation, POH p. 3-2 : 97-108 %)
 export function holdRotor(b, percent, state) {
     const r = b.model.rotorPercent, rate = (r - (state.prev ?? r)) / DT;
@@ -837,7 +853,7 @@ export function assisted({ massKg = 930, kt = 100, pull = 2, push = 2, release =
 export function stickCircle({ massKg = 930, kt = 100, assist = false, period = 2, turn = 1, seconds = 8, warnAt = 0.3, aircraft = R44_HELI } = {}) {
     const b = bench({ massKg, heightFt: 3000, ktas: kt, aircraft });
     const m = b.model, st = { base: 0.5 };
-    run(b, 15, () => { holdVs(b, 0, st); holdSpeed(b, kt, st); });
+    run(b, 15, () => { holdVsMcp(b, st); holdSpeed(b, kt, st); });
     const coll = m.throttle, c = m.controls;
     m.assists.heliStability = assist;
     let crashReason = null, crashT = null, nMin = Infinity, flapLow = 0, contactMax = 0, warnT = null, buffetMax = 0, since = null;
@@ -859,6 +875,29 @@ export function stickCircle({ massKg = 930, kt = 100, assist = false, period = 2
     });
     return { nMin, flapLow, contactMax, warnT, buffetMax, crashT, crashed: m.crashed, crashReason,
         lead: crashT !== null && since !== null ? crashT - since : null };
+}
+
+// Décollage aide en marche (relecture du 12/12/2026, D41) : posé sur sol plat, rotor lancé, collectif levé de 0,06 par seconde
+// jusqu'à l'envol (appui sous 0,05), cyclique latéral du joueur tenu à roll (part de la course, + = à gauche). Rend le
+// cyclique latéral le plus faible (dans le sens du geste) pendant que l'appareil est léger sur les patins (appui de 0,2 à
+// 0,5 du poids : le rotor ne porte que 0,5 à 0,8 du poids, sans aucun faible G), et le crash éventuel
+export function liftoffRoll({ massKg = 930, roll = 0.3, rate = 0.06 } = {}) {
+    const b = bench({ massKg, onGround: true, assist: true });
+    const m = b.model, c = m.controls;
+    let crashReason = null, minRoll = Infinity, samples = 0;
+    m.addEventListener('crash', (e) => { crashReason = e.reason; });
+    run(b, 3, () => { m.throttle = 0; });
+    run(b, 30, () => {
+        if (m.groundLoad < 0.05) return false;
+        m.throttle = Math.min(1, m.throttle + rate * DT);
+        c.roll = roll;
+        c.pitch = 0;
+        if (m.groundLoad > 0.2 && m.groundLoad < 0.5) {
+            minRoll = Math.min(minRoll, m.cyclic.roll * Math.sign(roll));
+            samples++;
+        }
+    });
+    return { minRoll, samples, crashed: m.crashed, crashReason };
 }
 
 // --- Roulis dynamique (SN-9 ; HFH p. 11-11 / 11-12, relus) -------------------------------------------------------------

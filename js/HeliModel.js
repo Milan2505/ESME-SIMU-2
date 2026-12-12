@@ -756,8 +756,11 @@ class HeliModel extends FlightModel {
 		// Rotor peu chargé (facteur de charge sous HELI_FLAP_GUARD, en vol ; facteur du pas précédent) : le roulis demandé au
 		// manche est réduit, plus rien rotor déchargé (unloadedLoad) (D41, décidé par Milan le 12/12/2026 : l'aide reprend
 		// l'assiette plus tôt ; sans cela, un manche tourné en rond à fond engageait un roulis que le rotor déchargé ne pouvait
-		// plus arrêter)
-		const unloadRoll = onGround ? 1 : MathUtils.smoothstep( this.loadFactor, this.aircraft.unloadedLoad, HELI_FLAP_GUARD );
+		// plus arrêter). Facteur de charge compté avec la réaction du sol (groundLoad, part du poids sur les patins, pas
+		// précédent) : appareil léger sur les patins (décollage, posé), le rotor ne porte qu'une part du poids sans aucun faible
+		// G ; sans elle, le cyclique latéral du joueur était presque supprimé de 0,5 à 0,2 d'appui (relecture du 12/12/2026)
+		const unloadRoll = onGround ? 1
+			: MathUtils.smoothstep( this.loadFactor + this.groundLoad, this.aircraft.unloadedLoad, HELI_FLAP_GUARD );
 		// Route tenue en vol en avant, manche lâché (+ = à gauche, comme le cap) : l'aide penche du côté où revenir
 		const track = Math.atan2( - this.velocity.x, - this.velocity.z );
 		if ( Math.abs( input.roll ) > 0.05 || this._track === undefined || cruise < 0.5 ) this._track = track;
@@ -810,8 +813,19 @@ class HeliModel extends FlightModel {
 			const back = cyclicPitch * A.cyclicPitch + otherBack, left = cyclicRoll * A.cyclicRoll + otherLeft;
 			const flap = Math.hypot( back, left );
 			if ( flap > limit ) {
-				cyclicPitch = ( back * limit / flap - otherBack ) / A.cyclicPitch;
-				cyclicRoll = ( left * limit / flap - otherLeft ) / A.cyclicRoll;
+				let backOut = back * limit / flap, leftOut = left * limit / flap;
+				// Faible G (part u) : l'arrière d'abord, le latéral dans ce qui reste sous la borne (SN-11, relu : recharger le
+				// rotor au cyclique arrière avant tout cyclique latéral). Avant (relecture du 12/12/2026) : borne
+				// proportionnelle ; fuselage qui roule vite, le disque en retard prenait presque toute la borne en latéral, le
+				// cyclique arrière ne progressait plus et le rotor restait déchargé jusqu'à l'appareil sur le dos (manche en
+				// rond, 100 KIAS, 930 kg, tour de 2,25 s). Corde entre deux points du cercle : reste sous la borne
+				if ( u > 0 && back > 0 ) {
+					const aftFirst = Math.min( back, limit );
+					backOut = MathUtils.lerp( backOut, aftFirst, u );
+					leftOut = MathUtils.lerp( leftOut, Math.sign( left ) * Math.sqrt( limit * limit - aftFirst * aftFirst ), u );
+				}
+				cyclicPitch = ( backOut - otherBack ) / A.cyclicPitch;
+				cyclicRoll = ( leftOut - otherLeft ) / A.cyclicRoll;
 			}
 		}
 		// Lacet : vitesse de lacet visée (palonniers : ±HELI_YAW_RATE), cap tenu palonniers lâchés
