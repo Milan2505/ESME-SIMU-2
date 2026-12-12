@@ -1779,8 +1779,8 @@ function savedJetLivery() {
 // première fois en vol (+0,3 à +15,8 s en partie à plusieurs, 05/12/2026 ; docs/images-premier-vol.md, cause K). Préparé
 // comme un objet caché (prepareHidden), parents montrés le temps du premier dessin : parmi les racines de prepareAircraft,
 // il restait dessiné pour la première fois en vol avec le Cessna du départ sur Campagne (avion caché à ce moment : supposé)
-// night : variantes de nuit faites ici (écran de chargement) ; faux au hangar : faites ensuite en tâche de fond, voir
-// nightLightsInBackground (js/sim/WorldLoading.js)
+// night : variantes de nuit faites ici si l'avion est montré (sous l'écran de chargement, il est caché : rien de fait) ;
+// faux au hangar : faites ensuite en tâche de fond, voir nightLightsInBackground (js/sim/WorldLoading.js)
 async function prepareCurrentAircraft({ night = true } = {}) {
     await worldLoading.prepareAircraft([aircraftType === 'f15' ? jetFrame : aircraftType === 'r44' ? heliFrame : airframe, cockpit.group], 8000, { night });
     await worldLoading.prepareHidden(combat.shieldMesh);

@@ -84,6 +84,7 @@ export function installWorldLoading(S) {
             nightLightsCompiled.delete(nightQueue.type);   // (appareil changé en route : refait plus tard)
             nightQueue = null;
         }
+        if (!aircraftLightsCount()) return;   // (avion caché : rien de compilé, repris quand il est montré)
         if (!nightQueue) {
             if (nightLightsCompiled.has(S.aircraftType)) return;
             if (!nightLightsDue) nightLightsDue = now + 3000;   // (pas pendant les premières images de la partie)
@@ -120,10 +121,30 @@ export function installWorldLoading(S) {
         if (!nightTarget || Object.getPrototypeOf(nightTarget) !== S.scene) nightTarget = Object.create(S.scene);
         return nightTarget;
     }
-    // Une part de la file : maxPrograms nouveaux programmes ou maxMs au plus
-    function nightStep(maxPrograms, maxMs) {
+    // Feux de nuit de l'appareil (phares, bouts d'aile, anticollision, plafonnier)
+    function nightLights() {
         const lights = [S.landingLight, S.taxiLight, ...S.aircraftLights.castLights];
         if (S.cockpit.cabinLight) lights.push(S.cockpit.cabinLight);
+        return lights;
+    }
+    // Feux de l'appareil comptés par la compilation : chacun dans la scène, tous ses parents visibles (sa propre visibilité
+    // est forcée par nightStep). WebGLRenderer.compile ne prend que les lumières visibles (traverseVisible de la scène) :
+    // avion caché (écran de chargement : openMainMenu le cache, warmUpWorld remet la visibilité d'avant), la file ne
+    // compilait que les variantes du jour, et marquait pourtant l'appareil fait ; ses vraies variantes de nuit n'étaient
+    // alors jamais compilées, ni au hangar, ni avant une leçon, ni en vol : image figée possible à la première nuit de la
+    // partie (relecture du 12/12/2026, docs/hangar-enquete.md ; tests/nuit-depart-sans-hangar.test.js). Rien n'est donc
+    // compilé ni marqué tant que l'avion est caché : l'appareil du départ est fait au hangar (tâche de fond, attendue par
+    // Partir) ou avant une leçon (nightLightsBeforeFlight, avion montré)
+    function aircraftLightsCount() {
+        return nightLights().every((light) => {
+            let parent = light.parent;
+            for (; parent && parent !== S.scene; parent = parent.parent) if (!parent.visible) return false;
+            return parent === S.scene;
+        });
+    }
+    // Une part de la file : maxPrograms nouveaux programmes ou maxMs au plus
+    function nightStep(maxPrograms, maxMs) {
+        const lights = nightLights();
         const shown = lights.filter((light) => !light.visible);
         for (const light of shown) light.visible = true;
         const previous = S.renderer.getRenderTarget();
@@ -146,15 +167,17 @@ export function installWorldLoading(S) {
         }
         if (!nightQueue.length) nightQueue = null;
     }
-    // La même chose tout de suite, hors du vol (écran de chargement, appareil choisi au hangar), par tranches entre les
+    // La même chose tout de suite, hors du vol (appareil montré au hangar, ou avant une leçon), par tranches entre les
     // images, et attendue jusqu'à la fin de la compilation (8 s au plus). Faite en vol, même sans premier usage, la
     // compilation des ~70 programmes de nuit occupait le processus graphique du navigateur (Chromium : traduction ANGLE et
     // compilation Direct3D) : images de 100 à 183 ms sans travail du fil principal à +4 s de vol (mesure du 04/12/2026,
     // docs/images-premier-vol.md, cause A). En vol, precompileNightLights ne fait plus rien pour cet appareil
     // keepGoing : faux -> file abandonnée (appareil de nouveau à faire). File abandonnée aussi quand l'appareil change en
-    // route : l'appareil n'est plus marqué fait (avant le 12/12/2026, il le restait, variantes de nuit à moitié faites)
+    // route : l'appareil n'est plus marqué fait (avant le 12/12/2026, il le restait, variantes de nuit à moitié faites).
+    // Avion caché (feux pas comptés, voir aircraftLightsCount) : rien de fait, appareil pas marqué ; caché en route : file
+    // abandonnée
     async function precompileNightLightsNow(maxWait = 8000, keepGoing = () => true) {
-        if ((S.weather?.night ?? 0) >= 0.3 || nightLightsCompiled.has(S.aircraftType)) return;
+        if ((S.weather?.night ?? 0) >= 0.3 || nightLightsCompiled.has(S.aircraftType) || !aircraftLightsCount()) return;
         const start = performance.now();
         const before = new Set(S.renderer.info.programs);
         nightLightsDue = 0;
@@ -165,7 +188,7 @@ export function installWorldLoading(S) {
             // (file remplacée par celle d'un autre appel, appareil changé, ou keepGoing : abandonnée, appareil de nouveau à
             // faire, sauf si la file qui la remplace est celle du même appareil)
             const replaced = nightQueue !== queue;
-            if (replaced || queue.type !== S.aircraftType || !keepGoing()) {
+            if (replaced || queue.type !== S.aircraftType || !keepGoing() || !aircraftLightsCount()) {
                 if (!replaced) nightQueue = null;
                 if (nightQueue?.type !== queue.type) nightLightsCompiled.delete(queue.type);
                 return;
@@ -440,8 +463,9 @@ export function installWorldLoading(S) {
     // premier passage en cabine figé le temps de finir chaque programme (cause C de docs/images-premier-vol.md : F-15 200
     // à 483 ms au départ, R44 197 ms). 8 s au plus. Lumières : celles de la scène au hangar, les mêmes qu'en vol de jour
     // (phares et feux réels présents la nuit seulement, voir applyLights)
-    // night : variantes de nuit faites ici aussi (écran de chargement) ; au hangar, faites après, en tâche de fond (voir
-    // nightLightsInBackground)
+    // night : variantes de nuit faites ici aussi, si l'avion est montré (voir precompileNightLightsNow) ; au hangar, faites
+    // après, en tâche de fond (voir nightLightsInBackground). Sous l'écran de chargement, l'avion est caché : elles sont
+    // faites au hangar ou avant une leçon (nightLightsBeforeFlight)
     const usedPrograms = new WeakSet();
     async function prepareAircraft(roots, maxWait = 8000, { night = true } = {}) {
         const start = performance.now();
@@ -472,19 +496,17 @@ export function installWorldLoading(S) {
         // n'est pas dans le champ ou dans la zone des ombres : ombre des avions garés du parking, programme créé au
         // hangar, dessiné pour la première fois à +9,7 s de vol, F-15 sur la Ville)
         await frameBudget.nextSlice();
-        drawOnce(roots, { hidden: true });
+        // (parents cachés montrés le temps du dessin : sous l'écran de chargement, l'avion est caché, et l'appareil du départ
+        // n'était pas dessiné du tout, relecture du 12/12/2026, docs/hangar-enquete.md. Même état que l'avion montré au
+        // hangar ou en vol : ses lumières visibles comptent, de jour aucune, phares et feux réels présents la nuit seulement)
+        drawOnce(roots, { hidden: true, ancestors: true });
         // (combinaisons dessinées ici, toutes, pièces cachées comprises : prepareHidden de l'extérieur, lancé par setupJet /
         // setupHeli au chargement, et celui des avions des autres joueurs, copies de ces modèles, ne les redessinent plus
-        // une par image ; avant le 12/12/2026, 13 dessins de plus au premier choix du F-15, docs/hangar-enquete.md, S6).
-        // Seulement si l'appareil était vraiment dessiné : sous un parent caché (avion caché sous l'écran de chargement),
-        // drawOnce ne le dessine pas
-        const drawn = roots.every((root) => { for (let p = root.parent; p; p = p.parent) if (!p.visible) return false; return true; });
-        if (drawn) {
-            for (const mesh of meshes) {
-                const key = comboKey(mesh);
-                drawnCombos.add(key);
-                wholeDrawn.add(key);
-            }
+        // une par image ; avant le 12/12/2026, 13 dessins de plus au premier choix du F-15, docs/hangar-enquete.md, S6)
+        for (const mesh of meshes) {
+            const key = comboKey(mesh);
+            drawnCombos.add(key);
+            wholeDrawn.add(key);
         }
         await frameBudget.nextSlice();
         drawOnce([S.scene], { extra: hiddenByDistance() });
@@ -742,7 +764,8 @@ export function installWorldLoading(S) {
                 if (!worldWarm) {
                     await warmUpWorld();
                     // Appareil du départ préparé comme un appareil choisi au hangar (voir prepareAircraft : premier dessin
-                    // des pièces cachées, flammes de la postcombustion et HUD du F-15 compris ; variantes de nuit)
+                    // des pièces cachées, flammes de la postcombustion et HUD du F-15 compris). Variantes de nuit : pas ici,
+                    // avion caché (feux pas comptés, voir aircraftLightsCount) ; au hangar ou avant une leçon
                     await S.prepareAircraft();
                     worldWarm = true;
                 }

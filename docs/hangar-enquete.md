@@ -28,8 +28,8 @@ annoncée (« plusieurs secondes » seulement au premier choix ; ensuite 40 à 9
 3. **Variantes de nuit hors du chemin bloquant (S5)** : au hangar, `prepareAircraft({ night: false })`, puis
    `nightLightsInBackground` (`js/sim/WorldLoading.js`), lancé par `openHangar` : même travail, mêmes tranches entre les
    images, après la remise des boutons. Abandonné (appareil démarqué, refait au prochain passage au hangar) hors du
-   hangar, si l'appareil est caché ou s'il change. Écran de chargement inchangé (variantes faites avant d'entrer en
-   partie). **Pas d'image figée au premier vol ni au passage à la nuit, garanti ainsi :**
+   hangar, si l'appareil est caché ou s'il change. Écran de chargement : variantes de l'appareil du départ plus faites
+   là (avion caché, feux pas comptés : voir le point 5). **Pas d'image figée au premier vol ni au passage à la nuit, garanti ainsi :**
    - le bouton Partir attend la fin de la tâche (« Préparation… », boutons grisés), compilation finie comprise (attente
      des programmes, 8 s au plus comme avant) : au départ, l'appareil est marqué fait. `precompileNightLights` ne
      compile donc rien en vol, comme avant (cause A bis de `docs/images-premier-vol.md`). Hors du hangar, la tâche
@@ -63,8 +63,44 @@ annoncée (« plusieurs secondes » seulement au premier choix ; ensuite 40 à 9
      limite noté plus bas).
 4. **Double travail (S6)** : les combinaisons dessinées par `prepareAircraft` (tout l'appareil, d'un coup) sont rangées
    (`wholeDrawn`, `drawnCombos`) ; `prepareHidden` de l'extérieur (`setupJet` / `setupHeli`) et des avions des autres
-   joueurs ne les redessinent plus une par image (premier choix du F-15 : 15 `drawOnce` -> 3). Seulement si l'appareil
-   était vraiment dessiné (aucun parent caché).
+   joueurs ne les redessinent plus une par image (premier choix du F-15 : 15 `drawOnce` -> 3). L'appareil est dessiné
+   parents cachés montrés (point 5), donc toujours vraiment dessiné.
+5. **Écran de chargement : appareil du départ marqué fait sans ses feux (relecture du 12/12/2026, prouvé par test
+   Node)**. `openMainMenu` cache l'avion ; `warmUpWorld` remet la visibilité d'avant, donc caché ; `prepareAircraft`
+   lançait `precompileNightLightsNow` : `WebGLRenderer.compile` ne prend que les lumières visibles, les feux de
+   l'appareil (sous l'avion caché) ne comptaient pas, la file ne compilait que les variantes du jour, et l'appareil
+   était pourtant marqué fait. Ni le hangar (`nightLightsInBackground`), ni une leçon (`nightLightsBeforeFlight`), ni
+   le vol (`precompileNightLights`) ne refaisaient ses variantes : image figée possible à la première nuit d'une
+   partie avec l'appareil du départ (non mesuré dans le navigateur). De même, `drawOnce(roots)` ne dessinait pas
+   l'appareil (parent caché).
+   - Preuve : `tests/nuit-depart-sans-hangar.test.js` (Node, `WorldLoading.js` réel, `prepareAircraft` réel, renderer
+     simulé), trois tests ajoutés, rouges avant la correction : première entrée (Vol libre), Cessna marqué fait après 5
+     compilations toutes feux cachés ; leçon lancée du menu dès la première entrée, aucune compilation feux comptés
+     (`nightLightsBeforeFlight` trouvait le Cessna marqué) ; appareil dessiné par `drawOnce` : non. Le test « en vol,
+     avion caché » est une garde (cas non observé : en vol, l'avion n'est caché qu'à l'épave, hors de la phase « vol »).
+     Au passage : le banc de ces tests laissait `S.shaderWarmup` vrai (objet « n'importe quoi »), si bien que
+     `precompileNightLights` n'y faisait jamais rien et que « rien de compilé en vol » ne vérifiait rien ; corrigé.
+   - Correction retenue (décision de la session principale) : ne plus marquer un appareil fait quand ses feux ne
+     comptent pas. `aircraftLightsCount` (`js/sim/WorldLoading.js`) : chaque feu de nuit de l'appareil dans la scène,
+     tous ses parents visibles. Faux : `precompileNightLightsNow` ne fait rien et ne marque rien (avant : travail
+     inutile sous l'écran de chargement, programmes du jour déjà là) ; avion caché en route, file abandonnée et
+     appareil démarqué ; `precompileNightLights` (en vol) attend que l'avion soit montré. L'appareil du départ est alors
+     fait au hangar par la tâche de fond (Partir l'attend), ou avant une leçon par `nightLightsBeforeFlight` (avion
+     montré, écran de chargement). Autre voie écartée : montrer l'avion le temps de chaque `compile` sous l'écran de
+     chargement, ce qui rallonge le chargement de l'ordre de 1,4 à 1,9 s sur la RTX (F-15 et R44 mesurés au hangar ;
+     Cessna non mesuré ; plus sur iPhone), au-delà des quelques
+     centaines de ms permises. Coût de la voie retenue : au premier passage au hangar, la tâche de fond fait aussi
+     l'appareil du départ (Partir peut attendre jusqu'à la fin, du même ordre, s'il est cliqué tout de suite) ;
+     une leçon lancée dès la première entrée garde l'écran de chargement le temps des variantes. Les deux sont le prix
+     de variantes vraiment faites ; avant, elles manquaient.
+   - `drawOnce(roots)` de `prepareAircraft` passe `ancestors: true` : parents cachés (l'avion) montrés le temps du
+     dessin, même état que l'avion montré au hangar ou en vol (de jour, aucun de ses feux n'est visible : pas d'autre
+     variante). Coût : un dessin de l'appareil dans la cible de 8 x 8 sous l'écran de chargement, programmes déjà
+     compilés et utilisés (non mesuré, de l'ordre d'une image). Les combinaisons sont désormais toujours rangées
+     (`drawnCombos`, `wholeDrawn`).
+   - Non vérifié dans le navigateur (aucun Playwright pendant ce travail) : `tests/e2e/hangar.spec.js` et
+     `tests/e2e/nuit-apres-prechauffage.spec.js` restent à passer (check:full) ; leurs attentes (Cessna fait au départ
+     après Partir ou avant une leçon) restent vraies par lecture.
 
 ### Mesures avant / après (ms ; « boutons » : clic -> boutons rendus ; « départ possible » : boutons et variantes de nuit finies)
 
@@ -96,18 +132,7 @@ prend bien plus, l'écart sera plus grand, sous réserve de mesure.
   premier dessin du F-15 montré avant d'être compilé (S2, S3). Sans profil, la part de chacun n'est pas connue.
   Piste : garder les maillages du nouvel appareil sur un calque caché (pas `visible`) jusqu'à la fin de la compilation,
   et mesurer avec un profil.
-- **Écran de chargement : variantes de nuit de l'appareil du départ faites avion caché (constat, non corrigé)**.
-  `openMainMenu` cache l'avion. `warmUpWorld` remet la visibilité d'avant, donc caché. `prepareAircraft` lance alors
-  `precompileNightLightsNow` sans que les feux de l'appareil comptent (`compile` ne prend que les lumières visibles),
-  et l'appareil est quand même marqué fait. Les vraies variantes de nuit du Cessna du départ ne seraient donc jamais
-  compilées, d'où une image figée possible à la première nuit d'une partie en Cessna. Par lecture du code, non mesuré
-  ni reproduit. Le même `drawOnce(roots)` ne dessine pas non plus l'appareil caché sous l'écran de chargement.
-  Corrections possibles, à décider : montrer l'avion le temps de chaque `compile` de la file (chargement plus long
-  d'environ 1,5 à 2 s sur ce PC, plus sur iPhone), ou faire ces variantes au hangar en tâche de fond comme ci-dessus
-  (les leçons, qui ne passent pas par le hangar, les compileraient alors en vol : cause A bis ; depuis la relecture du
-  12/12/2026, elles passeraient par `nightLightsBeforeFlight`, qui montre l'avion, au prix de l'écran de chargement).
-  Non touché par la correction des leçons : à la première entrée, l'appareil du départ est marqué fait par
-  `prepareAircraft`, donc `nightLightsBeforeFlight` n'y refait rien.
+- ~~Écran de chargement : variantes de nuit de l'appareil du départ faites avion caché~~ : corrigé, voir « Fait », point 5.
 - S7 (tranches espacées), S8 (toute la scène redessinée à chaque changement : `drawOnce` scène 15 à 25 ms par
   changement), S9, plan § 3 points 2, 6 à 9 : non faits. Cause annexe « carte Mer : 5 cm au-dessus du pont » : non
   faite.

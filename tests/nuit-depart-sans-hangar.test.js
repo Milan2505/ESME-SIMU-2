@@ -38,22 +38,28 @@ globalThis.setTimeout = (fn, ms, ...args) => {
     return ms >= 1000 ? timer.unref() : timer;
 };
 
-function setup() {
+// prepare : appareil du départ préparé à la première entrée par le vrai prepareAircraft (extérieur et cabine, variantes de
+// nuit comprises : comme prepareCurrentAircraft de simulator.js) ; sinon rien
+function setup({ prepare = false } = {}) {
     const scene = new THREE.Scene();
     const aircraft = new THREE.Group();
     scene.add(aircraft);
+    // (comme simulator.js : phares sur la carrosserie de l'appareil, airframe, elle-même dans l'avion)
+    const airframe = new THREE.Group();
     const landingLight = new THREE.SpotLight(), taxiLight = new THREE.SpotLight();
     landingLight.visible = taxiLight.visible = false;
     const cockpit = new THREE.Group();
-    aircraft.add(landingLight, taxiLight, cockpit);
-    for (let i = 0; i < 4; i++) aircraft.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()));
+    airframe.add(landingLight, taxiLight);
+    aircraft.add(airframe, cockpit);
+    for (let i = 0; i < 4; i++) airframe.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()));
+    const body = airframe.children.find((child) => child.isMesh);
     scene.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()));
     aircraft.visible = false;   // (menu principal : avion caché, voir openMainMenu)
 
     // Renderer : chaque compile relevée (feux de l'appareil comptés seulement s'ils sont visibles avec tous leurs parents,
     // comme WebGLRenderer.compile, qui les prend par traverseVisible)
     const shown = (object) => { for (let o = object; o; o = o.parent) if (!o.visible) return false; return true; };
-    const compiles = [];
+    const compiles = [], draws = [];
     const properties = new WeakMap();
     const renderer = {
         info: { programs: [] },
@@ -65,6 +71,8 @@ function setup() {
             renderer.info.programs.push({ isReady: () => true });
         },
         compileAsync: () => Promise.resolve(),
+        // (premier dessin hors de l'écran, drawOnce : appareil dessiné si visible avec tous ses parents)
+        render() { draws.push({ aircraftDrawn: shown(body) }); },
     };
     const base = {
         scene, aircraft, renderer, landingLight, taxiLight,
@@ -72,10 +80,11 @@ function setup() {
         aircraftLights: { castLights: [], update() {} },
         cockpit: { cabinLight: null, group: cockpit, update() {} },
         weather: { night: 0 },
+        shaderWarmup: false,   // (sinon precompileNightLights, en vol, ne ferait jamais rien)
         aircraftType: 'c172',
         game: new GameState(),
         airport: { list: [], update() {}, updateHangars() {} },
-        prepareAircraft: async () => {},
+        prepareAircraft: prepare ? () => wl.prepareAircraft([airframe, cockpit], 8000) : async () => {},
     };
     const S = new Proxy(base, {
         get: (target, key) => (key in target ? target[key] : anything()),
@@ -83,7 +92,7 @@ function setup() {
     });
     S.game.menu();
     const wl = installWorldLoading(S);
-    return { S, wl, compiles };
+    return { S, wl, compiles, draws };
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
@@ -171,4 +180,61 @@ test('vol libre (vers le choix de l\'aérodrome puis le hangar) : pas de variant
     assert.equal(started, true, 'lancée sans attendre');
     await entering;
     assert.equal(compiles.length, 0);
+});
+
+// Écran de chargement, première entrée en partie (relecture du 12/12/2026, docs/hangar-enquete.md, « Reste ») : l'avion
+// y est caché (openMainMenu ; warmUpWorld remet la visibilité d'avant). prepareAircraft compilait les variantes de nuit
+// de l'appareil du départ sans ses feux (WebGLRenderer.compile ne prend que les lumières visibles : variantes du jour) et
+// le marquait fait : ses vraies variantes n'étaient jamais compilées (ni au hangar, ni avant une leçon, ni en vol), image
+// figée possible à la première nuit de la partie. Et son premier dessin (drawOnce) ne le dessinait pas
+const markedWithoutLights = (S, wl, compiles) => wl.nightLightsState().compiled.includes(S.aircraftType)
+    && !compiles.some((c) => c.type === S.aircraftType && c.lightsCounted);
+
+test('écran de chargement, appareil du départ caché : jamais marqué fait sans que ses feux aient compté ; dessiné une fois', async () => {
+    const { S, wl, compiles, draws } = setup({ prepare: true });
+    await wl.enterGame(() => {});   // (Vol libre : préchauffage, appareil du départ préparé, puis choix de l'aérodrome)
+    assert.equal(S.aircraft.visible, false, 'avion toujours caché après le chargement (menu)');
+    assert.ok(compiles.every((c) => c.lightsCounted), `aucune variante de nuit compilée feux de l'appareil cachés : ${JSON.stringify(compiles.map((c) => [c.type, c.lightsCounted]))}`);
+    assert.ok(!markedWithoutLights(S, wl, compiles), "Cessna marqué fait sans qu'aucune compilation ait compté ses feux");
+    assert.ok(draws.some((d) => d.aircraftDrawn), "premier dessin de l'appareil fait sous l'écran de chargement (drawOnce)");
+    // Hangar ensuite (appareil montré) : variantes faites en tâche de fond, feux comptés
+    compiles.length = 0;
+    S.game.hangar();
+    S.aircraft.visible = true;
+    await wl.nightLightsInBackground();
+    assert.ok(wl.nightLightsState().compiled.includes('c172'), 'Cessna fait au hangar');
+    assert.ok(compiles.length > 0 && compiles.every((c) => c.lightsCounted), "variantes compilées au hangar, feux de l'appareil comptés");
+});
+
+test('leçon lancée du menu dès la première entrée : variantes de nuit faites appareil montré, avant le vol', async () => {
+    const { S, wl, compiles } = setup({ prepare: true });
+    let atStart = null;
+    await wl.enterGame(() => { atStart = { ...wl.nightLightsState(), visible: S.aircraft.visible }; }, { flight: true });
+    await settle();
+    assert.ok(atStart?.compiled.includes('c172'), `Cessna fait au départ de la leçon (${JSON.stringify(atStart)})`);
+    assert.ok(compiles.some((c) => c.lightsCounted), "variantes de nuit compilées feux de l'appareil comptés");
+    assert.ok(compiles.every((c) => c.lightsCounted), "aucune compilation feux de l'appareil cachés");
+    assert.equal(atStart.visible, false, "visibilité de l'avion remise comme avant (menu : caché)");
+    compiles.length = 0;
+    wl.precompileNightLights(0);
+    wl.precompileNightLights(10000);
+    assert.equal(compiles.length, 0, 'rien de compilé en vol');
+});
+
+test('en vol, avion caché (precompileNightLights) : rien compilé, rien marqué ; repris quand il est montré', async () => {
+    const { S, wl, compiles } = setup();
+    await wl.enterGame(() => {});
+    S.game.closeMenu();
+    S.game.fly();
+    S.aircraft.visible = false;
+    wl.precompileNightLights(0);
+    wl.precompileNightLights(10000);
+    assert.equal(compiles.length, 0, 'rien de compilé avion caché');
+    assert.ok(!wl.nightLightsState().compiled.includes('c172'));
+    S.aircraft.visible = true;
+    wl.precompileNightLights(20000);   // (3 s après les premières images : voir precompileNightLights)
+    for (let i = 0; i < 20; i++) wl.precompileNightLights(30000 + i);
+    assert.ok(wl.nightLightsState().compiled.includes('c172'));
+    assert.equal(wl.nightLightsState().pending, 0);
+    assert.ok(compiles.length > 0 && compiles.every((c) => c.lightsCounted), 'compilé avion montré, feux comptés');
 });

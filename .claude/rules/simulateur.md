@@ -75,8 +75,9 @@ extérieur, cockpit, pièces cachées, passe d'ombre, premier usage des programm
 hangar dès qu'il est montré (`placeInHangar`, juste après `setAircraftType` ; `tests/e2e/hangar.spec.js`) ; ses variantes
 de nuit faites ensuite en tâche de fond (`nightLightsInBackground`, lancé par `openHangar`, abandonné hors du hangar),
 attendues par le bouton Partir (12/12/2026, `docs/hangar-enquete.md`) ;
-variantes de nuit de l'appareil du départ compilées sous l'écran de chargement (`precompileNightLightsNow`), sans changer le
-programme de dessin des matières (`keepCurrentPrograms`) ; compilations faites avec les lumières de la scène seulement
+variantes de nuit compilées (`precompileNightLightsNow`) seulement avion montré (ses feux comptent : `aircraftLightsCount`),
+donc pas sous l'écran de chargement (avion caché) : appareil du départ fait au hangar ou avant une leçon
+(`nightLightsBeforeFlight`), 12/12/2026 ; sans changer le programme de dessin des matières (`keepCurrentPrograms`) ; compilations faites avec les lumières de la scène seulement
 (`prepareForDisplay`) ; passe des transparents (`OverlayPass`) dessinée avec les lumières de la scène (même variante).
 
 - Interface : `Settings.js` (qualité, aides au pilotage ; `persist` ; `auto` : préréglage choisi par le jeu), `QualityAuto.js` (pur : préréglage du premier lancement d'après la carte graphique, baisse d'un cran en vol si les i/s restent bas, `FpsGovernor` ; pas de Moyen → Bas à 37,5 i/s ou plus, plafond de 30 i/s de Bas ; résolution gardée après la baisse, `setResolution('auto', { keep: true })` dans SettingsUi), `TouchControls.js`, `TabletRegistry.js` (registre pur, testé par `tests/tablet-registry.test.js` ; tuiles R44 du lot 14 : Vne du jour, masse et centrage, aide-mémoire de l'autorotation),
