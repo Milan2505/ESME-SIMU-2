@@ -79,9 +79,11 @@ test('masse et centrage du R44 : page, refus hors limites, chargement appliqué 
     // (quelques secondes de moteur au départ : moins de 0,5 kg de carburant brûlé)
     expect(m.mass).toBeGreaterThan(expected.kg - 0.5);
     expect(m.mass).toBeLessThanOrEqual(expected.kg + 1e-6);
-    expect(m.mass).toBeLessThan(930 - 100);
-    // Pilote seul (siège droit), carburant 20 + 10 gal : 846,6 kg à 100,9 / +0,9 in (défaut : 96,7 / -0,1 in), centrage plus
-    // en arrière et à droite
+    // Pilote seul (siège droit), carburant 20 + 10 gal : 846,6 kg à 100,9 / +0,9 in (défaut : 930,0 kg à 96,7 / -0,1 in),
+    // 83,4 kg de moins que le chargement par défaut (passager avant de 78,2 kg en moins, pilote 1,8 kg plus lourd, 2,55 gal de
+    // carburant en moins : calcul de r44Compute), centrage plus en arrière et à droite
+    expect(byDefault.kg - expected.kg).toBeCloseTo(83.4, 1);
+    expect(m.mass).toBeLessThan(byDefault.kg - 80);
     expect(m.cgZ - m.baseZ).toBeCloseTo((expected.arm - byDefault.arm) * 0.0254, 2);
     expect(m.cgX - m.baseX).toBeCloseTo((expected.lateral - byDefault.lateral) * 0.0254, 2);
 
