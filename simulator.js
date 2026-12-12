@@ -277,6 +277,7 @@ const S = {
     get heliCockpit() { return heliCockpit; },
     get heliCommand() { return pilotKeys.heliCommand; },
     get heliModel() { return heliModel; },
+    get heliSpeedLimits() { return heliSpeedLimits; },
     get heliSystems() { return heliSystems; },
     get holdUncompiled() { return warmup.holdUncompiled; },
     get hudState() { return hudState; },
@@ -573,7 +574,12 @@ const AIRCRAFT_LOOP = {
         weightBalance: 'r44',
         liveries: { list: R44_LIVERIES, valid: isR44Livery, fallback: R44_DEFAULT_LIVERY, key: 'livree-r44',
             paint: (id) => { if (heliCockpit.ready) paintR44(heliCockpit.model, id); } },
-        pad: ({ axes, lever }) => { if (!game.choosingSpawn) lever('grip', axes.grip, (v) => heliSystems.setGrip(v)); },
+        // (poignée des gaz ; bouton du régulateur, comme la touche G : lot 14, E9)
+        pad: ({ edges, axes, lever, crashed }) => {
+            if (game.choosingSpawn) return;
+            lever('grip', axes.grip, (v) => heliSystems.setGrip(v));
+            if (!crashed && edges.pressed.has('governor')) pilotKeys.heliCommand('governor');
+        },
         recordedRpm: () => heliModel.rotorPercent ?? 0, rotor: () => heliModel.rotorPercent ?? null,
         // (Vne du jour : badin du HUD, carnet de vols ; lot 14, E4)
         speedLimits: () => heliSpeedLimits(),

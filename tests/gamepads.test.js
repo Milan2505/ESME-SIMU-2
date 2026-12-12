@@ -279,6 +279,33 @@ test('poignée des gaz du R44 et commandes du F-15 assignables (train, aérofrei
     assert.equal(s.buttons.weapon, 1);
 });
 
+test('régulateur du R44 (GOVERNOR, lot 14, E9) : bouton assignable au R44 seulement, un front par appui', () => {
+    const ids = (a) => functionsFor(a).map((f) => f.id);
+    assert.ok(ids('r44').includes('governor') && !ids('c172').includes('governor') && !ids('f15').includes('governor'));
+    assert.equal(functionsFor('r44').find((f) => f.id === 'governor').kind, 'button');
+    const list = [];
+    const profiles = new GamepadProfiles(storage());
+    const gamepads = new Gamepads(profiles, () => list);
+    const t16 = pad('T.16000M (Vendor: 044f Product: b10a)');
+    list.push(t16);
+    gamepads.poll();
+    profiles.assign(t16, 'governor', { button: 12 }, list);
+    gamepads.aircraft = 'r44';
+    t16.buttons[12] = button(1);
+    gamepads.poll();
+    assert.ok(gamepads.takeEdges().pressed.has('governor'));
+    gamepads.poll();   // (tenu : pas de second front)
+    assert.ok(!gamepads.takeEdges().pressed.has('governor'));
+    t16.buttons[12] = button(0);
+    gamepads.poll();
+    assert.ok(gamepads.takeEdges().released.has('governor'));
+    // Sur le Cessna, le même bouton ne donne rien (fonction propre au R44)
+    gamepads.aircraft = 'c172';
+    t16.buttons[12] = button(1);
+    gamepads.poll();
+    assert.ok(!gamepads.takeEdges().pressed.has('governor'));
+});
+
 test('pannes (lot 11) : fenêtre des pannes et « tout remettre en état » assignables sur les trois appareils, fronts lus', () => {
     const ids = (a) => functionsFor(a).map((f) => f.id);
     for (const aircraft of ['c172', 'f15', 'r44']) {

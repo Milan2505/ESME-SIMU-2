@@ -15,7 +15,34 @@
 // Catégorie : { id, label, tiles: [...] }, ou { id, label, element() } : contenu existant du simulateur affiché tel quel
 // (menus Météo, Profil, En ligne : leurs réglages ne sont écrits qu'une fois) ; bouton principal : { id, label, categories }
 
+import { r44Compute, r44InsideEnvelope } from './R44WeightBalance.js';
+import { LESSON as AUTOROTATION } from './lessons/autorotation.js';
+import { HELI_FLARE } from './HeliInstructorPilot.js';
+
 const pct = (v) => `${Math.round(v * 100)} %`;
+
+// R44 (lot 14, E9) : Vne du jour lue de R44Limits.js par le simulateur (sim.heliSpeedLimits() : plaque p. 2-9, -10 KIAS
+// au-delà de 2 200 lb, -30 KIAS moteur coupé ; null : case vide de la plaque, vol interdit). Arrondie vers le bas (prudent :
+// la valeur interpolée entre deux cases n'est jamais montrée plus haute qu'elle n'est ; choix du jeu)
+const vneText = (kias) => (kias === null || kias === undefined || !Number.isFinite(kias) ? 'VOL INTERDIT' : `${Math.floor(kias)} KIAS`);
+// Masse et centrage du chargement en vol (carburant du moment) : POH p. 6-4 (bras), 2-3 et 2-4 (limites, enveloppe)
+function r44BalanceText(load) {
+    if (!load) return '—';
+    const point = r44Compute(load);
+    const inside = r44InsideEnvelope(point.arm, point.lb, point.lateral);
+    return `${Math.round(point.kg)} KG · ${point.arm.toFixed(1).replace('.', ',')} IN${inside ? '' : ' · HORS LIMITES'}`;
+}
+// Aide-mémoire de l'autorotation (POH R44 II p. 3-1 et 3-2, relus) : mêmes chiffres que la leçon « Autorotation »
+// (js/lessons/autorotation.js) et l'arrondi de sa démonstration (HELI_FLARE, js/HeliInstructorPilot.js)
+const R44_AUTOROTATION_MEMO = [
+    { id: 'r44-memo-collectif', label: 'PANNE : COLLECTIF', text: 'EN BAS TOUT DE SUITE' },                                   // p. 3-1
+    { id: 'r44-memo-plane', label: 'PLANÉ', text: `~${AUTOROTATION.glide} KIAS` },                                            // p. 3-2
+    { id: 'r44-memo-rotor', label: 'ROTOR (COLLECTIF)', text: `${AUTOROTATION.rotorMin}-${AUTOROTATION.rotorMax} %` },        // p. 3-2
+    { id: 'r44-memo-arrondi', label: 'ARRONDI (CYCLIQUE)', text: `~${HELI_FLARE.h1} FT` },                                   // p. 3-2
+    { id: 'r44-memo-plat', label: 'REMISE À PLAT', text: `~${HELI_FLARE.h2} FT (CYCLIQUE AVANT)` },                          // p. 3-2
+    { id: 'r44-memo-amorti', label: 'COLLECTIF', text: 'JUSTE AVANT LE TOUCHER' },                                            // p. 3-2
+    { id: 'r44-memo-toucher', label: 'TOUCHER', text: 'À PLAT, NEZ DANS L’AXE' },                                             // p. 3-2
+];
 
 function tabletRegistry(sim) {
     const { controls } = sim;
@@ -117,6 +144,25 @@ function tabletRegistry(sim) {
                     ],
                 },
                 {
+                    // R44, limites du moment (lot 14, E9) : Vne du jour (moteur en marche, celle qui s'applique en autorotation),
+                    // masse et centrage avec le carburant restant (appui : fenêtre « Masse et centrage »)
+                    id: 'r44-limites', label: 'R44 LIMITES', tiles: [
+                        { id: 'r44-vne', label: 'VNE DU JOUR', type: 'value', value: () => {
+                            const v = sim.heliSpeedLimits();
+                            return v.autorotation ? `${vneText(v.vne)} (MOTEUR COUPÉ)` : vneText(v.vne);
+                        } },
+                        { id: 'r44-vne-off', label: 'VNE MOTEUR COUPÉ', type: 'value', value: () => vneText(sim.heliSpeedLimits().engineOff) },
+                        { id: 'r44-masse', label: 'MASSE ET CENTRAGE', type: 'value', action: () => sim.click('masse-bouton'), value: () => r44BalanceText(sim.r44Load()) },
+                    ],
+                },
+                {
+                    // Aide-mémoire de l'autorotation du R44 (POH p. 3-1 et 3-2) ; Vne moteur coupé du moment en tête
+                    id: 'r44-autorotation', label: 'R44 AUTOROTATION', tiles: [
+                        { id: 'r44-memo-vne', label: 'VNE MOTEUR COUPÉ', type: 'value', value: () => vneText(sim.heliSpeedLimits().engineOff) },
+                        ...R44_AUTOROTATION_MEMO.map(({ id, label, text }) => ({ id, label, type: 'value', value: () => text })),
+                    ],
+                },
+                {
                     id: 'nav', label: 'NAV ET VUE', tiles: [
                         { id: 'vor-ils', label: 'VOR / ILS', type: 'toggle', action: () => sim.toggleNavPanels(), value: () => sim.navPanelsShown(), states: ['MASQUÉS', 'AFFICHÉS'] },
                         { id: 'camera', label: 'CAMÉRA CABINE', type: 'value', value: () => String(sim.cabinView()), step: (s) => sim.stepCabinView(s) },
@@ -170,4 +216,4 @@ function tabletRegistry(sim) {
     ];
 }
 
-export { tabletRegistry };
+export { tabletRegistry, R44_AUTOROTATION_MEMO };

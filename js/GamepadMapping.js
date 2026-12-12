@@ -23,6 +23,8 @@ export const FUNCTIONS = [
 	{ id: 'mixture', label: 'Mixture', kind: 'axis', range: 'unit', aircraft: [ 'c172' ] },
 	// (03/12/2026 : poignée du R44 et commandes du F-15 assignables, lot 2)
 	{ id: 'grip', label: 'Poignée des gaz', hint: 'tournante, au bout du collectif', kind: 'axis', range: 'unit', aircraft: [ 'r44' ] },
+	// (lot 14, E9 : interrupteur du régulateur, au bout du collectif comme sur le vrai R44 II, POH p. 7-6 ; touche G)
+	{ id: 'governor', label: 'Régulateur (GOVERNOR)', hint: 'marche / arrêt, comme la touche G', kind: 'button', aircraft: [ 'r44' ] },
 	{ id: 'brakeLeft', label: 'Frein gauche', hint: 'avec le frein droit : freinage différentiel', kind: 'axis', range: 'unit', aircraft: PLANES },
 	{ id: 'brakeRight', label: 'Frein droit', hint: 'seul : freine les deux roues', kind: 'axis', range: 'unit', aircraft: PLANES },
 	{ id: 'brake', label: 'Freins (bouton)', hint: 'R44 : frein rotor', kind: 'button', aircraft: ALL },

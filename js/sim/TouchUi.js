@@ -38,6 +38,9 @@ export function installTouchUi(S) {
         get systems() { return S.systems; },
         jetSystems: S.jetSystems, jet: () => S.aircraftType === 'f15', jetCommand: S.jetCommand, jetGear: () => S.controls.model.gearDown, jetSpeedbrake: () => S.controls.model.speedbrakeOut,
         heliSystems: S.heliSystems, heliModel: S.heliModel, heliCommand: S.heliCommand, heli: () => S.aircraftType === 'r44',
+        // (R44, lot 14, E9 : Vne du jour de R44Limits.js ; chargement de la fenêtre avec le carburant restant)
+        heliSpeedLimits: () => S.heliSpeedLimits(),
+        r44Load: () => ({ ...S.currentR44Load, fuelMain: S.heliSystems.fuel[0], fuelAux: S.heliSystems.fuel[1] }),
         controls: S.controls, vor: S.nav.vor, atc: S.atc, MAGNETOS, FUEL_SELECTOR,
         click: (id) => document.getElementById(id)?.click(),
         // Contenu d'un menu de la barre (Météo, Profil, En ligne), affiché dans un panneau sur iPad
