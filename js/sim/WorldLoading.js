@@ -186,7 +186,8 @@ export function installWorldLoading(S) {
     // SpawnChoice.js) : rien de ce travail ne passe en vol (cause A bis de docs/images-premier-vol.md), et l'appareil est
     // visible au hangar pendant tout ce temps (ses feux comptent dans les variantes : un parent caché les en retirerait,
     // WebGLRenderer.compile ne prend que les lumières visibles). Hors du hangar (retour au choix de l'aérodrome, menu) ou
-    // appareil changé : abandonnée, refaite au prochain passage au hangar. Une seule à la fois ; rend sa promesse
+    // appareil changé : abandonnée, refaite au prochain passage au hangar, ou avant une leçon (nightLightsBeforeFlight). Une
+    // seule à la fois ; rend sa promesse
     let nightJob = null;
     function nightLightsInBackground() {
         if (nightJob?.type === S.aircraftType) return nightJob.promise;
@@ -200,6 +201,30 @@ export function installWorldLoading(S) {
     }
     // (tâche de fond en cours : sa promesse ; sinon null)
     const nightLightsPending = () => nightJob?.promise ?? null;
+    // Variantes de nuit de l'appareil à faire avant un départ en vol (de jour : de nuit, les feux allumés font compiler les
+    // programmes du dessin)
+    const nightLightsMissing = () => (S.weather?.night ?? 0) < 0.3 && !nightLightsCompiled.has(S.aircraftType);
+    // Départ en vol sans passer par le hangar (leçons, Initiation : enterGame avec flight) : variantes de nuit de l'appareil
+    // faites avant, derrière l'écran de chargement (relecture du 12/12/2026, docs/hangar-enquete.md). Sans cela, un appareil
+    // choisi au hangar puis quitté avant la fin de sa tâche de fond (retour au choix de l'aérodrome, menu) partait sans
+    // elles en leçon : compilées en vol à +3 s (precompileNightLights, cause A bis de docs/images-premier-vol.md) ; avant le
+    // 12/12/2026, un appareil choisi au hangar les avait toujours. Comme au hangar : tâche du hangar attendue d'abord
+    // (abandonnée hors du hangar, à sa tranche suivante), appareil montré pendant chaque compilation (ses feux comptent :
+    // WebGLRenderer.compile ne prend que les lumières visibles, un parent caché les retirerait), physique arrêtée (leçon
+    // lancée en vol : état du choix du départ le temps de la compilation), puis visibilité et état du jeu remis
+    async function nightLightsBeforeFlight() {
+        await nightJob?.promise;
+        if (!nightLightsMissing()) return;
+        const visible = S.aircraft.visible, saved = S.game.save(), frozen = !S.game.choosingSpawn;
+        if (frozen) S.game.spawnChoice();
+        S.aircraft.visible = true;
+        try {
+            await precompileNightLightsNow(8000, () => S.aircraft.visible);   // (caché en route : abandonnée, refaite en vol)
+        } finally {
+            S.aircraft.visible = visible;
+            if (frozen) S.game.restore(saved);
+        }
+    }
     const nightLightsState = () => ({ compiled: [...nightLightsCompiled], pending: nightQueue?.length ?? 0, running: Boolean(nightJob) });
 
     // Textures envoyées à la carte graphique maintenant (sinon : à la première image qui les montre, 200 ms d'à-coup)
@@ -703,21 +728,25 @@ export function installWorldLoading(S) {
         }
     }
 
-    // Entrée en partie : écran de chargement si quelque chose manque (la première fois : toujours, pour le préchauffage)
-    async function enterGame(start) {
-        if (worldWarm && loadingScreen.ready) {
+    // Entrée en partie : écran de chargement si quelque chose manque (la première fois : toujours, pour le préchauffage).
+    // flight : start part directement en vol, sans hangar (leçons) : variantes de nuit de l'appareil faites d'abord, s'il en
+    // manque ou si la tâche du hangar n'est pas close (voir nightLightsBeforeFlight)
+    async function enterGame(start, { flight = false } = {}) {
+        if (worldWarm && loadingScreen.ready && !(flight && (nightJob || nightLightsMissing()))) {
             start();
             return;
         }
         S.markHeavyLoad('partie', true);   // (page fermée d'ici la fin : qualité réduite à la prochaine ouverture, voir LOAD_MARK)
         try {
             await loadingScreen.open(async () => {
-                if (worldWarm) return;
-                await warmUpWorld();
-                // Appareil du départ préparé comme un appareil choisi au hangar (voir prepareAircraft : premier dessin des
-                // pièces cachées, flammes de la postcombustion et HUD du F-15 compris ; variantes de nuit)
-                await S.prepareAircraft();
-                worldWarm = true;
+                if (!worldWarm) {
+                    await warmUpWorld();
+                    // Appareil du départ préparé comme un appareil choisi au hangar (voir prepareAircraft : premier dessin
+                    // des pièces cachées, flammes de la postcombustion et HUD du F-15 compris ; variantes de nuit)
+                    await S.prepareAircraft();
+                    worldWarm = true;
+                }
+                if (flight) await nightLightsBeforeFlight();
             }, async () => {
                 await start();   // (hangar d'équipe en Wardog : attend le F-15)
                 await drawStartFrames();

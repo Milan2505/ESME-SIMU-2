@@ -217,10 +217,11 @@ export function installLessons(S) {
             // d'un autre appareil (setup.aircraft, lot 14, E8 : R44) : sur lui, une fois chargé (dernier appareil demandé)
             const type = (typeof level === 'string' ? lessonById(level)?.setup?.aircraft : null) ?? 'c172';
             const ready = S.setAircraftType(type);
+            // (départ en vol sans hangar : variantes de nuit de l'appareil faites avant, s'il en manque ; voir enterGame)
             const begin = () => S.enterGame(() => {
                 S.initiation.start(level, cameraGuide, lang);
                 S.view.focus();
-            });
+            }, { flight: true });
             if (type === 'c172') begin();
             else {
                 Promise.resolve(ready).then(() => { if (S.aircraftType === type) begin(); })

@@ -7,7 +7,7 @@
 // même tolérance (roulette du Cessna comprise). Puis : variantes de nuit faites en tâche de fond après la remise des
 // boutons, et attendues par le départ (bouton Partir : rien de ce travail en vol, cause A bis de docs/images-premier-vol.md)
 import { test, expect } from '@playwright/test';
-import { LOADING, waitPhase, waitStarted } from './sim-time.js';
+import { LOADING, waitPhase, waitSimSeconds, waitStarted } from './sim-time.js';
 
 const TOLERANCE = 0.01;   // m
 
@@ -132,5 +132,46 @@ test('hangar : variantes de nuit en tâche de fond après la remise des boutons,
     expect(atDeparture.pending).toBe(0);
     await page.click('#depart-liste button');
     await waitPhase(page, 'vol');
+    expect(errors).toEqual([]);
+});
+
+// Leçon lancée après un hangar quitté avant la fin des variantes de nuit (relecture du 12/12/2026) : la tâche de fond est
+// abandonnée hors du hangar (appareil démarqué), et l'Initiation ne passe ni par le hangar ni par Partir. Avant la
+// correction, la leçon partait sans les variantes de nuit du Cessna, compilées en vol à +3 s (cause A bis de
+// docs/images-premier-vol.md) ; maintenant, faites derrière l'écran de chargement (enterGame avec flight)
+test("hangar quitté avant la fin des variantes de nuit, puis Initiation : variantes du Cessna faites avant le vol", async ({ page }) => {
+    const errors = [];
+    await page.addInitScript(() => { try { localStorage.setItem('avion', 'r44'); } catch { /* */ } });   // (appareil du départ : R44)
+    await openHangar(page, errors);
+    await page.waitForFunction(() => window.__sim.aircraftType === 'r44' && !window.esmeDebug.nightLights().running, null, { timeout: LOADING, polling: 250 });
+    expect((await page.evaluate(() => window.esmeDebug.nightLights())).compiled).not.toContain('c172');
+    // Cessna choisi, puis retour au choix de l'aérodrome dès les boutons rendus (à l'image près : tâche de fond pas finie)
+    await page.evaluate(() => new Promise((resolve) => {
+        document.querySelector('#hangar-avions [data-avion="c172"]').click();
+        const watch = () => {
+            const back = document.getElementById('hangar-aerodromes');
+            if (window.__sim.aircraftType === 'c172' && !back.disabled && !document.querySelector('#hangar-avions button:disabled')) {
+                back.click();
+                resolve();
+            } else requestAnimationFrame(watch);
+        };
+        requestAnimationFrame(watch);
+    }));
+    await waitPhase(page, 'aerodrome');
+    await page.click('#aerodrome-menu');
+    await waitPhase(page, 'menu');
+    await page.waitForFunction(() => !window.esmeDebug.nightLights().running, null, { timeout: LOADING, polling: 100 });
+    expect((await page.evaluate(() => window.esmeDebug.nightLights())).compiled, 'tâche du hangar abandonnée : Cessna démarqué').not.toContain('c172');
+    await page.click('#mp-initiation');
+    await page.click('#initiation-dialog [data-niveau="1"]');
+    await page.waitForFunction(() => window.__sim.phase === 'vol' && window.__sim.initiation.active, null, { timeout: LOADING, polling: 250 });
+    const atStart = await page.evaluate(() => window.esmeDebug.nightLights());
+    expect(atStart.compiled, `variantes de nuit du Cessna faites au départ de la leçon (${JSON.stringify(atStart)})`).toContain('c172');
+    expect(atStart.pending).toBe(0);
+    // En vol, au-delà des 3 s d'attente de precompileNightLights : rien à compiler pour le Cessna
+    await waitSimSeconds(page, 5);
+    const later = await page.evaluate(() => window.esmeDebug.nightLights());
+    expect(later.pending, 'aucune variante de nuit compilée en vol').toBe(0);
+    expect(later.compiled).toContain('c172');
     expect(errors).toEqual([]);
 });

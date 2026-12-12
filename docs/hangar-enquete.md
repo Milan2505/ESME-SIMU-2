@@ -34,6 +34,25 @@ annoncée (« plusieurs secondes » seulement au premier choix ; ensuite 40 à 9
      des programmes, 8 s au plus comme avant) : au départ, l'appareil est marqué fait. `precompileNightLights` ne
      compile donc rien en vol, comme avant (cause A bis de `docs/images-premier-vol.md`). Hors du hangar, la tâche
      s'arrête : elle ne peut pas déborder sur le vol ;
+   - départ en vol sans le hangar ni Partir (leçons, Initiation, du menu ou en vol ; relecture du 12/12/2026) : un
+     appareil choisi au hangar puis quitté avant la fin de la tâche (retour au choix de l'aérodrome, menu, ou autre
+     appareil choisi puis Partir) restait démarqué, et la leçon partait sans ses variantes de nuit, compilées en vol à
+     +3 s (cause A bis) ; avant 90af8b2, un appareil choisi au hangar les avait toujours. Corrigé : `enterGame(start,
+     { flight: true })` (`js/sim/Lessons.js`) passe par l'écran de chargement si la tâche du hangar n'est pas close ou
+     si l'appareil n'est pas fait (de jour), et y fait `nightLightsBeforeFlight` (`js/sim/WorldLoading.js`) : tâche du
+     hangar attendue, puis variantes compilées appareil montré (ses feux comptent), physique arrêtée (leçon lancée en
+     vol : état du choix du départ le temps de la compilation), visibilité et état du jeu remis ensuite. Variantes déjà
+     faites : la leçon part tout de suite, comme avant. Vol libre et Multijoueur (vers le hangar) : inchangés. Corrige
+     aussi un cas plus ancien : leçon lancée en vol depuis un F-15 ou un R44, Cessna jamais fait (variantes compilées
+     en vol). Coût : l'écran de chargement le temps des variantes (1,4 à 1,9 s sur la RTX, ce que coûtait le choix au
+     hangar avant 90af8b2), seulement dans ces cas. Tests : `tests/nuit-depart-sans-hangar.test.js` (Node,
+     `WorldLoading.js` réel, renderer simulé : rouge avant la correction, tâche close ou non, leçon lancée du menu ou
+     en vol) ; `tests/e2e/hangar.spec.js`, troisième test (R44 au départ, Cessna choisi, aérodromes, menu, Initiation :
+     Cessna fait au départ, rien en vol), écrit, pas encore tourné (check:full). Les programmes déjà lancés par la
+     tâche abandonnée continuent leur compilation dans le processus graphique (rien ne l'annule) ; la file suivante du
+     même appareil les retrouve (même clé) sans les attendre. Ils ont été lancés au hangar, avant le passage par les
+     menus (ou, appareil changé, avant la préparation et la tâche du nouvel appareil, que Partir attend) : leur fin
+     tombe hors du vol, par lecture du code, non mesuré ;
    - la tâche ne tourne que l'appareil visible au hangar (`keepGoing`). Ses feux comptent donc dans les variantes :
      `WebGLRenderer.compile` ne prend que les lumières visibles, un parent caché les retirerait. Les variantes de nuit
      sont celles du vol de nuit, comme avant ;
@@ -85,11 +104,15 @@ prend bien plus, l'écart sera plus grand, sous réserve de mesure.
   ni reproduit. Le même `drawOnce(roots)` ne dessine pas non plus l'appareil caché sous l'écran de chargement.
   Corrections possibles, à décider : montrer l'avion le temps de chaque `compile` de la file (chargement plus long
   d'environ 1,5 à 2 s sur ce PC, plus sur iPhone), ou faire ces variantes au hangar en tâche de fond comme ci-dessus
-  (les leçons, qui ne passent pas par le hangar, les compileraient alors en vol : cause A bis).
+  (les leçons, qui ne passent pas par le hangar, les compileraient alors en vol : cause A bis ; depuis la relecture du
+  12/12/2026, elles passeraient par `nightLightsBeforeFlight`, qui montre l'avion, au prix de l'écran de chargement).
+  Non touché par la correction des leçons : à la première entrée, l'appareil du départ est marqué fait par
+  `prepareAircraft`, donc `nightLightsBeforeFlight` n'y refait rien.
 - S7 (tranches espacées), S8 (toute la scène redessinée à chaque changement : `drawOnce` scène 15 à 25 ms par
   changement), S9, plan § 3 points 2, 6 à 9 : non faits. Cause annexe « carte Mer : 5 cm au-dessus du pont » : non
   faite.
-- Le test e2e `tests/e2e/hangar.spec.js` est écrit mais n'a pas encore tourné (check:full).
+- Le test e2e `tests/e2e/hangar.spec.js` (trois tests, dont celui de la leçon après un hangar quitté) est écrit mais
+  n'a pas encore tourné (check:full).
 
 
 ## Avion enfoncé dans le sol au hangar : causes trouvées par lecture du code
