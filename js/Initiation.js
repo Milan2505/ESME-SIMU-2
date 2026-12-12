@@ -1131,6 +1131,8 @@ class Initiation {
             fail: (id, params = {}) => this.setFailure?.(id, true, params),
             repair: (id) => this.setFailure?.(id, false),
             failed: (id) => Boolean(this.failures?.failed(id)),
+            // Leçon du R44 : oublie le toucher gardé (c.heli.touchdown) ; le prochain toucher des patins sera relevé
+            clearTouchdown: () => { this._touchdown = null; },
         };
         return tools;
     }

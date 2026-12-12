@@ -192,11 +192,16 @@ export default {
                 say: T('Panne moteur ! Collectif en bas, tout de suite. 70 nœuds, rotor dans le vert. Arrondi vers 40 pieds, à plat vers 8 pieds, collectif juste avant le toucher.',
                     'Engine failure! Collective down, now. 70 knots, rotor in the green. Flare at about 40 feet, level at about 8 feet, collective just before touchdown.'),
                 why: T('POH du R44, pages 3-1 et 3-2.', 'R44 POH, pages 3-1 and 3-2.'),
-                enter: () => {
+                enter: (c) => {
                     tools.fail('engine');
                     tools.mark('panne');
                     plan.lowered = false;
                     plan.reacted = false;
+                    // Posé jugé sur le toucher de l'autorotation : un toucher plus tôt (moteur en marche, puis redécollage)
+                    // ne compte pas (oublié ici ; c de la première image de l'étape le porte encore : heure comparée)
+                    tools.clearTouchdown();
+                    plan.touched = false;
+                    plan.failedAt = c.time;
                 },
                 measure: (c, m) => {
                     const h = heli(c), since = tools.since('panne');
@@ -207,7 +212,7 @@ export default {
                     measureGlide(c, m, LESSON.glide, since);
                     // Posé : relevé du toucher (HeliModel, événement 'touchdown' : Initiation._heliState)
                     const t = h.touchdown;
-                    if (t && !plan.touched) {
+                    if (t && !plan.touched && t.time >= plan.failedAt) {
                         plan.touched = true;
                         m.measure('toucherTaux', t.fpm);
                         m.measure('toucherVitesse', t.gsKt);
@@ -219,7 +224,7 @@ export default {
                     if (heli(c).collective <= 0.001) plan.lowered = true;
                     return entry(c, LESSON.glide, { flare: true });
                 },
-                done: (c) => Boolean(heli(c).touchdown) && heli(c).onGround && heli(c).gsKt < LESSON.stopKt,
+                done: (c) => heli(c).touchdown?.time >= plan.failedAt && heli(c).onGround && heli(c).gsKt < LESSON.stopKt,
             },
         ];
     },

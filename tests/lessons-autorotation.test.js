@@ -133,6 +133,42 @@ test('une erreur provoquée fait manquer son critère et rater la leçon', (t) =
     }
 });
 
+test('posé jugé sur le toucher de l\'autorotation, pas sur un toucher moteur en marche avant la panne', (t) => {
+    // Remontée : l'élève descend jusqu'à poser les patins (moteur en marche, rotor ~101 %), puis redécolle 4 s plus tard.
+    // Au sol, le pilote de démonstration baisse le collectif : le collectif est forcé à 0,62 pendant le redécollage.
+    let touchedAt = null, early = null;
+    const update = HeliInstructorPilot.prototype.update;
+    HeliInstructorPilot.prototype.update = function (dt, s, plan) {
+        if (!plan?.liftOff) return update.call(this, dt, s, plan);
+        return { ...update.call(this, dt, { ...s, onGround: false }, plan), throttle: plan.liftOff };
+    };
+    try {
+        const mutate = (step) => {
+            if (step.title !== 'Remontée à 1 000 ft') return step;
+            const demo = step.demo;
+            return { ...step, demo: (c, tools) => {
+                const p = demo(c, tools);
+                if (c.heli.touchdown && touchedAt === null) { touchedAt = c.time; early = { ...c.heli.touchdown }; }
+                if (touchedAt === null) return { ...p, vs: c.heli.agl > 30 ? -500 : -150, speed: c.heli.agl > 30 ? 40 : 15 };
+                if (c.time - touchedAt < 4) return { speed: 30, liftOff: 0.62 };
+                return p;
+            } };
+        };
+        const r = playHeliLesson(autorotation, { mutate });
+        t.diagnostic(`toucher d'avant la panne : ${JSON.stringify(early)}\n${describe(r)}`);
+        assert.ok(early && early.rotor > 100, `toucher moteur en marche pendant la remontée (${JSON.stringify(early)})`);
+        assert.equal(r.crashed, false);
+        assert.equal(r.ended, true);
+        const touch = r.initiation._touchdown;
+        assert.ok(touch.time > early.time, `toucher retenu après la panne (${JSON.stringify(touch)})`);
+        const rotor = r.result.details.find((d) => d.key === 'toucherRotor');
+        assert.ok(rotor.value < 100, `rotor au toucher de l'autorotation (moteur coupé), pas celui du toucher moteur en marche : ${rotor.value}`);
+        assert.equal(rotor.value, touch.rotor);
+    } finally {
+        HeliInstructorPilot.prototype.update = update;
+    }
+});
+
 test('panne moteur sans arrondi (POH p. 3-2 : l\'arrondi est nécessaire) : casse, leçon « Non réussi »', (t) => {
     const r = playHeliLesson(autorotation, { mutate: spoil('Panne moteur', (p) => ({ ...p, flare: false })) });
     t.diagnostic(describe(r));

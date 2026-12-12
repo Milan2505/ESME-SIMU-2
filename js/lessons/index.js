@@ -64,7 +64,7 @@
 // définition).
 // Leçon du R44 (lot 14, E8) : c.heli (Initiation._heliState) : agl (ft, bas des patins), rotor et engine (%), running,
 // autorotating, collective, grip, governor, gsKt, vsFpm, onGround, vneOff (Vne moteur coupé du jour), touchdown (premier
-// toucher : fpm, gsKt, rotor, pitch) ; demo(c) rend les consignes de js/HeliInstructorPilot.js.
+// toucher : fpm, gsKt, rotor, pitch, time ; tools.clearTouchdown() l'oublie, le toucher suivant est relevé) ; demo(c) rend les consignes de js/HeliInstructorPilot.js.
 // Contexte c (Initiation._context), lot 11 : c.speedKt et c.trueIas = IAS VRAIE (critères mesurés sur ce qu'a fait
 // l'avion) ; c.readings = ce que montrent les instruments (iasKt, altimeterFt, vsFpm, bank, pitch, dg, suctionInHg, volts,
 // amps, lowVoltage : InstrumentReadings.lessonReadings) ; c.failures = le module des pannes (failed(id), since(id)…).
