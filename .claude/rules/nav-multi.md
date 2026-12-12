@@ -82,7 +82,8 @@ paths:
   le départ, chargement par défaut `R44_DEFAULT_LOAD`, aide au stationnaire imposée, rendus à la fin), `setup.maps`
   (leçon grisée hors des cartes listées), `aboveGround` ; démonstration par `HeliInstructorPilot.js` (pur, séparé de
   `InstructorPilot.js` : régulateurs du banc `r44-perf`, arrondi = `FLARE_POH`), choisi par `Initiation.heliLesson` ;
-  contexte `c.heli` (rotor, moteur, collectif, poignée, régulateur, autorotation, Vne moteur coupé, posé). Banc Node :
+  contexte `c.heli` (rotor, moteur, collectif, poignée, régulateur, autorotation, Vne moteur coupé, posé ; outil
+  `clearTouchdown()` : posé jugé sur le toucher d'après la panne ; rotor le plus haut jugé jusqu'au toucher). Banc Node :
   `tests/helpers/heli-lesson-bench.js`. Critères : POH R44 II p. 3-1, 3-2, 4-11, SN-38, FAA-S-ACS-15 ; posé jugé comme
   le banc `r44-perf` (D8 de `docs/lot-14-r44.md` : < 360 ft/min, < 15 kt) ; aide-mémoire de la tablette (SYSTÈMES > R44
   AUTOROTATION, `TabletRegistry.js`) tiré des mêmes constantes (`LESSON`, `HELI_FLARE`).

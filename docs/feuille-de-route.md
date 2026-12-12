@@ -886,7 +886,9 @@ Tests : `tests/perf-r44.test.js` (banc `tests/helpers/r44-perf.js` ; mesures : `
     cyclique en plané, limite du modèle depuis D46) : récit « Arrondi du R44 au centrage avant » (`docs/lot-14-r44.md`
     § 7), sorti de la suite par décision de Milan (« Banc d'E3 + récit ») ;
   - loi d'arrondi du banc et de la démonstration : ballon (remontée à 11-15 ft), remise à plat nez ~30°, rotor 111-116 %
-    pendant l'arrondi (p. 2-2 non tenu) ; non jugé : en attente de Milan (questions 6 à 8 d'E3) ;
+    pendant l'arrondi (p. 2-2 non tenu) ; non jugé au banc : en attente de Milan (questions 6 à 8 d'E3) ; jugé par la
+    leçon depuis la relecture de fin de lot (rotor le plus haut jusqu'au toucher) : démonstration rouge (112,2 %), test
+    Node rouge, en attente de Milan ;
   - descente de l'autorotation à 930 kg : ~1 500-1 780 ft/min (banc r44-perf), au-dessus du « usually less than
     1 500 ft/min » de SN-38, non retenu en critère de la leçon (D51, en attente de Milan) ;
   - badin de la cabine (texture FlightGear) : ni arc jaune 110-130 kt ni hachures à 100 kt (POH p. 2-7, D40) ;
