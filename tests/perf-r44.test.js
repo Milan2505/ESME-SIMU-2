@@ -224,11 +224,18 @@ for (const [altitudeFt, rule] of [[0, 80], [4000, 84], [8000, 88]]) {
         within(r.collapse.rotor, rule - 3, rule + 3, 'effondrement de la traction (%)');
     });
 }
-// Le régime de décrochage dépend de la charge des pales (CT/σ) : plus bas pour un appareil léger (lecture physique du
-// modèle, pas un chiffre du POH, qui ne dit pas la masse)
-test('décrochage du rotor : à 930 kg, plus de 5 % sous celui de 2 500 lb (charge des pales ; non relu)', () => {
-    const light = rotorStallRpm(930, 0), heavy = rotorStallRpm(2500 * LB, 0);
-    assert.ok(light.onset.rotor < heavy.onset.rotor - 5, `930 kg : ${light.onset.rotor.toFixed(1)} %, 2 500 lb : ${heavy.onset.rotor.toFixed(1)} %`);
+// Plancher de la ligne de décrochage (D35, décidé par Milan le 12/12/2026) : la règle du POH p. 4-11 ne dit pas de masse ;
+// le début du décrochage est à la règle, ±3 % comme à 2 500 lb, à toute masse, de 1 600 lb (726 kg, masse mini, p. 2-3)
+// à 2 500 lb, au niveau de la mer et à 8 000 ft. Avant : ligne de la seule charge des pales, plus basse quand l'appareil
+// est léger (test « à 930 kg, plus de 5 % sous celui de 2 500 lb » : 74 % à 930 kg, ~65 % à 746 kg), remplacé par
+// celui-ci. (Effondrement de la traction, régime imposé : toujours selon la charge des pales, 62 % à 726 kg ; en vol, le
+// décrochage sous le plancher fait chuter le régime : collectif à fond, tests suivants)
+test('décrochage du rotor : début au plancher de la règle du POH à toute masse, 726 et 930 kg, 0 et 8 000 ft, ±3 % (D35, POH p. 4-11, relu)', () => {
+    for (const [altitudeFt, rule] of [[0, 80], [8000, 88]]) for (const massKg of [726, 930]) {
+        const r = rotorStallRpm(massKg, altitudeFt);
+        assert.ok(r.onset, `${massKg} kg, ${altitudeFt} ft : ${JSON.stringify(r)}`);
+        within(r.onset.rotor, rule - 3, rule + 3, `${massKg} kg, ${altitudeFt} ft : début du décrochage (%)`);
+    }
 });
 // SN-24 (relu) : décrochage au bas régime en vol en avant : la pale reculante décroche la première, le disque bascule en
 // arrière (« blow-back »). Banc : 2 500 lb, 60 KIAS, moteur coupé, collectif tenu ; basculement du disque par rapport au
@@ -538,8 +545,7 @@ test('panne moteur à 70 KIAS : LOW RPM collectif tenu, plus rien collectif en b
 // catastrophique sous 80 % (+ 1 % par 1 000 ft) ; p. 3-11 : klaxon et voyant LOW RPM sous 97 %. Banc : fullCollective
 // (stationnaire tenu à 10 et 50 ft de patins, niveau de la mer, collectif à fond tenu 8 s), 930 kg (masse du jeu) et
 // 2 500 lb. Attendu : klaxon et voyant avant que le rotor passe sous 80 %, rotor qui s'effondre (sous 60 %), crash en
-// moins de 8 s. (Faible masse : chargements réels de l'enveloppe dans le test suivant, en todo ; mesure d'E6 à 726 kg,
-// masse seule : rotor ~70-77 % pleins gaz, l'appareil monte, la charge des pales restant sous sa borne.)
+// moins de 8 s. (Faible masse : chargements réels de l'enveloppe dans le test suivant.)
 test('collectif à fond tenu 8 s depuis le stationnaire (10 et 50 ft, 930 kg et 2 500 lb) : LOW RPM d\'abord, puis rotor effondré et crash (SN-10, POH p. 3-11, 4-11, relus)', () => {
     for (const massKg of [930, 2500 * LB]) for (const heightFt of [10, 50]) {
         const r = fullCollective({ massKg, heightFt });
@@ -552,13 +558,13 @@ test('collectif à fond tenu 8 s depuis le stationnaire (10 et 50 ft, 930 kg et 
 });
 // Même règle aux chargements réels les plus légers de l'enveloppe (p. 2-4, relue ; lot 14, E7) : pilote seul de 150 lb (note
 // de la p. 6-2) ou de 116 lb, 3 gal (761 et 746 kg, 101,4 et 102,5 in), mêmes critères que ci-dessus. Écart connu (docs/lot-14-r44.md,
-// E7, « Écarts restants ») : la ligne de décrochage du modèle (D35, charge des pales) baisse avec la masse ; à 746 kg le
-// rotor tient 67,5 % et l'appareil monte, à 761 kg le crash vient à 8,7 s. Garder D35 ou fixer un plancher à 80 % (p. 4-11) :
-// en attente de Milan, test laissé visible en todo (lot 14 de la feuille de route)
+// E7) : la ligne de décrochage du modèle (charge des pales) baissait avec la masse ; à 746 kg le rotor tenait 67,5 % et
+// l'appareil montait, à 761 kg le crash venait à 8,7 s (todo « en attente de Milan »). Plancher à 80 % + 1 %/1 000 ft (p. 4-11,
+// D35, décidé par Milan le 12/12/2026) : plus de todo
 for (const pilotLb of [150, 116]) {
     const load = { pilot: pilotLb * LB, copilot: 0, rearRight: 0, rearLeft: 0, baggageFront: 0, baggageRear: 0, fuelMain: 3, fuelAux: 0 };
     test(`collectif à fond tenu 8 s depuis le stationnaire (10 et 50 ft), pilote seul de ${pilotLb} lb, 3 gal : LOW RPM d'abord, puis rotor effondré et crash (SN-10, POH p. 3-11, 4-11, 2-4, relus)`,
-        { todo: 'en attente de Milan (lot 14, E7) : ligne de décrochage selon la masse (D35) ou plancher à 80 %' }, () => {
+        () => {
             const c = r44Compute(load);
             assert.ok(r44InsideEnvelope(c.arm, c.lb, c.lateral), `chargement hors de l'enveloppe : ${c.lb.toFixed(0)} lb à ${c.arm.toFixed(1)} in`);
             for (const heightFt of [10, 50]) {

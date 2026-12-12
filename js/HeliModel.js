@@ -120,6 +120,17 @@ const R44_HELI = {
 	// modélisé) : à la borne, θ75 ≈ 11,4°, incidence moyenne θ - 1,5 λ ≈ 7,5°. Avant : facteur de traction
 	// smoothstep(Ω/Ω100, 0,62, 0,82), le même à toute masse et toute altitude (0,97 à 80 %, 0,35 à 70 %)
 	bladeLoadingMax: 0.125,
+	// Plancher de la ligne de décrochage (D35, décidé par Milan le 12/12/2026) : la règle du POH p. 4-11 (relu : 80 % plus
+	// 1 % par 1 000 ft) ne dépend pas de la masse ; la borne CT/σ seule la suit à 2 500 lb, mais décroche plus bas quand
+	// l'appareil est léger (~65 % à 746 kg). Sous le plancher stallFloor[0] + stallFloor[1] × altitude (ft, celle de
+	// l'appareil), la borne qui sert à la profondeur du décrochage (pertes de profil et puissance induite : le régime
+	// s'effondre) baisse comme (régime / plancher) ^ stallFloorExp ; la traction reste bornée par bladeLoadingMax (une
+	// traction coupée sous le plancher faisait tomber un appareil léger de 10 ft avant que le régime ne s'effondre, SN-10).
+	// Au-dessus du plancher, rien ne change (2 500 lb : la borne décroche déjà à 80 % au niveau de la mer, ~90 % à
+	// 8 000 ft ; empreinte du vol inchangée). Exposant non relu : début du décrochage à moins de 3 % sous le plancher à toute
+	// masse (77,5 % à 726 kg au niveau de la mer, 85,6 % à 8 000 ft ; 8 : 76,5 %), banc rotorStallRpm
+	stallFloor: [ 0.80, 0.01 / 1000 ],
+	stallFloorExp: 12,
 	// Profondeur du décrochage (0 -> 1) : excès de CT/σ demandé par le pas et l'écoulement au-delà de la borne, en part de
 	// la borne (non relu). La traction reste à la borne (pas de chute : une chute laissait le rotor décroché à 100 % après
 	// une simple pointe de charge, piège sans sortie au collectif tenu par le pilote de test) ; pertes de profil × 4 et
@@ -565,7 +576,9 @@ class HeliModel extends FlightModel {
 		this.inflow = lambda;
 		// Profondeur du décrochage du rotor (0 -> 1, lot 14, E3)
 		const rpmFraction = Omega / omega100;
-		const stall = Omega > 3 ? MathUtils.clamp( ( ctLinear / ctMax - 1 ) / A.stallSpan, 0, 1 ) : 0;
+		const rpmFloor = A.stallFloor[ 0 ] + A.stallFloor[ 1 ] * Math.max( 0, object.position.y ) / 0.3048;
+		const ctFloor = ctMax * Math.min( 1, ( rpmFraction / rpmFloor ) ** A.stallFloorExp );
+		const stall = Omega > 3 ? MathUtils.clamp( ( ctLinear / ctFloor - 1 ) / A.stallSpan, 0, 1 ) : 0;
 		this.rotorStall = stall;
 		// Décrochage de pale reculante (lot 14, E4) : charge de la pale reculante (CT/σ du pas et de l'écoulement, borné par
 		// le décrochage à bas régime, plus la part de la vitesse d'avancement), installé en ~0,25 s
