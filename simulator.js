@@ -188,6 +188,7 @@ const S = {
     get applyDecorDensity() { return applyDecorDensity; },
     get applyLights() { return applyLights; },
     get applyLoad() { return applyLoad; },
+    get applyR44Load() { return applyR44Load; },
     get applyRealMetar() { return applyRealMetar; },
     get atc() { return atc; },
     get atcWindow() { return atcWindow; },
@@ -237,6 +238,7 @@ const S = {
     get createMap() { return createMap; }, set createMap(v) { createMap = v; },
     get createRules() { return createRules; }, set createRules(v) { createRules = v; },
     get currentLoad() { return currentLoad; },
+    get currentR44Load() { return currentR44Load; },
     get currentMemory() { return freezes.currentMemory; },
     get currentSpawn() { return spawnUi.currentSpawn; },
     get damage() { return damage; },
@@ -3463,6 +3465,9 @@ var initiation = new Initiation({
         verticalSpeed: controls.getVerticalSpeed(), roll: controls.getRoll() * 180 / Math.PI, pitch: Math.atan(controls.getPitchRate()) * 180 / Math.PI,
         heading: controls.getHeading(), dgOffset: avionics.dgOffset }, systems),
     setSwitch: (name, value) => lessons.setSwitch(name, value),
+    // (leçon du R44, lot 14, E8 : systèmes de l'appareil piloté, R44Systems ; Vne du jour, moteur coupé compris)
+    aircraftSystems: () => systems,
+    heliSpeedLimits: () => heliSpeedLimits(),
     navState: () => ({ vor: nav.vor.state, obs: nav.vor.course, nav1: nav.navReceiver(avionics.nav1.active, avionics.powered(systems).navcom1, nav.vor, true), ils: nav.ils.state }),
     reviewFlight: () => (recorder.recording ? reviewFlight(recorder.flight, { runways: airport.allRunways }) : []),
     pilotInput: () => {

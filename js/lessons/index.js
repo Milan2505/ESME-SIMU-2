@@ -23,6 +23,11 @@
 //         load: 'utility',            // masse en catégorie utilitaire (moniteur + élève, banquette et soute vides)
 //         nav1: '113.50', obs: 270,   // NAV 1 (fréquence active) et OBS
 //         engine: true,               // moteur en marche (place 'air' et 'runway')
+//         // Lot 14, E8 (leçon du R44) :
+//         aircraft: 'r44',            // appareil de la leçon ('c172' par défaut) ; R44 : rotor lancé, collectif (collective, 0..1)
+//         maps: ['campagne'],         // cartes où la leçon se fait (grisée ailleurs ; sans maps : toutes sauf Provence)
+//         aboveGround: true,          // altitudeFt au-dessus du sol sous l'appareil (sinon au-dessus du seuil)
+//         // load: 'default' (R44) : chargement par défaut de R44WeightBalance.js ; aide au stationnaire imposée
 //     },
 //     advice: ['stall', 'carbHeatIdle'], // conseils automatiques du moniteur gardés (Initiation._adviseFlight ; aucun par défaut)
 //     reviewKinds: ['load', 'vne'],  // écarts du débriefing (FlightReview.review) qui pénalisent la note ('crash' toujours)
@@ -57,6 +62,9 @@
 // fail(id, params) / repair(id) / failed(id) (lot 11 : pannes du module js/Failures.js, cause « lecon », reposées après la
 // touche R, toutes remises en état à la fin de la leçon) ; plan (objet libre, partagé entre les étapes) ; lesson (la
 // définition).
+// Leçon du R44 (lot 14, E8) : c.heli (Initiation._heliState) : agl (ft, bas des patins), rotor et engine (%), running,
+// autorotating, collective, grip, governor, gsKt, vsFpm, onGround, vneOff (Vne moteur coupé du jour), touchdown (premier
+// toucher : fpm, gsKt, rotor, pitch) ; demo(c) rend les consignes de js/HeliInstructorPilot.js.
 // Contexte c (Initiation._context), lot 11 : c.speedKt et c.trueIas = IAS VRAIE (critères mesurés sur ce qu'a fait
 // l'avion) ; c.readings = ce que montrent les instruments (iasKt, altimeterFt, vsFpm, bank, pitch, dg, suctionInHg, volts,
 // amps, lowVoltage : InstrumentReadings.lessonReadings) ; c.failures = le module des pannes (failed(id), since(id)…).
@@ -74,6 +82,8 @@ import ventTravers from './vent-travers.js';
 import vrille from './vrille.js';
 // (lot 11 : dépression, alternateur, Pitot)
 import pannes from './pannes.js';
+// (lot 14, E8 : autorotation du R44 ; démonstration : js/HeliInstructorPilot.js)
+import autorotation from './autorotation.js';
 
 export const LESSONS = [
     // decrochages, virages45, panne, vor, ils, ventTravers, vrille,
@@ -86,6 +96,7 @@ export const LESSONS = [
     ventTravers,
     vrille,
     pannes,
+    autorotation,
 ];
 
 export function lessonById(id) {

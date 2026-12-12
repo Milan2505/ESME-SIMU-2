@@ -3,10 +3,11 @@
 // reste du jeu utilise (dans simulator.js : lessons.<nom>).
 import * as THREE from 'three';
 import { casToTas } from '../Atmosphere.js';
-import { LESSONS } from '../lessons/index.js';
+import { LESSONS, lessonById } from '../lessons/index.js';
 import { loadProgress } from '../LessonGrade.js';
 import { computeLoad } from '../WeightBalance.js';
 import { parseFrequency } from '../Avionics.js';
+import { R44_DEFAULT_LOAD } from '../R44WeightBalance.js';
 
 export function installLessons(S) {
     // --- Leçons du registre (lot 6) : départ par rapport à une piste d'ESME (voir js/lessons/index.js, format de setup) ------
@@ -29,6 +30,13 @@ export function installLessons(S) {
         S.multiplayer.leave();
         S.logbook.endFlight('leçon', { propose: false });
         lessonSaved ??= { load: { ...S.currentLoad }, wind: S.wind.local };
+        // Leçon du R44 (lot 14, E8 ; setup.aircraft 'r44') : chargement du R44 et aide au stationnaire d'avant la leçon, rendus à
+        // la fin ; aide imposée pendant la leçon (la démonstration et ses critères supposent le cyclique qui commande l'assiette)
+        const heli = setup.aircraft === 'r44';
+        if (heli) {
+            lessonSaved.r44Load ??= { ...S.currentR44Load };
+            S.heliModel.assists.heliStability = true;
+        }
         S.lessonRealistic = true;
         S.newWind(S.TEST_MODE ? 1 : Math.floor(Math.random() * 2 ** 32));
         if (setup.wind === 'calm') S.wind.set({ wind: 360, knots: 0, variation: 0, gust: 0, real: true });
@@ -49,6 +57,12 @@ export function installLessons(S) {
         if (setup.load === 'utility') {
             lessonSaved.loadChanged = true;
             S.applyLoad(utilityLoad(), { refuel: true });
+        }
+        // (R44 : chargement par défaut de R44WeightBalance.js, 930 kg, centrage du POH : arrondi de la démonstration jugé à ce
+        // chargement, décisions D36 et D46 de docs/lot-14-r44.md)
+        if (heli && setup.load === 'default') {
+            lessonSaved.r44LoadChanged = true;
+            S.applyR44Load({ ...R44_DEFAULT_LOAD }, { refuel: true });
         }
         const place = setup.place ?? 'air';
         const spawn = place === 'stand' ? S.airport.spawns.find((sp) => sp.id === 'stand4') ?? S.airport.spawns.find((sp) => sp.cold)
@@ -77,13 +91,21 @@ export function installLessons(S) {
             const x = rw.threshold.x + rw.direction.x * along + rw.left.x * lateral;
             const z = rw.threshold.z + rw.direction.z * along + rw.left.z * lateral;
             const field = S.terrain.heightAt(rw.threshold.x, rw.threshold.z);
-            S.aircraft.position.set(x, Math.max(field + ft * LESSON_FT, S.terrain.heightAt(x, z) + 150 * LESSON_FT) + S.WHEEL_HEIGHT, z);
+            // (aboveGround : hauteur au-dessus du sol sous l'appareil, pas au-dessus du seuil ; leçon du R44)
+            const base = setup.aboveGround ? S.terrain.heightAt(x, z) : field;
+            S.aircraft.position.set(x, Math.max(base + ft * LESSON_FT, S.terrain.heightAt(x, z) + 150 * LESSON_FT) + S.WHEEL_HEIGHT, z);
             S.aircraft.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -heading * Math.PI / 180);
             const model = S.controls.model, forward = new THREE.Vector3(0, 0, -1).applyQuaternion(S.aircraft.quaternion);
             const tas = casToTas((setup.speedKt ?? 95) * LESSON_KT, S.aircraft.position.y);
             model.restart(false);
             model.velocity.copy(forward).multiplyScalar(tas);
             model.airspeed = tas;
+            if (heli) {
+                // R44 : rotor lancé à son régime (HeliModel.restart), collectif de croisière ; ni volets ni trim
+                model.throttle = setup.collective ?? 0.45;
+                S.controls.saveState();
+                return finishLessonSetup(setup, rw);
+            }
             model.throttle = setup.throttle ?? 0.68;
             const levels = model.aircraft.flapLevels ?? [0], level = Math.max(0, Math.min(levels.length - 1, setup.flaps ?? 0));
             model.setFlapLevel(level);
@@ -91,6 +113,9 @@ export function installLessons(S) {
             model.trim = THREE.MathUtils.degToRad(setup.trimDeg ?? 14);
             S.controls.saveState();
         }
+        return finishLessonSetup(setup, rw);
+    }
+    function finishLessonSetup(setup, rw) {
         if (setup.nav1) S.avionics.nav1.active = parseFrequency(String(setup.nav1));
         if (setup.obs !== undefined) S.nav.vor.setCourse(setup.obs);
         S.avionics.baro = Math.round(S.wind.qnh);
@@ -106,8 +131,11 @@ export function installLessons(S) {
         // Aide « protection décrochage » coupée par les leçons décrochages et vrille : rendue telle que dans les réglages,
         // même si l'élève quitte la leçon avant sa fin
         for (const model of [S.planeModel, S.realisticModel]) model.assists.stallProtection = Boolean(S.settings.values.stallProtection);
+        // (aide au stationnaire du R44, imposée par la leçon d'autorotation : rendue telle que dans les réglages)
+        S.heliModel.assists.heliStability = S.settings.values.heliStability ?? true;
         if (!lessonSaved) return;
         if (lessonSaved.loadChanged) S.applyLoad(lessonSaved.load, { refuel: true });
+        if (lessonSaved.r44LoadChanged) S.applyR44Load(lessonSaved.r44Load, { refuel: true });
         S.wind.set(lessonSaved.wind ?? {});
         lessonSaved = null;
     }
@@ -150,6 +178,13 @@ export function installLessons(S) {
                 button.disabled = true;
                 best.textContent = 'Sur la carte Campagne (aérodrome d’ESME, VOR et ILS)';
             }
+            // Leçon limitée à certaines cartes (setup.maps ; lot 14, E8 : autorotation du R44, carte Campagne seulement : axe de
+            // la piste 18 d'ESME et bande plate qui la prolonge)
+            const maps = lesson.setup?.maps;
+            if (maps && !maps.includes(S.MAP)) {
+                button.disabled = true;
+                best.textContent = `Sur la carte ${maps.map((m) => S.MAP_LABELS?.[m] ?? m).join(' ou ')}`;
+            }
             button.append(title, summary, goals, best);
             return button;
         }));
@@ -178,12 +213,19 @@ export function installLessons(S) {
             try { localStorage.setItem('initiation-langue', lang); } catch { /* stockage indisponible */ }
             const id = button.dataset.niveau;
             const level = /^\d+$/.test(id) ? Number(id) : id, cameraGuide = S.$('initiation-camera').checked;
-            // La leçon se fait sur le Cessna, même si un autre appareil est encore en chargement (voir setAircraftType)
-            S.setAircraftType('c172');
-            S.enterGame(() => {
+            // La leçon se fait sur le Cessna, même si un autre appareil est encore en chargement (voir setAircraftType) ; leçon
+            // d'un autre appareil (setup.aircraft, lot 14, E8 : R44) : sur lui, une fois chargé (dernier appareil demandé)
+            const type = (typeof level === 'string' ? lessonById(level)?.setup?.aircraft : null) ?? 'c172';
+            const ready = S.setAircraftType(type);
+            const begin = () => S.enterGame(() => {
                 S.initiation.start(level, cameraGuide, lang);
                 S.view.focus();
             });
+            if (type === 'c172') begin();
+            else {
+                Promise.resolve(ready).then(() => { if (S.aircraftType === type) begin(); })
+                    .catch(() => S.mainMenuUi.showRadioMessage('R44 : chargement impossible (vérifiez la connexion), réessayez'));
+            }
         }
     });
     S.$('initiation-annuler').addEventListener('click', () => initiationDialog.close());

@@ -19,6 +19,8 @@ import { PANEL_LAYOUT, panelPoint, panelLength } from './Panel172.js';
 import { isTablet } from './Device.js';
 import { lessonById } from './lessons/index.js';
 import { InstructorPilot } from './InstructorPilot.js';
+import { HeliInstructorPilot } from './HeliInstructorPilot.js';
+import { r44Autorotating } from './R44Limits.js';
 import { grade as gradeLesson, saveProgress, recordMeasure } from './LessonGrade.js';
 import { markOverlay } from './Overlay.js';   // (dessinés après les nuages volumiques)
 
@@ -312,6 +314,7 @@ class FlightPath {
 }
 const _offset = new Vector3();
 const _up = new Vector3(0, 1, 0);
+const _forward = new Vector3();
 
 // --- Le moniteur -----------------------------------------------------------------------------------------------------
 class Initiation {
@@ -324,6 +327,10 @@ class Initiation {
     //          setFailure(id, on, params) (panne voulue par la leçon : outils fail / repair), readInstruments() -> lectures
     //          des instruments (c.readings, InstrumentReadings.lessonReadings), setSwitch(name, value) (gestes de la
     //          démonstration : demo(c).gestures, comme un clic dans la cabine)
+    // Leçon du R44 (lot 14, E8 ; leçon dont setup.aircraft vaut 'r44') : aircraftSystems() -> systèmes de l'appareil piloté
+    //          (R44Systems : régime du moteur, poignée des gaz), heliSpeedLimits() -> Vne du jour (R44Limits.r44SpeedLimits) ;
+    //          contexte c.heli (_heliState), démonstration par le pilote de l'hélicoptère (HeliInstructorPilot.js, capteurs
+    //          _heliSensors) au lieu de celui de l'avion
     constructor(deps) {
         Object.assign(this, deps);
         this.active = false;
@@ -331,7 +338,9 @@ class Initiation {
         this.cameraGuide = true;
         this.def = null;                       // leçon du registre en cours (null : tour de piste ou pilote automatique)
         this.instructor = new InstructorPilot();
+        this.heliInstructor = new HeliInstructorPilot();   // (leçon du R44, lot 14, E8)
         this._demo = null;                     // le moniteur a les commandes : { index, auto, shown }
+        this._touchdown = null;                // leçon du R44 : premier toucher des patins (_heliState)
         this.results = {};
         this.grade = null;
         this._crashed = false;
@@ -374,6 +383,8 @@ class Initiation {
         this._tracks = {};
         this._demo = null;
         this.instructor.reset();
+        this.heliInstructor.reset();
+        this._touchdown = null;
         this.tools = def ? this._tools() : null;
         this._showGrade(null);
         this.site = this._site();
@@ -389,6 +400,7 @@ class Initiation {
             // Leçon du registre : départ décrit par la leçon (en vol, aligné, au parking), par rapport à une piste d'ESME
             const info = this.startLesson?.(def.setup ?? {}) ?? {};
             this._runway = info.runway ?? null;
+            this._touchdown = null;   // (R44 : un toucher pendant la mise en place ne compte pas)
         } else if (this.lesson === 'ap') this.startAirborne();
         else this.startCold();
         if (this.night) this.setNight?.(true);   // (nuit : météo « Nuit », rendue à la fin)
@@ -402,6 +414,7 @@ class Initiation {
         this.active = false;
         this._demo = null;
         this.instructor.reset();
+        this.heliInstructor.reset();
         if (this.def) {
             this.setEngineFailure?.(false);
             this.endLesson?.();   // modèle de vol, chargement et vent d'avant la leçon rendus
@@ -710,6 +723,7 @@ class Initiation {
         c.time = this._time;
         c.lesson = this.def;
         c.plan = this.plan;
+        if (this.heliLesson) c.heli = this._heliState();   // (leçon du R44, lot 14, E8)
         const rw = this._runway ?? s?.active;
         c.aal = c.agl;
         if (rw) {
@@ -1197,6 +1211,7 @@ class Initiation {
     _startDemo({ auto = false, shown = true } = {}) {
         this._demo = { index: this.index, auto, shown };
         this.instructor.reset();
+        this.heliInstructor.reset();
         if (!auto) this._notice(this._t("J'ai les commandes : regardez, je vous montre.", 'I have control: watch, I will show you.'));
     }
 
@@ -1204,6 +1219,7 @@ class Initiation {
         if (!this._demo) return;
         this._demo = null;
         this.instructor.reset();
+        this.heliInstructor.reset();
         if (reason === 'student') this._notice(this._t('Vous avez les commandes.', 'You have control.'));
         else if (reason === 'end') this._notice(this._t('À vous : vous avez les commandes.', 'Your turn: you have control.'));
     }
@@ -1234,9 +1250,58 @@ class Initiation {
         try { plan = step.demo(this._context(), this.tools); } catch { plan = null; }
         if (!plan) return null;
         this._gestures(plan);
-        const out = this.instructor.update(dt, sensors, plan);
+        // Leçon du R44 (lot 14, E8) : pilote de l'hélicoptère, capteurs du R44 (même calcul au banc et en jeu) ; collectif
+        // (throttle) et poignée des gaz (grip) posés ici
+        const heli = this.heliLesson;
+        const out = heli ? this.heliInstructor.update(dt, this._heliSensors(), plan) : this.instructor.update(dt, sensors, plan);
         if (out && out.throttle !== null && out.throttle !== undefined) this.controls.throttle = out.throttle;
+        if (heli && out && out.grip !== null && out.grip !== undefined) this.aircraftSystems?.()?.setGrip?.(out.grip);
         return out;
+    }
+
+    // --- Leçon du R44 (lot 14, E8 ; js/lessons/autorotation.js) -------------------------------------------------------
+    // Leçon du registre faite sur le R44 (setup.aircraft)
+    get heliLesson() {
+        return this.def?.setup?.aircraft === 'r44';
+    }
+
+    // Hauteur du bas des patins au-dessus du sol sous l'appareil (m) : origine du modèle moins sa hauteur posé (minAltitude,
+    // R44 : bas des tubes des patins), sur l'état du calcul (au pas de la physique)
+    _skidHeight() {
+        const p = this.aircraft.position;
+        return p.y - this.groundHeight(p.x, p.z) - (this.controls.model.minAltitude ?? 0);
+    }
+
+    // Capteurs du pilote de l'hélicoptère (HeliInstructorPilot.js) : valeurs vraies du modèle et des systèmes
+    _heliSensors() {
+        const m = this.controls.model, sys = this.aircraftSystems?.() ?? this.systems;
+        return { iasKt: (m.indicatedSpeed ?? 0) / 0.514444, vy: m.velocity.y, agl: this._skidHeight(), gs: Math.hypot(m.velocity.x, m.velocity.z),
+            rotor: m.rotorPercent ?? 100, collective: m.throttle, grip: sys?.grip, onGround: Boolean(m.onGround) };
+    }
+
+    // État du R44 pour les étapes et les critères de la leçon (c.heli) : hauteur des patins (ft), régimes (%), autorotation
+    // (R44Limits.r44Autorotating : moteur arrêté ou aiguilles séparées), collectif, poignée, vitesse sol (kt), vario vrai
+    // (ft/min), Vne moteur coupé du jour (KIAS ; null : vol interdit), premier toucher des patins (taux, vitesse sol, rotor,
+    // assiette : relevés à l'événement 'touchdown' du modèle, au pas où il arrive)
+    _heliState() {
+        const m = this.controls.model, sys = this.aircraftSystems?.() ?? this.systems;
+        if (m && !(this._touchdownWatched ??= new WeakSet()).has(m)) {
+            this._touchdownWatched.add(m);
+            m.addEventListener?.('touchdown', (e) => {
+                if (!this.active || !this.heliLesson || this._touchdown || this.controls.model !== m) return;
+                _forward.set(0, 0, -1).applyQuaternion(this.aircraft.quaternion);
+                this._touchdown = { fpm: e.impact / 0.3048 * 60, gsKt: Math.hypot(m.velocity.x, m.velocity.z) / 0.514444, rotor: m.rotorPercent,
+                    pitch: Math.asin(Math.max(-1, Math.min(1, _forward.y))) * 180 / Math.PI, time: this._time };
+            });
+        }
+        const rotor = m.rotorPercent ?? 0, engine = sys?.enginePercent ?? 0, running = Boolean(sys?.running);
+        const limits = this.heliSpeedLimits?.() ?? null;
+        return {
+            agl: this._skidHeight() / 0.3048, rotor, engine, running, autorotating: r44Autorotating({ running, enginePercent: engine, rotorPercent: rotor }),
+            collective: m.throttle, grip: sys?.grip ?? null, governor: Boolean(sys?.switches?.governor),
+            gsKt: Math.hypot(m.velocity.x, m.velocity.z) / 0.514444, vsFpm: m.velocity.y / 0.3048 * 60, onGround: Boolean(m.onGround),
+            vneOff: limits?.engineOff ?? null, touchdown: this._touchdown,
+        };
     }
 
     get demonstrating() {
