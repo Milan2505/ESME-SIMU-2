@@ -57,7 +57,7 @@ const CHARTS = [
         limits: [ { value: 0, label: '0' } ],
     },
     {
-        id: 'debrief-inclinaison', title: 'Inclinaison', kinds: /^(bank-low)$/,
+        id: 'debrief-inclinaison', title: 'Inclinaison', kinds: /^(bank-low|low-g)$/,
         series: [ { key: 'bank', label: 'Inclinaison (+ droite)', unit: '°', color: '#ff9f6b' } ],
         read: [ { key: 'aiRollLu', label: 'Horizon (lu)', color: '#ff6b9a' } ],
         limits: [ { value: 30, label: '30°' }, { value: -30, label: '−30°' } ],

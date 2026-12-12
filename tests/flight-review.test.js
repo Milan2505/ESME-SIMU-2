@@ -3,7 +3,8 @@
 // d'aboutissement à 240 m
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { review, episodes, runwayFor, aimOffset, vfeFor, finalSegments, THRESHOLDS, failureReport, failureEventText } from '../js/FlightReview.js';
+import { review, episodes, runwayFor, aimOffset, vfeFor, finalSegments, THRESHOLDS, failureReport, failureEventText, MAST_BUMPING_TEXT } from '../js/FlightReview.js';
+import { R44_HELI } from '../js/HeliModel.js';
 import { approachGuide, chartSeries } from '../js/Debriefing.js';
 
 const RUNWAY = {
@@ -342,6 +343,35 @@ test('R44 : VNE du jour de chaque échantillon dépassée plus de 1 s, sévère 
     assert.deepEqual(review(r44(10, () => ({ vne: 0, ias: 0.4, ground: 1 })), CONTEXT), []);
     // Le Cessna garde sa VNE fixe (158 kt) même si un échantillon portait un champ vne
     assert.deepEqual(review(flight(10, () => ({ vne: 100, ias: 120 })), CONTEXT), []);
+});
+
+// D41 (décision de Milan du 11/12/2026) : contact rotor-mât expliqué au débriefing du R44, d'après POH p. 2-5, SN-11,
+// SN-32, FAA HFH p. 11-13 (docs/lot-14-sources.md)
+test('R44 : faible facteur de charge en vol et mât rompu expliqués (contact rotor-mât, sources) ; rien pour les autres appareils', () => {
+    const r44 = (seconds, at, events = []) => flight(seconds, at, events, 'r44');
+    assert.equal(THRESHOLDS.lowGR44.load, R44_HELI.unloadedLoad);   // (même seuil que le modèle)
+    const pushover = review(r44(10, (t) => ({ load: t > 3 && t < 4.5 ? 0.1 : 1 })), CONTEXT);
+    assert.deepEqual(kinds(pushover), ['low-g']);
+    assert.equal(pushover[0].severity, 'warn');
+    assert.match(pushover[0].message, /0,1 g pendant 1,4 s/);   // (de 3,1 à 4,5 s : premier échantillon normal, voir episodes)
+    assert.equal(pushover[0].message.includes(MAST_BUMPING_TEXT), true);
+    for (const source of [/[Cc]ontact rotor-mât/, /mast bumping/, /SN-11/, /SN-32/, /HFH p\. 11-13/, /POH p\. 2-5/, /cyclique en arrière doucement/])
+        assert.match(MAST_BUMPING_TEXT, source);
+    // Trop bref, au sol ou près du sol (posé) : rien
+    assert.deepEqual(review(r44(10, (t) => ({ load: t > 3 && t < 3.2 ? 0.1 : 1 })), CONTEXT), []);
+    assert.deepEqual(review(r44(10, () => ({ load: 0.2, ground: 1 })), CONTEXT), []);
+    assert.deepEqual(review(r44(10, () => ({ load: 0.2, agl: 5 })), CONTEXT), []);
+    // Mât rompu : explication au crash, plus au faible G (une seule fois)
+    const crash = { t: 4.5, kind: 'crash', text: 'Mast bumping : le moyeu a heurté le mât jusqu\'à le rompre (rotor déchargé, faible facteur de charge)' };
+    const broken = review(r44(5, (t) => ({ load: t > 3 ? 0 : 1 }), [crash]), CONTEXT);
+    assert.deepEqual(kinds(broken), ['low-g', 'crash']);
+    assert.match(broken[1].message, /^Accident : Mast bumping/);
+    assert.equal(broken[1].message.includes(MAST_BUMPING_TEXT), true);
+    assert.equal(broken[0].message.includes(MAST_BUMPING_TEXT), false);
+    // Cessna, F-15 : ni écart de faible G (le Cessna a ses limites de facteur de charge), ni explication
+    assert.deepEqual(review(flight(10, (t) => ({ load: t > 3 && t < 4.5 ? 0.1 : 1 })), CONTEXT), []);
+    const f15 = review(flight(5, () => ({}), [{ ...crash, text: 'Mast bumping' }], 'f15'), CONTEXT);
+    assert.equal(f15[0].message, 'Accident : Mast bumping');
 });
 
 test('décrochage (un par épisode, avec la hauteur) et crash', () => {

@@ -88,15 +88,34 @@ export const THRESHOLDS = {
     load: { max: 3.8, min: -1.52, maxFlaps: 3.0, minDuration: 0.3 },
     // Gaz au toucher : plus de 30 % de la manette (non relu : pas de source)
     throttleTouchdown: { max: 0.3 },
+    // R44, faible facteur de charge (D41, décision de Milan du 11/12/2026 : contact rotor-mât expliqué au débriefing) :
+    // facteur de charge (traction du rotor / poids) sous 0,5, le seuil du rotor « déchargé » du modèle
+    // (js/HeliModel.js R44_HELI.unloadedLoad, non relu), tenu 0,3 s (comme le facteur de charge du Cessna), à plus de
+    // 10 ft du sol (pas les posés ; critère du jeu, non relu). Le POH R44 II (p. 2-5, relu) interdit les poussées en
+    // faible G sans chiffrer le facteur de charge
+    lowGR44: { load: 0.5, minDuration: 0.3, above: 10 },
 };
 
+// Contact rotor-mât (mast bumping) du R44, expliqué au débriefing (D41) : faible facteur de charge relevé, ou mât rompu.
+// Sources relues (docs/lot-14-sources.md) : POH R44 II p. 2-5 (poussées en faible G interdites, sortie au cyclique en
+// arrière doux avant tout cyclique latéral) et p. 2-11 (plaque), SN-11 (roulis qui s'accélère, grands gestes -> mast
+// bumping, mât rompu ; turbulence : SN-32), FAA HFH p. 11-13 / 11-14 (rotor bipale à balancier, plus de contrôle du
+// fuselage en faible G, turbulence et grande vitesse : ralentir)
+export const MAST_BUMPING_TEXT = 'Contact rotor-mât (mast bumping) : le rotor bipale du R44 est monté en balancier et ne '
+    + 'tient le fuselage que par sa traction. En faible facteur de charge (poussée sur le cyclique, ressource suivie d\'une '
+    + 'poussée, forte turbulence), la traction disparaît : le fuselage ne suit plus le disque et part en roulis, et un grand '
+    + 'geste de cyclique, surtout latéral, écarte le disque du mât jusqu\'à ce que le moyeu le frappe ; les coups peuvent '
+    + 'rompre le mât (SN-11 ; FAA HFH p. 11-13). Les poussées en faible G sont interdites (POH p. 2-5, plaque p. 2-11). '
+    + 'Sortie : cyclique en arrière doucement pour recharger le rotor, avant tout cyclique latéral (POH p. 2-5, SN-11). '
+    + 'En turbulence forte, ralentir (SN-11 et SN-32 ; HFH p. 11-13).';
+
 // Écarts relevés par appareil : le Cessna a tout ; F-15 seulement inclinaison basse, toucher, décrochage, crash ; R44 de
-// même plus la Vne du jour (lot 14, E4)
+// même plus la Vne du jour (lot 14, E4) et le faible facteur de charge (contact rotor-mât, D41)
 const CHECKS = {
     c172: new Set(['approach-speed', 'approach-sink', 'bank-low', 'touchdown-vs', 'touchdown-aim', 'ils', 'vfe', 'vne',
         'stall', 'load', 'throttle-touchdown', 'crash']),
     f15: new Set(['bank-low', 'touchdown-vs', 'stall', 'crash']),
-    r44: new Set(['bank-low', 'touchdown-vs', 'stall', 'crash', 'vne']),
+    r44: new Set(['bank-low', 'touchdown-vs', 'stall', 'crash', 'vne', 'low-g']),
 };
 
 const round = (v, step = 1) => Math.round(v / step) * step;
@@ -429,10 +448,29 @@ function loads(samples, out) {
     }
 }
 
-function crashes(events, out) {
+// (R44, mât rompu : explication du contact rotor-mât, D41)
+const mastBroken = (e) => e.kind === 'crash' && /mast bumping/i.test(e.text ?? '');
+
+function crashes(events, out, aircraft) {
     for (const e of events) {
         if (e.kind !== 'crash') continue;
-        out.push(finding('crash', { t0: e.t, t1: e.t }, 'severe', e.text ? `Accident : ${e.text}` : 'Accident.', null, null));
+        const why = aircraft === 'r44' && mastBroken(e) ? ` ${MAST_BUMPING_TEXT}` : '';
+        out.push(finding('crash', { t0: e.t, t1: e.t }, 'severe', (e.text ? `Accident : ${e.text}` : 'Accident.') + why, null, null));
+    }
+}
+
+// R44 : faible facteur de charge en vol (rotor déchargé : risque de contact rotor-mât, D41) ; explication complète ici,
+// sauf si le mât a rompu (elle est alors au crash)
+function lowGR44(samples, events, out) {
+    const L = THRESHOLDS.lowGR44;
+    const explain = !events.some(mastBroken);
+    const low = (s) => airborne(s) && num(s.load) && s.load < L.load && (!num(s.agl) || s.agl > L.above);
+    for (const ep of episodes(samples, low, L.minDuration)) {
+        const s = extreme(samples, ep, (x) => -x.load);
+        const g = round(s.load, 0.1).toFixed(1).replace('.', ',');
+        const seconds = round(ep.t1 - ep.t0, 0.1).toFixed(1).replace('.', ',');
+        out.push(finding('low-g', ep, 'warn', `Faible facteur de charge (${g} g pendant ${seconds} s) : rotor déchargé, `
+            + `risque de contact rotor-mât.${explain ? ` ${MAST_BUMPING_TEXT}` : ''}`, s.load, L.load));
     }
 }
 
@@ -455,7 +493,8 @@ export function review(flight, context = {}) {
     if (checks.has('vfe') || checks.has('vne')) speeds(samples, out, checks, flight?.meta?.aircraft);
     if (checks.has('stall')) stalls(samples, out);
     if (checks.has('load')) loads(samples, out);
-    if (checks.has('crash')) crashes(events, out);
+    if (checks.has('low-g')) lowGR44(samples, events, out);
+    if (checks.has('crash')) crashes(events, out, flight?.meta?.aircraft);
     return out.sort((a, b) => a.t - b.t);
 }
 

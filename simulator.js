@@ -1605,6 +1605,8 @@ function updateHeli() {
         speed: model.airspeed, horn: warn.lowRpmHorn && !quiet,
         // (avertisseur de survitesse du rotor, lot 14, E6 : POH p. 3-11)
         overspeed: warn.overspeed && !quiet,
+        // (coups du moyeu contre le mât avant sa rupture : D41, décision de Milan du 11/12/2026)
+        mast: model.mastContact ?? 0,
     }, volume);
 }
 

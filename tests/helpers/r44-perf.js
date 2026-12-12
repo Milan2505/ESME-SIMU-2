@@ -675,7 +675,9 @@ export function yawAfterFailure({ kt = 0, fail = true, massKg = 930, heightFt = 
 // Rend le facteur de charge mini, l'écart disque / mât maxi (°) en tout et pendant que le rotor est déchargé (facteur de
 // charge sous R44_HELI.unloadedLoad), le roulis pris pendant le faible G (°, + = à gauche ; de l'entrée sous 0,3 g à
 // 1,5 s après, ou au retour au-dessus de 0,5 g) et sa vitesse maxi (°/s, signée, + = à gauche), l'instant du
-// rechargement (s après l'entrée), le crash éventuel. aircraft : caractéristiques (banc de comparaison)
+// rechargement (s après l'entrée), le crash éventuel ; l'avertissement de contact rotor-mât maxi (mastContact, D41) et
+// son avance sur le crash (lead, s : depuis le début de la dernière suite d'avertissement d'au moins 0,3). aircraft :
+// caractéristiques (banc de comparaison)
 export function lowG({ massKg = 930, kt = 100, response = 'aft', assist = false, push = 1, pushT = 0.7, nHold = 0.05, seen = 10,
     aftRate = 0.5, after = 2, pushGain = 2, aircraft = R44_HELI } = {}) {
     const b = bench({ massKg, heightFt: 3000, ktas: kt, aircraft });
@@ -690,7 +692,8 @@ export function lowG({ massKg = 930, kt = 100, response = 'aft', assist = false,
     m.addEventListener('crash', (e) => { crashReason = e.reason; });
     const t0 = b.t, unloaded = aircraft.unloadedLoad;
     let nMin = Infinity, flapMax = 0, flapLow = 0, low = null, lowBank = 0, lowEnd = null, rollLowG = 0, rateMax = 0;
-    let reloaded = null, side = 0, fight = null;
+    let reloaded = null, side = 0, fight = null, contactMax = 0, warnSince = null, crashT = null;
+    m.addEventListener('crash', () => { crashT = b.t; });
     // (poussée gardée : cyclique réglé sur le facteur de charge ; aide : manche à moitié)
     const keepPushing = () => {
         if (assist) c.pitch = -push / 2;
@@ -701,6 +704,9 @@ export function lowG({ massKg = 930, kt = 100, response = 'aft', assist = false,
         nMin = Math.min(nMin, n);
         flapMax = Math.max(flapMax, deg(m.flapping));
         if (n < unloaded) flapLow = Math.max(flapLow, deg(m.flapping));
+        contactMax = Math.max(contactMax, m.mastContact ?? 0);
+        if ((m.mastContact ?? 0) < 0.3) warnSince = null;
+        else warnSince ??= b.t;
         if (low === null && n < 0.3) { low = t; lowBank = bank(b); }
         if (low !== null && lowEnd === null) {
             if (Math.abs(deg(m._omega.z)) > Math.abs(rateMax)) rateMax = deg(m._omega.z);
@@ -728,13 +734,15 @@ export function lowG({ massKg = 930, kt = 100, response = 'aft', assist = false,
         }
     });
     return { nMin, flapMax, flapLow, rollLowG, rateMax, low, fight, reloaded: reloaded === null ? null : reloaded - low,
-        crashed: m.crashed, crashReason, kias: kias(b), bank: bank(b) };
+        crashed: m.crashed, crashReason, kias: kias(b), bank: bank(b), contactMax,
+        lead: crashT !== null && warnSince !== null ? crashT - warnSince : null };
 }
 
 // Aide au stationnaire en marche (D12) : joueur au clavier qui, depuis le palier à kt KIAS (3 000 ft), tire le manche à fond
 // pendant pull s, le pousse à fond pendant push s (la plus forte poussée que l'aide laisse faire : facteur de charge
 // jusqu'à ~0), puis le lâche ; collectif tenu. Ou turbulence (0 -> 1, 1 = tempête) pendant seconds s, manche qui bouge
-// doucement. Rend le facteur de charge mini, l'écart disque / mât maxi pendant que le rotor est déchargé (°), le crash
+// doucement. Rend le facteur de charge mini, l'écart disque / mât maxi pendant que le rotor est déchargé (°), le crash,
+// l'avertissement de contact rotor-mât maxi (mastContact, D41)
 export function assisted({ massKg = 930, kt = 100, pull = 2, push = 2, release = 4, turbulence = 0, seconds = 0 } = {}) {
     const b = bench({ massKg, heightFt: 3000, ktas: kt });
     const m = b.model, st = { base: 0.5 };
@@ -742,13 +750,14 @@ export function assisted({ massKg = 930, kt = 100, pull = 2, push = 2, release =
     const coll = m.throttle, c = m.controls;
     Object.assign(c, { pitch: 0, roll: 0, yaw: 0 });
     m.turbulence = turbulence;
-    let crashReason = null, nMin = Infinity, flapLow = 0;
+    let crashReason = null, nMin = Infinity, flapLow = 0, contactMax = 0;
     m.addEventListener('crash', (e) => { crashReason = e.reason; });
     const t0 = b.t;
     run(b, seconds || pull + push + release, () => {
         const t = b.t - t0;
         nMin = Math.min(nMin, m.loadFactor);
         if (m.loadFactor < R44_HELI.unloadedLoad) flapLow = Math.max(flapLow, deg(m.flapping));
+        contactMax = Math.max(contactMax, m.mastContact ?? 0);
         if (seconds) {
             c.pitch = 0.3 * Math.sin(t * 0.5);
             c.roll = 0.5 * Math.sin(t * 0.3);
@@ -758,7 +767,41 @@ export function assisted({ massKg = 930, kt = 100, pull = 2, push = 2, release =
             c.pitch = t < pull ? 1 : t < pull + push ? -1 : 0;
         }
     });
-    return { nMin, flapLow, seconds: b.t - t0, crashed: m.crashed, crashReason };
+    return { nMin, flapLow, contactMax, seconds: b.t - t0, crashed: m.crashed, crashReason };
+}
+
+// Geste extrême (D41, décision de Milan du 11/12/2026) : depuis le palier à kt KIAS (3 000 ft), collectif tenu, manche
+// cyclique tourné en rond à fond : d'abord poussé à fond, puis un tour complet toutes les period s (sens : turn, 1 = vers
+// la gauche après la poussée, -1 = vers la droite), pendant seconds s. Aide en marche (assist) ou coupée (manche à fond
+// autour du neutre, sans l'équilibre). Rend le facteur de charge mini, l'écart disque / mât maxi rotor déchargé (°),
+// l'avertissement de contact rotor-mât maxi (mastContact) et l'instant où il passe warnAt pour la première fois, la
+// vibration maxi (buffet), l'instant du crash et sa raison, et l'avance de l'avertissement sur le crash (lead, s : depuis
+// le début de la dernière suite d'avertissement d'au moins warnAt ; null sans avertissement en cours au crash)
+export function stickCircle({ massKg = 930, kt = 100, assist = false, period = 2, turn = 1, seconds = 8, warnAt = 0.3, aircraft = R44_HELI } = {}) {
+    const b = bench({ massKg, heightFt: 3000, ktas: kt, aircraft });
+    const m = b.model, st = { base: 0.5 };
+    run(b, 15, () => { holdVs(b, 0, st); holdSpeed(b, kt, st); });
+    const coll = m.throttle, c = m.controls;
+    m.assists.heliStability = assist;
+    let crashReason = null, crashT = null, nMin = Infinity, flapLow = 0, contactMax = 0, warnT = null, buffetMax = 0, since = null;
+    m.addEventListener('crash', (e) => { crashReason = e.reason; crashT = b.t - t0; });
+    const t0 = b.t;
+    run(b, seconds, () => {
+        const t = b.t - t0, a = 2 * Math.PI * t / period;
+        nMin = Math.min(nMin, m.loadFactor);
+        if (m.loadFactor < aircraft.unloadedLoad) flapLow = Math.max(flapLow, deg(m.flapping));
+        const contact = m.mastContact ?? 0;
+        contactMax = Math.max(contactMax, contact);
+        if (warnT === null && contact >= warnAt) warnT = t;
+        if (contact < warnAt) since = null;
+        else since ??= t;
+        buffetMax = Math.max(buffetMax, m.buffet);
+        m.throttle = coll;
+        c.pitch = -Math.cos(a);
+        c.roll = turn * Math.sin(a);
+    });
+    return { nMin, flapLow, contactMax, warnT, buffetMax, crashT, crashed: m.crashed, crashReason,
+        lead: crashT !== null && since !== null ? crashT - since : null };
 }
 
 // --- Roulis dynamique (SN-9 ; HFH p. 11-11 / 11-12, relus) -------------------------------------------------------------

@@ -6,6 +6,9 @@
 // - démarreur (boucle, cabine ou extérieur), vent sur la verrière, klaxon de bas régime rotor (alarme, non étouffé) ;
 // - avertisseur de survitesse du rotor (lot 14, E6 ; POH R44 II p. 3-11, relu : modulation aiguë / grave dans le casque
 //   quand le rotor approche les 108 %) : synthétisé (aucun enregistrement), non étouffé ;
+// - contact rotor-mât (D41 de docs/lot-14-r44.md, décision de Milan du 11/12/2026) : coups sourds, un par tour du rotor
+//   (le moyeu qui frappe le mât), avant la rupture du mât ; synthétisés, volume selon l'avertissement du modèle
+//   (HeliModel.mastContact, 0 -> 1) ;
 // - bruits ponctuels : déclic des interrupteurs, portes.
 // Fournit aussi les R44 des autres joueurs, placés dans l'espace (distance, gauche/droite, Doppler).
 
@@ -22,6 +25,22 @@ const ROTOR_REF = 400;                // … du rotor
 // Avertisseur de survitesse : deux tons alternés (Hz), cadence (alternances par seconde), volume ; non relus (le POH dit
 // seulement « high/low tone » dans le casque)
 const OVERSPEED_TONE = { high: 1100, low: 700, rate: 4, gain: 0.25 };
+// Coup du moyeu contre le mât : sinusoïde grave amortie et souffle bref, un par tour du rotor à ROTOR_REF (boucle lue à la
+// vitesse du régime) ; fréquence (Hz), amortissement (s), volume : non relus (aucun enregistrement, aucune source)
+const MAST_KNOCK = { frequency: 70, decay: 0.03, noise: 0.35, gain: 0.9 };
+
+// Boucle d'un tour de rotor (60 / ROTOR_REF s) qui commence par un coup sourd (contact rotor-mât)
+function mastKnockBuffer(audio) {
+    const rate = audio.sampleRate, length = Math.round(rate * 60 / ROTOR_REF);
+    const buffer = audio.createBuffer(1, length, rate);
+    const data = buffer.getChannelData(0);
+    const { frequency, decay, noise } = MAST_KNOCK;
+    for (let i = 0; i < length; i++) {
+        const t = i / rate;
+        data[i] = Math.exp(-t / decay) * Math.sin(2 * Math.PI * frequency * t) + noise * Math.exp(-t / (decay / 4)) * (Math.random() * 2 - 1);
+    }
+    return buffer;
+}
 
 class Loop {
     constructor(audio, buffer, output) {
@@ -148,6 +167,7 @@ class R44Sound {
             starterOutside: new Loop(this._audio, b['starter-outside'], this._master),
             wind: new Loop(this._audio, b.wind, this._master),
             horn: new Loop(this._audio, b['low-rpm-horn'], this._alarm),
+            mastKnock: new Loop(this._audio, mastKnockBuffer(this._audio), this._master),
         };
     }
 
@@ -176,7 +196,8 @@ class R44Sound {
         source.start();
     }
 
-    // state : { engineRpm, running, cranking, rotorRpm, load (0 -> 1), slap (0 -> 1), speed (m/s), horn, overspeed } ;
+    // state : { engineRpm, running, cranking, rotorRpm, load (0 -> 1), slap (0 -> 1), speed (m/s), horn, overspeed,
+    // mast (contact rotor-mât, 0 -> 1) } ;
     // volume 0 -> 1
     update(state, volume = 1) {
         if (!this._loops) return;
@@ -196,6 +217,9 @@ class R44Sound {
         this._loops.horn.set(state.horn && volume > 0 ? 0.55 : 0, 1, now, 0.02);
         // Survitesse du rotor (R44Systems.warnings.overspeed)
         this._overspeed.gain.setTargetAtTime(state.overspeed && volume > 0 ? OVERSPEED_TONE.gain : 0, now, 0.02);
+        // Contact rotor-mât (HeliModel.mastContact) : un coup par tour du rotor
+        const mast = Math.max(0, Math.min(1, state.mast ?? 0));
+        this._loops.mastKnock.set(mast * MAST_KNOCK.gain * volume, (state.rotorRpm ?? 0) / ROTOR_REF, now, 0.03);
         // (retenu une fois tout envoyé : une valeur refusée en chemin sera renvoyée)
         if (volume === 0) this._quiet = { engineRpm: state.engineRpm, rotorRpm: state.rotorRpm, speed: state.speed };
     }

@@ -7,7 +7,7 @@
 // tests/helpers/r44-perf.js, partagé avec tests/perf-r44.test.js ; ce script garde l'affichage.
 import { R44Systems } from '../js/R44Systems.js';
 import { FT, LB, bench, run, kias, holdVs, holdSpeed, hoverAt, ceiling, levelAt, maxPowerClimb, autorotation, flare,
-    yawAfterFailure, lowG, assisted, rollover, vrsDescent, vrsPull, vrsExit, vrsAutorotation, governorHover, autorotationWarnings,
+    yawAfterFailure, lowG, assisted, stickCircle, rollover, vrsDescent, vrsPull, vrsExit, vrsAutorotation, governorHover, autorotationWarnings,
     fullCollective, hoverCeiling, hoverPower, availablePower, vhAt, rotorStallRpm, lowRpmStall,
     diveAt, retreatingOnset, retreatingFrozen, retreatingExit }
     from '../tests/helpers/r44-perf.js';
@@ -161,12 +161,19 @@ if (part('lowg')) {
         const r = lowG({ massKg, kt, response, assist });
         out(`${kt} KIAS, ${massKg} kg, aide ${assist ? 'oui' : 'non'}, ${label[response]} : facteur de charge mini ${r.nMin.toFixed(2)}, `
             + `écart disque / mât maxi ${f1(r.flapMax)}° (rotor déchargé ${f1(r.flapLow)}°), roulis pris ${f1(r.rollLowG)}° (vitesse maxi ${f0(r.rateMax)}°/s, + = à gauche)`
-            + `${r.reloaded !== null ? `, rechargé après ${f1(r.reloaded)} s` : ''}, crash : ${r.crashed}${r.crashReason ? ` (${r.crashReason})` : ''}`);
+            + `${r.reloaded !== null ? `, rechargé après ${f1(r.reloaded)} s` : ''}, contact rotor-mât maxi ${r.contactMax.toFixed(2)}${r.lead !== null ? ` (${r.lead.toFixed(2)} s avant le crash)` : ''}, crash : ${r.crashed}${r.crashReason ? ` (${r.crashReason})` : ''}`);
     }
     for (const kt of [60, 100, 120]) {
         const r = assisted({ kt });
         out(`aide en marche, ${kt} KIAS, 930 kg, manche tiré à fond 2 s, poussé à fond 2 s, lâché : facteur de charge mini ${r.nMin.toFixed(2)}, `
-            + `écart maxi rotor déchargé ${f1(r.flapLow)}°, crash : ${r.crashed}${r.crashReason ? ` (${r.crashReason})` : ''}`);
+            + `écart maxi rotor déchargé ${f1(r.flapLow)}°, contact rotor-mât maxi ${r.contactMax.toFixed(2)}, crash : ${r.crashed}${r.crashReason ? ` (${r.crashReason})` : ''}`);
+    }
+    // Geste extrême (D41, décision de Milan du 11/12/2026) : manche en rond à fond, aide coupée ou en marche
+    for (const assist of [false, true]) for (const massKg of [726, 930, 1134]) for (const period of [1, 2, 3, 4]) for (const turn of [1, -1]) {
+        const r = stickCircle({ massKg, period, turn, kt: 100, assist, seconds: assist ? 12 : 8 });
+        out(`manche en rond à fond, 100 KIAS, ${massKg} kg, aide ${assist ? 'oui' : 'non'}, tour en ${period} s, sens ${turn} : facteur de charge mini ${r.nMin.toFixed(2)}, `
+            + `écart maxi rotor déchargé ${f1(r.flapLow)}°, contact rotor-mât maxi ${r.contactMax.toFixed(2)}${r.lead !== null ? ` (${r.lead.toFixed(2)} s avant le crash)` : ''}, `
+            + `crash : ${r.crashed}${r.crashReason ? ` (${r.crashReason}, à ${r.crashT.toFixed(2)} s)` : ''}`);
     }
 }
 

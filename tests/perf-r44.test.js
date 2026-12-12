@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { isa } from '../js/Atmosphere.js';
 import { r44Vne } from '../js/R44Limits.js';
 import { MAP_PLATE, plateMap, engineAt, engineFor, hoverAt, yawAfterFailure, hoverCeiling, vhAt, autorotation, maxPowerClimb, flare,
-    rotorStallRpm, lowRpmStall, diveAt, retreatingOnset, retreatingFrozen, retreatingExit, lowG, assisted, rollover, governorHover, autorotationWarnings, fullCollective, vrsDescent, vrsPull, vrsExit, vrsAutorotation, FT, LB }
+    rotorStallRpm, lowRpmStall, diveAt, retreatingOnset, retreatingFrozen, retreatingExit, lowG, assisted, stickCircle, rollover, governorHover, autorotationWarnings, fullCollective, vrsDescent, vrsPull, vrsExit, vrsAutorotation, FT, LB }
     from './helpers/r44-perf.js';
 
 const within = (value, low, high, what) => assert.ok(value >= low && value <= high, `${what} : ${value.toFixed(2)} hors de [${low} ; ${high}]`);
@@ -356,6 +356,8 @@ for (const kt of [80, 100]) {
             const r = lowG({ massKg, kt, response: 'lateral' });
             assert.ok(r.fight !== null, `${massKg} kg : pas de geste latéral (banc)`);
             assert.match(r.crashReason ?? '', /Mast bumping/, `${massKg} kg : ${JSON.stringify(r)}`);
+            // (D41 : coups sentis et entendus avant la rupture)
+            assert.ok(r.lead >= 0.4, `${massKg} kg : avertissement ${r.lead?.toFixed(2)} s avant la rupture`);
         }
     });
     test(`faible G à ${kt} KIAS, sortie du POH p. 2-5 (cyclique arrière doux d'abord, pas de latéral) : rotor rechargé en moins de 5 s, pas de casse (relu)`, () => {
@@ -368,7 +370,7 @@ for (const kt of [80, 100]) {
     });
 }
 // Aide au stationnaire (réglage par défaut, D12) : elle n'amène jamais d'elle-même le disque sur la butée en faible G ; le
-// joueur qui pousse ou tire le manche à fond ne casse pas le mât s'il ne force pas le cyclique latéral
+// joueur qui pousse ou tire le manche à fond ne casse pas le mât (ni en forçant le cyclique latéral : D41, plus bas)
 test('aide en marche : manche tiré à fond 2 s puis poussé à fond 2 s puis lâché, 60 à 120 KIAS, 726 à 1 134 kg : pas de mast bumping (D12)', () => {
     for (const kt of [60, 100, 120]) for (const massKg of MASSES) {
         const r = assisted({ massKg, kt });
@@ -387,7 +389,50 @@ test('turbulence de tempête 10 min, aide en marche, stationnaire et 100 KIAS : 
     for (const kt of [0, 100]) {
         const r = assisted({ kt, turbulence: 1, seconds: 600 });
         assert.ok(!r.crashed && r.seconds > 599, `${kt} kt : ${r.crashReason}`);
+        // (pas de fausse alarme de contact rotor-mât en turbulence, D41)
+        assert.equal(r.contactMax, 0, `${kt} kt : avertissement de contact ${r.contactMax}`);
     }
+});
+
+// --- Décision de Milan du 11/12/2026 sur D41 (docs/lot-14-r44.md) -------------------------------------------------------
+// Aide coupée = réalisme : le joueur peut casser le mât (SN-11, HFH p. 11-13, relus : grands gestes en faible G -> mast
+// bumping, mât rompu) ; aide en marche : elle borne aussi le geste du joueur, le mât ne casse pas ; dans les deux cas,
+// vibrations (buffet) et bruit de contact avant la rupture (avertissement progressif, mastContact ; valeurs non relues).
+// Geste extrême : banc stickCircle de tests/helpers/r44-perf.js (palier à 100 KIAS, 3 000 ft, collectif tenu, manche
+// poussé à fond puis tourné en rond à fond, un tour en 1 à 6 s, dans les deux sens, 8 à 12 s).
+const CIRCLES = [];
+for (const massKg of MASSES) for (const period of [2, 3]) for (const turn of [1, -1]) CIRCLES.push({ massKg, period, turn });
+test('aide coupée, manche en rond à fond à 100 KIAS : mât rompu (mast bumping), après au moins 0,4 s de vibrations et de coups (D41, SN-11, HFH p. 11-13)', () => {
+    let broken = 0;
+    for (const c of CIRCLES) {
+        const r = stickCircle({ ...c, kt: 100 });
+        const what = `${c.massKg} kg, tour en ${c.period} s, sens ${c.turn}`;
+        assert.ok(r.crashed, `${what} : pas de casse (${JSON.stringify(r)})`);
+        if (!/Mast bumping/.test(r.crashReason ?? '')) continue;   // (sur le dos d'abord : roulis du faible G, SN-11)
+        broken++;
+        assert.ok(r.lead >= 0.4, `${what} : avertissement ${r.lead?.toFixed(2)} s avant la rupture`);
+        assert.ok(r.buffetMax >= 0.9, `${what} : vibrations maxi ${r.buffetMax.toFixed(2)}`);
+    }
+    // (mesuré à l'écriture : 10 ruptures du mât sur 12, 2 renversements sur le dos d'abord)
+    assert.ok(broken >= CIRCLES.length * 2 / 3, `${broken} ruptures du mât sur ${CIRCLES.length}`);
+});
+test('aide en marche, manche en rond à fond à 100 KIAS (tour en 1 à 6 s, deux sens, 726 à 1 134 kg) : jamais de rupture du mât, butée jamais atteinte rotor déchargé ; avertissement au plus près de la butée (D41)', () => {
+    for (const massKg of MASSES) for (const period of [1, 1.5, 2, 2.5, 3, 4, 6]) for (const turn of [1, -1]) {
+        const r = stickCircle({ massKg, period, turn, kt: 100, assist: true, seconds: 12 });
+        const what = `${massKg} kg, tour en ${period} s, sens ${turn}`;
+        assert.doesNotMatch(r.crashReason ?? '', /Mast bumping/, what);
+        assert.ok(r.flapLow < 10, `${what} : écart maxi rotor déchargé ${r.flapLow.toFixed(2)}° (butée 10°)`);
+    }
+    // Avertissement aide en marche : le joueur sent qu'il force (vibrations), sans rupture
+    const r = stickCircle({ massKg: 930, period: 2, kt: 100, assist: true });
+    assert.ok(!r.crashed, r.crashReason);
+    assert.ok(r.contactMax >= 0.5 && r.buffetMax >= 0.5, `avertissement ${r.contactMax.toFixed(2)}, vibrations ${r.buffetMax.toFixed(2)}`);
+});
+test('aide en marche, manche tiré puis poussé à fond : avertissement de contact sans rupture ; vol en croisière : aucun avertissement (D41)', () => {
+    const r = assisted({ massKg: 930, kt: 100 });
+    assert.ok(!r.crashed && r.contactMax >= 0.3, `avertissement ${r.contactMax.toFixed(2)}`);
+    const calm = assisted({ massKg: 930, kt: 100, pull: 0, push: 0, release: 10 });
+    assert.equal(calm.contactMax, 0);
 });
 
 // --- Roulis dynamique (lot 14, E5) ---------------------------------------------------------------------------------------

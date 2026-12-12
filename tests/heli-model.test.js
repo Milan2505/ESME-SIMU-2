@@ -180,9 +180,12 @@ test('butée du balancier, rotor chargé : cyclique à fond en diagonale sans l\
     model.restart(false);
     model.velocity.set(0, 0, 0);
     model.assists.heliStability = false;
-    let flap = 0;
-    run(f, 0.4, { pilot: () => { model.controls.pitch = 1; model.controls.roll = 1; model.throttle = 0.5; flap = Math.max(flap, model.flapping); } });
+    let flap = 0, contact = 0;
+    run(f, 0.4, { pilot: () => { model.controls.pitch = 1; model.controls.roll = 1; model.throttle = 0.5; flap = Math.max(flap, model.flapping); contact = Math.max(contact, model.mastContact); } });
     assert.equal(model.crashed, false);
+    // (D41 : rotor chargé, ni coup ni avertissement de contact rotor-mât)
+    assert.equal(contact, 0);
+    assert.equal(model.mastStrikes, 0);
     assert.ok(model.loadFactor > R44_HELI.unloadedLoad, `facteur de charge ${model.loadFactor.toFixed(2)}`);
     assert.ok(flap <= R44_HELI.teeterStop + 1e-9 && flap > R44_HELI.teeterStop - 0.01, `écart maxi ${(flap * 180 / Math.PI).toFixed(2)}°`);
 });
