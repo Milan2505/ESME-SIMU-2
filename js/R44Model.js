@@ -173,18 +173,17 @@ function prepareMaterials(root, cockpit) {
     });
 }
 
-async function loadR44() {
-    const loader = new GLTFLoader();
-    const [exterior, cockpit, data] = await Promise.all([
-        loader.loadAsync(`${URL}${LOW_MEMORY ? 'r44-mobile.glb' : 'r44.glb'}`), loader.loadAsync(`${URL}r44-cockpit.glb`),
-        animData ?? fetch(`${URL}r44-anim.json`).then((r) => {
-            if (!r.ok) throw new Error(`r44-anim.json : ${r.status}`);
-            return r.json();
-        }),
-    ]);
-    animData = data;
-    repairObjectNormals(exterior.scene);
-    repairObjectNormals(cockpit.scene);
+// Voyant FULL THROTTLE (POH R44 II p. 3-10, relu : « si installé » ; appareil équipé, D1) : le tableau FlightGear n'en a
+// pas ; il prend le premier des 5 voyants « génériques » (m32, sans texte, aucune texture nouvelle ; décidé par Milan le
+// 12/12/2026, docs/lot-14-r44.md, D44), piloté comme les autres voyants (propriété lue par une animation « select »)
+const R44_FULL_THROTTLE_LAMP = 'm32__lampon';
+const R44_UNUSED_LAMPS = ['m33__lampon', 'm34__lampon', 'm35__lampon', 'm36__lampon'];
+
+// Animations FlightGear corrigées pour le jeu (une seule fois par contenu de r44-anim.json : le chargement suivant le
+// reprend tel quel) ; rend data
+function wireR44Data(data) {
+    if (data.esmeWired) return data;
+    data.esmeWired = true;
     // L'interrupteur ALT du modèle FlightGear manœuvre la propriété de l'embrayage (copier-coller dans son XML) :
     // remis sur l'alternateur
     for (const entry of [...data.animations, ...data.picks]) {
@@ -199,6 +198,27 @@ async function loadR44() {
     for (const entry of data.animations) {
         if (entry.type === 'select' && entry.file?.endsWith('lamps/low-fuel.xml')) entry.condition = { property: 'sim/r44/low-fuel' };
     }
+    // Voyants « génériques » du tableau (sans fonction, allumés en permanence dans le modèle FlightGear) : le premier porte
+    // FULL THROTTLE (R44Systems.warnings.fullThrottle, alimentation comprise), les autres restent éteints
+    const generic = 'Interior/Panel/Instruments/lamps/generic.xml';
+    data.animations.push(
+        { type: 'select', condition: { property: 'sim/r44/full-throttle' }, objects: [R44_FULL_THROTTLE_LAMP], file: generic },
+        { type: 'select', condition: { property: 'sim/r44/jamais' }, objects: [...R44_UNUSED_LAMPS], file: generic });
+    return data;
+}
+
+async function loadR44() {
+    const loader = new GLTFLoader();
+    const [exterior, cockpit, data] = await Promise.all([
+        loader.loadAsync(`${URL}${LOW_MEMORY ? 'r44-mobile.glb' : 'r44.glb'}`), loader.loadAsync(`${URL}r44-cockpit.glb`),
+        animData ?? fetch(`${URL}r44-anim.json`).then((r) => {
+            if (!r.ok) throw new Error(`r44-anim.json : ${r.status}`);
+            return r.json();
+        }),
+    ]);
+    animData = wireR44Data(data);
+    repairObjectNormals(exterior.scene);
+    repairObjectNormals(cockpit.scene);
     prepareMaterials(exterior.scene, false);
     prepareMaterials(cockpit.scene, true);
     return { exterior: exterior.scene, cockpit: cockpit.scene, data };
@@ -401,10 +421,7 @@ class R44Cockpit {
         this.model = exterior;
         this.animator = new FGAnimator(data, [exterior, cockpit]);
         hideBladesWhenBlurred(this.animator, exterior);
-        // Voyants « génériques » du tableau FlightGear (sans fonction, allumés en permanence dans le modèle) : éteints
-        const unused = [];
-        cockpit.traverse((o) => { if (/^m3[2-6]__lampon$/.test(o.name)) unused.push(o); });
-        if (unused.length) this.animator.selects.push({ anim: { condition: { property: 'sim/r44/jamais' } }, targets: unused });
+        // (voyants « génériques » du tableau : FULL THROTTLE et éteints, voir wireR44Data)
         this.animator.assign(STATIC_PROPS);
         // Levier du collectif refait, main du pilote dessus
         const collective = cockpit.getObjectByName('m10__Collective');
@@ -567,6 +584,7 @@ class R44Cockpit {
             'systems/electrical/outputs/starter': warn.starter ? 12 : 0,
             'instrumentation/alerts/rpm': Boolean(warn.lowRpm),
             'sim/r44/low-fuel': Boolean(warn.lowFuel),
+            'sim/r44/full-throttle': Boolean(warn.fullThrottle),
             'controls/lighting/turn-off-light': false,
             'sim/current-view/name': this._exterior ? 'Chase View' : 'Cockpit View',
             // Radios du jeu (kHz -> MHz) sur les tambours du KX 165, code et mode du transpondeur sur le KT 76A
@@ -590,6 +608,6 @@ class R44Cockpit {
 }
 
 export {
-    R44Cockpit, loadR44, cloneR44, paintR44, releaseR44, loadedR44Liveries, setRotorProps, registrationGlyphs, R44_LIVERIES, R44_DEFAULT_LIVERY, isR44Livery,
+    R44Cockpit, loadR44, wireR44Data, R44_FULL_THROTTLE_LAMP, R44_UNUSED_LAMPS, cloneR44, paintR44, releaseR44, loadedR44Liveries, setRotorProps, registrationGlyphs, R44_LIVERIES, R44_DEFAULT_LIVERY, isR44Livery,
     R44_LIGHT_LAYOUT, R44_SKID_HEIGHT, R44_EYE, FT,
 };
