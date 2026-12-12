@@ -3584,12 +3584,15 @@ function applyR44Load(load, { refuel = false } = {}) {
     const fuelChanged = load.fuelMain !== currentR44Load.fuelMain || load.fuelAux !== currentR44Load.fuelAux;
     currentR44Load = { ...load };
     Object.assign(r44Loaded, load);
+    r44Loaded.fuelMain = NaN;   // (calcul refait au prochain updateR44Load)
     heliSystems.fuelLoad = [load.fuelMain, load.fuelAux];
     const parked = aircraftType !== 'r44' || (controls.isOnGround() && !heliSystems.running);
     if (refuel || fuelChanged || parked) heliSystems.fuel = [...heliSystems.fuelLoad];
     updateLoad();
 }
+// (calcul refait seulement quand le carburant a changé : une fois par pas moteur en marche, pas aux appels de chaque image)
 function updateR44Load() {
+    if (r44Loaded.fuelMain === heliSystems.fuel[0] && r44Loaded.fuelAux === heliSystems.fuel[1]) return;
     r44Loaded.fuelMain = heliSystems.fuel[0];
     r44Loaded.fuelAux = heliSystems.fuel[1];
     heliModel.setLoad(r44ModelLoad(r44Loaded, r44Shift));
