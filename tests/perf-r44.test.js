@@ -792,7 +792,8 @@ test('centrage : arrondi du POH (70 KIAS, 40 / 8 ft) plus longtemps en butée ar
 // assiette à ±5°). Écarts d'E7 (todo « en attente de Milan ») : Milan a décidé le 12/12/2026 de les corriger dans le lot 14
 // (D46 : centrage du modèle aligné sur le POH, nouveau réglage de l'arrondi) ; plus de todo. « arriere » passe ; « avant »
 // (92,8 in) reste rouge : l'arrondi commencé à 40 ft (POH p. 3-2) n'a pas le temps de ralentir, cyclique en butée arrière
-// (docs/lot-14-r44.md, D46 et note de reprise de la décision du 12/12/2026)
+// (docs/lot-14-r44.md, D46 et note de reprise de la décision du 12/12/2026). « arriere » passe de justesse (14,94 kt), avec un
+// réglage du banc choisi contre le critère (FLARE_POH.level, tests/helpers/r44-perf.js) ; balayage de l'enveloppe : test suivant
 for (const n of Object.keys(LOADS).filter((k) => { const c = r44Compute(LOADS[k]); return r44InsideEnvelope(c.arm, c.lb, c.lateral); })) {
     test(`centrage : arrondi du POH, chargement « ${n} » dans l'enveloppe : posé à moins de 360 ft/min et 15 kt sol, rotor ≥ 90 %, à plat (POH p. 6-1, 3-2, 2-2, relus ; critères du jeu, D8)`,
         () => {
@@ -804,3 +805,30 @@ for (const n of Object.keys(LOADS).filter((k) => { const c = r44Compute(LOADS[k]
             assert.ok(Math.abs(r.touch.pitch) < 5, `assiette au toucher : ${r.touch.pitch.toFixed(1)}°`);
         });
 }
+
+// Relecture du 12/12/2026 (D46, consigne de Milan « tout chargement de l'enveloppe ») : deux points (« avant », « arriere »)
+// ne tiennent pas la consigne ; balayage d'une grille de chargements tirée de r44InsideEnvelope au décollage (pilote 150,
+// 200, 250 lb ; passager avant 0, 170, 250 lb ; deux passagers arrière de 0 ou 170 lb ; 0 ou 100 lb de bagages avant ;
+// plein ou quart des réservoirs : 51 chargements dans l'enveloppe), mêmes critères. ROUGE à l'écriture (32 sur 51, pas de
+// todo : consigne de Milan) : le banc d'arrondi (loi d'E3 calée à 930 et 1 134 kg) ne pose qu'au-dessus de ~930 kg ; plus
+// léger, même au centrage par défaut (740 à 900 kg), le vario est encore au-delà de 2 m/s à 8 ft, l'appareil est remis à
+// plat à ~60 kt et touche à 50-56 kt. À trancher par Milan (docs/lot-14-r44.md, note de reprise « Relecture des décisions
+// du 12/12/2026 ») : loi de pilotage de l'arrondi, ou débattements du modèle
+const GRID = [];
+for (const pilot of [150, 200, 250]) for (const copilot of [0, 170, 250]) for (const rear of [0, 170]) for (const bag of [0, 100]) for (const fuel of [1, 0.25]) {
+    const load = { pilot: kgOf(pilot), copilot: kgOf(copilot), rearRight: kgOf(rear), rearLeft: kgOf(rear), baggageFront: kgOf(bag), baggageRear: 0,
+        fuelMain: 29.5 * fuel, fuelAux: 17 * fuel };
+    const c = r44Compute(load);
+    if (r44InsideEnvelope(c.arm, c.lb, c.lateral)) GRID.push({ load, what: `${c.lb.toFixed(0)} lb à ${c.arm.toFixed(1)} in (${pilot} / ${copilot} / 2 × ${rear} lb, ${bag} lb de bagages, ${fuel * 100} % du carburant)` });
+}
+test('centrage : arrondi du POH sur une grille de 51 chargements dans l\'enveloppe : posé à moins de 360 ft/min et 15 kt sol, rotor ≥ 90 %, à plat (D46, consigne « tout chargement de l\'enveloppe » ; POH p. 2-4, 3-2, 2-2, relus ; critères du jeu, D8)', () => {
+    assert.equal(GRID.length, 51, 'chargements de la grille dans l\'enveloppe');
+    const failed = [];
+    for (const { load, what } of GRID) {
+        const r = flare(null, true, { load });
+        const t = r.touch;
+        if (!t || r.crashed || t.fpm >= 360 || t.gs >= 15 || t.rotor < 90 || Math.abs(t.pitch) >= 5)
+            failed.push(`${what} : ${t ? `${t.fpm.toFixed(0)} ft/min, ${t.gs.toFixed(1)} kt, ${t.pitch.toFixed(1)}°, rotor ${t.rotor.toFixed(0)} %` : r.crashReason}`);
+    }
+    assert.equal(failed.length, 0, `${failed.length} chargements sur ${GRID.length} :\n${failed.join('\n')}`);
+});

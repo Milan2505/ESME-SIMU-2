@@ -649,7 +649,14 @@ export function autorotation({ massKg, target = 70, rotorHold = null, heightFt =
 // (le POH ne les chiffre pas), choisis au balayage du 11/12/2026 (docs/lot-14-r44.md, état de l'étape E3). Centrage
 // aligné sur le POH (D46, 12/12/2026 ; l'aide vise alors -2,5° manche au neutre) : level -0,06 -> -0,03 (balayage du
 // 12/12/2026 ; avec -0,06, 1 134 kg touchait à 371 ft/min et le chargement « arriere » à 17,1 kt). Hauteurs : celles du
-// POH (40 et 8 ft), gardées
+// POH (40 et 8 ft), gardées.
+// Relecture du 12/12/2026 : -0,03 a été choisi CONTRE le critère (« arriere » posé à 14,94 kt pour 15, 1 134 kg à 4,8° pour
+// 5°), pas tiré de la seule référence. Valeurs tirées d'un principe, mesurées (930 kg / 1 134 kg / « avant » / « arriere ») :
+// +0,023 (même assiette visée qu'avant D46, -1,8°) : assiette 5,9° et 6,5° au toucher, rouge ; +0,083 (« level ship » du
+// POH p. 3-2, assiette 0°) : « arriere » à 15,9 kt, rouge. Loi d'arrondi au bord de son domaine : la remise à plat à 8 ft
+// se décide sur un seuil de vario (sinkLevel, 2 m/s) ; sous ~930 kg, même au centrage par défaut, il est franchi et
+// l'appareil touche à 50-56 kt (test « grille de 51 chargements », rouge). À trancher par Milan avec la loi de l'arrondi
+// (docs/lot-14-r44.md, note de reprise « Relecture des décisions du 12/12/2026 »)
 export const FLARE_POH = { h1: 40, h2: 8, ha: 10, tau: 2, kp: 0.6, kd: 0.2, level: -0.03, gsLevel: 20, sinkLevel: 2,
     cushionTau: 1, cushionMin: 0.3, kc: 0.3, raise: 1, lower: 0.5 };
 // options.load : chargement (R44WeightBalance.js ; lot 14, E7) à la place de massKg. Rend aussi le cyclique (part de sa
