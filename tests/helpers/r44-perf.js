@@ -10,6 +10,7 @@ import { HeliModel, R44_HELI } from '../../js/HeliModel.js';
 import { R44Systems, R44_RATIO } from '../../js/R44Systems.js';
 import { seededRandom } from '../../js/Random.js';
 import { isa } from '../../js/Atmosphere.js';
+import { r44ModelLoad } from '../../js/R44WeightBalance.js';
 
 export const DT = 1 / 120;
 export const KT = 0.514444, FT = 0.3048, LB = 0.45359237;
@@ -78,7 +79,7 @@ export function engineAt({ altitudeFt = 0, oatC = 15, grip = 1 } = {}) {
     for (let i = 0; i < 240; i++) belt = sys.drive(omega, dt, air);
     // (rotorHp : puissance reçue par l'arbre du rotor, après le glissement des courroies : belt × Ω)
     return { hp: belt / R44_RATIO * sys.engineSpeed / 745.7, rotorHp: belt * omega / 745.7, map: sys.manifoldPressure,
-        enginePercent: sys.enginePercent, grip, slip: Math.abs(sys.enginePercent - 102) > 0.5 };
+        enginePercent: sys.enginePercent, grip, slip: Math.abs(sys.enginePercent - 102) > 0.5, fuelFlow: sys.fuelFlow };
 }
 // Poignée qui donne une valeur cible (key : 'hp' ou 'map') au banc du moteur (dichotomie ; courroies qui patinent :
 // au-delà de la cible) ; full : cible hors d'atteinte pleins gaz (rend alors la mesure pleins gaz)
@@ -100,7 +101,10 @@ export function engineFor(key, target, conditions) {
 // Banc : appareil en vol (heightFt au-dessus d'un sol plat à groundFt), à ktas nœuds vrais, cap nord ; masse en kg ;
 // deltaT : écart de température à l'atmosphère type (K)
 // aircraft : caractéristiques (R44_HELI par défaut ; copie modifiée pour un banc de comparaison)
-export function bench({ massKg = R44_HELI.mass, groundFt = 0, heightFt = 1000, ktas = 0, seed = 1, assist = true, onGround = false, deltaT = 0, aircraft = R44_HELI } = {}) {
+// load : chargement de R44WeightBalance.js (lot 14, E7 ; kg et gal) : masse, centrage et inertie du chargement à la place de
+// massKg, réservoirs remplis ; avec fuel, ils suivent le carburant brûlé à chaque pas, comme le jeu (simulator.js, updateLoad)
+export function bench({ massKg = R44_HELI.mass, groundFt = 0, heightFt = 1000, ktas = 0, seed = 1, assist = true, onGround = false, deltaT = 0, aircraft = R44_HELI,
+    load = null, fuel = false } = {}) {
     const object = new Object3D();
     const model = new HeliModel(object, aircraft);
     model.mass = massKg;
@@ -113,6 +117,11 @@ export function bench({ massKg = R44_HELI.mass, groundFt = 0, heightFt = 1000, k
     const sys = new R44Systems();
     model.engine = sys;
     model.assists.heliStability = assist;
+    const shift = load ? r44ModelLoad(load) : null;
+    if (load) {
+        sys.fuel = [load.fuelMain, load.fuelAux];
+        model.setLoad(shift);
+    }
     if (onGround) {
         object.position.set(0, ground + SKID, 0);
         model.placeOnGround();
@@ -124,11 +133,16 @@ export function bench({ massKg = R44_HELI.mass, groundFt = 0, heightFt = 1000, k
         model.velocity.set(0, 0, -ktas * KT);
         model.throttle = 0.5;
     }
-    return { object, model, sys, ground, t: 0 };
+    return { object, model, sys, ground, t: 0, load: fuel ? { ...load } : null, shift };
 }
 export function step(b) {
     b.model.step(DT);
     b.sys.update(DT, b.model.throttle);
+    if (b.load) {   // (chargement qui suit le carburant : comme simulator.js, après les systèmes)
+        b.load.fuelMain = b.sys.fuel[0];
+        b.load.fuelAux = b.sys.fuel[1];
+        b.model.setLoad(r44ModelLoad(b.load, b.shift));
+    }
     b.t += DT;
 }
 // pilot(b) appelé avant chaque pas ; rend false pour arrêter
@@ -333,8 +347,8 @@ export function autorotationEntry({ massKg = 930, kt = 70, mode = 'failure', low
 // suite) depuis un stationnaire tenu à heightFt de patins (sol plat, niveau de la mer), seconds s. Rend l'instant du klaxon
 // LOW RPM (s), celui où le rotor passe sous la ligne de décrochage de p. 4-11 (80 % au niveau de la mer), celui du
 // décrochage installé (part décrochée ≥ 0,5), le régime mini, la hauteur maxi (ft), le crash et son instant
-export function fullCollective({ massKg = 930, heightFt = 10, seconds = 8 } = {}) {
-    const b = bench({ massKg, heightFt });
+export function fullCollective({ massKg = 930, heightFt = 10, seconds = 8, load = null } = {}) {
+    const b = bench({ massKg, heightFt, load });
     const m = b.model, st = { base: 0.5 };
     run(b, 15, () => holdHeight(b, heightFt * FT, st));
     let crashAt = null, crashReason = null, hornAt = null, lightAt = null, below80At = null, stallAt = null, rotorMin = Infinity, maxFt = 0;
@@ -618,14 +632,18 @@ export function autorotation({ massKg, target = 70, rotorHold = null, heightFt =
 // (le POH ne les chiffre pas), choisis au balayage du 11/12/2026 (docs/lot-14-r44.md, état de l'étape E3).
 export const FLARE_POH = { h1: 40, h2: 8, ha: 10, tau: 2, kp: 0.6, kd: 0.2, level: -0.06, gsLevel: 20, sinkLevel: 2,
     cushionTau: 1, cushionMin: 0.3, kc: 0.3, raise: 1, lower: 0.5 };
+// options.load : chargement (R44WeightBalance.js ; lot 14, E7) à la place de massKg. Rend aussi le cyclique (part de sa
+// course, + = en arrière) le plus en arrière pendant l'arrondi et l'amorti (cyclicMax) et le temps passé en butée arrière
+// (stopTime, s : cyclique à 0,99 ou plus)
 export function flare(massKg, withFlare = true, options = {}) {
-    const P = { ...FLARE_POH, ...options };
-    const b = bench({ massKg, heightFt: 1500, ktas: 70 });
+    const { load = null, ...gains } = options;
+    const P = { ...FLARE_POH, ...gains };
+    const b = bench({ massKg, heightFt: 1500, ktas: 70, load });
     const m = b.model, st = { base: 0.5 };
     run(b, 8, () => { holdVs(b, 0, st); holdSpeed(b, 70, st); });
     b.sys.setKey(0);
     const gs = () => Math.hypot(m.velocity.x, m.velocity.z) / KT;
-    let touch = null, impact = 0, crashReason = null, at8 = null, maxRotor = 0, flareStart = null, maxHeight = 0;
+    let touch = null, impact = 0, crashReason = null, at8 = null, maxRotor = 0, flareStart = null, maxHeight = 0, cyclicMax = -1, stopTime = 0;
     m.addEventListener('touchdown', (e) => {
         touch ??= { impact: e.impact, fpm: e.impact / FT * 60, gs: gs(), rotor: m.rotorPercent, pitch: pitch(b), t: b.t };
     });
@@ -637,6 +655,10 @@ export function flare(massKg, withFlare = true, options = {}) {
         ay += ((vy - vyPrev) / DT - ay) * Math.min(1, DT / 0.1);      // (accélération verticale filtrée sur 0,1 s)
         vyPrev = vy;
         if (h < 1) impact = Math.max(impact, -vy);
+        if (phase !== 'plané') {
+            cyclicMax = Math.max(cyclicMax, m.cyclic.pitch);
+            if (m.cyclic.pitch >= 0.99) stopTime += DT;
+        }
         if (phase === 'plané') {
             if (b.t < 12) m.throttle = Math.max(0, m.throttle - DT / 1.5);
             else holdRotor(b, 102, st);
@@ -658,7 +680,7 @@ export function flare(massKg, withFlare = true, options = {}) {
             m.throttle = Math.max(0, Math.min(1, m.throttle + rate * DT));
         }
     });
-    return { touch, crashed: m.crashed, crashReason, impact, gs: gs(), at8, maxRotor, maxHeight };
+    return { touch, crashed: m.crashed, crashReason, impact, gs: gs(), at8, maxRotor, maxHeight, cyclicMax, stopTime };
 }
 
 // --- Lacet à la panne moteur (POH p. 3-1 : nez à gauche) ---------------------------------------------------------------
@@ -710,8 +732,8 @@ export function yawAfterFailure({ kt = 0, fail = true, massKg = 930, heightFt = 
 // son avance sur le crash (lead, s : depuis le début de la dernière suite d'avertissement d'au moins 0,3). aircraft :
 // caractéristiques (banc de comparaison)
 export function lowG({ massKg = 930, kt = 100, response = 'aft', assist = false, push = 1, pushT = 0.7, nHold = 0.05, seen = 10,
-    aftRate = 0.5, after = 2, pushGain = 2, aircraft = R44_HELI } = {}) {
-    const b = bench({ massKg, heightFt: 3000, ktas: kt, aircraft });
+    aftRate = 0.5, after = 2, pushGain = 2, aircraft = R44_HELI, load = null } = {}) {
+    const b = bench({ massKg, heightFt: 3000, ktas: kt, aircraft, load });
     const m = b.model, st = { base: 0.5 };
     run(b, 15, () => { holdVs(b, 0, st); holdSpeed(b, kt, st); });
     const trim = { pitch: m.cyclic.pitch, roll: m.cyclic.roll, yaw: m.pedal, coll: m.throttle };

@@ -13,6 +13,7 @@
 //   voyants FULL THROTTLE, ALT, CLUTCH, STARTER ON, ROTOR BRAKE, LOW FUEL (retard de 2 s), GOV OFF, OIL.
 
 import { isa } from './Atmosphere.js';
+import { R44_FUEL_MAIN, R44_FUEL_AUX, R44_FUEL_LB_PER_GAL } from './R44WeightBalance.js';
 
 const RATIO = 6.6625;                 // tours moteur par tour de rotor (100 % : 2 665 / 400 tr/min)
 const ENGINE_100 = 2665;              // tr/min moteur à 100 %
@@ -81,8 +82,18 @@ const CLUTCH_CAPACITY = 5000;         // N·m au rotor, courroies tendues (× te
 const BELT_STIFFNESS = 12000;         // N·m par rad/s de glissement
 const STARTER_TORQUE = 85;            // N·m (démarreur, à l'arrêt)
 const STARTER_HOLD = 4;               // s de démarreur par appui sur START
-const FUEL_MAIN = 29.5, FUEL_AUX = 17.2;   // gal US utilisables
-const GPH_FULL = 17;                  // gal/h à pleine puissance
+// Carburant utilisable (gal US) : principal 29,5, auxiliaire 17,0 (POH R44 II p. 2-6, relu ; R44WeightBalance.js). Avant le
+// lot 14 (E7) : auxiliaire 17,2 gal, sa contenance totale
+const FUEL_MAIN = R44_FUEL_MAIN, FUEL_AUX = R44_FUEL_AUX;
+// Débit de carburant (lot 14, E7, décision D16) : proportionnel à la puissance de combustion (couple de combustion × régime
+// moteur : puissance au frein plus frottements et pompage), mélange plein riche (le R44 II n'a pas de réglage de mixture en
+// vol : commande d'arrêt seulement). Consommation spécifique du IO-540-AE1A5 non relue (manuel Lycoming non public) :
+// BSFC_MCP lb par ch au frein et par heure à la puissance maxi continue (205 ch à 102 %, POH p. 1-5), valeur usuelle d'un
+// moteur atmosphérique plein riche, ramenée à la puissance de combustion de ce point (205 ch + frottements à 102 %) ; ni
+// calée ni retouchée : recoupée sur ~18 gal/h en croisière (POH p. 3-9, relu : LOW FUEL ~3 gal = 10 min de croisière ;
+// déduit), tests/perf-r44.test.js (±3 gal/h à 100 KIAS). Avant : 3 + 17 × charge (gal/h), loi non sourcée
+const BSFC_MCP = 0.55;
+const GPH_PER_WATT = BSFC_MCP * 205 / R44_FUEL_LB_PER_GAL / (P_MCP + FRICTION_102 * ENGINE_102);   // gal/h par W de combustion
 const BATTERY_LIFE = 1500;            // s sur la batterie seule
 const KEY = ['OFF', 'R', 'L', 'BOTH', 'START'];
 
@@ -150,7 +161,9 @@ class R44Systems extends EventTarget {
         this.grip = 0.4;
         this.clutch = 1;                  // tension des courroies (0 -> 1)
         this.rotorBrake = false;
-        this.fuel = [FUEL_MAIN * 0.7, FUEL_AUX * 0.7];
+        // (chargement de la fenêtre « Masse et centrage », posé par simulator.js : fuelLoad ; à défaut 70 %, chargement par
+        // défaut de R44WeightBalance.js)
+        this.fuel = [...(this.fuelLoad ?? [FUEL_MAIN * 0.7, FUEL_AUX * 0.7])];
         this.battery = 1;
         this.running = true;
         this.engineSpeed = ENGINE_100 * 1.02 * RPM_TO_RAD;
@@ -166,6 +179,7 @@ class R44Systems extends EventTarget {
         this._cranked = 0;
         this._time = 0;
         this._load = 0;
+        this._combustionPower = 0;        // W : couple de combustion × régime du dernier pas (débit de carburant)
         this._governorError = null;
         this._lowFuelTime = 0;            // s passées sous le seuil LOW FUEL (retard du voyant)
         // Air au moteur (engineAir, posé par drive) et part d'admission du dernier pas (pression d'admission)
@@ -356,8 +370,9 @@ class R44Systems extends EventTarget {
         return (this.fuel[0] + this.fuel[1]) / (FUEL_MAIN + FUEL_AUX);
     }
 
+    // Débit (gal/h) : voir BSFC_MCP
     get fuelFlow() {
-        return this.running ? 3 + GPH_FULL * this._load : 0;
+        return this.running ? GPH_PER_WATT * this._combustionPower : 0;
     }
 
     get cranking() {
@@ -409,6 +424,7 @@ class R44Systems extends EventTarget {
             const mixture = this.mixture > 0.6 ? 1 : this.mixture / 0.6;
             combustion = engine.fullTorque * admission * mixture * (this.key === 1 || this.key === 2 ? 0.96 : 1);
         }
+        this._combustionPower = combustion * w;
         // (moteur serré faute d'huile : le démarreur ne le fait plus tourner)
         const starter = this.cranking && this.oilDamage < 1 ? STARTER_TORQUE * Math.max(0, 1 - w / 60) : 0;
         // Frottements et pompage (compressions à l'arrêt : le moteur s'arrête vite)

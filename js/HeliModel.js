@@ -56,6 +56,10 @@ const R44_HELI = {
 	label: 'Robinson R44 Raven II',
 	mass: 930,                          // kg : à vide 685 + pilote, passager et ~2/3 du carburant (masse de départ de
 	                                    // l'instance : les forces lisent this.mass, propriété de FlightModel ; lot 14)
+	// Centre de gravité et inertie du chargement par défaut (R44WeightBalance.js : R44_DEFAULT_LOAD, 930 kg) ; ceux de
+	// l'instance (this.cg, this.inertia) suivent le chargement et le carburant (setLoad ; lot 14, E7). Centre de gravité à
+	// la station ~98,7 in (3,2 cm devant le moyeu ; axe du mât à la station 100, POH p. 2-4) : d'avant le lot, non relu (le
+	// POH donne 96,7 in à ce chargement : écart noté, docs/lot-14-r44.md, E7) ; inertie non relue
 	cg: new Vector3( 0, - 0.3, - 2.25 ),
 	inertia: new Vector3( 1650, 1500, 600 ),   // kg·m² : tangage (x), lacet (y), roulis (z)
 	// Rotor principal : bipale, 10,06 m, 400 tr/min (100 %)
@@ -305,6 +309,32 @@ class HeliModel extends FlightModel {
 		this._shake = 0;
 		this.buffet = 0;                    // vibrations des commandes (panne hydraulique) : 0 -> 1
 		this._hydraulicTime = 0;            // (phase de la vibration)
+	}
+
+	// Caractéristiques : les changer remet la masse (FlightModel), le centre de gravité et l'inertie de l'instance à ceux de
+	// l'objet (chargement par défaut ; l'objet n'est jamais modifié)
+	get aircraft() {
+		return super.aircraft;
+	}
+	set aircraft( aircraft ) {
+		super.aircraft = aircraft;
+		this.cg = aircraft.cg.clone();
+		this.inertia = aircraft.inertia.clone();
+	}
+
+	// Chargement (lot 14, E7 ; R44WeightBalance.js, r44ModelLoad : masse, centrage et inertie du POH R44 II p. 6-4) :
+	// écarts au chargement par défaut des caractéristiques ; massShift (kg), cgShift (m, repère du modèle : x à droite,
+	// z vers l'arrière), inertiaShift (kg·m² : tangage x, lacet y, roulis z). Écarts nuls : masse, centre de gravité et
+	// inertie de l'objet, au bit près. Appelé à chaque pas de la physique par le jeu (carburant brûlé : simulator.js,
+	// updateLoad) ; le centre de gravité qui bouge entre deux pas ne déplace pas l'appareil (la position est celle de
+	// l'origine du modèle)
+	setLoad( { massShift = 0, cgShift = null, inertiaShift = null } ) {
+		const A = this.aircraft;
+		this.mass = A.mass + massShift;
+		this.cg.copy( A.cg );
+		if ( cgShift ) this.cg.add( cgShift );
+		this.inertia.copy( A.inertia );
+		if ( inertiaShift ) this.inertia.add( inertiaShift );
 	}
 
 	// Rotor à son régime de vol (départ en vol, ou au sol moteur tournant)
@@ -597,7 +627,7 @@ class HeliModel extends FlightModel {
 		// --- Moments (repère appareil) ---
 		_moment.set( 0, 0, 0 );
 		// Traction appliquée au moyeu : r × F (repère appareil, par rapport au centre de gravité)
-		_arm.copy( A.hub ).sub( A.cg );
+		_arm.copy( A.hub ).sub( this.cg );
 		_f.copy( this.disc ).applyQuaternion( _inverse ).multiplyScalar( thrust );
 		_moment.add( _w.crossVectors( _arm, _f ) );
 		// Couple transmis au rotor (sens inverse d'horloge vu de dessus) : l'appareil tourne en sens horaire (nez à droite).
@@ -606,7 +636,7 @@ class HeliModel extends FlightModel {
 		// coup et la poussée de l'anticouple tourne le nez à gauche aussitôt (POH R44 II p. 3-1, relu : « nose left yaw »)
 		_moment.y -= this.shaftTorque;
 		// Rotor anticouple : poussée vers la droite à la queue -> nez à gauche (et un peu de roulis)
-		_arm.copy( A.tailRotor ).sub( A.cg );
+		_arm.copy( A.tailRotor ).sub( this.cg );
 		_moment.add( _w.crossVectors( _arm, _f.set( tailThrust, 0, 0 ) ) );
 		// Stabilité de route (dérive) et de tangage (stabilisateur) : pression dynamique × dérapage / incidence
 		const dyn = 0.5 * rho * speed * speed;
@@ -631,10 +661,10 @@ class HeliModel extends FlightModel {
 		this._contactForces( dt, _force, _moment );
 
 		// --- Intégration ---
-		_cg.copy( A.cg ).applyQuaternion( q ).add( object.position );
+		_cg.copy( this.cg ).applyQuaternion( q ).add( object.position );
 		this.velocity.addScaledVector( _force, dt / this.mass );
 		_cg.addScaledVector( this.velocity, dt );
-		const I = A.inertia;
+		const I = this.inertia;
 		this._omega.x += _moment.x / I.x * dt;
 		this._omega.y += _moment.y / I.y * dt;
 		this._omega.z += _moment.z / I.z * dt;
@@ -642,7 +672,7 @@ class HeliModel extends FlightModel {
 		_q.set( this._omega.x * dt / 2, this._omega.y * dt / 2, this._omega.z * dt / 2, 1 ).normalize();
 		q.multiply( _q ).normalize();
 		this._lastQuaternion.copy( q );
-		object.position.copy( _cg ).sub( _v.copy( A.cg ).applyQuaternion( q ) );
+		object.position.copy( _cg ).sub( _v.copy( this.cg ).applyQuaternion( q ) );
 
 		// Facteur de charge (traction / poids) et accélération latérale (bille)
 		this.loadFactor = thrust / ( this.mass * G );
@@ -765,7 +795,7 @@ class HeliModel extends FlightModel {
 		this.surface = this.surfaceAt( object.position.x, object.position.z );
 		const friction = A.skidFriction[ this.surface ] ?? 0.55;
 		let contacts = 0, load = 0, impact = 0;
-		_cg.copy( A.cg ).applyQuaternion( q ).add( object.position );
+		_cg.copy( this.cg ).applyQuaternion( q ).add( object.position );
 		for ( const skid of A.skids ) {
 			_point.copy( skid ).applyQuaternion( q ).add( object.position );
 			const ground = this.groundHeight( _point.x, _point.z );
@@ -875,7 +905,7 @@ class HeliModel extends FlightModel {
 	// l'appareil sur ses patins). Polygone : quatre bouts des patins (skids, ordre SUPPORT_ORDER), convexe
 	_overSkid() {
 		const A = this.aircraft, object = this.object, q = object.quaternion;
-		_cg.copy( A.cg ).applyQuaternion( q ).add( object.position );
+		_cg.copy( this.cg ).applyQuaternion( q ).add( object.position );
 		for ( let i = 0; i < 4; i ++ ) _support[ i ].copy( A.skids[ SUPPORT_ORDER[ i ] ] ).applyQuaternion( q ).add( object.position );
 		let sign = 0;
 		for ( let i = 0; i < 4; i ++ ) {

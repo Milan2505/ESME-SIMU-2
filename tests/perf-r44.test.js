@@ -10,8 +10,11 @@ import assert from 'node:assert/strict';
 import { isa } from '../js/Atmosphere.js';
 import { r44Vne } from '../js/R44Limits.js';
 import { MAP_PLATE, plateMap, engineAt, engineFor, hoverAt, yawAfterFailure, hoverCeiling, vhAt, autorotation, maxPowerClimb, flare,
-    rotorStallRpm, lowRpmStall, diveAt, retreatingOnset, retreatingFrozen, retreatingExit, lowG, assisted, stickCircle, rollover, governorHover, autorotationWarnings, fullCollective, vrsDescent, vrsPull, vrsExit, vrsAutorotation, autorotationEntry, FT, LB }
+    rotorStallRpm, lowRpmStall, diveAt, retreatingOnset, retreatingFrozen, retreatingExit, lowG, assisted, stickCircle, rollover, governorHover, autorotationWarnings, fullCollective, vrsDescent, vrsPull, vrsExit, vrsAutorotation, autorotationEntry,
+    levelAt, bench, run, holdVs, holdSpeed, holdHeight, FT, LB }
     from './helpers/r44-perf.js';
+import { R44Systems } from '../js/R44Systems.js';
+import { R44_DEFAULT_LOAD, R44_FUEL_LB_PER_GAL, r44Compute, r44Check, r44InsideEnvelope } from '../js/R44WeightBalance.js';
 import { review } from '../js/FlightReview.js';
 
 const within = (value, low, high, what) => assert.ok(value >= low && value <= high, `${what} : ${value.toFixed(2)} hors de [${low} ; ${high}]`);
@@ -614,5 +617,111 @@ test('anneau : aucun en descente verticale moteur coupé (autorotation : pas de 
         const r = vrsAutorotation({ massKg });
         assert.ok(r.vyMin < -1500 && r.hMax < 10, `${massKg} kg : banc ${JSON.stringify(r)}`);
         assert.ok(r.vrsMax < 0.2, `${massKg} kg : anneau ${r.vrsMax.toFixed(2)}`);
+    }
+});
+
+// --- Masse, centrage et consommation (lot 14, E7) -------------------------------------------------------------------------
+// Consommation : ni le POH ni le site ne donnent de débit ; seule indication approuvée : LOW FUEL ~3 gal = 10 min à la
+// puissance de croisière (POH p. 3-9, relu) -> ~18 gal/h (déduit, puissance non chiffrée). Tolérance ±3 gal/h (plan, D16 :
+// « croisière » non chiffrée, 100 KIAS pris pour elle). Loi du jeu : débit proportionnel à la puissance de combustion,
+// 0,55 lb/ch/h au frein à 205 ch (R44Systems, BSFC_MCP, non relu)
+test('consommation : ~18 gal/h ±3 en croisière à 100 KIAS, 930 kg et 2 500 lb (déduit de POH p. 3-9) ; 18,8 gal/h à 205 ch au frein (loi D16, non relue) ; auxiliaire 17,0 gal utilisables (p. 2-6, relu)', () => {
+    for (const massKg of [930, 2500 * LB]) {
+        const r = levelAt(massKg, 100);
+        assert.ok(r.ok, `palier à 100 KIAS, ${massKg.toFixed(0)} kg : ${JSON.stringify(r)}`);
+        within(r.ff, 15, 21, `débit à 100 KIAS, ${massKg.toFixed(0)} kg (${r.hp.toFixed(0)} ch au rotor)`);
+    }
+    // (puissance maxi continue au banc du moteur seul : définition de la loi, 0,55 × 205 / 6 gal/h)
+    const mcp = engineFor('hp', 205, { altitudeFt: 0, oatC: 15 });
+    within(mcp.fuelFlow, 0.55 * 205 / 6 - 0.2, 0.55 * 205 / 6 + 0.2, 'débit à 205 ch, niveau de la mer');
+    const sys = new R44Systems();
+    assert.deepEqual(sys.fuel, [29.5 * 0.7, 17.0 * 0.7], 'réservoirs de départ : 70 % (chargement par défaut)');
+    sys.fuel = [29.5, 17.0];
+    assert.equal(sys.fuelFraction, 1, 'plein : 29,5 + 17,0 gal utilisables');
+    sys.fuelLoad = [10, 5];
+    sys.reset();
+    assert.deepEqual(sys.fuel, [10, 5], 'remise au départ : carburant du chargement (fenêtre Masse et centrage)');
+});
+
+// Le jeu suit le carburant à chaque pas (simulator.js, updateLoad) : banc bench({ load, fuel: true }), même calcul
+test('carburant brûlé : masse qui baisse du carburant consommé, auxiliaire vidé le premier (p. 7-11), centrage qui avance (p. 6-1), relus', () => {
+    const b = bench({ load: R44_DEFAULT_LOAD, fuel: true, heightFt: 1000, ktas: 100 });
+    const st = { base: 0.5 }, z0 = b.model.cg.z, m0 = b.model.mass;
+    assert.equal(m0, 930, 'chargement par défaut : 930 kg');
+    run(b, 120, () => { holdVs(b, 0, st); holdSpeed(b, 100, st); });
+    const burnt = (17.0 * 0.7 - b.sys.fuel[1]) + (29.5 * 0.7 - b.sys.fuel[0]);
+    assert.equal(b.sys.fuel[0], 29.5 * 0.7, 'principal intact tant que l\'auxiliaire n\'est pas vide');
+    within(burnt, 0.4, 0.9, 'carburant brûlé en 2 min à ~18 gal/h (gal)');
+    within(m0 - b.model.mass, burnt * R44_FUEL_LB_PER_GAL * LB - 1e-9, burnt * R44_FUEL_LB_PER_GAL * LB + 1e-9, 'masse perdue (kg)');
+    assert.ok(b.model.cg.z < z0, `centrage plus avant : ${(b.model.cg.z - z0).toExponential(2)} m`);
+    const empty = r44Compute({ ...R44_DEFAULT_LOAD, fuelMain: 0, fuelAux: 0 }), full = r44Compute(R44_DEFAULT_LOAD);
+    assert.ok(empty.arm < full.arm && r44Check({ ...R44_DEFAULT_LOAD, fuelMain: 0, fuelAux: 0 }).problems.length === 0,
+        'chargement par défaut sans carburant : plus avant, dans les limites');
+});
+
+test('chargement par défaut : vol identique au bit près au banc sans chargement (930 kg, R44_HELI.cg) tant que le carburant n\'est pas suivi', () => {
+    const fly = (load) => {
+        const b = bench({ load, heightFt: 1000, ktas: 60 });
+        const st = { base: 0.5 };
+        run(b, 20, () => { holdVs(b, 0, st); holdSpeed(b, 60, st); });
+        return b;
+    };
+    const plain = fly(null), loaded = fly(R44_DEFAULT_LOAD);
+    assert.deepEqual(loaded.object.position.toArray(), plain.object.position.toArray());
+    assert.deepEqual(loaded.object.quaternion.toArray(), plain.object.quaternion.toArray());
+    assert.equal(loaded.model.rotorSpeed, plain.model.rotorSpeed);
+});
+
+// Centrage et débattement du cyclique : POH p. 6-1 (relu) : « Loadings outside these limits can result in insufficient
+// control travel for safe operation ». Constat au banc, sans chiffre relu (plan, E7) : cyclique de compensation en
+// stationnaire hors effet de sol (aide en marche, 1 000 ft) et en palier ; arrondi du POH (banc flare, 70 KIAS). Chargements
+// (lb ; carburant en gal) : très avant hors enveloppe (pilote et passager de 250 lb, 100 lb de bagages avant, 1 gal :
+// 90,1 in), avant dans l'enveloppe au décollage (220 + 220 + 100 lb, plein : 92,8 in à 2 329 lb ; 91,2 in sans carburant, hors
+// limites), défaut (96,7 in), arrière dans
+// l'enveloppe (pilote seul de 150 lb, plein : 101,8 in, note de la p. 6-2), arrière hors enveloppe (pilote de 120 lb, plein :
+// 102,6 in)
+const kgOf = (lb) => lb * LB;
+const LOADS = {
+    tresAvant: { pilot: kgOf(250), copilot: kgOf(250), rearRight: 0, rearLeft: 0, baggageFront: kgOf(100), baggageRear: 0, fuelMain: 1, fuelAux: 0 },
+    avant: { pilot: kgOf(220), copilot: kgOf(220), rearRight: 0, rearLeft: 0, baggageFront: kgOf(100), baggageRear: 0, fuelMain: 29.5, fuelAux: 17 },
+    defaut: R44_DEFAULT_LOAD,
+    arriere: { pilot: kgOf(150), copilot: 0, rearRight: 0, rearLeft: 0, baggageFront: 0, baggageRear: 0, fuelMain: 29.5, fuelAux: 17 },
+    tresArriere: { pilot: kgOf(120), copilot: 0, rearRight: 0, rearLeft: 0, baggageFront: 0, baggageRear: 0, fuelMain: 29.5, fuelAux: 17 },
+};
+function trimCyclic(load, kt) {
+    const b = bench({ load, heightFt: 1000, ktas: kt });
+    const st = { base: 0.5 }, target = b.object.position.y - 1.64 - b.ground, c = [];
+    run(b, 30, () => {
+        if (kt) { holdVs(b, 0, st); holdSpeed(b, kt, st); } else holdHeight(b, target, st);
+        if (b.t > 20) c.push(b.model.cyclic.pitch);
+    });
+    assert.ok(!b.model.crashed, `compensation à ${kt} kt`);
+    return c.reduce((x, y) => x + y, 0) / c.length;
+}
+test('centrage : cyclique de compensation en arrière avec le centrage avant, en avant avec le centrage arrière ; hors de l\'enveloppe, butée du cyclique plus proche (POH p. 6-1, relu ; constat sans chiffre)', () => {
+    const names = Object.keys(LOADS);
+    const inside = names.map((n) => { const c = r44Compute(LOADS[n]); return r44InsideEnvelope(c.arm, c.lb, c.lateral); });
+    assert.deepEqual(inside, [false, true, true, true, false], 'chargements hors / dans l\'enveloppe au décollage');
+    const hover = names.map((n) => trimCyclic(LOADS[n], 0)), cruise = names.map((n) => trimCyclic(LOADS[n], 100));
+    for (let i = 1; i < names.length; i++) {
+        assert.ok(hover[i] < hover[i - 1], `stationnaire : ${names[i - 1]} ${hover[i - 1].toFixed(3)} puis ${names[i]} ${hover[i].toFixed(3)}`);
+        assert.ok(cruise[i] < cruise[i - 1], `100 KIAS : ${names[i - 1]} ${cruise[i - 1].toFixed(3)} puis ${names[i]} ${cruise[i].toFixed(3)}`);
+    }
+    // Hors de l'enveloppe avant : marge arrière du cyclique la plus petite ; hors de l'enveloppe arrière : marge avant la
+    // plus petite (stationnaire et 100 KIAS). (Pas à 120 KIAS : au-dessus de VH pour les chargements lourds, le rotor du
+    // banc décroche faute de puissance, sans rapport avec le centrage)
+    const fmt = (a) => a.map((c) => c.toFixed(2)).join(' / ');
+    assert.ok(Math.max(...hover) === hover[0] && Math.max(...cruise) === cruise[0], `cyclique arrière : ${fmt(hover)} ; ${fmt(cruise)}`);
+    assert.ok(Math.min(...hover) === hover[4] && Math.min(...cruise) === cruise[4], `cyclique avant : ${fmt(hover)} ; ${fmt(cruise)}`);
+});
+
+test('centrage : arrondi du POH (70 KIAS, 40 / 8 ft) plus longtemps en butée arrière du cyclique avec le centrage avant ; hors de l\'enveloppe avant, posé impossible (POH p. 6-1, 3-2, relus ; constat sans chiffre)', () => {
+    const r = Object.fromEntries(['tresAvant', 'avant', 'defaut', 'arriere'].map((n) => [n, flare(null, true, { load: LOADS[n] })]));
+    const t = (n) => r[n].stopTime.toFixed(2);
+    assert.ok(r.tresAvant.stopTime > r.defaut.stopTime && r.avant.stopTime > r.defaut.stopTime && r.defaut.stopTime > r.arriere.stopTime,
+        `temps en butée arrière : très avant ${t('tresAvant')} s, avant ${t('avant')} s, défaut ${t('defaut')} s, arrière ${t('arriere')} s`);
+    assert.ok(r.tresAvant.crashed, `très avant (hors enveloppe) : ${JSON.stringify(r.tresAvant.touch)} ${r.tresAvant.crashReason}`);
+    for (const n of ['defaut', 'arriere']) {
+        assert.ok(!r[n].crashed && r[n].touch.fpm < 360 && r[n].touch.gs < 20, `${n} : posé ${JSON.stringify(r[n].touch)}`);
     }
 });

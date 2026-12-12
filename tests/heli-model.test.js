@@ -154,6 +154,34 @@ test('masse de l\'instance : poids et facteur de charge sur model.mass, R44_HELI
     assert.ok(heavy.loadFactor < light.loadFactor, `facteur de charge : ${heavy.loadFactor.toFixed(2)} contre ${light.loadFactor.toFixed(2)}`);
 });
 
+// Lot 14 (E7) : chargement de l'instance (setLoad : écarts de masse, de centre de gravité et d'inertie au chargement par
+// défaut, R44WeightBalance.js) ; l'objet R44_HELI n'est jamais modifié ; changer de caractéristiques remet tout à l'objet
+test('chargement de l\'instance : setLoad (masse, centre de gravité, inertie), écarts nuls = vol identique au bit près, R44_HELI inchangé', () => {
+    const fly = (load) => {
+        const f = makeHeli(), { model, object } = f;
+        object.position.set(0, 300, 0);
+        model.restart(false);
+        if (load) model.setLoad(load);
+        run(f, 3);
+        return f;
+    };
+    const plain = fly(null), zero = fly({ massShift: 0, cgShift: { x: 0, y: 0, z: 0 }, inertiaShift: { x: 0, y: 0, z: 0 } });
+    assert.deepEqual(zero.object.position.toArray(), plain.object.position.toArray(), 'écarts nuls : même trajectoire au bit près');
+    assert.deepEqual(zero.object.quaternion.toArray(), plain.object.quaternion.toArray());
+    const forward = fly({ massShift: 50, cgShift: { x: 0, y: 0, z: -0.1 }, inertiaShift: { x: 100, y: 120, z: 10 } });
+    const m = forward.model;
+    assert.equal(m.mass, 980);
+    assert.ok(Math.abs(m.cg.z - (R44_HELI.cg.z - 0.1)) < 1e-12 && m.cg.x === R44_HELI.cg.x && m.cg.y === R44_HELI.cg.y);
+    assert.deepEqual(m.inertia.toArray(), [1750, 1620, 610]);
+    assert.deepEqual(R44_HELI.cg.toArray(), [0, -0.3, -2.25], 'objet des caractéristiques inchangé');
+    assert.deepEqual(R44_HELI.inertia.toArray(), [1650, 1500, 600]);
+    m.aircraft = { ...R44_HELI };
+    assert.equal(m.mass, 930);
+    assert.deepEqual(m.cg.toArray(), R44_HELI.cg.toArray(), 'caractéristiques changées : centre de gravité de l\'objet');
+    assert.deepEqual(m.inertia.toArray(), R44_HELI.inertia.toArray());
+    assert.notEqual(m.cg, R44_HELI.cg, 'copie de l\'instance, pas l\'objet partagé');
+});
+
 // Lot 14 (E5) : renversement par la géométrie (SN-9, HFH p. 11-11, relus) : le centre de gravité sort du polygone d'appui
 // des patins (vu de dessus) quand l'appareil, appuyé sur le patin droit, penche au-delà de atan(1,05 / 1,34) ≈ 38,1°
 // (demi-voie des patins et hauteur du centre de gravité au-dessus du bas des patins : géométrie du modèle 3D, non relue).
