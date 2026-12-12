@@ -6,7 +6,8 @@ unique des instruments ; fenêtre Commandes > Pannes (PC, tablette, iPhone, pér
 sourcées, gestes relevés, carnet, débriefing et rejeu fidèle ; leçon « Pannes » notée (dépression au panneau partiel,
 alternateur, Pitot givré ; ACS FAA-S-ACS-6C Area VIII relu, POH p. 3-9 par OCR) ; manuel, feuille de route, cartes.
 Sans panne, aucun calcul changé (testé au bit près), sauf 28 V et gyros qui ralentissent. Non fait : volets 3D au braquage
-moyen, F-15 piloté aux moteurs et lacet dissymétrique, pilote de test aux seuls instruments, écarts du R44 (lot 14).
+moyen, F-15 piloté aux moteurs et lacet dissymétrique, pilote de test aux seuls instruments, écarts du R44 (lot 14 :
+corrigés, voir « Mesures du R44 »).
 Non relu : section « Non relu » ci-dessous (batterie, gyros, huile, tout le F-15, délai de 60 s du critère PITOT HT…).
 
 Compte rendu et plan du chantier `chantier/lot-11-pannes` (consigne : `docs/consignes/02-programme-des-lots.md`,
@@ -260,7 +261,7 @@ Feu réacteur : pas dans le catalogue (décision : aucune procédure relue ; le 
 
 | Panne (id) | Effet | Source |
 |---|---|---|
-| `engine` | `_stop()` : roue libre, rotor qui ralentit, klaxon et voyant LOW RPM sous 97 %, lacet du nez à gauche ; rallumage refusé tant que la panne dure. Autorotation : ce que fait `HeliModel` aujourd'hui (non modifié dans ce lot) ; la plage du POH (97-108 % à 70 KIAS collectif bas) est **mesurée et notée**, pas exigée par un test : un écart va dans la feuille de route (qualité du modèle d'hélicoptère, hors lot) | R44 p. 3-1, 3-2, 3-10 |
+| `engine` | `_stop()` : roue libre, rotor qui ralentit, klaxon et voyant LOW RPM sous 97 %, lacet du nez à gauche ; rallumage refusé tant que la panne dure. Autorotation : ce que fait `HeliModel` aujourd'hui (non modifié dans ce lot) ; la plage du POH (97-108 % à 70 KIAS collectif bas) est **mesurée et notée**, pas exigée par un test : un écart va dans la feuille de route (qualité du modèle d'hélicoptère, hors lot ; corrigé au lot 14, E1 et E2) | R44 p. 3-1, 3-2, 3-10 |
 | `hydraulic` | nouvel état `R44Systems.hydraulics` (aucun « hyd » dans le code du R44 aujourd'hui : pas d'interrupteur HYD ni de voyant au tableau du jeu, pas de texture nouvelle ajoutée ; la panne se sent aux commandes et se lit dans la fenêtre) ; commandes dures : autorité des commandes du R44 réduite (facteur non relu) et retour vibrant (buffet léger) ; procédure : HYD vérifier ON, sinon OFF, se poser dès que possible | R44 p. 3-7 (relu) ; facteur d'autorité et vibration : non relu |
 | `governor` | le régulateur pousse la poignée (forme non relue : vers la survitesse, au taux de son embrayage à friction) ; le pilote le surmonte à la poignée, le coupe (voyant GOV OFF) et finit en manuel | R44 p. 3-7, 7-6 ; forme : non relu |
 | `clutch` | voyant CLUTCH allumé en permanence ; courroies détendues : capacité de l'embrayage réduite -> le rotor perd des tours pendant que le moteur en prend sous forte charge | R44 p. 3-1, 3-9 (> 10 s : tirer CLUTCH, se poser), 7-9 ; patinage : non relu |
@@ -279,6 +280,7 @@ au fuselage le couple aérodynamique du rotor, pas le couple transmis par le mot
 p. 3-1) ; même inscription. Régulateur emballé : ~113 % de rotor en 20 s sans pilote. Embrayage en panne, collectif
 0,75 : moteur 102,8 %, rotor 82,3 % (sans panne : 86,4 / 85,6 %) ; croisière : aucun patinage. Huile : moteur serré
 239 s après la panne en croisière (charge ~0,7).
+**Corrigés au lot 14** (`docs/lot-14-r44.md`, 11-12/12/2026) : lacet par le couple transmis du mât (E1, c5ded64 : +43,5° à gauche en 1 s en stationnaire commandes figées, +21,8° à 60 KIAS ; sans panne 0,0°) ; rotor calé (E2, d7d6c33 : 70 KIAS collectif tout en bas au niveau de la mer, 97,0 % à 726 kg, poids mini, POH p. 3-2 ; plus lourd, 110 % à 930 kg et 122 % à 1 134 kg, ramenés dans 97-108 % au collectif comme le demande p. 3-2) ; points de p. 3-3 : 1 350 ft/min à 55 KIAS, finesse 4,5 à 90 KIAS (930 kg). Tests sourcés : `tests/perf-r44.test.js` ; seuils du lot 11 (`failures-r44`) inchangés.
 
 **Tests** : `tests/failures-f15.test.js` (poussée d'un seul réacteur ≈ moitié à régime égal, voyants L ENG OUT et GEN,
 HYD et MASTER CAUTION, autorité 1 / 0,6 / 0,1, entrées d'air en secours sans pression ; génératrice : `generatorOn`
@@ -922,7 +924,8 @@ Notes de reprise :
   « disjoncteur CLUTCH tiré » des réactions en dépend (à brancher dans `R44Model.js` ou la fenêtre, rendu -> check:full)
   ; procédures du R44 : POH p. 3-2 (moteur), 3-7 (régulateur, hydraulique), 3-8 (OIL), 3-9 (CLUTCH), 3-10 (ALT) ;
   (2) 3b : `stopReason` du R44 et pannes au carnet comme pour les autres appareils ; (3) feuille de route : écarts du
-  modèle de l'hélicoptère relevés (autorotation collectif en bas ~134 %, lacet tardif), hors lot.
+  modèle de l'hélicoptère relevés (autorotation collectif en bas ~134 %, lacet tardif), hors lot (corrigés au lot 14,
+  E1 et E2).
   Pièges : (1) le hook `commit-msg` réécrit (zone `divers`, titre coupé) toute première ligne de plus de 100
   caractères : titre court ; (2) l'autorité est copiée après le pas des systèmes : prise par le modèle au pas suivant
   la panne (un pas à attendre dans les tests) ; (3) l'embrayé interdit déjà tout démarrage en vol (`_startFailure` :
@@ -1097,6 +1100,7 @@ Notes de reprise :
   `simulator.js`, `js/sim/Lessons.js`, `manuel.html` touchés -> check:full (chef de séance) ;
   `tools/verifier-installations.mjs` vert.
   Reste (non fait) : pilote de test de la leçon qui ne lirait que `c.readings` (le moniteur vole sur les valeurs
-  vraies) ; volets 3D au braquage moyen ; F-15 piloté aux moteurs et lacet dissymétrique ; écarts du R44 (lot 14).
+  vraies) ; volets 3D au braquage moyen ; F-15 piloté aux moteurs et lacet dissymétrique ; écarts du R44 (lot 14 : corrigés
+  en E1 et E2).
   Prochaine étape : chef de séance (ligne ci-dessus).
 

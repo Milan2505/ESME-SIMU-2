@@ -45,13 +45,17 @@ paths:
 - Périphériques (Gamepad API : manches, yokes, palonniers, manettes) : `GamepadMapping.js` (pur : fonctions,
   préréglages Saitek / Thrustmaster / Xbox reconnus par l'identifiant, traitement des axes, profils localStorage
   `esme-peripheriques`, export / import JSON), `Gamepads.js` (lecture par image dans `drawFrame`, branchement à chaud),
-  `DevicesWindow.js` (fenêtre Commandes > Périphériques). `window.__sim.gamepads` en mode test.
+  `DevicesWindow.js` (fenêtre Commandes > Périphériques). `window.__sim.gamepads` en mode test. Fonctions du R44 :
+  collectif, poignée des gaz (`grip`), frein rotor (`brake`), régulateur (`governor`, lot 14 : comme la touche G, `pad` de
+  `AIRCRAFT_LOOP.r44`).
 - Carnet de vols (lot 5) : `FlightRecorder.js` (pur : 10 échantillons/s, événements, interpolation, CSV),
   `FlightStore.js` (20 derniers vols dans IndexedDB ; mémoire en mode test), `Replay.js` (pur : lecture, ×1 à ×8),
   `FlightReview.js` (pur : écarts relevés, seuils sourcés), `Charts.js` (courbes canvas), `Debriefing.js` (fenêtre Mes
   vols / débriefing) ; enregistrement, fin du vol et rejeu 3D dans simulator.js (« Carnet de vols », fin du fichier).
   `FlightReview.js` : seuils sourcés (ACS, FSF, 14 CFR ; « non relu » sinon), finale repérée par la géométrie
-  (`finalSegments`).
+  (`finalSegments`). R44 (lot 14) : Vne du jour écrite à chaque échantillon (champ facultatif `vne`, `LIMIT_FIELDS` de
+  `FlightRecorder.js`, 0 = hors plaque), dépassement de 1 s jugé (`THRESHOLDS.vneR44`) ; faible facteur de charge et mât
+  rompu expliqués (`MAST_BUMPING_TEXT`, POH p. 2-5, SN-11).
   Pannes au carnet (lot 11) : `FlightRecorder.FailureJournal` (événements 'panne', 'reaction', 'arret' ; branché par
   `js/sim/Logbook.js`), colonnes « Lu » facultatives (IAS, altimètre, vario, horizon lus) superposées aux vraies par
   `Debriefing.js`, relevé sans pénalité `FlightReview.failureReport`, rejeu fidèle des pannes (`Replay.failureEvents`).
@@ -79,4 +83,6 @@ paths:
   (leçon grisée hors des cartes listées), `aboveGround` ; démonstration par `HeliInstructorPilot.js` (pur, séparé de
   `InstructorPilot.js` : régulateurs du banc `r44-perf`, arrondi = `FLARE_POH`), choisi par `Initiation.heliLesson` ;
   contexte `c.heli` (rotor, moteur, collectif, poignée, régulateur, autorotation, Vne moteur coupé, posé). Banc Node :
-  `tests/helpers/heli-lesson-bench.js`.
+  `tests/helpers/heli-lesson-bench.js`. Critères : POH R44 II p. 3-1, 3-2, 4-11, SN-38, FAA-S-ACS-15 ; posé jugé comme
+  le banc `r44-perf` (D8 de `docs/lot-14-r44.md` : < 360 ft/min, < 15 kt) ; aide-mémoire de la tablette (SYSTÈMES > R44
+  AUTOROTATION, `TabletRegistry.js`) tiré des mêmes constantes (`LESSON`, `HELI_FLARE`).

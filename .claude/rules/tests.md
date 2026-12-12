@@ -103,3 +103,9 @@ InstrumentReadings ; meilleure mention, une erreur provoquée par étape fait ba
 `lessons-autorotation.test.js` (leçon « Autorotation » du R44 jouée au banc `helpers/heli-lesson-bench.js` par la
 démonstration : réussie ; une erreur provoquée par critère la fait échouer ; leçons du Cessna sans `c.heli`),
 `e2e/lecon-autorotation.spec.js` (la leçon dans la vraie page ; grisée sur la carte Mer).
+R44 confronté à son manuel (lot 14, `docs/lot-14-r44.md`) : `perf-r44.test.js` (performances contre le POH R44 II, banc
+`helpers/r44-perf.js` : plafonds, VH, autorotation, arrondi, décrochage du rotor, Vne et pale reculante, faible G, anneau,
+régulateur, alarmes, consommation, centrage ; à relancer en entier à chaque changement du modèle), `r44-limits.test.js`
+(plaque Vne p. 2-9 case par case), `r44-weight-balance.test.js` (exemple p. 6-6, enveloppe p. 2-4), `r44-cockpit.test.js`
+(voyants), `tablet-registry.test.js` (registre de la tablette, tuiles R44), `e2e/masse-r44.spec.js` (page R44 de la fenêtre
+« Masse et centrage », masse en vol).

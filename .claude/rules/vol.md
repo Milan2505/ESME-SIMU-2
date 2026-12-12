@@ -63,14 +63,29 @@ paths:
   JSBSim c172p). Choisi par le réglage « Modèle de vol (Cessna) » (`flightModel`, réaliste par défaut depuis le 21/11/2026, simplifié au choix), au départ
   (`syncPlaneModel` dans simulator.js), jamais sur la carte Mer. `InputRamp.js` : montée progressive des commandes
   clavier et tactiles du modèle réaliste (réglage `controlRamp`, « Vive » par défaut ; palonnier automatique : aide `autoRudder`). `HeliModel.js` : hélicoptère R44
-  (élément de pale, patins), même interface. `PlaneControls.js` : clavier, tactile et axes des périphériques
+  (élément de pale, patins), même interface ; lot 14 (R44 confronté à son manuel, `docs/lot-14-r44.md`) : masse, centre de
+  gravité et inertie de l'instance (`setLoad`, écarts au chargement par défaut de 930 kg), couple transmis par le mât au
+  fuselage (`shaftTorque`), décrochage du rotor par la charge des pales avec plancher 80 % + 1 %/1 000 ft, décrochage de la
+  pale reculante, écart disque / mât (butée du balancier, `mastContact`, mast bumping rotor déchargé), anneau
+  tourbillonnaire, roulis dynamique par la géométrie des patins. `PlaneControls.js` : clavier, tactile et axes des périphériques
   (`setAxisInput`, sans montée progressive) -> commandes du modèle, valeurs des instruments ; tout au pas fixe de 1/120 s
   (`update(delta)` rend le nombre de pas ; affichage interpolé entre les deux derniers pas, `interpolate`, activé par simulator.js : mouvement régulier à toute cadence d'images, état du calcul remis en place avant les pas, ce que le jeu écrit entre deux images gardé axe par axe ; `physicsScope(fn)` : contrôles d'une image sur l'état du calcul (collisions, eau, porte-avions : `physicsChecks` ; état réseau : `sendNetworkState` ; l'enregistreur échantillonne dans `afterTick`) ; crochets `beforeTick` : vent, masse d'air, état de l'ILS, poignée et frein rotor du R44, pilote automatique et moniteur ;
   `afterTick` : systèmes, poussée et masse du F-15, charge, enregistrement, leçon (`Initiation.tick`, un pas sur 4 ; `Initiation.update` par image : cibles, balises, cadres)), d'où la même trajectoire à toute cadence d'images
   (`tests/frame-rate.test.js`). `Random.js` : tirage à graine (mulberry32).
 - Systèmes : `Systems.js` (C172 : électricité, moteur, carburant par gravité et amorceur PRIMER, pas de pompe électrique, dépression, feux ; réchauffe et givrage du carburateur,
   `CarbIcing.js` pur : abaque CAA SSL 14, chute de régime du POH), `JetSystems.js` (F-15 : JFS,
-  réacteurs, postcombustion), `R44Systems.js` (R44 : embrayage, régulateur).
+  réacteurs, postcombustion), `R44Systems.js` (R44 : embrayage, régulateur ; lot 14 : puissance selon la pression d'admission et la température,
+  calée sur la plaque p. 2-9, régulateur PI 101-102 %, alarmes LOW RPM / survitesse / FULL THROTTLE / LOW FUEL, débit selon
+  la puissance).
+- R44, limites et chargement (lot 14) : `R44Limits.js` (pur : Vne du jour, plaque POH p. 2-9, -10 KIAS au-delà de
+  2 200 lb, -30 KIAS moteur coupé, `null` = vol interdit ; lue par `heliSpeedLimits` de simulator.js pour le HUD, le
+  carnet, la leçon et la tablette), `R44WeightBalance.js` (pur : bras p. 6-4, limites p. 2-3, enveloppe p. 2-4,
+  `modelLoad` : écarts donnés à `HeliModel.setLoad`), `R44WeightBalancePage.js` (page R44 de la fenêtre « Masse et
+  centrage », statut rouge hors limites). Banc de performances : `tests/helpers/r44-perf.js` (stationnaire, plafonds par
+  bilan de puissance, palier, autorotation, arrondi `flare` / `FLARE_POH`, faible G, anneau…), `tests/perf-r44.test.js`
+  (contre le POH R44 II, chaque valeur avec sa page ; à relancer en entier à chaque changement du modèle du R44, tolérances
+  jamais desserrées) ; mesures : `node tools/mesure-r44.mjs [partie]`, `node tools/arrondi-r44.mjs`. Empreinte du R44
+  (`tests/failures-r44.test.js`) : changée seulement selon la procédure du § 2 de `docs/lot-14-r44.md`, raison dans le commit.
 - Pannes programmables (lot 11, 10/12/2026 ; plan, décisions et « non relu » : `docs/lot-11-pannes.md`, sources :
   `docs/lot-11-sources.md`) : `Failures.js` (pur : catalogue par appareil, armée / active / remise en état, déclencheurs
   temps, altitude, vitesse, aléatoire ; événements `onEvent` ; avancé au pas de la physique dans `systemsTick` ; les
@@ -87,7 +102,9 @@ paths:
 - Modèles 3D et cabines : `C172Model.js`, `Cockpit.js`, `Panel172.js`, `InstrumentArt.js`, `PanelControls.js`,
   `Controls3D.js`, `ControlSurfaces.js`, `AircraftLights.js`, `LightFlare.js`, `Liveries.js` (Cessna) ; `F15Model.js`,
   `F15Cockpit.js`, `F15Displays.js` (F-15 ; écrans redessinés et renvoyés seulement si leur clé de contenu change,
-  HUD sans courant effacé une fois : `tests/f15-ecrans.test.js`) ; `R44Model.js`, `FGAnimator.js` (R44, animations FlightGear).
+  HUD sans courant effacé une fois : `tests/f15-ecrans.test.js`) ; `R44Model.js`, `FGAnimator.js` (R44, animations FlightGear ;
+  voyant FULL THROTTLE sur le premier voyant générique `m32__lampon`, badin de la texture sans arc jaune ni hachures du
+  POH p. 2-7 : chantier séparé, D40).
   `Utils3d.js` (OBJ lus dans un worker : `ObjWorker.js`, `ObjData.js`), `MergeStatic.js`, `CanvasMemory.js`, `Normals.js` (normales nulles réparées au chargement des modèles : sinon points NaN) : chargement
   et optimisations.
 - Sons : `AudioUnlock.js` (contexte audio unique), `AudioTarget.js` (pur : setTargetAtTime / setValueAtTime envoyés seulement si la cible change, comparaison exacte, `forgetTarget` après toute autre automatisation du paramètre ; sons du F-15 et du R44 muets hors de leur appareil : appel muet identique au précédent sauté), `EngineSound.js`, `JetSound.js`, `R44Sound.js`, `SoundEffects.js`, `FlapMotion.js` (pur : mouvement des volets vu par les sons, jugé sur les images qui ont fait un pas de physique),

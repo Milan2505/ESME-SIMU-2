@@ -190,7 +190,7 @@ montée progressive des commandes (`js/InputRamp.js`, `tests/keyboard-pilot.test
   0 %, la sortie PARE de fin moins éprouvée) ; son de l'avertisseur, buffet, tremblements de la caméra et du manche
   sans test automatique propre (les e2e montrent seulement qu'ils ne cassent rien).
 
-**Suite possible** : même travail pour le F-15 (`F15.js` : CL et CD en fonction du Mach, commandes électriques comme vraie loi de pilotage) et vérification du R44 contre son manuel (le header de `HeliModel.js` est déjà de bonne facture : théorie de l'élément de pale). Écarts relevés au lot 11 (10/12/2026, `tests/failures-r44.test.js`, valeurs écrites dans sa sortie) : en autorotation à 70 KIAS collectif tout en bas, le rotor monte à ~134 % (POH R44 II p. 3-2 : 97-108 %, trait rouge 108 %) ; à la panne moteur, le lacet du nez à gauche (POH p. 3-1) n'arrive qu'avec le ralentissement du rotor (~14° en 6 s collectif tenu) : `HeliModel` applique au fuselage le couple aérodynamique du rotor au lieu du couple transmis par le moteur. Les points du POH p. 3-3 (finesse ~4 à 55 KIAS, ~4,7 à 90 KIAS, rotor 90 %) donnent 4,8 et 4,7.
+**Suite possible** : même travail pour le F-15 (`F15.js` : CL et CD en fonction du Mach, commandes électriques comme vraie loi de pilotage) et vérification du R44 contre son manuel (le header de `HeliModel.js` est déjà de bonne facture : théorie de l'élément de pale). Écarts relevés au lot 11 (10/12/2026, `tests/failures-r44.test.js`, valeurs écrites dans sa sortie) : en autorotation à 70 KIAS collectif tout en bas, le rotor monte à ~134 % (POH R44 II p. 3-2 : 97-108 %, trait rouge 108 %) ; à la panne moteur, le lacet du nez à gauche (POH p. 3-1) n'arrive qu'avec le ralentissement du rotor (~14° en 6 s collectif tenu) : `HeliModel` applique au fuselage le couple aérodynamique du rotor au lieu du couple transmis par le moteur. Les points du POH p. 3-3 (finesse ~4 à 55 KIAS, ~4,7 à 90 KIAS, rotor 90 %) donnent 4,8 et 4,7. **Fait au lot 14** (R44 confronté à son manuel, ci-dessous) : couple transmis par le mât (nez à gauche tout de suite), rotor calé (collectif en bas 97 % au poids mini, 97-108 % au collectif sinon), plafonds, Vne, autorotation, faible G, anneau, masse et centrage.
 
 ---
 
@@ -667,7 +667,7 @@ tablette, périphériques, compte rendu de 5 à 8 lignes).
   la checklist d'urgence d'une panne du lot 11 s'ouvre d'elle-même.
 - **Lot 13. Modèle de vol réaliste du F-15** : 6 axes, Mach, commandes électriques, F100-PW-220, tests de performances.
 - **Lot 14. R44 confronté à son manuel** : plafonds, Vne, autorotation (écarts relevés au lot 11 : lot 1, « Suite
-  possible »), low-G, roulis dynamique, leçon « Autorotation ».
+  possible »), low-G, roulis dynamique, leçon « Autorotation ». État ci-dessous.
 - **Lot 15. Vol de nuit** : balisage réel, clics radio, feux de l'avion, lumières du paysage, leçon de nuit.
 - **Lot 16. Caméras** : tour, spectateur au seuil, caméra fixe, rejeu cinématique, suivi d'un autre joueur.
 - **Lot 17. Interface en anglais** : fichiers de langue, choix dans les Réglages, test des clés manquantes.
@@ -688,7 +688,7 @@ Pitot givré ; ACS FAA-S-ACS-6C Area VIII, POH p. 3-9). Tests : `failures*.test.
 `lessons-pannes`, `lessons-engine-failure` ; e2e `pannes.spec.js`, `lecon-pannes.spec.js`.
 - **Non fait** : volets dissymétriques montrés au braquage moyen sur le modèle 3D (une seule pièce `flaps`) ; F-15 sans
   hydraulique : pilotage aux moteurs et lacet de poussée dissymétrique non modélisés ; pilote de test de la leçon qui ne
-  lirait que les instruments (le moniteur vole sur les valeurs vraies) ; écarts du R44 (autorotation, lacet) : lot 14.
+  lirait que les instruments (le moniteur vole sur les valeurs vraies) ; écarts du R44 (autorotation, lacet) : corrigés au lot 14 (E1 : couple transmis ; E2 : calage du rotor).
 - **Non relu** : liste dans `docs/lot-11-pannes.md` (« Non relu ») ; entre autres, courants et capacité de la batterie,
   dérive des gyros, délais d'huile, tout le F-15, facteurs d'autorité, délai de 60 s du critère PITOT HT.
 
@@ -841,6 +841,73 @@ Tests : `tests/cameras.test.js`, `tests/e2e/cameras.spec.js`.
   (4 m sous leur sommet), passerelle du porte-avions (20 m au-dessus du pont), écarts du spectateur et du LSO.
 - **Non fait** : le modèle 3D de la tour de LFMA reste à sa place du plan type (la vraie tour tombe hors de la
   plateforme aplanie, sur le relief réel).
+
+### Lot 14. R44 confronté à son manuel (12/12/2026, fait sur `chantier/lot-14-r44` ; consigne : `docs/consignes/02-programme-des-lots.md`)
+
+Plan, décisions (D1 à D52), « non relu », mesures avant / après de chaque étape et notes de reprise : `docs/lot-14-r44.md` ;
+sources (pages, degré de lecture) : `docs/lot-14-sources.md` (POH R44 II RTR 462, Safety Notices, FAA-H-8083-21,
+FAA-S-ACS-15) ; carte du code : `docs/lot-14-carte.md`. Variante : R44 II (Raven II), stabilisateur récent. Cessna et
+F-15 inchangés (`FlightModel.js` intouché, perf-c172, flight-regression, empreintes : verts à chaque commit).
+- **Moteur et couple** (E1) : puissance selon la pression d'admission et la température, calée sur 205 ch continus /
+  245 ch 5 min (p. 1-5) et la plaque p. 2-9 (44 cases, 0,11 inHg au plus) ; couple transmis par le mât au fuselage : nez
+  à gauche tout de suite à la panne moteur (p. 3-1 ; écart du lot 11 corrigé).
+- **Rotor** (E2) : effet de sol, puissance induite, butée basse du collectif calés : HIGE 8 783 ft (POH ~8 800), HOGE
+  4 805 ft (~4 400) à 2 500 lb, jour standard, idem à +30 et -20 °C ; VH 106 KTAS (108) ; autorotation collectif en bas
+  97 % au poids mini (p. 3-2 ; écart du lot 11, 134 %, corrigé), 97-108 % tenus au collectif sinon ; taux mini
+  1 350 ft/min, finesse 4,5-5,1 (p. 3-3).
+- **Décrochage du rotor à bas régime et arrondi** (E3, D35, D36) : borne de charge des pales avec un plancher à
+  80 % + 1 %/1 000 ft (p. 4-11, décision de Milan) ; arrondi du POH (40 ft, 8 ft, collectif juste avant le toucher) posé
+  à 930 et 1 134 kg (90 et 317 ft/min), crash sans arrondi.
+- **Vne du jour** (E4, `js/R44Limits.js`) : plaque p. 2-9 par altitude-pression et température, -10 kt au-delà de
+  2 200 lb, -30 kt moteur coupé ; HUD (trait, trait haché moteur coupé, « VNE -- »), carnet et débriefing ; décrochage de
+  la pale reculante ~10 kt au-delà en altitude (vibrations, nez haut, roulis à gauche).
+- **Faible G, contact rotor-mât, roulis dynamique** (E5, D41) : écart disque / mât et butée du balancier, roulis non
+  commandé, rupture au cyclique latéral franc (p. 2-5, SN-11) avec coups et vibrations d'avertissement ; aide au
+  stationnaire qui applique la sortie de SN-11 et empêche la rupture (décision de Milan) ; renversement par la
+  géométrie des patins (SN-9).
+- **Anneau tourbillonnaire, alarmes, régulateur** (E6) : lever le collectif dans l'anneau aggrave la descente (SN-22) ;
+  LOW RPM coupé collectif en bas, avertisseur de survitesse, voyant FULL THROTTLE (premier voyant générique du tableau),
+  LOW FUEL retardé de 2 s ; régulateur PI à 101-102 %.
+- **Masse, centrage, consommation** (E7, `js/R44WeightBalance.js`, `js/R44WeightBalancePage.js`) : bras p. 6-4, limites
+  p. 2-3, enveloppe p. 2-4, page R44 de la fenêtre « Masse et centrage » (statut rouge hors limites, D48), masse et
+  centrage suivis au carburant ; centre de gravité aligné sur le POH (D46) ; débit selon la puissance (~17-18 gal/h).
+- **Leçon « Autorotation »** (E8, `js/lessons/autorotation.js`, `js/HeliInstructorPilot.js`) : autorotation
+  d'entraînement et contrôle des 100 ft (p. 4-11, SN-38), panne moteur réelle et posé (p. 3-2) ; carte Campagne.
+- **Manuel, tablette, périphériques** (E9) : section R44 du manuel (chiffres, Vne du jour, autorotation, dangers et leurs
+  signes, masse et centrage) ; tablette SYSTÈMES > R44 LIMITES (Vne du jour, masse et centrage) et R44 AUTOROTATION
+  (aide-mémoire p. 3-2) ; fonction « Régulateur (GOVERNOR) » des périphériques.
+Tests : `tests/perf-r44.test.js` (banc `tests/helpers/r44-perf.js` ; mesures : `tools/mesure-r44.mjs`,
+`tools/arrondi-r44.mjs`), `r44-limits`, `r44-weight-balance`, `r44-cockpit`, `lessons-autorotation`
+(`tests/helpers/heli-lesson-bench.js`), `tablet-registry`, `gamepads`, `heli-model`, `r44-systems`, `failures-r44`
+(empreinte du R44 refaite à chaque étape qui change le vol, raison dans le commit), `flight-review` ; e2e
+`masse-r44.spec.js`, `lecon-autorotation.spec.js`, `vol.spec.js` (Vne du HUD), `alarmes.spec.js`.
+- **Écarts restants** :
+  - arrondi près de la limite avant du centrage : 33 échecs sur 54 chargements (`node tools/arrondi-r44.mjs` ; course du
+    cyclique en plané, limite du modèle depuis D46) : récit « Arrondi du R44 au centrage avant » (`docs/lot-14-r44.md`
+    § 7), sorti de la suite par décision de Milan (« Banc d'E3 + récit ») ;
+  - loi d'arrondi du banc et de la démonstration : ballon (remontée à 11-15 ft), remise à plat nez ~30°, rotor 111-116 %
+    pendant l'arrondi (p. 2-2 non tenu) ; non jugé : en attente de Milan (questions 6 à 8 d'E3) ;
+  - descente de l'autorotation à 930 kg : ~1 500-1 780 ft/min (banc r44-perf), au-dessus du « usually less than
+    1 500 ft/min » de SN-38, non retenu en critère de la leçon (D51, en attente de Milan) ;
+  - badin de la cabine (texture FlightGear) : ni arc jaune 110-130 kt ni hachures à 100 kt (POH p. 2-7, D40) ;
+  - VH 106 KTAS contre 108 (D34 : la finesse du plané maxi borne la traînée) ; HOGE 4 805 ft contre ~4 400 (dans la
+    tolérance) ;
+  - régulateur lent en altitude (p. 7-6, sans chiffre) non modélisé ; rotor décroché : « nez qui pique » de SN-24 non
+    reproduit, pales dans la poutre non modélisées ; décrochage de pale reculante loin au-delà de la Vne sous 2 000 ft
+    (D37 : la plaque basse est bornée par autre chose) ;
+  - 1 134 kg, collectif levé dans l'anneau : le régime s'effondre aussi (rotor ~59 %), descente jusqu'à ~3 500 ft/min.
+- **Non relu** : `docs/lot-14-r44.md` § 5 ; entre autres, loi puissance / pression d'admission, consommation
+  spécifique, inertie du rotor, butée du balancier (10°) et rotor déchargé (0,5 g), seuil de survitesse (106 %), formes
+  de l'anneau, critères du posé (360 ft/min, 15 kt), délai de réaction de la leçon (2 s).
+- **Suite possible** :
+  - **badin de la cabine** (D40) : **chantier séparé, décidé par Milan le 11/12/2026**, après la fusion du lot 14, avec
+    son propre `npm run check:full` et `npm run test:images` (image PNG incluse dans `asset/r44/r44-cockpit.glb`,
+    condensés `tools/asset-hashes.mjs`) ; angles de l'aiguille relevés : 100 kt ≈ 229°, 110 kt ≈ 253°, 130 kt ≈ 297° ;
+  - **récit « Arrondi du R44 au centrage avant : course du cyclique en plané »** (`docs/lot-14-r44.md` § 7 : à recopier
+    dans le backlog unique avec son identifiant ; critères : 0 échec sur les 54 cas de `tools/arrondi-r44.mjs`, tests
+    sourcés intacts) ;
+  - loi d'arrondi du pilote du banc et de la démonstration (selon la réponse aux questions 6 à 8 d'E3) ;
+  - régulateur lent en altitude, SN-24, VH, leçons R44 de plus (stationnaire, anneau, faible G).
 
 ## 4. Idées plus légères (une demande chacune)
 
