@@ -193,9 +193,15 @@ for (const kg of [930, 1134]) {
 // régime mini moteur coupé), assiette à ±5° (« level attitude », p. 3-2 ; tolérance du jeu). Avant l'étape : crash à 930 kg
 // (le banc levait le collectif sans s'arrêter : remontée à 89 ft, retombée rotor à 52 %, 4 425 ft/min) et à 1 134 kg
 // (« mast bumping » pendant la retombée). Loi du pilote de banc refaite le 12/12/2026 (relecture des décisions : remise à plat
-// toujours à 8 ft, assiette nulle, rotor tenu sous 108 % au collectif ; plus de seuil de vario ni de réglage choisi contre le
-// critère) : 930 kg posé, 1 134 kg ROUGE (rotor 87 % au toucher : l'arrondi tenu vers 10 ft use le régime, de 114 à 101 %
-// à 8 ft) ; docs/lot-14-r44.md, note de reprise « Loi d'arrondi du banc refaite ».
+// toujours à 8 ft, assiette nulle, collectif levé au-delà de 108 % pendant l'arrondi ; plus de seuil de vario ni de réglage
+// choisi contre le critère) : 930 kg posé, 1 134 kg ROUGE (rotor 87 % au toucher : l'arrondi tenu vers 10 ft use le
+// régime, de 114 à 101 % à 8 ft) ; docs/lot-14-r44.md, note de reprise « Loi d'arrondi du banc refaite ».
+// Relecture du banc refait (12/12/2026), à trancher par Milan (note « Relecture du banc d'arrondi refait ») :
+// - le rotor n'est PAS tenu sous 108 % (limite moteur coupé, p. 2-2) : 112,9 % au plus à 930 kg, 113,9 % à 1 134 kg ;
+// - le vert de 930 kg ne suit pas les gestes de p. 3-2 : descente arrêtée vers 8,1 ft, ballon (422 ft/min, remontée à
+//   17,8 ft), second arrondi manche en butée arrière, 8 ft passés nez à 30,3° (20,6 kt), remise à plat depuis 30° ;
+// - ce vert est fragile (tout ou rien autour de h2) : à ~0,1 ft du seuil de 8 ft et à 0,4 % du critère de rotor (90,4 %) ;
+//   1 000, 1 050, 1 100 kg : rotor 89,7 / 89,2 / 87,9 % au toucher (rouges).
 for (const kg of [930, 1134]) {
     test(`arrondi aux gestes du POH, ${kg} kg : posé à moins de 360 ft/min et 15 kt sol, rotor ≥ 90 %, à plat (POH p. 3-2, relu ; critères du jeu, D8)`, () => {
         const r = flare(kg);
@@ -783,16 +789,22 @@ test('centrage : cyclique de compensation en arrière avec le centrage avant, en
 // chargements, cyclique arrière à fond dès 40 ft (flareArrest : la marge du cyclique, pas une loi de pilotage) jusqu'à ce
 // que l'appareil ne descende plus ; le centrage avant laisse moins de course depuis la compensation du plané (0,38 en
 // arrière au chargement par défaut) : butée arrière tenue plus longtemps et descente arrêtée plus bas. Constat sourcé dans
-// le sens, sans chiffre. Avant (relecture du 12/12/2026) : « hors de l'enveloppe avant, posé impossible » (crash exigé du
-// chargement « tresAvant »), sans source : critère retiré (décision technique, docs/lot-14-r44.md, D49) ; et le temps en
-// butée pris sur l'arrondi du banc (flare) dépendait de la loi de pilotage (« defaut », qui tient l'arrondi vers 10 ft,
-// restait plus longtemps en butée que « avant »)
-test('centrage : cyclique arrière à fond dès 40 ft en autorotation, butée tenue plus longtemps et descente arrêtée plus bas avec le centrage avant qu\'au chargement par défaut, l\'inverse avec le centrage arrière (POH p. 6-1, 3-2, relus ; D49, constat sans chiffre)', () => {
+// le sens, sans chiffre. Le temps en butée se mesure à ce geste simple : pris sur l'arrondi du banc (flare), il dépendait
+// de la loi de pilotage (« defaut », qui tient l'arrondi vers 10 ft, restait plus longtemps en butée que « avant »).
+// « Hors de l'enveloppe avant, posé impossible » (crash du chargement « tresAvant » à l'arrondi du POH, flare) : critère
+// d'E7 gardé en attendant la réponse de Milan (question 2 de la note « Relecture des décisions du 12/12/2026 » : il n'a
+// pas de chiffre relu, p. 6-1 ne dit ni hauteur ni vitesse) ; retiré à tort le 12/12/2026 (ec0859c), remis à la
+// relecture : toujours vrai avec la loi refaite (1 221 ft/min ; au geste simple, descente non arrêtée avant le sol)
+const flares = {};
+const flareOf = (n) => (flares[n] ??= flare(null, true, { load: LOADS[n] }));
+test('centrage : cyclique arrière à fond dès 40 ft en autorotation, butée tenue plus longtemps et descente arrêtée plus bas avec le centrage avant qu\'au chargement par défaut, l\'inverse avec le centrage arrière ; hors de l\'enveloppe avant, posé impossible (POH p. 6-1, 3-2, relus ; D49, constat sans chiffre)', () => {
     const r = Object.fromEntries(['tresAvant', 'avant', 'defaut', 'arriere'].map((n) => [n, flareArrest(null, { load: LOADS[n] })]));
     const t = (n) => `${n} ${r[n].stopTime.toFixed(2)} s, ${r[n].heightFt.toFixed(1)} ft`;
     const what = ['tresAvant', 'avant', 'defaut', 'arriere'].map(t).join(' ; ');
     assert.ok(r.tresAvant.stopTime > r.avant.stopTime && r.avant.stopTime > r.defaut.stopTime && r.defaut.stopTime > r.arriere.stopTime, `temps en butée arrière : ${what}`);
     assert.ok(r.tresAvant.heightFt < r.avant.heightFt && r.avant.heightFt < r.defaut.heightFt && r.defaut.heightFt < r.arriere.heightFt, `descente arrêtée à : ${what}`);
+    const f = flareOf('tresAvant');
+    assert.ok(f.crashed, `très avant (hors enveloppe), arrondi du POH : ${JSON.stringify(f.touch)} ${f.crashReason}`);
 });
 
 // Dans l'enveloppe (p. 2-4, relue ; liste tirée de r44InsideEnvelope au décollage, pas de la sortie du modèle), le débattement
@@ -802,8 +814,6 @@ test('centrage : cyclique arrière à fond dès 40 ft en autorotation, butée te
 // ROUGE : cyclique en butée arrière dès 40 ft, la descente ne s'arrête qu'à 2,4 ft (flareArrest), l'appareil passe 8 ft à
 // ~60 kt et touche à 55 kt ; « arriere » ROUGE (17,5 kt : 24 kt à 8 ft, remis à plat) ; docs/lot-14-r44.md, note de reprise
 // « Loi d'arrondi du banc refaite »
-const flares = {};
-const flareOf = (n) => (flares[n] ??= flare(null, true, { load: LOADS[n] }));
 for (const n of Object.keys(LOADS).filter((k) => { const c = r44Compute(LOADS[k]); return r44InsideEnvelope(c.arm, c.lb, c.lateral); })) {
     test(`centrage : arrondi du POH, chargement « ${n} » dans l'enveloppe : posé à moins de 360 ft/min et 15 kt sol, rotor ≥ 90 %, à plat (POH p. 6-1, 3-2, 2-2, relus ; critères du jeu, D8)`,
         () => {

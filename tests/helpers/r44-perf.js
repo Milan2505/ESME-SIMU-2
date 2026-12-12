@@ -638,7 +638,12 @@ export function autorotation({ massKg, target = 70, rotorHold = null, heightFt =
 // puis (loi refaite le 12/12/2026, relecture des décisions : plus de seuil de vario ni de réglage choisi contre le critère) :
 // - arrondi (sous h1, 40 ft) : cyclique en arrière, réglé (kp, kd) sur une descente visée qui dépend de l'écart entre la
 //   hauteur et une hauteur visée (descente visée (h - h*) / tau, montée visée au plus climbMax : « réduire la descente et
-//   la vitesse », sans ballon). Deux lois de hauteur visée (law) :
+//   la vitesse »). climbMax n'est qu'une consigne : le manche est borné au neutre côté avant (0), la montée n'est pas tenue.
+//   Relecture du 12/12/2026, loi 'descente', posés verts (930 kg et 9 de la grille) : la descente s'arrête vers 8 à 12 ft
+//   (930 kg : ~8,1 ft), l'appareil REMONTE (ballon : 320 à 460 ft/min, jusqu'à 17,5-19,4 ft ; 930 kg : 422 ft/min, 17,8 ft),
+//   un second arrondi manche en butée arrière le ramène à 8 ft nez à 30° (30,1-30,5°, ~21 kt) et la remise à plat part de
+//   là : ces posés ne suivent PAS les gestes de p. 3-2 (même défaut que la loi d'E3, écartée pour cela). Question à Milan
+//   (docs/lot-14-r44.md, note de reprise « Relecture du banc d'arrondi refait »). Deux lois de hauteur visée (law) :
 //   - 'descente' (par défaut, loi d'E3) : h* = ha, juste au-dessus de la remise à plat : l'arrondi tient l'appareil vers
 //     10 ft, il ralentit (assiette cabrée pour tenir la hauteur à vitesse décroissante) et descend vers 8 ft quand
 //     l'arrondi ne le porte plus ;
@@ -646,14 +651,20 @@ export function autorotation({ massKg, target = 70, rotorHold = null, heightFt =
 //     au toucher, V*(h) = V40 h / h1 (V40 : vitesse sol à l'entrée dans l'arrondi), soit h* = h1 v / V40 ;
 //   collectif : laissé, sauf pour tenir le rotor dans les limites moteur coupé (p. 2-2, relu : 108 % au plus ; p. 3-11,
 //   relu : survitesse, « lever le collectif ») : levé au-dessus de rotorHigh, baissé sous rotorLow (p. 3-2 : 97 %), au gain
-//   du plané (holdRotor) ;
+//   du plané (holdRotor), pendant l'arrondi seulement. Ce gain NE TIENT PAS 108 % : rotor maxi mesuré 107,1 à 114,0 % selon
+//   le chargement (posés verts 112,5-113,1 % ; 930 kg 112,9 %), et pas de limite pendant l'amorti (rotor jusqu'à 110 % au
+//   toucher dans les échecs) ; un gain qui tient 108 % fait ballonner (note de reprise). Limite p. 2-2 non tenue par le
+//   banc : à trancher par Milan ;
 // - remise à plat (toujours en passant h2, 8 ft) : assiette nulle (« level aircraft », p. 3-2) ;
 // - amorti : collectif levé tant que la descente dépasse une descente visée qui décroît avec la hauteur, tenu ensuite,
 //   baissé si l'appareil remonte (vitesse de levée proportionnelle à l'écart, au plus toute la course en 1 s).
 // Avant (E3 à la relecture du 12/12/2026) : remise à plat sous 8 ft seulement si la vitesse sol tombait sous 20 kt ou si
 // l'appareil s'enfonçait à plus de 2 m/s (sinkLevel) ; sinon l'arrondi continuait sous 8 ft (remontée à 12 ft, 30° à
 // cabrer à la remise à plat) ; manche à level -0,03 (-3,4°) choisi contre le critère ; pas de limite du rotor (114-116 %).
-// Résultat tout ou rien selon le vario à 8 ft (grille : 32 échecs sur 51 ; avec cette loi : 42). Mesures et lois essayées :
+// Résultat tout ou rien selon le vario à 8 ft (grille : 32 échecs sur 51 ; avec cette loi : 42). La loi refaite reste en
+// tout ou rien, autour de h2 au lieu du vario : descente arrêtée au-dessus de 8 ft -> ballon, ralenti, posé lent ; sinon
+// 8 ft passés à plus de 55 kt et remise à plat à cette vitesse (930 kg vert à ~0,1 ft de h2 et 0,4 % du critère de rotor ;
+// 1 000, 1 050, 1 100 kg rouges : rotor 89,7 / 89,2 / 87,9 % au toucher). Mesures et lois essayées :
 // docs/lot-14-r44.md, note de reprise « Loi d'arrondi du banc refaite ». Limite du modèle (même note) : cyclique arrière à
 // fond dès 40 ft, la descente de 70 KIAS ne s'arrête qu'entre 0 et 11 ft selon le chargement (flareArrest) : sous 8 ft
 // pour 34 des 51 chargements de la grille.
