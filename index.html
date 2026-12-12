@@ -669,9 +669,15 @@
 		
 	</main>
 
-	<!-- Masse et centrage (menu principal) : chargement de l'avion, appliqué à la fermeture (WeightBalance.js) -->
+	<!-- Masse et centrage (menu principal) : chargement de l'avion, appliqué à la fermeture (WeightBalance.js ; page R44 :
+	     R44WeightBalancePage.js, lot 14) -->
 	<dialog id="masse-dialog">
 		<h3>Masse et centrage</h3>
+		<div class="mc-onglets" role="tablist">
+			<button type="button" role="tab" data-mc-onglet="c172" aria-selected="true">Cessna 172P</button>
+			<button type="button" role="tab" data-mc-onglet="r44" aria-selected="false">Robinson R44 II</button>
+		</div>
+		<div class="mc-page" data-page="c172">
 		<p class="mc-intro">Cessna 172P · valeurs du manuel de vol (1981, 2 400 lb). Le graphique se met à jour en direct ; le chargement est appliqué à l'avion à la fermeture de la fenêtre.</p>
 		<div class="mc-corps">
 			<div class="mc-charges">
@@ -763,8 +769,45 @@
 				<p class="mc-note">Manuel du Cessna 172P (technique piste courte) ; corrections : altitude-pression, température, vent (−10 % par 9 kt de face, +10 % par 2 kt arrière), herbe (+15 % du roulement au décollage, +45 % à l'atterrissage), pente (±10 % par %).</p>
 			</section>
 		</div>
+		</div>
+		<div class="mc-page" data-page="r44" hidden>
+		<p class="mc-intro">Robinson R44 II · valeurs du manuel de vol (POH, 2 500 lb ; masse à vide de l'exemple p. 6-6). Le graphique se met à jour en direct ; le chargement est appliqué à l'hélicoptère à la fermeture de la fenêtre, puis le carburant brûlé l'allège et avance son centrage.</p>
+		<div class="mc-corps">
+			<div class="mc-charges">
+				<h4>Occupants et bagages <small>(136 kg par siège, bagages sous le siège compris)</small></h4>
+				<label class="mc-ligne"><span>Pilote <small>avant droit</small></span><input type="range" data-r44="pilot" min="40" max="150" step="1"><input type="number" data-r44-valeur="pilot" min="40" max="150"><em>kg</em></label>
+				<label class="mc-ligne"><span>Passager avant <small>avant gauche</small></span><input type="range" data-r44="copilot" min="0" max="150" step="1"><input type="number" data-r44-valeur="copilot" min="0" max="150"><em>kg</em></label>
+				<label class="mc-ligne"><span>Arrière droit</span><input type="range" data-r44="rearRight" min="0" max="150" step="1"><input type="number" data-r44-valeur="rearRight" min="0" max="150"><em>kg</em></label>
+				<label class="mc-ligne"><span>Arrière gauche</span><input type="range" data-r44="rearLeft" min="0" max="150" step="1"><input type="number" data-r44-valeur="rearLeft" min="0" max="150"><em>kg</em></label>
+				<label class="mc-ligne"><span>Bagages avant <small>sous les sièges, 45 kg max</small></span><input type="range" data-r44="baggageFront" min="0" max="60" step="1"><input type="number" data-r44-valeur="baggageFront" min="0" max="60"><em>kg</em></label>
+				<label class="mc-ligne"><span>Bagages arrière <small>sous les sièges, 45 kg max</small></span><input type="range" data-r44="baggageRear" min="0" max="60" step="1"><input type="number" data-r44-valeur="baggageRear" min="0" max="60"><em>kg</em></label>
+				<h4>Carburant <small>(utilisable : 29,5 + 17,0 gal)</small></h4>
+				<label class="mc-ligne"><span>Principal <small id="mr-litres-principal"></small></span><input type="range" data-r44="fuelMain" min="0" max="29.5" step="0.5"><input type="number" data-r44-valeur="fuelMain" min="0" max="29.5" step="0.5"><em>gal</em></label>
+				<label class="mc-ligne"><span>Auxiliaire <small id="mr-litres-aux"></small></span><input type="range" data-r44="fuelAux" min="0" max="17" step="0.5"><input type="number" data-r44-valeur="fuelAux" min="0" max="17" step="0.5"><em>gal</em></label>
+				<div class="mc-carbu">
+					<span class="mc-sync"></span>
+					<button id="mr-moitie" type="button">Moitié</button>
+					<button id="mr-plein" type="button">Pleins</button>
+				</div>
+				<dl class="mc-resume">
+					<div><dt>Masse au décollage</dt><dd id="mr-masse"></dd></div>
+					<div><dt>Marge (2 500 lb, 1134 kg)</dt><dd id="mr-marge"></dd></div>
+					<div><dt>Centrage (station · latéral)</dt><dd id="mr-centrage"></dd></div>
+					<div><dt>Carburant</dt><dd id="mr-carburant"></dd></div>
+					<div class="mc-large"><dt>Autonomie (≈ 18 gal/h en croisière)</dt><dd id="mr-autonomie"></dd></div>
+				</dl>
+				<p id="mr-statut" class="mc-statut"></p>
+			</div>
+			<div class="mc-graphique">
+				<h4>Domaine de centrage <small>(POH p. 2-4)</small></h4>
+				<canvas></canvas>
+				<p class="mc-legende"><span class="mc-pt-deco"></span> Décollage <span class="mc-pt-atte"></span> Sans carburant utilisable · le centrage doit rester dans le domaine aux deux points (POH p. 6-5)</p>
+			</div>
+		</div>
+		</div>
 		<div class="mc-boutons">
 			<button id="mc-defaut" type="button">Chargement par défaut</button>
+			<button id="mr-defaut" type="button" hidden>Chargement par défaut</button>
 			<button id="mc-fermer" type="button" class="mc-valider">Appliquer et fermer</button>
 		</div>
 	</dialog>

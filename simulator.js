@@ -58,6 +58,8 @@ import { Wind } from './js/Wind.js';
 import { RadioVoices } from './js/RadioVoices.js';
 import { Initiation } from './js/Initiation.js';
 import { WeightBalance, WB_GALLON, computeLoad } from './js/WeightBalance.js';
+import { R44WeightBalancePage } from './js/R44WeightBalancePage.js';
+import { r44ModelLoad } from './js/R44WeightBalance.js';
 import { Scenery } from './js/Scenery.js';
 import { Avionics } from './js/Avionics.js';
 import { isTablet, isPhone, isStandalone, isIOS, memoryLimited, memoryLimitedPhone } from './js/Device.js';
@@ -509,7 +511,7 @@ let aircraftType = 'c172';
 // recordedRpm() : régime enregistré au carnet de vols (sinon celui des systèmes) ; rotor() : régime du rotor (% ; R44) ;
 // buffet() : vibrations avant le décrochage, 0 à 1 (cabine qui tremble) ; stallWarning : avertisseur, voyant et écran
 // qui clignote au décrochage ; bankAlarm : alarme d'inclinaison ; navRadios : radios du tableau (radiobornes, NDB, KAP 140) ;
-// weightBalance : masse et centrage ; pistonEngine : moteur à pistons des systèmes (panne des leçons, régime rejoué) ;
+// weightBalance : masse et centrage (true : Cessna ; 'r44' : R44, lot 14, E7) ; pistonEngine : moteur à pistons des systèmes (panne des leçons, régime rejoué) ;
 // mixtureLever : levier de mixture aux touches U / Y et à la manette ; carbHeat : réchauffe carburateur ; flaps (false :
 // pas de volets) ; key(event) : touches propres à l'appareil ; pad({ edges, axes, lever, crashed }) : boutons et axes
 // propres à l'appareil (manette, Gamepads.js) ; combat : appareil armé ; carrier : catapulte et brins d'arrêt (carte Mer) ;
@@ -565,6 +567,8 @@ const AIRCRAFT_LOOP = {
     r44: { beforeTick: (dt) => heliTick(dt), frame: () => updateHeli(), flaps: false, key: (...a) => pilotKeys.heliKey(...a), skids: true, reset: () => spawnUi.heliReset(), body: () => heliFrame,
         // (pannes programmables : catalogue du R44, Failures.js ; buffet : commandes qui vibrent sous la panne hydraulique)
         failures: 'r44', buffet: () => heliModel.buffet ?? 0,
+        // (masse, centrage et inertie du chargement, suivis au carburant : updateLoad ; lot 14, E7)
+        weightBalance: 'r44',
         liveries: { list: R44_LIVERIES, valid: isR44Livery, fallback: R44_DEFAULT_LIVERY, key: 'livree-r44',
             paint: (id) => { if (heliCockpit.ready) paintR44(heliCockpit.model, id); } },
         pad: ({ axes, lever }) => { if (!game.choosingSpawn) lever('grip', axes.grip, (v) => heliSystems.setGrip(v)); },
@@ -3562,18 +3566,47 @@ function applyLoad(load, { refuel = false } = {}) {
     updateLoad();
 }
 function updateLoad() {
-    if (!aircraftLoop().weightBalance) return;   // (masse du F-15 : voir updateJet ; R44 : masse fixe)
+    const kind = aircraftLoop().weightBalance;
+    if (!kind) return;   // (masse du F-15 : voir jetTick)
+    if (kind === 'r44') { updateR44Load(); return; }
     const loaded = computeLoad({ ...currentLoad, fuelLeft: cessnaSystems.fuel[0] * WB_GALLON, fuelRight: cessnaSystems.fuel[1] * WB_GALLON });
     controls.model.mass = loaded.mass;   // (propriété de l'instance : l'objet CESSNA_172 partagé n'est pas touché)
     controls.model.cgOffset = loaded.cg - CG_REFERENCE;
 }
 applyLoad(weightBalance.load, { refuel: true });
-document.getElementById('mp-masse').addEventListener('click', () => weightBalance.open());
+// R44 (lot 14, E7) : page R44 de la même fenêtre (R44WeightBalancePage.js). Le chargement (kg, gal) arrive au modèle en
+// écarts au chargement par défaut (R44WeightBalance.modelLoad : masse, centrage, inertie ; chargement par défaut = vol
+// d'avant le lot 14, 930 kg), réservoirs suivis à chaque pas comme le Cessna. Mêmes règles de remplissage que applyLoad
+const r44Balance = new R44WeightBalancePage(document.getElementById('masse-dialog'), (load) => applyR44Load(load));
+let currentR44Load = { ...r44Balance.load };
+const r44Loaded = { ...currentR44Load }, r44Shift = r44ModelLoad(r44Loaded);   // (objets réutilisés à chaque pas)
+function applyR44Load(load, { refuel = false } = {}) {
+    const fuelChanged = load.fuelMain !== currentR44Load.fuelMain || load.fuelAux !== currentR44Load.fuelAux;
+    currentR44Load = { ...load };
+    Object.assign(r44Loaded, load);
+    heliSystems.fuelLoad = [load.fuelMain, load.fuelAux];
+    const parked = aircraftType !== 'r44' || (controls.isOnGround() && !heliSystems.running);
+    if (refuel || fuelChanged || parked) heliSystems.fuel = [...heliSystems.fuelLoad];
+    updateLoad();
+}
+function updateR44Load() {
+    r44Loaded.fuelMain = heliSystems.fuel[0];
+    r44Loaded.fuelAux = heliSystems.fuel[1];
+    heliModel.setLoad(r44ModelLoad(r44Loaded, r44Shift));
+}
+applyR44Load(r44Balance.load, { refuel: true });
+// Fenêtre ouverte sur la page de l'appareil choisi (F-15 : Cessna, sans page à lui)
+function openWeightBalance() {
+    r44Balance.show(aircraftType === 'r44' ? 'r44' : 'c172');
+    weightBalance.open();
+    r44Balance.render();
+}
+document.getElementById('mp-masse').addEventListener('click', () => openWeightBalance());
 // Aussi dans la barre de menus (Échap), pendant le vol
 document.getElementById('masse-bouton').addEventListener('click', (event) => {
     event.currentTarget.blur();
     closeMenus();
-    weightBalance.open();
+    openWeightBalance();
 });
 
 // Informations de vol en vue extérieure (HUD) et état des instruments des cabines : ./js/sim/HudState.js

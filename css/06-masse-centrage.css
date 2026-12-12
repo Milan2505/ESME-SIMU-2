@@ -28,6 +28,16 @@
   text-transform: uppercase;
   color: #fff;
 }
+/* Onglets : Cessna 172P / Robinson R44 II (page R44 : R44WeightBalancePage.js, lot 14) */
+.mc-onglets {
+  display: flex;
+  gap: 6px;
+  margin: 10px 0 12px;
+}
+#masse-dialog .mc-onglets button[aria-selected="true"] {
+  background: linear-gradient(90deg, #1d6fb8, #1a4f86);
+  border-color: #3d8fd6;
+}
 .mc-intro {
   margin: 0 0 16px;
   text-indent: 0;
@@ -166,7 +176,7 @@
 .mc-resume dd.erreur {
   color: #ff8a80;
 }
-#mc-statut {
+#mc-statut, #mr-statut {
   margin: 0;
   padding: 9px 12px;
   text-indent: 0;
@@ -178,7 +188,7 @@
   border-left: 3px solid #3ad06a;
   border-radius: 2px;
 }
-#mc-statut.erreur {
+#mc-statut.erreur, #mr-statut.erreur {
   color: #ffb3b3;
   background: rgba(220, 70, 70, 0.12);
   border-left-color: #e06666;
