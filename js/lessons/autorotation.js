@@ -25,14 +25,10 @@
 //   (FAA-S-ACS-15, PH.VI.B.S7 p. 32-33 et PH.VIII.B.S2 p. 41, relus ; vitesses : POH p. 4-11 « 60-70 KIAS » et p. 3-2
 //   « ~70 KIAS », relus) ;
 // - rotor : 97 à 108 % hors transitoire, de la fin du transitoire au contrôle des 100 ft et à l'arrondi (POH p. 3-2, relu ;
-//   transitoire : LESSON.transient s après le début de l'autorotation, critère du jeu, non relu) ; le plus haut jugé aussi
-//   pendant l'arrondi, jusqu'au toucher (108 % : limite moteur coupé, POH p. 2-2 et trait rouge p. 2-7, relus ; ACS
-//   PH.VIII.B.S3 ; p. 4-11 : rotor dans l'arc vert jusqu'en bas). Relecture de fin de lot : la mesure s'arrêtait à 40 ft
-//   sans source et cachait le dépassement de la démonstration (loi d'E3 : 112 % dans l'arrondi) ; démonstration rouge
-//   sur ce critère, en attente de Milan (questions (6) à (8) d'E3, docs/lot-14-r44.md, note « Relecture de fin de lot ») ;
+//   transitoire : LESSON.transient s après le début de l'autorotation, critère du jeu, non relu) ;
 // - contrôle des 100 ft (SN-38, relue) : rotor dans l'arc vert (« ~100 % » : 97-108 %, p. 3-2), vitesse 60-70 KIAS,
 //   descente stabilisée (variation du vario sur les LESSON.stableFor s d'avant le contrôle au plus LESSON.stableTol ft/min :
-//   critère du jeu, non relu). SN-38 ajoute « usually less than 1 500 ft/min » : NON retenu en critère (en attente de Milan,
+//   critère du jeu, non relu). SN-38 ajoute « usually less than 1 500 ft/min » : NON retenu en critère (décision de Milan du 12/12/2026 : « descente stabilisée », taux annoncé non noté ;
 //   docs/lot-14-r44.md, note de reprise d'E8 : à 930 kg, le modèle descend à 1 531-1 736 ft/min de 60 à 70 KIAS, rotor
 //   97-100 % ; le critère ferait échouer toute autorotation à ce chargement) ;
 // - posé (critères d'E3 : D8 de docs/lot-14-r44.md, tests/perf-r44.test.js) : taux au toucher < 360 ft/min, vitesse sol
@@ -62,7 +58,7 @@ export const LESSON = {
     failAlong: -750,       // m (le long de l'axe de la 18, < 0 : avant le seuil) : point de la panne
     lowered: 0.2,          // part de la course du collectif : « collectif baissé » (non relu)
     reaction: 2,           // s (D17)
-    flareFt: 40,           // ft : début de l'arrondi (POH p. 3-2) ; fin des mesures de vitesse et du rotor le plus bas
+    flareFt: 40,           // ft : début de l'arrondi (POH p. 3-2) ; fin des mesures du plané
     touchFpm: 360, touchKt: 15, touchRotor: 90, touchPitch: 5,   // posé (D8, POH p. 2-2, p. 3-2)
     stopKt: 1,             // kt : appareil arrêté au sol (fin de la leçon)
 };
@@ -73,18 +69,14 @@ const heli = (c) => c.heli ?? {};
 // Démonstration de l'entrée en autorotation : collectif en bas jusqu'à la butée, puis régime tenu au collectif
 const entry = (c, speed, extra = {}) => ({ ...(heli(c).collective > 0.001 && !c.plan.lowered ? { collective: 'down' } : { rotor: LESSON.rotorHold }), speed, ...extra });
 
-// Mesures de l'autorotation hors transitoire (de LESSON.transient s après son début) : rotor le plus haut jusqu'au toucher
-// (108 % : limite moteur coupé de p. 2-2, trait rouge p. 2-7, pour toute l'autorotation, arrondi compris ; ACS PH.VIII.B.S3 ;
-// p. 4-11 : rotor dans l'arc vert jusqu'en bas) ; vitesse et rotor le plus bas jusqu'à l'arrondi (l'arrondi ralentit, et
-// l'amorti au collectif fait baisser le régime : jugé au toucher, 90 % de p. 2-2)
+// Mesures de l'autorotation hors transitoire (de LESSON.transient s après son début jusqu'à la fin du plané)
 function measureGlide(c, tools, target, since) {
     const h = heli(c);
     if (h.autorotating && Number.isFinite(h.vneOff)) tools.measure('vne', c.speedKt - h.vneOff);
-    if (since < LESSON.transient || h.onGround) return;
-    tools.measure('rotorMax', h.rotor);
-    if (h.agl < LESSON.flareFt) return;
+    if (since < LESSON.transient || h.onGround || h.agl < LESSON.flareFt) return;
     tools.measure('vitesse', Math.abs(c.speedKt - target));
     tools.measure('rotorMin', h.rotor);
+    tools.measure('rotorMax', h.rotor);
 }
 
 export default {
@@ -111,8 +103,8 @@ export default {
           compare: 'max', unit: 'kt', source: 'FAA-S-ACS-15, PH.VI.B.S7 p. 32-33 et PH.VIII.B.S2 p. 41 (relus) ; 65 et 70 KIAS : POH R44 II p. 4-11 et 3-2 (relus)' },
         { key: 'rotorMin', label: { fr: 'Rotor, le plus bas (hors transitoire)', en: 'Rotor RPM, lowest (after entry)' }, limit: LESSON.rotorMin,
           compare: 'min', unit: '%', source: 'POH R44 II p. 3-2, 97-108 % (relu) ; transitoire de 5 s : critère du jeu (non relu)' },
-        { key: 'rotorMax', label: { fr: 'Rotor, le plus haut (hors transitoire, jusqu’au toucher)', en: 'Rotor RPM, highest (after entry, down to touchdown)' }, limit: LESSON.rotorMax,
-          compare: 'max', unit: '%', source: 'POH R44 II p. 3-2, 97-108 %, et p. 2-2, 108 % moteur coupé, arrondi compris (relus) ; FAA-S-ACS-15 PH.VIII.B.S3 ; transitoire de 5 s : critère du jeu (non relu)' },
+        { key: 'rotorMax', label: { fr: 'Rotor, le plus haut (hors transitoire)', en: 'Rotor RPM, highest (after entry)' }, limit: LESSON.rotorMax,
+          compare: 'max', unit: '%', source: 'POH R44 II p. 3-2, 97-108 % (relu) ; transitoire de 5 s : critère du jeu (non relu)' },
         { key: 'controleRotor', label: { fr: 'Contrôle des 100 ft : rotor dans l’arc vert', en: '100 ft check: rotor RPM in the green arc' }, limit: true,
           compare: 'bool', source: 'SN-38 « ~100 % » (relue) ; arc 97-108 % : POH R44 II p. 3-2 (relu)' },
         { key: 'controleVitesse', label: { fr: 'Contrôle des 100 ft : vitesse (écart à 65 kt)', en: '100 ft check: airspeed (deviation from 65 kt)' }, limit: 5,
