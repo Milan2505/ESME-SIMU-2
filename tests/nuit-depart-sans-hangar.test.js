@@ -238,3 +238,26 @@ test('en vol, avion caché (precompileNightLights) : rien compilé, rien marqué
     assert.equal(wl.nightLightsState().pending, 0);
     assert.ok(compiles.length > 0 && compiles.every((c) => c.lightsCounted), 'compilé avion montré, feux comptés');
 });
+
+test('file de nuit commencée en vol puis interrompue (menu) : finie avant la leçon, rien laissé pour le vol', async () => {
+    const { S, wl, compiles } = setup();
+    await wl.enterGame(() => {});
+    S.game.closeMenu();
+    S.game.fly();
+    S.aircraft.visible = true;
+    wl.precompileNightLights(0);
+    wl.precompileNightLights(10000);   // (file construite, un pas fait)
+    assert.ok(wl.nightLightsState().pending > 0, 'file commencée, pas finie');
+    S.game.menu();
+    S.aircraft.visible = false;
+    let started = false;
+    await wl.enterGame(() => { started = true; }, { flight: true });
+    assert.equal(started, true);
+    assert.equal(wl.nightLightsState().pending, 0, 'file finie avant le vol');
+    S.game.closeMenu();
+    S.game.fly();
+    S.aircraft.visible = true;
+    const before = compiles.length;
+    for (let i = 0; i < 10; i++) wl.precompileNightLights(20000 + i);
+    assert.equal(compiles.length, before, 'rien compilé en vol');
+});

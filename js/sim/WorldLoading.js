@@ -84,9 +84,9 @@ export function installWorldLoading(S) {
             nightLightsCompiled.delete(nightQueue.type);   // (appareil changé en route : refait plus tard)
             nightQueue = null;
         }
+        if (!nightQueue && nightLightsCompiled.has(S.aircraftType)) return;   // (tout fait : rien à chaque image)
         if (!aircraftLightsCount()) return;   // (avion caché : rien de compilé, repris quand il est montré)
         if (!nightQueue) {
-            if (nightLightsCompiled.has(S.aircraftType)) return;
             if (!nightLightsDue) nightLightsDue = now + 3000;   // (pas pendant les premières images de la partie)
             if (now < nightLightsDue) return;
             nightLightsDue = 0;
@@ -94,6 +94,7 @@ export function installWorldLoading(S) {
         }
         nightStep(NIGHT_PROGRAMS_PER_FRAME, 4);
     }
+    function nightQueueUnfinished() { return nightQueue?.type === S.aircraftType && nightQueue.length > 0; }
     function buildNightQueue() {
         nightLightsCompiled.add(S.aircraftType);
         // Un maillage par combinaison matériau / sorte d'objet (le reste donne les mêmes programmes)
@@ -177,11 +178,13 @@ export function installWorldLoading(S) {
     // Avion caché (feux pas comptés, voir aircraftLightsCount) : rien de fait, appareil pas marqué ; caché en route : file
     // abandonnée
     async function precompileNightLightsNow(maxWait = 8000, keepGoing = () => true) {
-        if ((S.weather?.night ?? 0) >= 0.3 || nightLightsCompiled.has(S.aircraftType) || !aircraftLightsCount()) return;
+        // (file de l'appareil commencée en vol et pas finie : reprise ici au lieu d'être finie en vol)
+        const resume = nightQueueUnfinished();
+        if ((S.weather?.night ?? 0) >= 0.3 || (!resume && nightLightsCompiled.has(S.aircraftType)) || !aircraftLightsCount()) return;
         const start = performance.now();
         const before = new Set(S.renderer.info.programs);
         nightLightsDue = 0;
-        buildNightQueue();
+        if (!resume) buildNightQueue();
         const queue = nightQueue;
         while (queue.length) {
             await frameBudget.nextSlice();
@@ -214,7 +217,7 @@ export function installWorldLoading(S) {
     let nightJob = null;
     function nightLightsInBackground() {
         if (nightJob?.type === S.aircraftType) return nightJob.promise;
-        if ((S.weather?.night ?? 0) >= 0.3 || nightLightsCompiled.has(S.aircraftType)) return Promise.resolve();
+        if ((S.weather?.night ?? 0) >= 0.3 || (nightLightsCompiled.has(S.aircraftType) && !nightQueueUnfinished())) return Promise.resolve();
         const job = { type: S.aircraftType };
         nightJob = job;
         job.promise = precompileNightLightsNow(8000, () => S.game.inHangar && S.aircraft.visible && nightJob === job)
@@ -226,7 +229,9 @@ export function installWorldLoading(S) {
     const nightLightsPending = () => nightJob?.promise ?? null;
     // Variantes de nuit de l'appareil à faire avant un départ en vol (de jour : de nuit, les feux allumés font compiler les
     // programmes du dessin)
-    const nightLightsMissing = () => (S.weather?.night ?? 0) < 0.3 && !nightLightsCompiled.has(S.aircraftType);
+    // (file en cours de l'appareil : marqué dès sa construction, mais pas fini : compté comme manquant)
+    const nightLightsMissing = () => (S.weather?.night ?? 0) < 0.3
+        && (!nightLightsCompiled.has(S.aircraftType) || nightQueueUnfinished());
     // Départ en vol sans passer par le hangar (leçons, Initiation : enterGame avec flight) : variantes de nuit de l'appareil
     // faites avant, derrière l'écran de chargement (relecture du 12/12/2026, docs/hangar-enquete.md). Sans cela, un appareil
     // choisi au hangar puis quitté avant la fin de sa tâche de fond (retour au choix de l'aérodrome, menu) partait sans

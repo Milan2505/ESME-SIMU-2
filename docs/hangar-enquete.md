@@ -127,6 +127,12 @@ supprimées) ; le joueur récupère les boutons (livrée, choix) 2,1 à 1,4 s pl
 prend bien plus, l'écart sera plus grand, sous réserve de mesure.
 
 ### Reste
+- File de nuit commencée en vol puis interrompue (menu, avion caché) : marquée dès sa construction, elle était laissée
+  pour le vol ; elle est maintenant reprise et finie avant le départ (nightQueueUnfinished, leçon ou Partir ;
+  tests/nuit-depart-sans-hangar.test.js). Contrôle « tout fait » passé avant le parcours des feux à chaque image.
+- Repli accepté (relecture du 12/12/2026) : rejeu d'un vol d'un autre appareil lancé depuis le vol, puis reprise en
+  vol (Logbook.js, stopReplay -> spawnAt) : l'appareil rejoué n'a pas de préparation de nuit avant la reprise ; ses
+  variantes sont compilées en vol 3 s après (cause A bis, déjà le cas avant ce chantier). À reprendre si mesuré.
 - **Pire image au premier choix du F-15 (367 à 525 ms)** : l'image commence avant la fin du téléchargement
   (`jet-telecharge` à +285 / +331 ms) ; elle couvre la lecture du glTF, la construction, `prepareForDisplay` et le
   premier dessin du F-15 montré avant d'être compilé (S2, S3). Sans profil, la part de chacun n'est pas connue.
