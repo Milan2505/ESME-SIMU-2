@@ -101,7 +101,7 @@ test('limites de la p. 2-3 (relu) : 1 600 à 2 500 lb, 300 lb par siège bagages
     const solo = r44Check({ ...base, pilot: kg(120), copilot: 0, fuelMain: 29.5, fuelAux: 17 });
     assert.ok(solo.problems.some((p) => /trop arrière au décollage/.test(p)), solo.problems.join(' | '));
     assert.deepEqual(r44Check({ ...base, pilot: kg(150), copilot: 0, fuelMain: 29.5, fuelAux: 17 }).problems, [],
-        'pilote de 150 lb seul, plein : dans les limites (note de la p. 6-2)');
+        'pilote de 150 lb seul, plein : dans les limites (note des p. 2-3 et 6-2)');
 });
 
 test('chargement par défaut = vol d\'avant le lot (930 kg, centre de gravité R44_HELI.cg) : écarts exactement nuls ; ~172,5 lb par occupant avant, 70 % de carburant', () => {

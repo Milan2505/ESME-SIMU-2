@@ -6,6 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { repairObjectNormals } from './Normals.js';   // (normales nulles : points NaN)
 import { FGAnimator } from './FGAnimator.js';
 import { R44_KEY } from './R44Systems.js';
+import { R44_FUEL_MAIN, R44_FUEL_AUX } from './R44WeightBalance.js';
 import { isTablet } from './Device.js';
 
 // Robinson R44 Raven II (modèle FlightGear d'Emmanuel Baranger, GPL-2.0, converti par asset/blender/build_r44.py) :
@@ -541,8 +542,8 @@ class R44Cockpit {
             'engines/engine/oil-pressure-psi': powered ? sys.oilPsi ?? 0 : 0,
             'engines/engine/oil-temperature-degC': powered ? sys.oilTemp ?? 15 : 0,
             'engines/engine/fuel-pressure-psi': powered && (sys.running || sys.fuelPumpRunning) ? 6 + (sys.running ? 1.5 : 0) : 0,
-            'consumables/fuel/tank/level-norm': powered ? sys.fuel[0] / 29.5 : 0,
-            'consumables/fuel/tank[1]/level-norm': powered ? sys.fuel[1] / 17.2 : 0,
+            'consumables/fuel/tank/level-norm': powered ? sys.fuel[0] / R44_FUEL_MAIN : 0,
+            'consumables/fuel/tank[1]/level-norm': powered ? sys.fuel[1] / R44_FUEL_AUX : 0,
             'consumables/fuel/total-fuel-lbs': (sys.fuel[0] + sys.fuel[1]) * 6,
             'systems/electrical/amps': sys.amps ?? 0,
             'sim/model/r44/state': sys.clutchMoving ? 2 : sys.clutch >= 1 ? 5 : 0,

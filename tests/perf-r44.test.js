@@ -699,7 +699,7 @@ test('chargement par défaut : vol identique au bit près au banc sans chargemen
 // (lb ; carburant en gal) : très avant hors enveloppe (pilote et passager de 250 lb, 100 lb de bagages avant, 1 gal :
 // 90,1 in), avant dans l'enveloppe au décollage (220 + 220 + 100 lb, plein : 92,8 in à 2 329 lb ; 91,2 in sans carburant, hors
 // limites), défaut (96,7 in), arrière dans
-// l'enveloppe (pilote seul de 150 lb, plein : 101,8 in, note de la p. 6-2), arrière hors enveloppe (pilote de 120 lb, plein :
+// l'enveloppe (pilote seul de 150 lb, plein : 101,8 in, note des p. 2-3 et 6-2), arrière hors enveloppe (pilote de 120 lb, plein :
 // 102,6 in)
 const kgOf = (lb) => lb * LB;
 const LOADS = {
