@@ -40,8 +40,12 @@ const KT = 0.5144;
 // parent 23f38ee (travail interrompu d'E6, sans effet sur le vol : gains d'avant par défaut) : 02849d2c…47fe ; lot 14,
 // étape E6, anneau tourbillonnaire refait (SN-22, HFH p. 11-9 : il faut un rotor qui reçoit de la puissance ; avant, après
 // la coupure du moteur à 50 s, l'autorotation à faible vitesse allumait un faux anneau, au plus 0,034 sur 3 311 pas, avec
-// 1 % de traction en moins ; après, anneau nul tout le vol), commit parent f95a6f9 :
-const BEFORE = '10900fdde4e3202452629a6d7905cb18fa544c4f86a7a2911d97ecea62899000';
+// 1 % de traction en moins ; après, anneau nul tout le vol), commit parent f95a6f9 : 10900fdd…9000 (inchangée par D41 et
+// E7) ; lot 14, D41 cas limite (décidé par Milan le 12/12/2026 : l'aide reprend l'assiette plus tôt en faible G ; roulis
+// demandé au manche réduit rotor peu chargé, sous 0,8 g : à la coupure du moteur à 50 s, collectif en bas, le facteur de
+// charge tombe et le roulis demandé par le vol de l'empreinte n'est plus suivi pendant l'entrée en autorotation ; vol
+// identique au bit près jusqu'à 50 s), commit parent 9c42a64 :
+const BEFORE = '04ce97aeec3c406155577391fbee9ff137400767f795ec3b4a585cef96b9cb72';
 
 // R44 en vol (hauteur m, 60 kt, collectif donné), module de pannes branché comme simulator.js
 function flying({ height = 600, collective = 0.5, seed = 3 } = {}) {
@@ -73,9 +77,9 @@ const heading = (model) => model._currentHeading() * 180 / Math.PI;   // (° ; +
 const rollDeg = ({ object }) => Math.asin(new Vector3(1, 0, 0).applyQuaternion(object.quaternion).y) * 180 / Math.PI;
 const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
 
-test('R44 sans panne : vol au banc identique au bit près à celui de l\'étape E6 du lot 14, régulateur et anneau (pannes branchées, autorité écrite)', () => {
+test('R44 sans panne : vol au banc identique au bit près à celui de D41 (cas limite) du lot 14, aide en faible G (pannes branchées, autorité écrite)', () => {
     const plain = heliFingerprint();
-    assert.equal(plain.digest, BEFORE, 'empreinte du vol de l\'étape E6 du lot 14 (régulateur, anneau)');
+    assert.equal(plain.digest, BEFORE, 'empreinte du vol de D41 (cas limite) du lot 14 (aide en faible G)');
     assert.equal(heliFingerprint({ touch: true }).digest, BEFORE, 'module de pannes branché, controlAuthority = 1 à chaque pas');
     assert.ok(!plain.crashed && plain.minRotor > 80, JSON.stringify(plain));
     // Sans panne : autorité intacte, hydraulique, aucune vibration, aiguille d'huile d'avant le lot 11

@@ -420,11 +420,15 @@ test('aide coupée, manche en rond à fond à 100 KIAS : mât rompu (mast bumpin
     // (mesuré à l'écriture : 10 ruptures du mât sur 12, 2 renversements sur le dos d'abord)
     assert.ok(broken >= CIRCLES.length * 2 / 3, `${broken} ruptures du mât sur ${CIRCLES.length}`);
 });
-test('aide en marche, manche en rond à fond à 100 KIAS (tour en 1 à 6 s, deux sens, 726 à 1 134 kg) : jamais de rupture du mât, butée jamais atteinte rotor déchargé ; avertissement au plus près de la butée (D41)', () => {
-    for (const massKg of MASSES) for (const period of [1, 1.5, 2, 2.5, 3, 4, 6]) for (const turn of [1, -1]) {
-        const r = stickCircle({ massKg, period, turn, kt: 100, assist: true, seconds: 12 });
-        const what = `${massKg} kg, tour en ${period} s, sens ${turn}`;
-        assert.doesNotMatch(r.crashReason ?? '', /Mast bumping/, what);
+// Décidé par Milan le 12/12/2026 (D41, cas limite) : aide en marche, ni mât rompu ni appareil sur le dos, sur tout le
+// balayage (3 masses, tours de 1 à 6 s, deux sens, 60, 100 et 120 KIAS : 126 cas). Avant : 6 cas sur 126 finissaient sur le
+// dos (60 KIAS 726 et 930 kg, 100 KIAS 930 kg, 120 KIAS 726 kg) ; l'aide reprend maintenant l'assiette plus tôt (HeliModel,
+// HELI_UNLOAD_ROLL, HELI_RESCUE_*)
+test('aide en marche, manche en rond à fond à 60, 100 et 120 KIAS (tour en 1 à 6 s, deux sens, 726 à 1 134 kg) : ni rupture du mât ni appareil sur le dos, butée jamais atteinte rotor déchargé ; avertissement au plus près de la butée (D41)', () => {
+    for (const kt of [60, 100, 120]) for (const massKg of MASSES) for (const period of [1, 1.5, 2, 2.5, 3, 4, 6]) for (const turn of [1, -1]) {
+        const r = stickCircle({ massKg, period, turn, kt, assist: true, seconds: 12 });
+        const what = `${kt} KIAS, ${massKg} kg, tour en ${period} s, sens ${turn}`;
+        assert.ok(!r.crashed, `${what} : ${r.crashReason} à ${r.crashT?.toFixed(2)} s`);
         assert.ok(r.flapLow < 10, `${what} : écart maxi rotor déchargé ${r.flapLow.toFixed(2)}° (butée 10°)`);
     }
     // Avertissement aide en marche : le joueur sent qu'il force (vibrations), sans rupture

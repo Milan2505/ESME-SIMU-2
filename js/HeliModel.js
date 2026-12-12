@@ -42,6 +42,19 @@ const HYD_BUFFET = 0.3;             // secousses de la cabine (buffet, 0 -> 1 : 
 const HELI_LOWG_START = 0.5;
 const HELI_LOWG_FULL = 0.25;
 const HELI_LOWG_AFT = 0.3;
+// L'aide reprend l'assiette plus tôt (D41, décidé par Milan le 12/12/2026 : aide en marche, un manche tourné en rond à fond ne
+// doit ni casser le mât ni mettre l'appareil sur le dos ; avant, 6 cas sur 126 du balayage de tests/perf-r44.test.js finissaient
+// sur le dos : faible G qui dure, cyclique latéral de l'aide gardé à fond, joueur qui continue de tourner le manche) :
+// - rotor peu chargé (facteur de charge de HELI_FLAP_GUARD, 0,8, à R44_HELI.unloadedLoad, 0,5) : roulis demandé au manche
+//   réduit jusqu'à rien (SN-11, relu : pas de cyclique latéral avant d'avoir rechargé le rotor) ;
+// - faible G et assiette au-delà de celles de l'aide (nez plus bas que HELI_RESCUE_PITCH, inclinaison au-delà de
+//   HELI_RESCUE_ROLL, rad, début et plein) : cyclique ramené en arrière plus vite (HELI_RESCUE_AFT de sa course par seconde
+//   en plus de HELI_LOWG_AFT), cyclique latéral de l'aide qui remet les ailes à plat, geste latéral du joueur ignoré.
+// Tout reste sous la borne de l'écart disque / mât (HELI_FLAP_MARGIN). Valeurs non relues (balayage du 12/12/2026,
+// docs/lot-14-r44.md, note de reprise « D41, cas limite ») ; aide coupée : rien ne change
+const HELI_RESCUE_PITCH = [ deg( 15 ), deg( 30 ) ];
+const HELI_RESCUE_ROLL = [ deg( 30 ), deg( 45 ) ];
+const HELI_RESCUE_AFT = 1;
 // Rotor peu chargé (facteur de charge sous HELI_FLAP_GUARD, garde pleine sous R44_HELI.unloadedLoad) : l'aide ne mène pas
 // le disque, ni d'elle-même ni sous le geste du joueur (D41), à moins de HELI_FLAP_MARGIN de la butée du balancier
 // (teeterStop) : écart disque / mât prévu
@@ -708,11 +721,16 @@ class HeliModel extends FlightModel {
 		// Assiettes visées (rad) : manche à fond = ±30° en tangage, ±45° en roulis (avant : ±18° et ±22°, l'appareil
 		// semblait bridé : virages et accélérations mous) ; près du stationnaire, manche lâché, contre la glissade
 		const pitchTarget = input.pitch * HELI_PITCH_RANGE + hold * MathUtils.clamp( vForward * 0.035, - 0.18, 0.18 );
+		// Rotor peu chargé (facteur de charge sous HELI_FLAP_GUARD, en vol ; facteur du pas précédent) : le roulis demandé au
+		// manche est réduit, plus rien rotor déchargé (unloadedLoad) (D41, décidé par Milan le 12/12/2026 : l'aide reprend
+		// l'assiette plus tôt ; sans cela, un manche tourné en rond à fond engageait un roulis que le rotor déchargé ne pouvait
+		// plus arrêter)
+		const unloadRoll = onGround ? 1 : MathUtils.smoothstep( this.loadFactor, this.aircraft.unloadedLoad, HELI_FLAP_GUARD );
 		// Route tenue en vol en avant, manche lâché (+ = à gauche, comme le cap) : l'aide penche du côté où revenir
 		const track = Math.atan2( - this.velocity.x, - this.velocity.z );
 		if ( Math.abs( input.roll ) > 0.05 || this._track === undefined || cruise < 0.5 ) this._track = track;
 		const trackError = Math.atan2( Math.sin( this._track - track ), Math.cos( this._track - track ) );
-		const rollTarget = input.roll * HELI_ROLL_RANGE - hold * MathUtils.clamp( - vRight * 0.035, - 0.18, 0.18 )
+		const rollTarget = input.roll * unloadRoll * HELI_ROLL_RANGE - hold * MathUtils.clamp( - vRight * 0.035, - 0.18, 0.18 )
 			+ cruise * ( MathUtils.clamp( beta * 0.8, - 0.2, 0.2 ) + MathUtils.clamp( trackError * 1.2, - 0.15, 0.15 ) );
 		// (gain plus fort qu'avant, 2,2 : l'assiette demandée est prise plus vite ; amortissement relevé d'autant)
 		const kp = 2.8, kd = 1.3, ki = 0.6;
@@ -735,13 +753,19 @@ class HeliModel extends FlightModel {
 			cyclicRoll = input.roll * 0.7;
 		} else {
 			// Faible G : sortie de SN-11 (relu) : cyclique ramené en arrière doucement depuis sa position, cyclique latéral de
-			// l'aide gardé où il était
+			// l'aide gardé où il était. Assiette au-delà de celles de l'aide (nez sous HELI_RESCUE_PITCH, inclinaison au-delà de
+			// HELI_RESCUE_ROLL ; part rescue, 0 -> 1) : l'aide reprend l'assiette (D41, décidé par Milan le 12/12/2026) : cyclique
+			// ramené en arrière plus vite (HELI_RESCUE_AFT en plus), cyclique latéral qui ramène les ailes à plat au lieu d'être
+			// gardé, geste latéral du joueur plus pris en compte
 			if ( u > 0 ) {
+				const rescue = Math.max( MathUtils.smoothstep( - pitch, HELI_RESCUE_PITCH[ 0 ], HELI_RESCUE_PITCH[ 1 ] ),
+					MathUtils.smoothstep( Math.abs( roll ), HELI_RESCUE_ROLL[ 0 ], HELI_RESCUE_ROLL[ 1 ] ) );
 				if ( this._lowGRoll === null ) this._lowGRoll = this.cyclic.roll;
-				cyclicPitch = MathUtils.lerp( cyclicPitch, this.cyclic.pitch + HELI_LOWG_AFT * dt, u );
-				cyclicRoll = MathUtils.lerp( cyclicRoll, this._lowGRoll, u );
+				cyclicPitch = MathUtils.lerp( cyclicPitch, this.cyclic.pitch + ( HELI_LOWG_AFT + rescue * HELI_RESCUE_AFT ) * dt, u );
+				const level = - kp * roll - kd * this._omega.z;
+				cyclicRoll = MathUtils.lerp( cyclicRoll, MathUtils.lerp( this._lowGRoll, level, rescue ), u );
 				// (cyclique latéral du joueur ajouté avant la borne : l'aide borne aussi son geste, D41)
-				cyclicRoll += u * input.roll;
+				cyclicRoll += u * ( 1 - rescue ) * input.roll;
 			} else this._lowGRoll = null;
 			// Rotor peu chargé : l'aide ne mène pas le disque près de la butée du balancier (lot 14, E5, D12) : écart établi
 			// prévu = cyclique demandé + basculement qui ne vient pas du cyclique (recul du disque avec la vitesse, décrochages ;
