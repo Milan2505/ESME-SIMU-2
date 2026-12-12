@@ -129,13 +129,19 @@ const R44_HELI = {
 	// Descente en vitesses induites du stationnaire (vh) : début vrsEntry (0,2 vh ≈ 300 ft/min à 930 kg et 5 000 ft comme à
 	// 2 500 lb au niveau de la mer), plein à vrsFull, fin entre vrsOut (état de moulinet : le sillage passe au-dessus) ;
 	// vitesse dans le plan du disque : effacé entre les deux bornes de l'ETL (vrsEtl, m/s) ; hors effet de sol : effacé
-	// sous un diamètre de hauteur du moyeu (HFH ch. 2, relu sans chiffre). Traction perdue (part du disque décrochée) :
-	// vrsLossPitch × (pas - pas du stationnaire hors effet de sol), au plus vrsLossMax : rien au pas d'une descente au
-	// collectif baissé, d'autant plus que le pilote lève le collectif. Formes et valeurs non relues : calées sur les signes relus (descente
-	// verticale à 800 ft/min puis collectif levé de 0,25 : descente plus forte, D13 ; le plafond du HFH, ~6 000 ft/min, n'est
-	// pas atteint : au-delà de vrsOut, le rotor sort de l'anneau). Avant E6 : entrée de 0,3 à 0,7 vh, vitesse totale de 6 à
-	// 12 m/s (au-delà de ~2 300 ft/min de descente verticale, plus d'anneau), perte fixe de 30 %, puissance de la traction
-	// réduite : le collectif levé faisait remonter (+1 100 à +1 800 ft/min)
+	// sous un diamètre de hauteur du moyeu (HFH ch. 2, relu sans chiffre). Traction perdue (part du disque décrochée : le pied
+	// des pales, qui voit l'écoulement montant de la descente, décroche) : vrsLossDescent par vh de descente (la descente
+	// s'accélère d'elle-même, collectif tenu, jusqu'à l'état de moulinet) plus vrsLossPitch × (pas - pas tenu quand l'anneau
+	// s'est installé), au plus vrsLossMax. Le pas de référence (_vrsPitch) suit le pas tant que l'anneau est sous vrsHold,
+	// puis seulement quand le pilote baisse le collectif : toute levée du collectif dans l'anneau augmente la perte, et la
+	// référence ne remonte pas tant que l'anneau dure (sortie seulement en quittant le sillage : SN-22). Formes et valeurs
+	// non relues : calées sur les signes relus (D13 : collectif levé de 0,05 à 0,25 depuis 800 ft/min : descente au moins
+	// égale pendant 10 s, ≥ 1 500 ft/min 3 s après la levée de 0,25 ; collectif tenu : descente qui augmente ; le plafond du
+	// HFH, ~6 000 ft/min, n'est pas atteint : au-delà de vrsOut, le rotor sort de l'anneau). Avant E6 : entrée de 0,3 à
+	// 0,7 vh, vitesse totale de 6 à 12 m/s (au-delà de ~2 300 ft/min de descente verticale, plus d'anneau), perte fixe de
+	// 30 %, puissance de la traction réduite : le collectif levé faisait remonter (+1 100 à +1 800 ft/min). E6 (ec0d3ed) :
+	// perte seulement au-delà du pas du stationnaire hors effet de sol : une levée de 0,05 à 0,12 depuis 800 ft/min restait
+	// sous ce pas, ne coûtait rien et faisait sortir en montant ; collectif tenu, la descente ralentissait (relecture D43)
 	vrsEntry: 0.2,
 	vrsFull: 0.7,
 	vrsOut: [ 1.4, 2 ],
@@ -144,7 +150,12 @@ const R44_HELI = {
 	// cette puissance donnée au rotor principal par le mât (HFH p. 11-9 : « 20 à 100 % de la puissance » ; le bas de la
 	// rampe, non relu) : pas d'anneau en autorotation (descente verticale moteur coupé : état de moulinet)
 	vrsPower: 205 * 745.7,
-	vrsLossPitch: 30,                   // par radian de pas au-delà de celui du stationnaire (0,52 par degré)
+	// Installation de l'anneau : 1/s (~2 s, le sillage doit s'accumuler sous le disque : une rafale montante de tempête ne
+	// l'installe pas ; non relu) ; il se dissipe à 2/s (comme avant la relecture d'E6, où il s'installait aussi à 2/s)
+	vrsBuild: 0.5,
+	vrsHold: 0.3,                       // anneau installé : le pas de référence ne suit plus que les baisses (non relu)
+	vrsLossDescent: 0.2,                // par vh de descente le long de l'arbre (non relu)
+	vrsLossPitch: 18,                   // par radian de pas au-delà du pas de référence (0,31 par degré ; non relu)
 	vrsLossMax: 0.9,
 	// Pas à 75 % du rayon, collectif en bas (butée basse, « autorotation rigging » du manuel d'entretien, non publié :
 	// non relu). Calé (lot 14, E2) sur le régime de l'autorotation collectif en bas, 70 KIAS, niveau de la mer : ~97 % à
@@ -266,6 +277,7 @@ class HeliModel extends FlightModel {
 		this.tailThrust = 0;
 		this.inflow = 0.03;                 // λ (écoulement à travers le disque / vitesse en bout de pale)
 		this.vortexRing = 0;                // 0 -> 1 : état d'anneaux tourbillonnaires
+		this._vrsPitch = 0;                 // rad : pas de référence de l'anneau (pas tenu quand il s'est installé)
 		this.rotorStall = 0;                // 0 -> 1 : part décrochée du rotor (bas régime, forte charge ; lot 14, E3)
 		this.retreatingLoad = 0;            // indicateur de charge de la pale reculante, CT/σ + k μ (lot 14, E4)
 		this.retreatingStall = 0;           // 0 -> 1 : décrochage de pale reculante (lot 14, E4)
@@ -521,13 +533,17 @@ class HeliModel extends FlightModel {
 			* ( 1 - MathUtils.smoothstep( muDisc * tip, A.vrsEtl[ 0 ], A.vrsEtl[ 1 ] ) )
 			* MathUtils.smoothstep( hubHeight / ( 2 * A.radius ), 0.5, 1 )
 			* MathUtils.smoothstep( this.shaftTorque * Omega / A.vrsPower, 0.1, 0.2 );
-		this.vortexRing += ( vrs - this.vortexRing ) * Math.min( 1, dt * 2 );
-		// Traction perdue : part du disque décrochée, qui grandit avec le pas au-delà de celui du stationnaire hors effet de
-		// sol (même masse, même air, même régime : élément de pale et quantité de mouvement) : lever le collectif aggrave ;
-		// elle bat (oscillations) ; la puissance reste celle de la traction sans anneau (elle part dans le tourbillon)
-		const ctHover = this.mass * G / ( rho * area * tip * tip );
-		const thetaHover = 3 * ( 2 * ctHover / sa + Math.sqrt( ctHover / 2 ) / 2 );
-		const vrsDepth = this.vortexRing > 0 ? MathUtils.clamp( A.vrsLossPitch * ( theta - thetaHover ), 0, A.vrsLossMax ) : 0;
+		this.vortexRing += ( vrs - this.vortexRing ) * Math.min( 1, dt * ( vrs > this.vortexRing ? A.vrsBuild : 2 ) );
+		// Traction perdue : part du disque décrochée (pied des pales), qui grandit avec la descente (écoulement montant) et
+		// avec toute levée du collectif depuis que l'anneau s'est installé (pas de référence _vrsPitch : suit le pas sous
+		// vrsHold, puis seulement les baisses) ; elle bat (oscillations) ; la puissance reste celle de la traction sans anneau
+		// (elle part dans le tourbillon). Lot 14, relecture d'E6 : avant, seul le pas au-delà de celui du stationnaire hors
+		// effet de sol coûtait
+		if ( this.vortexRing < A.vrsHold ) this._vrsPitch = theta;
+		else this._vrsPitch = Math.min( this._vrsPitch, theta );
+		const vrsDepth = this.vortexRing > 0
+			? MathUtils.clamp( A.vrsLossDescent * Math.max( 0, descent ) + A.vrsLossPitch * ( theta - this._vrsPitch ), 0, A.vrsLossMax )
+			: 0;
 		const vrsLoss = 1 - vrsDepth * this.vortexRing * ( 0.7 + 0.3 * Math.sin( this._airborneTime * 7.3 ) );
 		const rotorThrust = Math.max( 0, ct ) * rho * area * tip * tip;
 		const thrust = rotorThrust * vrsLoss;

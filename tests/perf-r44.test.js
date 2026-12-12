@@ -529,18 +529,41 @@ test('collectif à fond tenu 8 s depuis le stationnaire (10 et 50 ft, 930 kg et 
 // HFH p. 11-9 / 11-10 (relu) : descente d'au moins ~300 ft/min, sous l'ETL (16-24 kt, p. 2-21), rotor qui absorbe 20 à
 // 100 % de la puissance ; le collectif levé aggrave ; sortie classique (vitesse vers l'avant) ou de Vuichard (cyclique
 // latéral, puissance, pied). Bancs : vrsDescent, vrsPull, vrsExit, vrsAutorotation de tests/helpers/r44-perf.js (5 000 ft
-// au-dessus d'un sol plat au niveau de la mer, aide au stationnaire en marche ; la descente s'établit au collectif sous
-// celui du stationnaire). Seuils du plan (docs/lot-14-r44.md, E6 ; D13) : descente ≥ 1 500 ft/min 3 s après le collectif
-// levé de 0,25 depuis 800 ft/min (non relu : aucune valeur approuvée ; le HFH donne seulement « jusqu'à ~6 000 ft/min ») ;
-// anneau < 0,2 à 250 ft/min ; sortie en moins de 8 s.
-test('anneau : descente verticale établie à 800 ft/min, collectif levé de 0,25 : descente plus forte, au moins 1 500 ft/min 3 s après, 930 kg et 2 500 lb (SN-22, HFH p. 11-9, relus ; seuil du plan, D13)', () => {
+// au-dessus d'un sol plat au niveau de la mer, aide au stationnaire en marche ; descente au collectif, jamais relevé une fois
+// l'anneau senti ; le geste se fait dès l'anneau installé, au vario visé). Seuils du plan (docs/lot-14-r44.md, E6 ; D13) :
+// descente ≥ 1 500 ft/min 3 s après le collectif levé de 0,25 depuis 800 ft/min (non relu : aucune valeur approuvée ; le
+// HFH donne seulement « jusqu'à ~6 000 ft/min ») ; anneau < 0,2 à 250 ft/min ; sortie en moins de 8 s. Relecture d'E6 :
+// toute levée de 0,05 à 0,25 garde une descente au moins égale tant que l'anneau tient, et l'anneau ne s'éteint qu'au-delà
+// de 1,4 vh (état de moulinet : le rotor a traversé son sillage) ; collectif tenu, la descente augmente au fil du temps
+// (signes relus, SN-22 et HFH p. 11-9 ; écarts de 100 ft/min : non relus, seulement pour dire « augmente »). Avant la
+// relecture, « collectif tenu : descente gardée » (3 s après, moins de 1 000 ft/min) : contraire à ces signes.
+test('anneau : anneau installé à 800 ft/min, collectif levé de 0,25 : descente plus forte, au moins 1 500 ft/min 3 s après, et plus forte qu\'au collectif tenu, 930 kg et 2 500 lb (SN-22, HFH p. 11-9, relus ; seuil du plan, D13)', () => {
     for (const massKg of [930, 2500 * LB]) {
         const r = vrsPull({ massKg });
         const what = `${massKg.toFixed(0)} kg : ${JSON.stringify(r)}`;
-        within(-r.pulled.before, 700, 900, `${massKg.toFixed(0)} kg, descente établie (ft/min)`);
-        assert.ok(r.pulled.vrsBefore > 0.5, `${what} : anneau établi`);
+        within(-r.pulled.before, 700, 900, `${massKg.toFixed(0)} kg, descente au geste (ft/min)`);
+        assert.ok(r.pulled.installed && r.pulled.vrsBefore > 0.5, `${what} : anneau installé`);
         assert.ok(r.pulled.at3 <= -1500, `${what} : descente 3 s après le collectif levé`);
-        assert.ok(r.held.at3 > -1000, `${what} : collectif tenu, descente gardée`);
+        assert.ok(r.pulled.at3 < r.held.at3, `${what} : plus forte qu'au collectif tenu`);
+    }
+});
+test('anneau : levée du collectif de 0,05 à 0,25 depuis 800 et 1 200 ft/min : descente jamais moindre tant que l\'anneau tient, anneau éteint seulement au-delà de 1,4 vh, 930 kg et 2 500 lb (SN-22 : lever le collectif peut augmenter la descente, sortie en quittant le sillage ; HFH p. 11-9 / 11-10, relus)', () => {
+    for (const massKg of [930, 2500 * LB]) for (const vsFpm of [-800, -1200]) for (const pull of [0.05, 0.1, 0.12, 0.15, 0.2, 0.25]) {
+        const { pulled: p } = vrsPull({ vsFpm, pull, massKg });
+        const what = `${massKg.toFixed(0)} kg, ${-vsFpm} ft/min, +${pull} : ${JSON.stringify(p)}`;
+        assert.ok(p.installed && p.vrsBefore > 0.5, `${what} : anneau installé`);
+        // (à 10 ft/min près : au premier pas après la levée, le battement de la perte laisse passer 0,7 ft/min au plus)
+        assert.ok(p.vyMaxRing <= p.before + 10, `${what} : descente moindre que celle d'avant la levée`);
+        assert.ok(p.ringOut === null || p.ringOut <= p.outFpm, `${what} : anneau éteint avant l'état de moulinet`);
+    }
+});
+test('anneau : collectif tenu dans l\'anneau installé (800 et 1 200 ft/min) : la descente augmente au fil du temps, 930 kg et 2 500 lb (SN-22, HFH p. 11-9, relus)', () => {
+    for (const massKg of [930, 2500 * LB]) for (const vsFpm of [-800, -1200]) {
+        const { held: h } = vrsPull({ vsFpm, massKg });
+        const what = `${massKg.toFixed(0)} kg, ${-vsFpm} ft/min : ${JSON.stringify(h)}`;
+        assert.ok(h.installed && h.vrsBefore > 0.5, `${what} : anneau installé`);
+        assert.ok(h.at3 <= h.before - 100, `${what} : descente plus forte 3 s après`);
+        assert.ok(h.vyEnd <= h.at3 - 100, `${what} : encore plus forte 10 s après`);
     }
 });
 test('anneau : pas d\'entrée à 250 ft/min sous 30 kt ; entrée à 800 ft/min sous l\'ETL, pas à 30 kt (SN-22, HFH p. 11-9, p. 2-21, relus)', () => {
@@ -550,7 +573,7 @@ test('anneau : pas d\'entrée à 250 ft/min sous 30 kt ; entrée à 800 ft/min s
     }
     for (const kt of [0, 10]) {
         const r = vrsDescent({ vsFpm: -800, kt });
-        assert.ok(r.vrs > 0.5, `${kt} kt, 800 ft/min : anneau ${r.vrs.toFixed(2)}`);
+        assert.ok(r.installed && r.vrs > 0.5, `${kt} kt, 800 ft/min : anneau ${r.vrs.toFixed(2)}`);
     }
     const fast = vrsDescent({ vsFpm: -800, kt: 30 });
     assert.ok(fast.vrsMax < 0.2, `30 kt, 800 ft/min : anneau ${fast.vrsMax.toFixed(2)}`);

@@ -853,48 +853,65 @@ export function rollover({ response = 'none', at = 8, roll = -1, unloadedSkids =
 
 // --- Anneau tourbillonnaire (lot 14, E6 ; SN-22, HFH p. 11-9 / 11-10, relus) ---------------------------------------------
 // Stationnaire hors effet de sol (heightFt de patins au-dessus d'un sol plat, 15 s), puis descente verticale (ou à kt nœuds
-// vers l'avant, vitesse sol tenue au cyclique) au vario visé vsFpm (collectif, holdVs) pendant entry s, aide au
-// stationnaire en marche (réglage du jeu). Rend le banc (pour la suite), l'anneau maxi et moyen sur les 5 dernières
-// secondes, la descente moyenne (ft/min) sur ces 5 s et le collectif à la fin
+// vers l'avant, vitesse sol tenue au cyclique) au collectif (holdVs), vario visé amené de 0 à vsFpm en ramp s, pendant au
+// plus entry s, aide au stationnaire en marche (réglage du jeu). Le pilote ne lève jamais le collectif au-dessus de celui du
+// stationnaire, ni au-dessus du plus bas tenu depuis que l'anneau se fait sentir (vortexRing ≥ 0,3, vrsHold du modèle :
+// SN-22, le collectif levé aggrave). Dans l'anneau, collectif tenu, la descente s'accélère d'elle-même (relecture d'E6) :
+// il n'y a pas de descente établie à collectif constant ; le banc s'arrête donc dès que l'anneau est installé
+// (vortexRing ≥ 0,5) et le vario visé atteint (à 50 ft/min près) : c'est l'instant du geste qui suit (vrsPull, vrsExit).
+// Rend le banc (pour la suite), installed (arrêt sur l'anneau), l'anneau maxi, l'anneau et la descente (ft/min) à la fin
+// (anneau installé), ou en moyenne sur les 5 dernières secondes (sans anneau), et le collectif à la fin. Avant la relecture
+// d'E6 : vario tenu 20 s, collectif jamais au-dessus de celui du stationnaire, moyennes des 5 dernières secondes
 function holdGround(b, kt, st) {
     const v = -b.model.velocity.z / KT;      // (vitesse sol vers le nord, cap nord)
     st.gi = Math.max(-0.4, Math.min(0.4, (st.gi ?? 0) + 0.01 * (v - kt) * DT));
     b.model.controls.pitch = Math.max(-1, Math.min(1, 0.03 * (v - kt) + st.gi));
 }
-export function vrsDescent({ vsFpm, kt = 0, massKg = 930, heightFt = 5000, entry = 20, aircraft = R44_HELI } = {}) {
+export function vrsDescent({ vsFpm, kt = 0, massKg = 930, heightFt = 5000, entry = 20, ramp = 10, aircraft = R44_HELI } = {}) {
     const b = bench({ massKg, heightFt, aircraft });
     const st = { base: 0.55 };
     run(b, 15, () => holdVs(b, 0, st));
-    // (le pilote descend en baissant le collectif sous celui du stationnaire, sans jamais le lever au-dessus : dans
-    // l'anneau, le vario visé par le collectif l'aggraverait, SN-22)
-    const hover = b.model.throttle, ring = [], vy = [];
+    const hover = b.model.throttle, t0 = b.t, ring = [], vy = [];
+    let cap = hover, vrsMax = 0, installed = false;
     run(b, entry, () => {
-        holdVs(b, vsFpm * FT / 60, st);
-        b.model.throttle = Math.min(b.model.throttle, hover);
+        const m = b.model, v = fpm(m.velocity.y);
+        if (m.vortexRing >= 0.5 && v <= vsFpm + 50) { installed = true; return false; }
+        holdVs(b, vsFpm * Math.min(1, (b.t - t0) / ramp) * FT / 60, st);
+        if (m.vortexRing >= 0.3) cap = Math.min(cap, m.throttle);
+        m.throttle = Math.min(m.throttle, cap);
         if (kt > 0) holdGround(b, kt, st);
-        if (b.t > 15 + entry - 5) { ring.push(b.model.vortexRing); vy.push(fpm(b.model.velocity.y)); }
+        vrsMax = Math.max(vrsMax, m.vortexRing);
+        if (b.t > t0 + entry - 5) { ring.push(m.vortexRing); vy.push(v); }
     });
-    return { b, st, vrsMax: Math.max(...ring), vrs: mean(ring), fpm: mean(vy), coll: b.model.throttle, crashed: b.model.crashed };
+    const m = b.model;
+    return { b, st, installed, vrsMax: Math.max(vrsMax, m.vortexRing), vrs: installed ? m.vortexRing : mean(ring),
+        fpm: installed ? fpm(m.velocity.y) : mean(vy), coll: m.throttle, t: b.t - t0, crashed: m.crashed };
 }
-// Collectif levé de pull (part de sa course) et tenu depuis une descente verticale établie (vrsDescent) : descente
-// (ft/min) 3 s après, la plus forte sur seconds s, l'anneau maxi, le régime mini du rotor ; et, pour comparer, la même
-// descente au collectif tenu sans le lever
+// Collectif levé de pull (part de sa course) et tenu depuis l'anneau installé à vsFpm (vrsDescent) : descente (ft/min) 3 s
+// après, la plus forte sur seconds s, la plus faible tant que l'anneau tient (vyMaxRing : jusqu'à ce qu'il repasse sous
+// 0,2), la descente à cet instant (ringOut, null s'il tient) et 1,4 vh en ft/min (vrsOut[0] du modèle, début de l'état de
+// moulinet : outFpm), la descente à la fin, l'anneau maxi, le régime mini du rotor ; et, pour comparer, la même descente au
+// collectif tenu sans le lever (held)
 export function vrsPull({ vsFpm = -800, pull = 0.25, seconds = 10, massKg = 930, aircraft = R44_HELI } = {}) {
     const res = {};
     for (const p of [pull, 0]) {
         const d = vrsDescent({ vsFpm, massKg, aircraft });
-        const { b } = d, coll = d.coll, t0 = b.t;
-        let at3 = null, vyMin = 0, vrsMax = 0, rotorMin = Infinity;
+        const { b } = d, m = b.model, coll = d.coll, t0 = b.t;
+        const rho = isa(b.object.position.y).density;
+        const outFpm = -fpm(aircraft.vrsOut[0] * Math.sqrt(m.mass * 9.80665 / (2 * rho * Math.PI * aircraft.radius ** 2)));
+        let at3 = null, vyMin = 0, vyMaxRing = -Infinity, vrsMax = 0, rotorMin = Infinity, ringOut = null;
         run(b, seconds, () => {
-            b.model.throttle = Math.min(1, coll + p);
-            const vy = fpm(b.model.velocity.y);
+            m.throttle = Math.min(1, coll + p);
+            const vy = fpm(m.velocity.y);
             if (at3 === null && b.t - t0 >= 3) at3 = vy;
             vyMin = Math.min(vyMin, vy);
-            vrsMax = Math.max(vrsMax, b.model.vortexRing);
-            rotorMin = Math.min(rotorMin, b.model.rotorPercent);
+            if (ringOut === null && m.vortexRing < 0.2) ringOut = vy;
+            if (ringOut === null) vyMaxRing = Math.max(vyMaxRing, vy);
+            vrsMax = Math.max(vrsMax, m.vortexRing);
+            rotorMin = Math.min(rotorMin, m.rotorPercent);
         });
-        res[p === 0 ? 'held' : 'pulled'] = { before: d.fpm, vrsBefore: d.vrs, coll, at3, vyMin, vyEnd: fpm(b.model.velocity.y), vrsMax,
-            rotorMin, crashed: b.model.crashed };
+        res[p === 0 ? 'held' : 'pulled'] = { before: d.fpm, vrsBefore: d.vrs, installed: d.installed, coll, at3, vyMin,
+            vyMaxRing, vyEnd: fpm(m.velocity.y), vrsMax, ringOut, outFpm, rotorMin, crashed: m.crashed };
     }
     return res;
 }

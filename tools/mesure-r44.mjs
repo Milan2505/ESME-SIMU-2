@@ -190,18 +190,27 @@ if (part('roulis')) {
 
 // --- Anneau tourbillonnaire (lot 14, E6 ; SN-22, HFH p. 11-9 / 11-10 : ≥ 300 ft/min, sous l'ETL, 20-100 % de puissance) ---
 if (part('anneau')) {
-    out('\n=== Anneau tourbillonnaire : descente depuis le stationnaire OGE à 5 000 ft sol (collectif sous celui du stationnaire) ===');
+    out('\n=== Anneau tourbillonnaire : descente depuis le stationnaire OGE à 5 000 ft sol (collectif jamais relevé une fois l\'anneau senti ; arrêt à l\'anneau installé) ===');
     for (const vsFpm of [-250, -400, -600, -800, -1200]) {
         out(`${-vsFpm} ft/min visés : ` + [0, 10, 20, 30].map((kt) => {
             const r = vrsDescent({ vsFpm, kt });
-            return `${kt} kt : anneau ${r.vrs.toFixed(2)} (maxi ${r.vrsMax.toFixed(2)}), ${f0(r.fpm)} ft/min, collectif ${r.coll.toFixed(2)}`;
+            return `${kt} kt : anneau ${r.vrs.toFixed(2)} (maxi ${r.vrsMax.toFixed(2)}${r.installed ? `, installé à ${f1(r.t)} s` : ''}), ${f0(r.fpm)} ft/min, collectif ${r.coll.toFixed(2)}`;
         }).join(' | '));
     }
     for (const massKg of [726, 930, 2500 * LB]) {
         const { pulled: p, held: h } = vrsPull({ massKg });
         out(`${f0(massKg)} kg, 800 ft/min puis collectif +0,25 : avant ${f0(p.before)} ft/min (anneau ${p.vrsBefore.toFixed(2)}, collectif `
             + `${p.coll.toFixed(2)}) ; 3 s après ${f0(p.at3)}, maxi ${f0(p.vyMin)}, après 10 s ${f0(p.vyEnd)} ft/min, rotor mini ${f1(p.rotorMin)} % `
-            + `| collectif tenu : 3 s ${f0(h.at3)}, 10 s ${f0(h.vyEnd)} ft/min (SN-22 : lever le collectif peut AUGMENTER la descente)`);
+            + `| collectif tenu : 3 s ${f0(h.at3)}, 10 s ${f0(h.vyEnd)} ft/min, rotor mini ${f1(h.rotorMin)} % (SN-22 : lever le collectif peut AUGMENTER la descente)`);
+    }
+    // (relecture d'E6 : toute levée garde une descente au moins égale tant que l'anneau tient ; l'anneau ne s'éteint qu'au
+    // delà de 1,4 vh, état de moulinet)
+    for (const massKg of [726, 930, 2500 * LB]) for (const vsFpm of [-800, -1200]) {
+        out(`${f0(massKg)} kg, ${-vsFpm} ft/min, levées : ` + [0.05, 0.1, 0.12, 0.15, 0.2, 0.25].map((pull) => {
+            const { pulled: p } = vrsPull({ vsFpm, pull, massKg });
+            return `+${pull} : 3 s ${f0(p.at3)}, moindre descente dans l'anneau ${f0(p.vyMaxRing)} (avant ${f0(p.before)}), `
+                + `anneau éteint à ${p.ringOut === null ? '—' : f0(p.ringOut)} (1,4 vh : ${f0(p.outFpm)}), rotor mini ${f1(p.rotorMin)} %`;
+        }).join(' | '));
     }
     for (const mode of ['forward', 'vuichard']) {
         const r = vrsExit({ mode });
