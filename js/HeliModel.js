@@ -131,6 +131,14 @@ const R44_HELI = {
 	// masse (77,5 % à 726 kg au niveau de la mer, 85,6 % à 8 000 ft ; 8 : 76,5 %), banc rotorStallRpm
 	stallFloor: [ 0.80, 0.01 / 1000 ],
 	stallFloorExp: 12,
+	// Le plancher ne vaut que pour des pales chargées (relecture du 12/12/2026) : la règle du POH p. 4-11 parle du vol, un
+	// rotor à pas plat ne décroche pas. Part du plancher appliquée : smoothstep de la charge demandée par le pas et
+	// l'écoulement (CT/σ, en part de bladeLoadingMax) entre stallFloorLoad[0] et stallFloorLoad[1]. Haut : stationnaire de
+	// l'appareil le plus léger (1 600 lb, p. 2-3, relue) à 100 % : CT/σ 0,080 × 1 600 / 2 500 = 0,051, soit 0,41 (mesuré au
+	// banc : 0,410 à 726 kg) ; un rotor qui porte un R44 en vol, à 100 % ou moins, est toujours au-dessus. Bas : moitié,
+	// non relu. Au sol collectif en bas : 0,045, plus de plancher. Avant : rotor compté décroché à fond pendant toute la
+	// mise en route et l'arrêt (sous 80 %), traînée des pales × 4 (démarrage : 7 s « décroché », montée en régime ralentie)
+	stallFloorLoad: [ 0.2, 0.41 ],
 	// Profondeur du décrochage (0 -> 1) : excès de CT/σ demandé par le pas et l'écoulement au-delà de la borne, en part de
 	// la borne (non relu). La traction reste à la borne (pas de chute : une chute laissait le rotor décroché à 100 % après
 	// une simple pointe de charge, piège sans sortie au collectif tenu par le pilote de test) ; pertes de profil × 4 et
@@ -577,7 +585,8 @@ class HeliModel extends FlightModel {
 		// Profondeur du décrochage du rotor (0 -> 1, lot 14, E3)
 		const rpmFraction = Omega / omega100;
 		const rpmFloor = A.stallFloor[ 0 ] + A.stallFloor[ 1 ] * Math.max( 0, object.position.y ) / 0.3048;
-		const ctFloor = ctMax * Math.min( 1, ( rpmFraction / rpmFloor ) ** A.stallFloorExp );
+		const floorShare = MathUtils.smoothstep( ctLinear / ctMax, A.stallFloorLoad[ 0 ], A.stallFloorLoad[ 1 ] );
+		const ctFloor = ctMax * MathUtils.lerp( 1, Math.min( 1, ( rpmFraction / rpmFloor ) ** A.stallFloorExp ), floorShare );
 		const stall = Omega > 3 ? MathUtils.clamp( ( ctLinear / ctFloor - 1 ) / A.stallSpan, 0, 1 ) : 0;
 		this.rotorStall = stall;
 		// Décrochage de pale reculante (lot 14, E4) : charge de la pale reculante (CT/σ du pas et de l'écoulement, borné par

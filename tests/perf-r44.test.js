@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { isa } from '../js/Atmosphere.js';
 import { r44Vne } from '../js/R44Limits.js';
 import { MAP_PLATE, plateMap, engineAt, engineFor, hoverAt, yawAfterFailure, hoverCeiling, vhAt, autorotation, maxPowerClimb, flare,
-    rotorStallRpm, lowRpmStall, diveAt, retreatingOnset, retreatingFrozen, retreatingExit, lowG, assisted, stickCircle, liftoffRoll, rollover, governorHover, autorotationWarnings, fullCollective, vrsDescent, vrsPull, vrsExit, vrsAutorotation, autorotationEntry,
+    rotorStallRpm, lowRpmStall, diveAt, retreatingOnset, retreatingFrozen, retreatingExit, lowG, assisted, stickCircle, liftoffRoll, groundRun, rollover, governorHover, autorotationWarnings, fullCollective, vrsDescent, vrsPull, vrsExit, vrsAutorotation, autorotationEntry,
     levelAt, bench, run, holdVs, holdSpeed, holdHeight, FT, LB }
     from './helpers/r44-perf.js';
 import { R44Systems } from '../js/R44Systems.js';
@@ -235,6 +235,18 @@ test('décrochage du rotor : début au plancher de la règle du POH à toute mas
         const r = rotorStallRpm(massKg, altitudeFt);
         assert.ok(r.onset, `${massKg} kg, ${altitudeFt} ft : ${JSON.stringify(r)}`);
         within(r.onset.rotor, rule - 3, rule + 3, `${massKg} kg, ${altitudeFt} ft : début du décrochage (%)`);
+    }
+});
+// Relecture du 12/12/2026 (D35) : le plancher ne vaut que pour des pales chargées (POH p. 4-11 : règle du vol). Au sol,
+// collectif tout en bas (pas de 0,75°), mise en route et arrêt sous 80 % : rotor jamais compté décroché. Avant : 7 s
+// « décroché » à la mise en route (traînée des pales × 4, 97 % atteints 0,4 s plus tard) et 63 s sur les 90 s de l'arrêt
+// (rotor à 6 % au lieu de 18 % au bout de 90 s). Banc groundRun de tests/helpers/r44-perf.js
+test('mise en route et arrêt au sol, collectif en bas (760 à 1 134 kg) : rotor jamais décroché, régime de vol atteint (D35, plancher réservé au vol)', () => {
+    for (const massKg of [760, 930, 1134]) {
+        const r = groundRun({ massKg });
+        const what = `${massKg} kg`;
+        assert.ok(r.running && r.rotorUp > 101 && !r.crashed, `${what} : ${JSON.stringify(r)}`);
+        assert.equal(r.maxStall, 0, `${what} : décroché ${r.startStall.toFixed(1)} s à la mise en route, ${r.stopStall.toFixed(1)} s à l'arrêt`);
     }
 });
 // SN-24 (relu) : décrochage au bas régime en vol en avant : la pale reculante décroche la première, le disque bascule en

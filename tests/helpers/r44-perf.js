@@ -900,6 +900,40 @@ export function liftoffRoll({ massKg = 930, roll = 0.3, rate = 0.06 } = {}) {
     return { minRoll, samples, crashed: m.crashed, crashReason };
 }
 
+// Mise en route et arrêt au sol (relecture du 12/12/2026, D35) : appareil éteint (coldAndDark), batterie et régulateur, clé
+// sur START (démarreur relâché après 3 s), embrayage à 8 s, poignée ouverte de 0,1 par seconde dès 20 s (le régulateur la
+// prend au-delà de 80 %), collectif tout en bas ; après 90 s, clé sur OFF et 90 s d'arrêt. Rend le temps passé rotor
+// décroché (rotorStall > 0) pendant la mise en route et pendant l'arrêt, le décrochage maxi, les instants où le rotor
+// passe 50 et 97 %, le régime à la fin de la mise en route et à la fin de l'arrêt
+export function groundRun({ massKg = 930 } = {}) {
+    const b = bench({ massKg, onGround: true });
+    const m = b.model, sys = b.sys;
+    m.rotorSpeed = 0;
+    sys.coldAndDark();
+    sys.toggle('masterBat');
+    sys.toggle('governor');
+    sys.setKey(4);
+    let clutch = false, t50 = null, t97 = null, startStall = 0, stopStall = 0, maxStall = 0;
+    run(b, 90, () => {
+        m.throttle = 0;
+        if (b.t > 3 && sys.key === 4) sys.releaseStarter();
+        if (!clutch && b.t >= 8) { sys.toggle('clutch'); clutch = true; }
+        if (b.t >= 20) sys.setGrip(Math.min(1, sys.grip + 0.1 * DT));
+        maxStall = Math.max(maxStall, m.rotorStall);
+        if (m.rotorStall > 0) startStall += DT;
+        if (t50 === null && m.rotorPercent >= 50) t50 = b.t;
+        if (t97 === null && m.rotorPercent >= 97) t97 = b.t;
+    });
+    const running = sys.running, rotorUp = m.rotorPercent;
+    sys.setKey(0);
+    run(b, 90, () => {
+        m.throttle = 0;
+        maxStall = Math.max(maxStall, m.rotorStall);
+        if (m.rotorStall > 0) stopStall += DT;
+    });
+    return { running, rotorUp, rotorDown: m.rotorPercent, t50, t97, startStall, stopStall, maxStall, crashed: m.crashed };
+}
+
 // --- Roulis dynamique (SN-9 ; HFH p. 11-11 / 11-12, relus) -------------------------------------------------------------
 // Posé sur sol plat, aide coupée (le phénomène, pas l'aide), patins retenus (SN-9 : patin bloqué par un objet ou le sol :
 // frottement de 3, banc), 930 kg, assiette tenue au cyclique longitudinal ; rotor lancé, collectif levé jusqu'à « léger sur les patins » (appui unloadedSkids du
