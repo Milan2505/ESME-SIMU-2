@@ -374,10 +374,18 @@ function closeWingRoot(meshes, scene) {
 // Train d'atterrissage animé (repère du modèle ; la géométrie des pièces est dans ce repère, comme pour les gouvernes) :
 // - roulette de nez orientable : jambe, axe, carénage et roue tournent autour de l'axe de la jambe (inclinée vers l'avant)
 // - roues qui roulent : roulette (dans la partie orientable) et roues principales, chacune autour de son axe (x)
-// Rend { steer (axe : userData.axis), spins: [roues], radius (m, avant agrandissement) }, ou null
+// - jambe de nez remontée au niveau des roues principales (12/12/2026, docs/hangar-enquete.md, cause 3) : dans le modèle, la
+//   roulette descend 4,2 cm (5 cm agrandi) plus bas que les roues principales (jambe détendue, comme en vol), alors que
+//   GROUND_Y et le modèle de vol posent l'avion sur les roues principales : pneu avant enfoncé de 5 cm dans le sol, au
+//   hangar, sur la piste, pour les avions garés et ceux des autres joueurs. Jambe entière (partie orientable et biellettes
+//   du compas) remontée d'autant, comme un amortisseur tassé au sol ; le haut de la jambe rentre dans le capot (caché)
+// Rend { steer (axe : userData.axis), spins: [roues], radius (m, avant agrandissement), lift (m, avant agrandissement) },
+// ou null
 function buildGear(meshes, scene) {
     const strut = meshes.NoseWheelStrut, wheel = meshes.NoseWheel;
     if (!strut || !wheel) return null;
+    const lift = noseGearLift(meshes);
+    for (const link of [meshes.TopLink, meshes.BottomLink].filter(Boolean)) link.position.y += lift;
     // Axe de la jambe : centre de ses sommets du haut et du bas
     const p = strut.geometry.attributes.position;
     let minY = Infinity, maxY = -Infinity;
@@ -394,6 +402,7 @@ function buildGear(meshes, scene) {
     const steer = new Group();
     steer.name = 'noseSteer';
     steer.position.copy(bottom);
+    steer.position.y += lift;
     steer.userData.axis = top.clone().sub(bottom).normalize();
     for (const mesh of [strut, meshes.Axle, meshes.fairing1].filter(Boolean)) {
         mesh.geometry.translate(-bottom.x, -bottom.y, -bottom.z);
@@ -415,7 +424,19 @@ function buildGear(meshes, scene) {
     for (const name of ['LeftWheel', 'RightWheel']) if (meshes[name]) spins.push(spinner(meshes[name], scene, new Vector3()));
     wheel.geometry.computeBoundingBox();
     const radius = (wheel.geometry.boundingBox.max.y - wheel.geometry.boundingBox.min.y) / 2;
-    return { steer, spins, radius };
+    return { steer, spins, radius, lift };
+}
+
+// Hauteur dont remonter la jambe de nez pour que le bas de la roulette soit au niveau du bas des roues principales
+// (repère du modèle, avant agrandissement ; géométries encore dans le repère du modèle : avant buildGear)
+function noseGearLift(meshes) {
+    const bottomOf = (mesh) => {
+        mesh.geometry.computeBoundingBox();
+        return mesh.geometry.boundingBox.min.y + mesh.position.y;
+    };
+    const mains = ['LeftWheel', 'RightWheel'].map((name) => meshes[name]).filter(Boolean);
+    if (!mains.length || !meshes.NoseWheel) return 0;
+    return Math.max(0, Math.min(...mains.map(bottomOf)) - bottomOf(meshes.NoseWheel));
 }
 
 // Pièces mobiles d'un avion : { propeller, pivots (gouvernes), gear (train) }
@@ -1338,4 +1359,4 @@ function seat(x, z, height, bench, backHeight = 1, width = bench ? 0.98 : 0.46) 
     return g;
 }
 
-export { loadAircraft, loadCabinParts, aircraftParts, buildCabin, buildCabinShell, setRegistration, setLiveryColor, setDaylight, releaseAircraft, paintingDone, ambient, GROUND_Y, CABIN_ORIGIN, AIRCRAFT_SCALE, SUN_VISOR_UP };
+export { loadAircraft, loadCabinParts, aircraftParts, buildGear, buildCabin, buildCabinShell, setRegistration, setLiveryColor, setDaylight, releaseAircraft, paintingDone, ambient, GROUND_Y, CABIN_ORIGIN, AIRCRAFT_SCALE, SUN_VISOR_UP };
