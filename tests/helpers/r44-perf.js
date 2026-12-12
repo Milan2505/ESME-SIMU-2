@@ -808,23 +808,86 @@ export function rollover({ response = 'none', at = 8, roll = -1, unloadedSkids =
     return { maxBank, finalBank: -bank(b), lifted, crashed: m.crashed, crashReason, light, loadBefore, reacted };
 }
 
-// --- Anneau tourbillonnaire (SN-22 ; FAA-H-8083-21B ch. 11) : descente verticale depuis le stationnaire OGE à 5 000 ft
-// sol, puis collectif +0,25 (pull) ; et sortie au cyclique en avant ------------------------------------------------------
-export function vortexRing(vsFpm, pull = true) {
-    const b = bench({ massKg: 930, heightFt: 5000 });
+// --- Anneau tourbillonnaire (lot 14, E6 ; SN-22, HFH p. 11-9 / 11-10, relus) ---------------------------------------------
+// Stationnaire hors effet de sol (heightFt de patins au-dessus d'un sol plat, 15 s), puis descente verticale (ou à kt nœuds
+// vers l'avant, vitesse sol tenue au cyclique) au vario visé vsFpm (collectif, holdVs) pendant entry s, aide au
+// stationnaire en marche (réglage du jeu). Rend le banc (pour la suite), l'anneau maxi et moyen sur les 5 dernières
+// secondes, la descente moyenne (ft/min) sur ces 5 s et le collectif à la fin
+function holdGround(b, kt, st) {
+    const v = -b.model.velocity.z / KT;      // (vitesse sol vers le nord, cap nord)
+    st.gi = Math.max(-0.4, Math.min(0.4, (st.gi ?? 0) + 0.01 * (v - kt) * DT));
+    b.model.controls.pitch = Math.max(-1, Math.min(1, 0.03 * (v - kt) + st.gi));
+}
+export function vrsDescent({ vsFpm, kt = 0, massKg = 930, heightFt = 5000, entry = 20, aircraft = R44_HELI } = {}) {
+    const b = bench({ massKg, heightFt, aircraft });
     const st = { base: 0.55 };
     run(b, 15, () => holdVs(b, 0, st));
-    run(b, 15, () => { holdVs(b, vsFpm * FT / 60, st); });
-    const vrsBefore = b.model.vortexRing, vyBefore = fpm(b.model.velocity.y), collBefore = b.model.throttle;
-    let vyMin = 0, vrsMax = 0;
-    if (pull) run(b, 10, () => { b.model.throttle = Math.min(1, collBefore + 0.25); vyMin = Math.min(vyMin, fpm(b.model.velocity.y)); vrsMax = Math.max(vrsMax, b.model.vortexRing); });
-    const pulled = { vrsBefore, vyBefore, collBefore, vyMin, vrsMax, vyAfter: fpm(b.model.velocity.y) };
-    // Sortie : cyclique en avant
-    const b2 = bench({ massKg: 930, heightFt: 5000 });
-    const st2 = { base: 0.55 };
-    run(b2, 15, () => holdVs(b2, 0, st2));
-    run(b2, 15, () => holdVs(b2, vsFpm * FT / 60, st2));
-    const c2 = b2.model.throttle;
-    run(b2, 8, () => { b2.model.throttle = c2; b2.model.controls.pitch = -0.4; });
-    return { pulled, exit: { kias: kias(b2), fpm: fpm(b2.model.velocity.y), vortexRing: b2.model.vortexRing } };
+    // (le pilote descend en baissant le collectif sous celui du stationnaire, sans jamais le lever au-dessus : dans
+    // l'anneau, le vario visé par le collectif l'aggraverait, SN-22)
+    const hover = b.model.throttle, ring = [], vy = [];
+    run(b, entry, () => {
+        holdVs(b, vsFpm * FT / 60, st);
+        b.model.throttle = Math.min(b.model.throttle, hover);
+        if (kt > 0) holdGround(b, kt, st);
+        if (b.t > 15 + entry - 5) { ring.push(b.model.vortexRing); vy.push(fpm(b.model.velocity.y)); }
+    });
+    return { b, st, vrsMax: Math.max(...ring), vrs: mean(ring), fpm: mean(vy), coll: b.model.throttle, crashed: b.model.crashed };
+}
+// Collectif levé de pull (part de sa course) et tenu depuis une descente verticale établie (vrsDescent) : descente
+// (ft/min) 3 s après, la plus forte sur seconds s, l'anneau maxi, le régime mini du rotor ; et, pour comparer, la même
+// descente au collectif tenu sans le lever
+export function vrsPull({ vsFpm = -800, pull = 0.25, seconds = 10, massKg = 930, aircraft = R44_HELI } = {}) {
+    const res = {};
+    for (const p of [pull, 0]) {
+        const d = vrsDescent({ vsFpm, massKg, aircraft });
+        const { b } = d, coll = d.coll, t0 = b.t;
+        let at3 = null, vyMin = 0, vrsMax = 0, rotorMin = Infinity;
+        run(b, seconds, () => {
+            b.model.throttle = Math.min(1, coll + p);
+            const vy = fpm(b.model.velocity.y);
+            if (at3 === null && b.t - t0 >= 3) at3 = vy;
+            vyMin = Math.min(vyMin, vy);
+            vrsMax = Math.max(vrsMax, b.model.vortexRing);
+            rotorMin = Math.min(rotorMin, b.model.rotorPercent);
+        });
+        res[p === 0 ? 'held' : 'pulled'] = { before: d.fpm, vrsBefore: d.vrs, coll, at3, vyMin, vyEnd: fpm(b.model.velocity.y), vrsMax,
+            rotorMin, crashed: b.model.crashed };
+    }
+    return res;
+}
+// Sortie d'un anneau établi (descente verticale à vsFpm, vrsDescent) : 'forward' : cyclique en avant (manche à 0,4 de sa
+// course : assiette ~12° à piquer par l'aide), collectif tenu (sortie classique, HFH p. 11-10) ; 'vuichard' : cyclique latéral
+// vers la droite (côté de la poussée de l'anticouple ; manche à 0,4, ~18° d'inclinaison), collectif levé de 0,1 (puissance de
+// montée), cap tenu par l'aide (palonniers) (HFH p. 11-10). Rend l'instant où l'anneau repasse sous 0,2 pour de bon (s), la
+// vitesse horizontale à cet instant (kt), la descente 8 s après le geste (ft/min) et l'anneau à ce moment
+export function vrsExit({ mode = 'forward', vsFpm = -800, massKg = 930, seconds = 8, aircraft = R44_HELI } = {}) {
+    const d = vrsDescent({ vsFpm, massKg, aircraft });
+    const { b } = d, m = b.model, c = m.controls, coll = d.coll, t0 = b.t;
+    let out = null, outKt = null;
+    run(b, seconds, () => {
+        if (mode === 'forward') { c.pitch = -0.4; m.throttle = coll; }
+        else { c.roll = -0.4; m.throttle = Math.min(1, coll + 0.1); }
+        if (m.vortexRing >= 0.2) out = null;
+        else if (out === null) { out = b.t - t0; outKt = Math.hypot(m.velocity.x, m.velocity.z) / KT; }
+    });
+    return { before: d.vrs, out, outKt, fpm: fpm(m.velocity.y), vortexRing: m.vortexRing, crashed: m.crashed };
+}
+// Panne moteur en stationnaire hors effet de sol (heightFt de patins), collectif baissé en 1 s et laissé en bas, aide en
+// marche (manche lâché : l'appareil reste sur place et descend presque à la verticale), seconds s : descente verticale
+// moteur coupé, sans puissance (HFH p. 11-9 : l'anneau demande un rotor qui absorbe 20 à 100 % de la puissance). Rend
+// l'anneau maxi, la descente maxi (ft/min) et la vitesse horizontale maxi (kt)
+export function vrsAutorotation({ massKg = 930, heightFt = 5000, seconds = 20 } = {}) {
+    const b = bench({ massKg, heightFt });
+    const st = { base: 0.55 };
+    run(b, 15, () => holdVs(b, 0, st));
+    const coll = b.model.throttle, t0 = b.t;
+    b.sys.setKey(0);
+    let vrsMax = 0, vyMin = 0, hMax = 0;
+    run(b, seconds, () => {
+        b.model.throttle = Math.max(0, coll * (1 - (b.t - t0)));
+        vrsMax = Math.max(vrsMax, b.model.vortexRing);
+        vyMin = Math.min(vyMin, fpm(b.model.velocity.y));
+        hMax = Math.max(hMax, Math.hypot(b.model.velocity.x, b.model.velocity.z) / KT);
+    });
+    return { vrsMax, vyMin, hMax, crashed: b.model.crashed };
 }

@@ -7,7 +7,8 @@
 // tests/helpers/r44-perf.js, partagé avec tests/perf-r44.test.js ; ce script garde l'affichage.
 import { R44Systems } from '../js/R44Systems.js';
 import { FT, LB, bench, run, kias, holdVs, holdSpeed, hoverAt, ceiling, levelAt, maxPowerClimb, autorotation, flare,
-    yawAfterFailure, lowG, assisted, rollover, vortexRing, hoverCeiling, hoverPower, availablePower, vhAt, rotorStallRpm, lowRpmStall,
+    yawAfterFailure, lowG, assisted, rollover, vrsDescent, vrsPull, vrsExit, vrsAutorotation, governorHover, autorotationWarnings,
+    fullCollective, hoverCeiling, hoverPower, availablePower, vhAt, rotorStallRpm, lowRpmStall,
     diveAt, retreatingOnset, retreatingFrozen, retreatingExit }
     from '../tests/helpers/r44-perf.js';
 import { isa } from '../js/Atmosphere.js';
@@ -180,35 +181,55 @@ if (part('roulis')) {
     out('Renversement statique (centre de gravité au-delà du patin, géométrie du modèle, non relu) : 38,1°');
 }
 
-// --- Anneau tourbillonnaire (SN-22 ; FAA-H-8083-21B ch. 11 : ≥ 300 ft/min, < translation, 20-100 % de puissance) --------
+// --- Anneau tourbillonnaire (lot 14, E6 ; SN-22, HFH p. 11-9 / 11-10 : ≥ 300 ft/min, sous l'ETL, 20-100 % de puissance) ---
 if (part('anneau')) {
-    out('\n=== Anneau tourbillonnaire : descente verticale depuis le stationnaire OGE à 5 000 ft sol ===');
-    for (const [label, vsFpm] of [['descente 800 ft/min puis collectif levé', -800], ['descente 1 500 ft/min puis collectif levé', -1500]]) {
-        const { pulled: p, exit } = vortexRing(vsFpm);
-        out(`${label} : avant ${f0(p.vyBefore)} ft/min, anneau ${p.vrsBefore.toFixed(2)}, collectif ${p.collBefore.toFixed(2)} ; collectif +0,25 : `
-            + `descente maxi ${f0(p.vyMin)} ft/min, anneau maxi ${p.vrsMax.toFixed(2)}, après 10 s ${f0(p.vyAfter)} ft/min `
-            + `(SN-22 : lever le collectif peut AUGMENTER la descente ; FAA : jusqu'à ~6 000 ft/min)`);
-        out(`  sortie cyclique en avant 8 s : ${f0(exit.kias)} KIAS, ${f0(exit.fpm)} ft/min, anneau ${exit.vortexRing.toFixed(2)}`);
+    out('\n=== Anneau tourbillonnaire : descente depuis le stationnaire OGE à 5 000 ft sol (collectif sous celui du stationnaire) ===');
+    for (const vsFpm of [-250, -400, -600, -800, -1200]) {
+        out(`${-vsFpm} ft/min visés : ` + [0, 10, 20, 30].map((kt) => {
+            const r = vrsDescent({ vsFpm, kt });
+            return `${kt} kt : anneau ${r.vrs.toFixed(2)} (maxi ${r.vrsMax.toFixed(2)}), ${f0(r.fpm)} ft/min, collectif ${r.coll.toFixed(2)}`;
+        }).join(' | '));
+    }
+    for (const massKg of [726, 930, 2500 * LB]) {
+        const { pulled: p, held: h } = vrsPull({ massKg });
+        out(`${f0(massKg)} kg, 800 ft/min puis collectif +0,25 : avant ${f0(p.before)} ft/min (anneau ${p.vrsBefore.toFixed(2)}, collectif `
+            + `${p.coll.toFixed(2)}) ; 3 s après ${f0(p.at3)}, maxi ${f0(p.vyMin)}, après 10 s ${f0(p.vyEnd)} ft/min, rotor mini ${f1(p.rotorMin)} % `
+            + `| collectif tenu : 3 s ${f0(h.at3)}, 10 s ${f0(h.vyEnd)} ft/min (SN-22 : lever le collectif peut AUGMENTER la descente)`);
+    }
+    for (const mode of ['forward', 'vuichard']) {
+        const r = vrsExit({ mode });
+        out(`Sortie ${mode === 'forward' ? 'cyclique en avant' : 'de Vuichard (cyclique latéral, collectif +0,1)'} : anneau < 0,2 après ${f1(r.out)} s `
+            + `(${f0(r.outKt)} kt), 8 s après ${f0(r.fpm)} ft/min, anneau ${r.vortexRing.toFixed(2)}`);
+    }
+    for (const massKg of [726, 930, 1134]) {
+        const r = vrsAutorotation({ massKg });
+        out(`${massKg} kg, descente verticale moteur coupé : anneau maxi ${r.vrsMax.toFixed(2)}, ${f0(r.vyMin)} ft/min, ${f1(r.hMax)} kt (HFH : pas d'anneau sans puissance)`);
     }
 }
 
-// --- Alarmes et régulateur (POH p. 3-10, 3-11, 7-6) --------------------------------------------------------------------
+// --- Alarmes et régulateur (POH p. 2-2, 3-10, 3-11, 4-7, 7-6) --------------------------------------------------------
 if (part('alarmes')) {
     out('\n=== Alarmes du régime rotor et régulateur ===');
     const b = bench({ massKg: 930, heightFt: 3000, ktas: 70 });
     const st = { base: 0.5 };
     run(b, 40, () => { holdVs(b, 0, st); holdSpeed(b, 70, st); });
     out(`Croisière 70 KIAS : moteur ${f1(b.sys.enginePercent)} %, rotor ${f1(b.model.rotorPercent)} % (POH p. 4-7 : régulateur 101-102 %)`);
-    b.sys.setKey(0);
-    let at97 = null;
-    run(b, 6, () => { b.model.throttle = 0.5; if (at97 === null && b.sys.warnings.lowRpm) at97 = b.model.rotorPercent; });
-    run(b, 0.2, () => { b.model.throttle = 0; });
-    const w = b.sys.warnings;
-    out(`Moteur coupé : voyant LOW RPM à ${f1(at97)} % ; collectif en bas, rotor ${f1(b.model.rotorPercent)} % : voyant ${w.lowRpm}, klaxon ${w.lowRpmHorn} `
-        + '(POH p. 3-11 : klaxon ET voyant coupés collectif en bas)');
-    run(b, 20, () => { b.model.throttle = 0; holdSpeed(b, 70, st); });
-    const hi = b.model.rotorPercent, keys = Object.keys(b.sys.warnings);
-    out(`Autorotation collectif en bas : rotor ${f1(hi)} % ; alarmes du jeu : ${keys.join(', ')} ; avertisseur de survitesse (POH p. 3-11 : modulation vers 108 %) : ${keys.some((k) => /high/i.test(k)) ? 'oui' : 'absent'}`);
+    for (const [massKg, altFt] of [[930, 3000], [2500 * LB, 0], [2500 * LB, 2000], [2500 * LB, 4000], [2500 * LB, 4500]]) {
+        const r = governorHover(massKg, altFt);
+        out(`Stationnaire OGE tenu serré, ${f0(massKg)} kg, ${altFt} ft : rotor ${r.rotor.min.toFixed(2)}-${r.rotor.max.toFixed(2)} %, moteur `
+            + `${r.engine.min.toFixed(2)}-${r.engine.max.toFixed(2)} %, poignée ${r.grip.min.toFixed(2)}-${r.grip.max.toFixed(2)}, crash ${r.crashed} (POH p. 2-2 : 101-102 %)`);
+    }
+    for (const massKg of [726, 930, 1134]) {
+        const r = autorotationWarnings({ massKg });
+        out(`Panne moteur à 70 KIAS, ${massKg} kg : collectif tenu : LOW RPM ${r.up.lowRpm}, klaxon ${r.up.horn} ; collectif en bas : LOW RPM `
+            + `${r.down.lowRpm}, klaxon ${r.down.horn} (POH p. 3-11 : coupés), survitesse ${r.down.overspeed}${r.overspeedAt ? ` à ${f1(r.overspeedAt.rotor)} % après ${f1(r.overspeedAt.t)} s` : ''}, `
+            + `rotor maxi ${f1(r.down.rotorMax)} % ; poignée ${r.grip0.toFixed(3)} -> ${r.grip.toFixed(3)} (régulateur inactif moteur arrêté)`);
+    }
+    for (const massKg of [726, 930, 2500 * LB]) {
+        const r = fullCollective({ massKg });
+        out(`Collectif à fond 8 s depuis le stationnaire à 10 ft, ${f0(massKg)} kg : klaxon LOW RPM à ${f1(r.hornAt)} s, rotor sous 80 % à `
+            + `${f1(r.below80At)} s, mini ${f1(r.rotorMin)} %, hauteur maxi ${f0(r.maxFt)} ft, crash ${r.crashed ? `à ${f1(r.crashAt)} s (${r.crashReason})` : 'non'} (SN-10)`);
+    }
 }
 
 // --- Décrochage du rotor (POH p. 4-11 : 80 % + 1 % par 1 000 ft) --------------------------------------------------------

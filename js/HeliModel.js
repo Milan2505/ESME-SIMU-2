@@ -120,6 +120,30 @@ const R44_HELI = {
 	retreatingRoll: deg( 1 ),           // … et vers la gauche (côté de la pale reculante ; non relu)
 	retreatingShake: 2000,              // N·m : secousses de tangage et de roulis (comme l'anneau ; non relu)
 	retreatingBuffet: 0.5,              // vibrations de la cabine (buffet, 0 -> 1 : simulator.js ; non relu)
+	// Anneau tourbillonnaire (lot 14, E6 ; SN-22, HFH p. 11-9 / 11-10, relus) : descente presque verticale d'au moins
+	// ~300 ft/min, sous l'ETL (16-24 kt, HFH p. 2-21, relu), rotor qui donne de la puissance ; signes : vibrations,
+	// oscillations en tangage et en roulis, descente qui s'accélère ; lever le collectif l'AUGMENTE (la part décrochée du
+	// disque grandit) ; sortie : sortir le disque de son sillage (vitesse vers l'avant, ou cyclique latéral de Vuichard).
+	// Descente en vitesses induites du stationnaire (vh) : début vrsEntry (0,2 vh ≈ 300 ft/min à 930 kg et 5 000 ft comme à
+	// 2 500 lb au niveau de la mer), plein à vrsFull, fin entre vrsOut (état de moulinet : le sillage passe au-dessus) ;
+	// vitesse dans le plan du disque : effacé entre les deux bornes de l'ETL (vrsEtl, m/s) ; hors effet de sol : effacé
+	// sous un diamètre de hauteur du moyeu (HFH ch. 2, relu sans chiffre). Traction perdue (part du disque décrochée) :
+	// vrsLossPitch × (pas - pas du stationnaire hors effet de sol), au plus vrsLossMax : rien au pas d'une descente au
+	// collectif baissé, d'autant plus que le pilote lève le collectif. Formes et valeurs non relues : calées sur les signes relus (descente
+	// verticale à 800 ft/min puis collectif levé de 0,25 : descente plus forte, D13 ; le plafond du HFH, ~6 000 ft/min, n'est
+	// pas atteint : au-delà de vrsOut, le rotor sort de l'anneau). Avant E6 : entrée de 0,3 à 0,7 vh, vitesse totale de 6 à
+	// 12 m/s (au-delà de ~2 300 ft/min de descente verticale, plus d'anneau), perte fixe de 30 %, puissance de la traction
+	// réduite : le collectif levé faisait remonter (+1 100 à +1 800 ft/min)
+	vrsEntry: 0.2,
+	vrsFull: 0.7,
+	vrsOut: [ 1.4, 2 ],
+	vrsEtl: [ 16 * 0.514444, 24 * 0.514444 ],
+	// Puissance de référence : 205 ch, puissance maxi continue (POH p. 1-5, relu) ; anneau effacé sous 10 %, plein à 20 % de
+	// cette puissance donnée au rotor principal par le mât (HFH p. 11-9 : « 20 à 100 % de la puissance » ; le bas de la
+	// rampe, non relu) : pas d'anneau en autorotation (descente verticale moteur coupé : état de moulinet)
+	vrsPower: 205 * 745.7,
+	vrsLossPitch: 30,                   // par radian de pas au-delà de celui du stationnaire (0,52 par degré)
+	vrsLossMax: 0.9,
 	// Pas à 75 % du rayon, collectif en bas (butée basse, « autorotation rigging » du manuel d'entretien, non publié :
 	// non relu). Calé (lot 14, E2) sur le régime de l'autorotation collectif en bas, 70 KIAS, niveau de la mer : ~97 % à
 	// 1 600 lb, masse mini (POH p. 3-2, relu : appareil léger qui ne dépasse pas 97 % collectif en bas ; plage du banc
@@ -458,14 +482,25 @@ class HeliModel extends FlightModel {
 		this.retreatingStall += ( retreatingTarget - this.retreatingStall ) * Math.min( 1, dt * 4 );
 		if ( this.retreatingStall < 1e-4 && retreatingTarget === 0 ) this.retreatingStall = 0;
 		if ( this.retreatingStall > 0 ) this.buffet = Math.max( this.buffet, A.retreatingBuffet * this.retreatingStall );
-		// État d'anneaux tourbillonnaires : descente verticale entre ~0,4 et 1,5 vitesse induite, peu de vitesse
+		// État d'anneaux tourbillonnaires (lot 14, E6 ; SN-22, HFH p. 11-9 / 11-10, relus) : descente le long de la normale du
+		// disque, en vitesses induites du stationnaire (vh) ; sous l'ETL ; hors effet de sol (le sillage doit pouvoir revenir
+		// sur le disque) ; puissance donnée au rotor par le mât (moteur ; pas précédent) : pas d'anneau en autorotation
 		const vh = Math.sqrt( Math.max( 1, this.mass * G ) / ( 2 * rho * area ) );
 		const descent = - climb / vh;
-		const vrs = MathUtils.smoothstep( descent, 0.3, 0.7 ) * ( 1 - MathUtils.smoothstep( descent, 1.4, 2 ) )
-			* ( 1 - MathUtils.smoothstep( speed, 6, 12 ) );
+		const vrs = MathUtils.smoothstep( descent, A.vrsEntry, A.vrsFull ) * ( 1 - MathUtils.smoothstep( descent, A.vrsOut[ 0 ], A.vrsOut[ 1 ] ) )
+			* ( 1 - MathUtils.smoothstep( muDisc * tip, A.vrsEtl[ 0 ], A.vrsEtl[ 1 ] ) )
+			* MathUtils.smoothstep( hubHeight / ( 2 * A.radius ), 0.5, 1 )
+			* MathUtils.smoothstep( this.shaftTorque * Omega / A.vrsPower, 0.1, 0.2 );
 		this.vortexRing += ( vrs - this.vortexRing ) * Math.min( 1, dt * 2 );
-		const vrsLoss = 1 - 0.3 * this.vortexRing * ( 0.7 + 0.3 * Math.sin( this._airborneTime * 7.3 ) );
-		const thrust = Math.max( 0, ct ) * rho * area * tip * tip * vrsLoss;
+		// Traction perdue : part du disque décrochée, qui grandit avec le pas au-delà de celui du stationnaire hors effet de
+		// sol (même masse, même air, même régime : élément de pale et quantité de mouvement) : lever le collectif aggrave ;
+		// elle bat (oscillations) ; la puissance reste celle de la traction sans anneau (elle part dans le tourbillon)
+		const ctHover = this.mass * G / ( rho * area * tip * tip );
+		const thetaHover = 3 * ( 2 * ctHover / sa + Math.sqrt( ctHover / 2 ) / 2 );
+		const vrsDepth = this.vortexRing > 0 ? MathUtils.clamp( A.vrsLossPitch * ( theta - thetaHover ), 0, A.vrsLossMax ) : 0;
+		const vrsLoss = 1 - vrsDepth * this.vortexRing * ( 0.7 + 0.3 * Math.sin( this._airborneTime * 7.3 ) );
+		const rotorThrust = Math.max( 0, ct ) * rho * area * tip * tip;
+		const thrust = rotorThrust * vrsLoss;
 		this.rotorThrust = thrust;
 		// Puissance : écoulement à travers le disque (T·λ·ΩR : induite, montée, traînée du fuselage par l'inclinaison du
 		// disque) + pertes de la puissance induite + profil des pales ; en descente rapide elle devient négative
@@ -476,7 +511,8 @@ class HeliModel extends FlightModel {
 		// lot 14 (E2) : T·λ·ΩR × 1,15 quand λ > 0, d'où la montée et la traînée du fuselage majorées de 15 % et aucune
 		// perte en autorotation) ; disque décroché : pertes en plus, pas en autorotation (forme d'avant le lot 14, E3 :
 		// 1 / facteur de traction, au plus × 3,3 ; non relu)
-		const flowPower = thrust * tip * ( lambda + ( A.inducedFactor - 1 ) * lambdaI );
+		// (anneau : puissance de la traction sans anneau, rotorThrust ; lot 14, E6 : avant, de la traction réduite)
+		const flowPower = rotorThrust * tip * ( lambda + ( A.inducedFactor - 1 ) * lambdaI );
 		this.rotorPower = ( flowPower > 0 ? flowPower / ( 1 - 0.7 * stall ) : flowPower ) + profile;
 		this.rotorTorque = Omega > 0.5 ? this.rotorPower / Omega : 0;
 

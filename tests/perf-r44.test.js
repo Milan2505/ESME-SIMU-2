@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { isa } from '../js/Atmosphere.js';
 import { r44Vne } from '../js/R44Limits.js';
 import { MAP_PLATE, plateMap, engineAt, engineFor, hoverAt, yawAfterFailure, hoverCeiling, vhAt, autorotation, maxPowerClimb, flare,
-    rotorStallRpm, lowRpmStall, diveAt, retreatingOnset, retreatingFrozen, retreatingExit, lowG, assisted, rollover, governorHover, autorotationWarnings, fullCollective, FT, LB }
+    rotorStallRpm, lowRpmStall, diveAt, retreatingOnset, retreatingFrozen, retreatingExit, lowG, assisted, rollover, governorHover, autorotationWarnings, fullCollective, vrsDescent, vrsPull, vrsExit, vrsAutorotation, FT, LB }
     from './helpers/r44-perf.js';
 
 const within = (value, low, high, what) => assert.ok(value >= low && value <= high, `${what} : ${value.toFixed(2)} hors de [${low} ; ${high}]`);
@@ -475,5 +475,55 @@ test('collectif à fond tenu 8 s depuis le stationnaire (10 et 50 ft, 930 kg et 
         assert.ok(r.below80At !== null && r.hornAt < r.below80At, `${what} : klaxon avant 80 %`);
         assert.ok(r.rotorMin < 60, `${what} : rotor effondré`);
         assert.ok(r.crashed && r.crashAt < 8, `${what} : crash`);
+    }
+});
+
+// --- Anneau tourbillonnaire (lot 14, E6) -------------------------------------------------------------------------------
+// SN-22 (relu, rév. janv. 2024) : descente verticale ou approche à forte pente ; lever le collectif peut AUGMENTER la
+// descente ; règle : pas sous 30 kt tant que la descente dépasse 300 ft/min ; sortie en sortant le disque de son sillage.
+// HFH p. 11-9 / 11-10 (relu) : descente d'au moins ~300 ft/min, sous l'ETL (16-24 kt, p. 2-21), rotor qui absorbe 20 à
+// 100 % de la puissance ; le collectif levé aggrave ; sortie classique (vitesse vers l'avant) ou de Vuichard (cyclique
+// latéral, puissance, pied). Bancs : vrsDescent, vrsPull, vrsExit, vrsAutorotation de tests/helpers/r44-perf.js (5 000 ft
+// au-dessus d'un sol plat au niveau de la mer, aide au stationnaire en marche ; la descente s'établit au collectif sous
+// celui du stationnaire). Seuils du plan (docs/lot-14-r44.md, E6 ; D13) : descente ≥ 1 500 ft/min 3 s après le collectif
+// levé de 0,25 depuis 800 ft/min (non relu : aucune valeur approuvée ; le HFH donne seulement « jusqu'à ~6 000 ft/min ») ;
+// anneau < 0,2 à 250 ft/min ; sortie en moins de 8 s.
+test('anneau : descente verticale établie à 800 ft/min, collectif levé de 0,25 : descente plus forte, au moins 1 500 ft/min 3 s après, 930 kg et 2 500 lb (SN-22, HFH p. 11-9, relus ; seuil du plan, D13)', () => {
+    for (const massKg of [930, 2500 * LB]) {
+        const r = vrsPull({ massKg });
+        const what = `${massKg.toFixed(0)} kg : ${JSON.stringify(r)}`;
+        within(-r.pulled.before, 700, 900, `${massKg.toFixed(0)} kg, descente établie (ft/min)`);
+        assert.ok(r.pulled.vrsBefore > 0.5, `${what} : anneau établi`);
+        assert.ok(r.pulled.at3 <= -1500, `${what} : descente 3 s après le collectif levé`);
+        assert.ok(r.held.at3 > -1000, `${what} : collectif tenu, descente gardée`);
+    }
+});
+test('anneau : pas d\'entrée à 250 ft/min sous 30 kt ; entrée à 800 ft/min sous l\'ETL, pas à 30 kt (SN-22, HFH p. 11-9, p. 2-21, relus)', () => {
+    for (const massKg of [930, 2500 * LB]) for (const kt of [0, 10, 20]) {
+        const r = vrsDescent({ vsFpm: -250, kt, massKg });
+        assert.ok(r.vrsMax < 0.2, `${massKg.toFixed(0)} kg, ${kt} kt, 250 ft/min : anneau ${r.vrsMax.toFixed(2)}`);
+    }
+    for (const kt of [0, 10]) {
+        const r = vrsDescent({ vsFpm: -800, kt });
+        assert.ok(r.vrs > 0.5, `${kt} kt, 800 ft/min : anneau ${r.vrs.toFixed(2)}`);
+    }
+    const fast = vrsDescent({ vsFpm: -800, kt: 30 });
+    assert.ok(fast.vrsMax < 0.2, `30 kt, 800 ft/min : anneau ${fast.vrsMax.toFixed(2)}`);
+});
+test('anneau : sortie au cyclique en avant ou latéral (Vuichard) en moins de 8 s, descente réduite (HFH p. 11-10, SN-22, relus)', () => {
+    for (const mode of ['forward', 'vuichard']) {
+        const r = vrsExit({ mode });
+        const what = `${mode} : ${JSON.stringify(r)}`;
+        assert.ok(r.before > 0.5, `${what} : anneau établi`);
+        assert.ok(r.out !== null && r.out < 8, `${what} : sorti`);
+        assert.ok(r.fpm > -500, `${what} : descente réduite`);
+        assert.ok(!r.crashed, what);
+    }
+});
+test('anneau : aucun en descente verticale moteur coupé (autorotation : pas de puissance, HFH p. 11-9, relu)', () => {
+    for (const massKg of [726, 930, 1134]) {
+        const r = vrsAutorotation({ massKg });
+        assert.ok(r.vyMin < -1500 && r.hMax < 10, `${massKg} kg : banc ${JSON.stringify(r)}`);
+        assert.ok(r.vrsMax < 0.2, `${massKg} kg : anneau ${r.vrsMax.toFixed(2)}`);
     }
 });
