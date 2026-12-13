@@ -1,14 +1,15 @@
 // Badin du R44 conforme au POH (US-040, constat D40 du lot 14) : le cadran de la cabine (`asset/r44/r44-cockpit.glb`,
 // image « asi ») porte les repères du POH R44 II p. 2-7 (relu, docs/lot-14-sources.md) : arc vert 0-110, arc jaune
 // 110-130, hachures rouges à 100 KIAS (Vne moteur coupé), trait rouge à 130. Image décodée par tools/badin-r44.mjs ;
-// angles du cadran : graduations imprimées (GRADUATIONS), vérifiées ici sur l'image.
+// angles du cadran : graduations imprimées (GRADUATIONS), vérifiées ici sur l'image d'origine et sur l'image modifiée ;
+// pivot de l'aiguille (PIVOT, US-132) vérifié sur la géométrie du GLB et l'animation FlightGear.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
     GLB, lireGlb, trouverImage, extraireImage, decoderPng, angleCadran, cartesien, mesurerCadran, mesurerGraduations,
-    CADRAN, COULEURS, REPERES, pngOrigine, pngRedessine,
+    CADRAN, COULEURS, REPERES, GRADUATIONS, AIGUILLE, PIVOT, mesurerAiguille, pngOrigine, pngRedessine, memeImage,
 } from '../tools/badin-r44.mjs';
 
 const ROOT = resolve(import.meta.dirname, '..');
@@ -107,6 +108,25 @@ test('US-040 : badin du R44, repères posés sur les graduations imprimées, arc
     assert.ok(!dansArc(CADRAN.arcInterieur - 1.5) && !dansArc(CADRAN.arcExterieur + 1.5), 'arc jaune pas plus épais que l\'arc vert');
 });
 
+test('US-040 : graduations de GRADUATIONS (100 kt compris) retrouvées sur l\'image d\'origine FlightGear', () => {
+    // contrôle indépendant de la table qui place les repères : le trait à 100 kt est recouvert par les hachures sur
+    // l'image modifiée, il est donc relevé ici sur l'image d'origine (relue dans git si le GLB est déjà redessiné)
+    const traits = mesurerGraduations(decoderPng(pngOrigine(glb, ROOT)));
+    for (const [kt, a] of GRADUATIONS) {
+        assert.ok(traits.some(t => Math.abs(t - a) < 0.5), `graduation ${kt} kt à ${a}° : ${traits.map(t => t.toFixed(1))}`);
+    }
+});
+
+test('US-040 : pivot de l\'aiguille du badin (PIVOT) mesuré sur la géométrie du GLB et l\'animation FlightGear', () => {
+    const { animations } = JSON.parse(readFileSync(resolve(ROOT, 'asset/r44/r44-anim.json'), 'utf8'));
+    const m = mesurerAiguille(glb, animations);
+    assert.ok(m.residu < 0.01, `face du cadran plaquée sans déformation (résidu ${m.residu} px)`);
+    assert.ok(Math.abs(m.pivot.cx - PIVOT.cx) < 0.05 && Math.abs(m.pivot.cy - PIVOT.cy) < 0.05, `pivot ${m.pivot.cx}, ${m.pivot.cy}`);
+    assert.ok(Math.min(m.repos, 360 - m.repos) < 0.1, `aiguille au repos vers le haut (${m.repos}°)`);
+    assert.deepEqual(m.table, AIGUILLE, 'table de l\'aiguille = animation FlightGear');
+});
+
 test('US-040 : image du badin rejouable, identique au dessin refait depuis l\'original FlightGear (tools/badin-r44.mjs)', () => {
-    assert.ok(extraireImage(glb).equals(pngRedessine(pngOrigine(glb, ROOT))), 'relancer node tools/badin-r44.mjs');
+    // pixels comparés, pas les octets : le deflate de zlib peut varier selon le processeur ou la version de Node
+    assert.ok(memeImage(extraireImage(glb), pngRedessine(pngOrigine(glb, ROOT))), 'relancer node tools/badin-r44.mjs');
 });

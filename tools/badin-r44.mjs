@@ -10,7 +10,8 @@
 // si le GLB du dépôt porte déjà l'image redessinée, l'original est relu dans git (`git show ORIGINE_COMMIT:...`).
 //
 //   node tools/badin-r44.mjs                    réécrit asset/r44/r44-cockpit.glb
-//   node tools/badin-r44.mjs --verifier         refait le dessin depuis l'original et le compare au GLB du dépôt
+//   node tools/badin-r44.mjs --verifier         refait le dessin depuis l'original et le compare (pixels) au GLB du dépôt
+//   node tools/badin-r44.mjs --mesurer          cadran, graduations, pivot de l'aiguille et vitesses lues face aux repères
 //   node tools/badin-r44.mjs --apercu <dossier> écrit badin-avant.png et badin-apres.png (rien d'autre)
 //
 // Géométrie (mesurée sur l'image d'origine par `mesurerCadran`, voir `CADRAN`) et angles de l'aiguille : table
@@ -259,8 +260,9 @@ export function encoderPng({ largeur, hauteur, canaux, pixels, annexes = [] }) {
 /**
  * Géométrie du cadran, mesurée sur l'image d'origine (256 × 256, coordonnées en pixels, origine au coin haut gauche,
  * centre des pixels à +0,5) par `mesurerCadran` : centre = cercle ajusté (moindres carrés) sur les pixels de l'arc vert,
- * il tombe sur le moyeu noir de l'aiguille ; bords de l'arc vert = rayons où la couverture verte vaut la moitié (même
- * valeur sur cinq secteurs de 20 à 290°) ; trait rouge à 130 : de 87 px au bord extérieur de l'arc.
+ * il tombe sur le moyeu noir imprimé sur la texture (pas sur le pivot de l'aiguille animée : voir `PIVOT`) ; bords de
+ * l'arc vert = rayons où la couverture verte vaut la moitié (même valeur sur cinq secteurs de 20 à 290°) ; trait rouge à
+ * 130 : de 87 px au bord extérieur de l'arc.
  */
 export const CADRAN = { cx: 129.51, cy: 124.51, arcInterieur: 95.1, arcExterieur: 102.9, traitInterieur: 87.0 };
 
@@ -278,10 +280,21 @@ export const GRADUATIONS = [
 
 /**
  * Table de l'aiguille (asset/r44/r44-anim.json, `indicated-speed-kt`, objet m14__needle, asi.xml de FlightGear) : angle
- * de rotation pour une vitesse. Elle s'écarte des graduations imprimées de -3,3° (30 kt) à +6,9° (90 kt) ; à 100, 110 et
- * 130 kt : +3,5°, +0,8°, -0,3° (écart d'origine FlightGear, non corrigé ici).
+ * de rotation de l'aiguille autour de son pivot (`PIVOT`) pour une vitesse. Ce qu'en voit le pilote : `vitesseLue`.
  */
 export const AIGUILLE = [[0, 0], [20, 14], [50, 90], [80, 180.5], [117, 270], [160, 360]];
+
+/**
+ * Pivot de l'aiguille sur la texture (pixels), mesuré par `mesurerAiguille` : centre de rotation de l'animation
+ * (`center` de r44-anim.json, (0,039 ; -0,504 ; -4,228) m, 1,7 mm derrière la face) porté sur la face du cadran
+ * (m14__face, plaquée sans déformation : résidu ~0,001 px) le long de l'axe de rotation. Il est à 3,8 px du centre du
+ * cadran imprimé (`CADRAN`), surtout en hauteur (3,5 px) : défaut d'origine de FlightGear, non corrigé ici (récit
+ * US-132). L'aiguille au repos pointe vers le haut (angle 0) et tourne en sens horaire pour le pilote (axe ≈ -z, œil en
+ * z = -3,4 devant la face en z = -4,2 ; u croît avec x, v décroît avec y : pas de miroir), comme les angles de `polaire`.
+ * Conséquence (`vitesseLue`) : face aux hachures (100 kt), l'aiguille montre ~101,9 kt (de 101,3 à 102,5 kt d'un bord à
+ * l'autre) ; au début du jaune (110 kt), ~111,0 kt ; au trait 130, ~130,9 kt.
+ */
+export const PIVOT = { cx: 128.0, cy: 128.0 };
 
 function interpoler(table, x) {
     if (x < table[0][0] || x > table.at(-1)[0]) throw new Error(`hors de la table : ${x}`);
@@ -293,16 +306,124 @@ function interpoler(table, x) {
 }
 /** Angle sur le cadran (graduations imprimées) d'une vitesse en kt. */
 export const angleCadran = kt => interpoler(GRADUATIONS, kt);
-/** Angle de l'aiguille du simulateur pour une vitesse en kt. */
+/** Angle de rotation de l'aiguille du simulateur (autour de `PIVOT`) pour une vitesse en kt. */
 export const angleAiguille = kt => interpoler(AIGUILLE, kt);
+
+/** Rayon de lecture : milieu de l'arc vert (les repères y sont jugés). */
+const RAYON_LECTURE = 99;
+/** Angle sur le cadran (vu du centre du cadran) où le prolongement de l'aiguille coupe le cercle de rayon `r`. */
+export function angleVuAiguille(kt, r = RAYON_LECTURE, p = PIVOT, c = CADRAN) {
+    const a = angleAiguille(kt) * Math.PI / 180, d = [Math.sin(a), -Math.cos(a)];
+    const ox = p.cx - c.cx, oy = p.cy - c.cy;
+    const b = ox * d[0] + oy * d[1], t = -b + Math.sqrt(b * b - (ox * ox + oy * oy - r * r));
+    return polaire(p.cx + t * d[0], p.cy + t * d[1], c).angle;
+}
+/**
+ * Vitesse que montre l'aiguille du simulateur quand son prolongement passe sur l'angle `angle` du cadran (rayon `r`) :
+ * ce que lit le pilote face à un repère (pivot décalé et table de l'aiguille compris).
+ */
+export function vitesseLue(angle, r = RAYON_LECTURE, p = PIVOT, c = CADRAN) {
+    const q = cartesien(angle, r, c);
+    const vers = polaire(q.x, q.y, p).angle;
+    const i = AIGUILLE.findIndex(([, a], k) => k > 0 && vers <= a);
+    if (i < 1) throw new Error(`angle hors de la table de l'aiguille : ${vers}`);
+    const [x0, y0] = AIGUILLE[i - 1], [x1, y1] = AIGUILLE[i];
+    return x0 + (x1 - x0) * (vers - y0) / (y1 - y0);
+}
+
+/** Lit les `n` flottants du sommet `k` de l'accesseur `ai` d'un GLB lu par `lireGlb`. */
+function lireSommet({ json, bin }, ai, k, n) {
+    const a = json.accessors[ai], v = json.bufferViews[a.bufferView];
+    if (a.componentType !== 5126) throw new Error('GLB : accesseur autre que FLOAT');
+    const o = (v.byteOffset ?? 0) + (a.byteOffset ?? 0) + k * (v.byteStride || n * 4);
+    return Array.from({ length: n }, (_, i) => bin.readFloatLE(o + 4 * i));
+}
+
+/**
+ * Pivot et aiguille au repos sur la texture du cadran, mesurés sur le GLB de la cabine et l'animation FlightGear (objet
+ * `m14__needle`) : la face `m14__face` est plane ; ses sommets, exprimés dans une base de son plan, donnent par
+ * moindres carrés l'application affine plan → pixels (u, v × 256) ; le centre de rotation, porté sur ce plan le long de
+ * l'axe, y donne le pivot ; le sommet le plus haut de l'aiguille donne sa pointe au repos. Rend { pivot, residu (px),
+ * pointe, repos (degrés, comme `polaire`), table (interpolation de l'animation) }.
+ */
+export function mesurerAiguille(glbOctets, animations) {
+    const g = lireGlb(glbOctets);
+    const noeud = nom => {
+        const n = g.json.nodes.find(m => m.name === nom);
+        if (!n || n.mesh === undefined) throw new Error(`GLB : nœud ${nom} absent`);
+        if (n.matrix || n.translation || n.rotation || n.scale || g.json.nodes.some(m => m.children?.includes(g.json.nodes.indexOf(n)))) {
+            throw new Error(`GLB : nœud ${nom} transformé (non pris en charge)`);
+        }
+        return g.json.meshes[n.mesh].primitives;
+    };
+    const anim = animations.filter(a => a.type === 'rotate' && a.objects?.includes('m14__needle'));
+    if (anim.length !== 1) throw new Error(`${anim.length} animation(s) de rotation de m14__needle`);
+    const { center, axis, interpolation } = anim[0];
+    // sommets de la face et leurs coordonnées de texture
+    const P = [], U = [];
+    for (const prim of noeud('m14__face')) {
+        const n = g.json.accessors[prim.attributes.POSITION].count;
+        for (let k = 0; k < n; k++) { P.push(lireSommet(g, prim.attributes.POSITION, k, 3)); U.push(lireSommet(g, prim.attributes.TEXCOORD_0, k, 2)); }
+    }
+    const sous = (a, b) => a.map((v, i) => v - b[i]), scal = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const vect = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    const unit = a => { const l = Math.hypot(...a); return a.map(v => v / l); };
+    // plan de la face : deux arêtes les moins colinéaires depuis le premier sommet
+    let normale = [0, 0, 0];
+    for (let i = 1; i < P.length; i++) for (let j = i + 1; j < P.length; j++) {
+        const nn = vect(sous(P[i], P[0]), sous(P[j], P[0]));
+        if (Math.hypot(...nn) > Math.hypot(...normale)) normale = nn;
+    }
+    normale = unit(normale);
+    const e1 = unit(sous(P[1], P[0])), e2 = vect(normale, e1);
+    const plan = q => [scal(sous(q, P[0]), e1), scal(sous(q, P[0]), e2)];
+    // moindres carrés : pixel = s0 a + s1 b + s2 (a, b coordonnées dans le plan)
+    const ajuster = col => {
+        const M = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]];
+        for (let k = 0; k < P.length; k++) {
+            const v = [...plan(P[k]), 1], z = U[k][col] * 256;
+            for (let i = 0; i < 3; i++) { for (let j = 0; j < 3; j++) M[i][j] += v[i] * v[j]; M[i][3] += v[i] * z; }
+        }
+        for (let i = 0; i < 3; i++) for (let k = i + 1; k < 3; k++) { const f = M[k][i] / M[i][i]; for (let j = i; j < 4; j++) M[k][j] -= f * M[i][j]; }
+        const s = [0, 0, 0];
+        for (let i = 2; i >= 0; i--) { let v = M[i][3]; for (let j = i + 1; j < 3; j++) v -= M[i][j] * s[j]; s[i] = v / M[i][i]; }
+        return s;
+    };
+    const su = ajuster(0), sv = ajuster(1);
+    const versPixel = q => { const [a, b] = plan(q); return { x: su[0] * a + su[1] * b + su[2], y: sv[0] * a + sv[1] * b + sv[2] }; };
+    let residu = 0;
+    for (let k = 0; k < P.length; k++) {
+        const q = versPixel(P[k]);
+        residu = Math.max(residu, Math.abs(q.x - U[k][0] * 256), Math.abs(q.y - U[k][1] * 256));
+    }
+    // centre de rotation porté sur le plan de la face le long de l'axe
+    const t = scal(sous(P[0], center), normale) / scal(axis, normale);
+    const pivot = versPixel(center.map((v, i) => v + t * axis[i]));
+    // pointe de l'aiguille au repos : son sommet le plus haut (y), porté sur le plan
+    let haut = null;
+    for (const prim of noeud('m14__needle')) {
+        for (let k = 0; k < g.json.accessors[prim.attributes.POSITION].count; k++) {
+            const q = lireSommet(g, prim.attributes.POSITION, k, 3);
+            if (!haut || q[1] > haut[1]) haut = q;
+        }
+    }
+    const pointe = versPixel(haut.map((v, i) => v - scal(sous(haut, P[0]), normale) * normale[i]));
+    return { pivot: { cx: pivot.x, cy: pivot.y }, residu, pointe, repos: polaire(pointe.x, pointe.y, { cx: pivot.x, cy: pivot.y }).angle, table: interpolation };
+}
 
 /** Repères du POH R44 II p. 2-7 (21 oct. 2016, relu : docs/lot-14-sources.md), en KIAS. */
 export const REPERES = { vertFin: 110, jauneDebut: 110, jauneFin: 130, hachures: 100, traitRouge: 130 };
 
-/** Couleurs : vert et rouge relevés sur l'image d'origine (arc vert, trait à 130), blanc des graduations ; jaune franc. */
+/**
+ * Couleurs : vert et rouge relevés sur l'image d'origine (arc vert, trait à 130), blanc des graduations ; jaune franc :
+ * choix, non relu (le POH dit « jaune » sans teinte ; aucune photo du vrai cadran dans le dépôt).
+ */
 export const COULEURS = { vert: [26, 93, 28], jaune: [230, 190, 25], rouge: [152, 66, 66], blanc: [204, 204, 204] };
 
-/** Hachures : barre radiale de 5 px de large, bandes à 45° rouges et blanches de 2 px. */
+/**
+ * Hachures : barre radiale de 5 px de large, bandes à 45° rouges et blanches de 2 px. Allure choisie, non relue : le POH
+ * dit seulement « hachures rouges » (aucune photo du vrai cadran dans le dépôt).
+ */
 const HACHURES = { demiLargeur: 2.5, periode: 4 };
 const SOUS = 4; // sous-échantillons par côté de pixel (anticrénelage, déterministe)
 
@@ -442,6 +563,18 @@ export function pngOrigine(glb, racine = ROOT) {
 /** PNG du badin redessiné depuis le PNG d'origine. */
 export const pngRedessine = origine => encoderPng(dessinerBadin(decoderPng(origine)));
 
+/**
+ * Deux PNG portent-ils la même image (dimensions, canaux, pixels, morceaux annexes) ? Comparaison des pixels décodés et
+ * non des octets : le deflate de zlib (celui de Node, fork Chromium) peut écrire d'autres octets pour les mêmes pixels
+ * selon le processeur ou la version de Node.
+ */
+export function memeImage(pngA, pngB) {
+    const a = decoderPng(pngA), b = decoderPng(pngB);
+    return a.largeur === b.largeur && a.hauteur === b.hauteur && a.canaux === b.canaux && a.pixels.equals(b.pixels)
+        && a.annexes.length === b.annexes.length
+        && a.annexes.every((m, i) => m.type === b.annexes[i].type && m.donnees.equals(b.annexes[i].donnees));
+}
+
 function agrandir(image, k) {
     const sortie = { largeur: image.largeur * k, hauteur: image.hauteur * k, canaux: 3, annexes: [] };
     sortie.pixels = Buffer.alloc(sortie.largeur * sortie.hauteur * 3);
@@ -467,15 +600,17 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         const im = decoderPng(origine);
         console.log('cadran mesuré :', mesurerCadran(im));
         console.log('graduations :', mesurerGraduations(im).map(a => a.toFixed(2)).join(' '));
+        const aiguille = mesurerAiguille(glb, JSON.parse(readFileSync(join(ROOT, 'asset/r44/r44-anim.json'), 'utf8')).animations);
+        console.log('aiguille mesurée :', aiguille, '(PIVOT :', PIVOT, ')');
         for (const kt of [REPERES.hachures, REPERES.jauneDebut, 120, REPERES.jauneFin]) {
-            console.log(`${kt} kt : cadran ${angleCadran(kt).toFixed(2)}°, aiguille ${angleAiguille(kt).toFixed(2)}°`);
+            console.log(`${kt} kt : repère ${angleCadran(kt).toFixed(2)}°, aiguille tournée de ${angleAiguille(kt).toFixed(2)}°, `
+                + `vue sur l'arc à ${angleVuAiguille(kt).toFixed(2)}° ; aiguille face au repère : ${vitesseLue(angleCadran(kt)).toFixed(2)} kt`);
         }
     } else if (args[0] === '--verifier') {
-        const actuel = extraireImage(glb);
-        if (!actuel.equals(nouveau)) { console.error('badin du GLB différent du dessin refait depuis l\'original'); process.exit(1); }
-        console.log('badin du GLB identique au dessin refait depuis l\'original');
+        if (!memeImage(extraireImage(glb), nouveau)) { console.error('badin du GLB différent du dessin refait depuis l\'original'); process.exit(1); }
+        console.log('badin du GLB identique (pixels) au dessin refait depuis l\'original');
     } else if (args.length === 0) {
-        if (extraireImage(glb).equals(nouveau)) { console.log('badin déjà à jour, GLB inchangé'); process.exit(0); }
+        if (memeImage(extraireImage(glb), nouveau)) { console.log('badin déjà à jour (pixels), GLB inchangé'); process.exit(0); }
         const sortie = remplacerImage(glb, nouveau);
         writeFileSync(chemin, sortie);
         console.log(`${GLB} réécrit : image ${IMAGE_NOM} ${origine.length} -> ${nouveau.length} octets, GLB ${glb.length} -> ${sortie.length} octets`);

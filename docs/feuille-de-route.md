@@ -934,7 +934,8 @@ Tests : `tests/perf-r44.test.js` (banc `tests/helpers/r44-perf.js` ; mesures : `
   - **badin de la cabine** (D40, en cours : US-040, branche `chantier/US-040-badin-r44`) : **chantier séparé, décidé par
     Milan le 11/12/2026**, après la fusion du lot 14, avec son propre `npm run check:full` et `npm run test:images`
     (image PNG incluse dans `asset/r44/r44-cockpit.glb`, condensés `tools/asset-hashes.mjs`) ; angles de l'aiguille
-    relevés : 100 kt ≈ 229°, 110 kt ≈ 253°, 130 kt ≈ 297° ;
+    relevés : 100 kt ≈ 229°, 110 kt ≈ 253°, 130 kt ≈ 297° (rotation autour d'un pivot à 3,8 px du centre du cadran
+    imprimé : ~101,9 kt lus face aux hachures, récit US-132) ;
   - **récit « Arrondi du R44 au centrage avant : course du cyclique en plané »** (`docs/lot-14-r44.md` § 7 : à recopier
     dans le backlog unique avec son identifiant ; critères : 0 échec sur les 54 cas de `tools/arrondi-r44.mjs`, tests
     sourcés intacts) ;
