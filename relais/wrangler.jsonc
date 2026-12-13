@@ -1,0 +1,25 @@
+// Worker Cloudflare « esme-rapports » : relais des rapports du simulateur vers les issues GitHub (relais/LISEZMOI.md).
+// Aucun secret ici : GITHUB_TOKEN et TURNSTILE_SECRET sont des secrets du Worker (npx wrangler secret put …).
+// (Commentaires seulement sur des lignes entières : tests/relais-rapports.test.js lit ce fichier.)
+{
+  "name": "esme-rapports",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "vars": {
+    // Dépôt privé des issues
+    "DEPOT": "Milan2505/ESME-SIMU-2-rapports",
+    // Origines admises (CORS), séparées par des virgules
+    "ORIGINE": "https://milan2505.github.io",
+    // Rapports (issues + commentaires) par jour UTC, tous joueurs confondus (100 au plus)
+    "PLAFOND_JOUR": "50",
+    // « oui » : une issue fermée de même signature est rouverte ; sinon seulement commentée
+    "ROUVRIR_FERMEES": "non"
+  },
+  // Limiteur de débit des Workers : 3 rapports par minute et par adresse IP (clé : empreinte HMAC de l'adresse).
+  // namespace_id : nombre choisi ici, aucune ressource à créer sur le compte.
+  "ratelimits": [
+    { "name": "LIMITE_IP", "namespace_id": "4201", "simple": { "limit": 3, "period": 60 } }
+  ],
+  "observability": { "enabled": true }
+}

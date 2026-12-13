@@ -16,3 +16,7 @@ tests/e2e/_tmp*
 .DS_Store
 Thumbs.db
 *.swp
+
+# Worker des rapports (relais/) : état local de wrangler dev, variables locales (jamais de secret dans le dépôt)
+relais/.wrangler/
+relais/.dev.vars

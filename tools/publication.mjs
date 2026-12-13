@@ -16,6 +16,7 @@ export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 // Dossiers jamais publiés (préfixes de chemin)
 export const EXCLUDED_DIRS = [
     '.claude/', '.githooks/', '.github/', '.vscode/', 'docs/', 'tests/', 'tools/', 'mesures/',
+    'relais/',                 // (Worker Cloudflare des rapports : déployé à part par wrangler, relais/LISEZMOI.md)
     'asset/blender/',          // (sources Blender : modèles exportés en GLB à côté)
     'asset/airport/source/',   // (sources AC3D et leurs textures : modèles exportés en GLB dans asset/airport/)
 ];
