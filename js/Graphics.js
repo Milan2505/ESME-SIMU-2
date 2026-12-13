@@ -980,8 +980,8 @@ class Graphics {
     // variante avec ombres. Masquées (_maskShadows) : même clé, ombres sans effet sur l'image (intensité nulle), cartes
     // réduites à un texel (mémoire de Bas) et plus dessinées à chaque image (coût de Bas, à 8 à 20 lectures d'un texel par
     // point près). Une fois masquées, elles le restent tant que les ombres restent à 0 (réglages refaits ensuite : touche
-    // P, volume…) ; ombres rendues (size > 0) : retour sans recompilation non plus. Coupées pour de bon au prochain
-    // chargement de la page (préréglage enregistré)
+    // P, volume…, et même Bas choisi ensuite par le joueur) ; ombres rendues (size > 0) : retour sans recompilation non
+    // plus. Au prochain chargement de la page, le préréglage de départ (Settings.js) décide de nouveau
     setShadows(size, { keepPrograms = false } = {}) {
         size = Math.min(size, this.maxShadowSize, this.renderer.capabilities?.maxTextureSize ?? Infinity);
         const enabled = size > 0;
