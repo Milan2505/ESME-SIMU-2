@@ -46,10 +46,12 @@ export function installSettingsUi(S) {
         }
         S.graphics.setAntialias(values.antialias);
         S.graphics.setTemporalAA(values.taa);
-        S.graphics.setShadows(values.shadows);
+        // (qualité automatique en vol : ombres masquées et cubemap du ciel gardée, aucun programme recompilé ; US-134, voir
+        // Graphics.setShadows et setLightingLevel)
+        S.graphics.setShadows(values.shadows, { keepPrograms: governorLowering });
         S.graphics.setBloom(values.bloom);
         S.graphics.setAtmosphereLevel(values.sky ?? 'complet');
-        S.graphics.setLightingLevel(values.lighting ?? 'complet');
+        S.graphics.setLightingLevel(values.lighting ?? 'complet', { keepPrograms: governorLowering });
         S.clouds.setStyle(values.cloudRender ?? 'complet', S.graphics.setCloudLevel(values.cloudRender ?? 'complet', values.clouds));
         // (pas d'ombres de nuages sous un ciel sans nuages : réglage « Nuages » désactivé)
         S.terrain.cloudShadowEnabled = (values.cloudRender ?? 'complet') !== 'coupe' && values.clouds > 0;

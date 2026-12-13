@@ -97,9 +97,17 @@ export class SkyEnvironment {
         this._dirty = true;
     }
 
-    setLevel(level) {
+    // keepSize (baisse de la qualité automatique en vol, Graphics.setLightingLevel, US-134) : entre léger et complet, cubemap
+    // gardée à son côté du moment. Le côté fixe la hauteur de la carte PMREM (scene.environment), qui entre dans la clé du
+    // programme de chaque matière standard (three.js : envMapCubeUVHeight) : le changer en vol recompilait toutes les
+    // matières à l'écran à l'image suivante (rapport v767, iPad : 13,2 s)
+    setLevel(level, { keepSize = false } = {}) {
         if (!(level in LIGHTING_LEVELS)) level = 'coupe';
         if (level === this.level) return;
+        if (keepSize && this.cube && level !== 'coupe') {
+            this.level = level;
+            return;
+        }
         this.level = level;
         this.cube?.dispose();
         this.target?.dispose();

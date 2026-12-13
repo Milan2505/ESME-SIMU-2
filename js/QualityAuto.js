@@ -61,7 +61,8 @@ export function stepDown(preset) {
 // Baisse du préréglage pendant le vol : i/s moyens de chaque seconde (sample), jugés seulement en vol et résolution
 // automatique au plancher (sinon c'est elle qui s'adapte d'abord, voir Graphics.adaptResolution). WINDOW secondes de suite
 // sous LOW × i/s visés (10 s confirmées) : un cran plus bas, puis plus rien pendant HOLD secondes (au plus un changement
-// par minute : chaque changement recompile des shaders et refait des textures). Jamais vers le haut en vol ; jamais sous
+// par minute : chaque changement refait des cibles de rendu et des textures ; aucun programme recompilé depuis US-134 :
+// ombres masquées, cubemap du ciel gardée, voir Graphics.setShadows). Jamais vers le haut en vol ; jamais sous
 // « Bas » (« Très bas » retire le décor : réservé à la page qui se ferme au chargement, voir simulator.js). Annoncé à
 // l'écran (js/sim/SettingsUi.js, graphics.onSecond).
 // Plafond d'images du préréglage suivant (lot 13a, 11/12/2026) : pas de baisse tant que les i/s moyennes de la fenêtre

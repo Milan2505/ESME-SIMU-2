@@ -793,11 +793,15 @@ class Graphics {
         this.clouds3d.reset();
     }
 
-    // Niveau de l'éclairage (réglage « Éclairage ») : 'coupe', 'leger' ou 'complet' (Lighting.js)
-    setLightingLevel(level) {
+    // Niveau de l'éclairage (réglage « Éclairage ») : 'coupe', 'leger' ou 'complet' (Lighting.js). keepPrograms (baisse du
+    // préréglage par la qualité automatique en vol, js/sim/SettingsUi.js, US-134) : cubemap de la lumière du ciel gardée à
+    // son côté du moment entre léger et complet (voir SkyEnvironment.setLevel : reflets du ciel aussi fins qu'avant la
+    // baisse, ~3 Mo de plus qu'un Léger choisi au départ), aucune recompilation. Le niveau coupé (autre tone mapping, plus
+    // de scene.environment) n'est jamais pris par la qualité automatique (plancher : Bas, éclairage léger)
+    setLightingLevel(level, { keepPrograms = false } = {}) {
         if (!['coupe', 'leger', 'complet'].includes(level)) level = 'coupe';
         this.lightingLevel = level;
-        this.environment.setLevel(level);
+        this.environment.setLevel(level, { keepSize: keepPrograms });
         const ao = level === 'complet';
         this.ao.enabled = ao;
         if (!ao) releaseTargets([this.ao.target]);
@@ -939,9 +943,24 @@ class Graphics {
 
     // size : 0 (sans ombres), 1024, 2048 ou 4096 (finesse de la carte d'ombres), au plus la taille maximale des textures de
     // la carte graphique (MAX_TEXTURE_SIZE : 2048 au moins en WebGL 2 ; au-delà, carte d'ombres incomplète)
-    setShadows(size) {
+    // keepPrograms (baisse du préréglage par la qualité automatique en vol, js/sim/SettingsUi.js ; US-134, rapport v767 du
+    // 13/12/2026 : iPad, F-15 sur Provence en cabine, Moyen -> Bas, image de 13,2 s) : ombres masquées au lieu d'être
+    // coupées. Couper les ombres change la clé du programme de chaque matière éclairée (three.js 0.174 :
+    // shadowMapEnabled, numDirLightShadows, numDirLights pour la carte fine cachée) : toutes recompilées à la première
+    // image d'après, au premier usage (Safari : une à une, plusieurs secondes), et le préchauffage n'a préparé que la
+    // variante avec ombres. Masquées (_maskShadows) : même clé, ombres sans effet sur l'image (intensité nulle), cartes
+    // réduites à un texel (mémoire de Bas) et plus dessinées à chaque image (coût de Bas, à 8 à 20 lectures d'un texel par
+    // point près). Une fois masquées, elles le restent tant que les ombres restent à 0 (réglages refaits ensuite : touche
+    // P, volume…) ; ombres rendues (size > 0) : retour sans recompilation non plus. Coupées pour de bon au prochain
+    // chargement de la page (préréglage enregistré)
+    setShadows(size, { keepPrograms = false } = {}) {
         size = Math.min(size, this.maxShadowSize, this.renderer.capabilities?.maxTextureSize ?? Infinity);
         const enabled = size > 0;
+        if (!enabled && this.renderer.shadowMap.enabled && (keepPrograms || this.shadowsMasked)) {
+            this._maskShadows();
+            return;
+        }
+        if (this.shadowsMasked) this._unmaskShadows();
         this.renderer.shadowMap.enabled = enabled;
         // Sans ombres, la lumière de la carte fine (intensité nulle, elle n'éclaire rien) ne sert plus : retirée du calcul
         // de chaque pixel. Même image ; le changement de réglage recompile déjà les shaders (ombres dans la clé)
@@ -961,6 +980,32 @@ class Graphics {
                 this._setShadowSize(light, light.userData.shadowSize);
             }
         }
+    }
+
+    // Ombres masquées (voir setShadows, keepPrograms) : lumières, castShadow et shadowMap.enabled inchangés (clé des
+    // programmes inchangée) ; intensité nulle (getShadow de three.js : mix(1, ombre, intensité) = 1, carte fine comprise) ;
+    // cartes rendues à la carte graphique, refaites à un texel et dessinées une seule fois (needsUpdate), puis plus jamais
+    // (autoUpdate coupé : les passes qui le coupent le temps de leur rendu le remettent tel qu'elles l'ont trouvé)
+    _maskShadows() {
+        if (this.shadowsMasked) return;
+        this.shadowsMasked = true;
+        for (const light of [this.sunLight, this.detailLight]) {
+            if (!light) continue;
+            light.shadow.intensity = 0;
+            light.shadow.map?.dispose();
+            light.shadow.map = null;
+            light.shadow.mapSize.set(1, 1);
+        }
+        this.renderer.shadowMap.autoUpdate = false;
+        this.renderer.shadowMap.needsUpdate = true;
+    }
+
+    // Ombres de retour après un masquage : intensité et dessin à chaque image ; carte à la finesse demandée, refaite par
+    // setShadows (taille différente de celle d'un texel)
+    _unmaskShadows() {
+        this.shadowsMasked = false;
+        for (const light of [this.sunLight, this.detailLight]) if (light) light.shadow.intensity = 1;
+        this.renderer.shadowMap.autoUpdate = true;
     }
 
     // À appeler à chaque image : ajuste la résolution selon les images par seconde mesurées. canResize : l'image est
