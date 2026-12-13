@@ -65,6 +65,9 @@ Backlog unique du projet, tenu selon la méthode de travail du 11/12/2026 (`docs
 - Écran noir : US-114 (arbre de défaillance) → US-115 (fusibles), US-116 (partitionnement) → US-118 (test de chaos) ;
   US-117 (relais de secours) après US-015 ; US-063 (découpage de `simulator.js`) facilite US-116 (à trancher à la
   planification).
+- Rapport iPad v767 (13/12/2026) : US-134 (gel au changement de préréglage en vol) → US-036 (historique de la rafale,
+  à rejuger) ; US-134 et US-135 (anomalie « gel ») → US-137 (rapport perdu pendant le gel) ; US-138 (mémoire de
+  l'iPad) mesure aussi les réallocations d'US-134.
 - Après un récit à risque (rendu, nuages, démarrage GPU : US-005.5, US-016.x), prévoir un récit « marge » explicite
   à la planification (règle portée par US-124).
 
@@ -90,7 +93,8 @@ Vélocité : inconnue (premier sprint mesuré). Le tableau donne l'ordre d'ouver
 | 9 | 2 (DevOps) | US-008 | Tableau des chantiers et train de fusion | 5 | À faire |
 | 10 | 2 (DevOps) | US-009 | Test de fumée en ligne | 3 | À faire |
 | 11 | 3 (bugs) | US-010 | Fiabiliser le détecteur pas-manques sous charge | 5 | Bug ouvert |
-| | | | **Total engagement proposé** | **35** | |
+| 12 | 3 (bugs) | US-134 | Gel de 13 s en vol à la baisse automatique Moyen → Bas (rapport iPad v767) | 5 | Bug ouvert (enquête en cours : `chantier/US-134-gel-qualite-vol`) |
+| | | | **Total engagement proposé** | **40** | |
 | R1 | 3 | US-006.2 | Lot 14 R44, E5 : low-G et roulis dynamique | 5 | Fait (v0.824, 13/12/2026) |
 | R2 | 1 | US-005.6 à .11 | Optimisation série 2 : lots 10, 3, 6, 7, 8, 11 | 8 | Lots 10, 3, 6, 7, 11 faits (v0.752 à v0.849, 13/12/2026) ; lot 8 en cours (chantier/opt-lot08) |
 | R3 | 3 | US-012.1 | Hangar : banc de mesure lancé, enquête contre-examinée | 2 | En cours (fusionné, main 3e4f187 ; S1 à S4, S7 à S9 à confirmer ou infirmer ; contre-examen à faire) |
@@ -107,6 +111,8 @@ Créneaux (3 récits ouverts au plus) :
 2. **DevOps** : les trois objectifs du sprint 1, dans l'ordre US-007 → US-008 → US-009.
 3. **Bugs** (créneau de maintenance réservé, méthode § 7, US-119) : US-010 d'abord, car il rend les `check:full`
    rouges et bloque le créneau 1 ; puis la réserve R1 (US-006.2, faite par la fusion du lot 14, v0.824).
+   US-134 (gel de 13 s du rapport iPad v767, niveau A) entre dans le sprint en cours (demande de Milan relayée le
+   13/12/2026) : enquête ouverte sur `chantier/US-134-gel-qualite-vol` ; ordre avec US-010 à fixer par Milan.
 
 En pause pendant le sprint 1 (branches gardées, aucune session dessus) : US-016 nuages (attend aussi le choix de Milan,
 US-016.3 : s'il tranche lundi, le chantier peut prendre le créneau 3 après US-010), US-012.4 (reste du hangar).
@@ -467,6 +473,78 @@ Moyenne · 5 pts · B · ENF : aucune
 - Sources : feuille-de-route:753-755 ; relais/diagnostic-2026-12-11:39-44 ; relais/lot-08-poids:39-40 ; enquête du
   11/12/2026 (rejeu du moniteur) ; règle « test instable » de `CLAUDE.md`.
 
+### US-134 — Gel de 13 s en vol à la baisse automatique de la qualité Moyen → Bas (rapport iPad v767)
+
+- Récit : En tant que joueur sur iPad, je veux que la qualité automatique baisse sans figer le jeu, afin de ne jamais
+  perdre la main sur mon avion en vol.
+- Statut : Bug ouvert, **entre dans le sprint en cours** (demande de Milan relayée le 13/12/2026 21:22) ; enquête en
+  cours sur la branche `chantier/US-134-gel-qualite-vol`
+- Priorité : Haute (gel de 13,2 s en vol, vu par le joueur ; ENF-4 ; ENF-2 ; risque Rendu iPhone C = 12) · Points : 5 ·
+  Niveau : A (rendu, préchauffage) · ENF : ENF-4, ENF-2, ENF-8
+- Constat (rapport v767, iPad, Safari 27, « Apple GPU », 4 cœurs, `maxSamples` 2 ; Provence, F-15, solo ; session de
+  18:42:50 ; t = secondes depuis l'ouverture de la page, t = 0 vers 18:42:49,2 : `fichier-lent` noté à t = 24,5 le
+  18:43:13,697 ; `aCoups[].at` et `anomalies[].t` lisent la même horloge `performance.now()`, `simulator.js:881`,
+  `js/sim/FreezeRecorder.js:54`) :
+  - vol à 18:43:49 (t ≈ 60) en Moyen automatique ; images de 59 ms et plus 157 fois de t = 64,2 à 87,9 (`image-longue`,
+    vue « exterieure » à t = 64,2) ;
+  - t = 72,9 (18:44:02) : la qualité automatique passe de Moyen à Bas (`resolution-rafale`, dernier changement
+    « preset », vue « cabine », 181 kt) : ombres 1024 → 0, antialias 2 → 0, TAA coupée, éclairage, ciel et nuages en
+    « leger », 30 i/s ;
+  - `aCoups` à t = 86 (18:44:15, dernière écriture du journal) : **image de 13 233 ms, « rendu 13229 ms », vue cabine**,
+    puis image de 404 ms (« rendu 392 ms ») en vue extérieure. `at` est l'arrondi de la fin de l'image : l'image de
+    13,2 s a commencé vers t = 72,8-73,3, donc **dans l'image où le préréglage baisse**. Code : la baisse est décidée
+    par `graphics.adaptResolution` (`simulator.js:4451` → `onSecond`, `js/sim/SettingsUi.js:94-102`, `applyPreset`
+    synchrone), puis `graphics.render()` dessine la même image (`simulator.js:4453`) ; la part « rendu »
+    (`freezes.lap('rendu')`, `simulator.js:4459`) couvre les deux.
+  - Complément de Milan (13/12 21:26) : « j'étais en vue cockpit au décollage, le bug n'est pas arrivé direct ». Le gel
+    ne vient pas de l'entrée en vue cabine : le contexte dit « exterieure » à t = 64,2 et « cabine » à t = 72,9, aucun
+    à-coup entre t = 60 et le gel.
+  - Autres gels de la session, hors vol (`gamePhase` ≠ « vol », non jugés par le diagnostic), à vérifier de la même
+    façon (changement de réglage, de vue ou d'étape juste avant ?) : t = 20, 2 576 ms (« rendu 2575 ms ») vers
+    18:43:07-09, au choix de la carte (étape « carte » 18:43:03, chargement 18:43:12) ; t = 43, 439 ms
+    (« rendu 431 ms ») à l'arrivée au hangar (« hangar (f15) » 18:43:32) ; t = 58, 2 234 ms (« rendu 2230 ms »),
+    fini avec l'étape « depart (f15) » de 18:43:47 (voir US-012.4 : pire image au premier choix du F-15).
+- Ce que dit le code : « chaque changement recompile des shaders et refait des textures » (`js/QualityAuto.js:63-64`,
+  raison du `HOLD` de 60 s) ; couper les ombres change `renderer.shadowMap.enabled`, qui est dans la clé de tous les
+  programmes éclairés (`js/Graphics.js:942-948` : « le changement de réglage recompile déjà les shaders (ombres dans la
+  clé) ») ; en vol, rien ne retient un objet dont le programme n'est pas compilé (`holdUncompiled` ne joue qu'au menu,
+  `js/sim/Warmup.js:231-237`) ; la baisse automatique est coupée en mode test (`js/sim/SettingsUi.js:95`) : aucun test
+  ne l'a jamais jouée.
+- Hypothèses (aucune prouvée) : (1) recompilation synchrone, dans une seule image, de tous les programmes dont la clé
+  change (ombres, éclairage, ciel, nuages « leger »), très lente sous Safari iPad ; l'image de 392 ms au retour en vue
+  extérieure serait la suite (programmes de la vue extérieure à leur premier usage sous Bas) ; (2) cibles de rendu
+  refaites (TAA et MSAA coupés) et réallocations près de la limite mémoire de l'iPad (486 Mo après le gel, US-138) ;
+  (3) somme des deux.
+- Mesure qui tranche (avant le code) : profil iPad du banc (`tests/e2e/entree-carte.spec.js:15` : user agent Safari
+  iPadOS, écran tactile, `memoryLimited`), Provence, F-15 en vol en cabine, Moyen automatique, puis
+  `window.__sim.settings.applyPreset('bas', { auto: true })` (ce que fait `FpsGovernor`) : programmes dessinés pour la
+  première fois après le changement (sonde de `tests/e2e/images-vol.spec.js`), `renderer.info.programs` avant et après,
+  durée de l'image (Chromium, processeur ralenti) ; A/B en ne changeant qu'un réglage à la fois (ombres seules,
+  éclairage, ciel, nuages, TAA et antialias). Sur l'iPad réel (essai de Milan) : Moyen → Bas à la main en vol
+  (Paramètres), relevé F9 juste après.
+- Pistes (à choisir après la mesure) : aucune recompilation au changement automatique en vol (sous-crans sans
+  recompilation, ombres masquées plutôt que coupées, variantes de Bas compilées pendant le chargement) ; sur iOS, aucun
+  changement de préréglage en vol (résolution seule, préréglage repris au prochain départ). Voir US-005.15 (lot 13b,
+  sous-crans de la qualité apprise).
+- Critères d'acceptation (Gherkin, à relire par Milan) :
+  - Étant donné le profil iPad sur Provence, le F-15 en vol en vue cabine et le préréglage Moyen automatique, quand la
+    qualité automatique passe à Bas (`applyPreset('bas', { auto: true })`), alors aucun programme n'est dessiné pour la
+    première fois dans les 10 s qui suivent (Chromium et WebKit) et, sous Chromium, aucune image ne dépasse 1 s (test
+    portant US-134, rouge avant, vert après).
+  - Étant donné la même baisse en vue cabine, quand le joueur repasse en vue extérieure, alors aucun programme n'est
+    dessiné pour la première fois (cas des 392 ms).
+  - Étant donné la correction retenue, quand la qualité automatique baisse en vol, alors la baisse garde son effet sur
+    les images par seconde (i/s mesurés avant et après sur le profil iPad, ENF-2) : la correction ne se réduit pas à
+    supprimer la baisse sans le dire.
+  - Étant donné l'iPad réel de Milan, quand le préréglage passe de Moyen à Bas en vol, alors aucun gel visible (relevé
+    F9 joint au compte rendu).
+  - `npm run check:full`, `npm run test:images` (préchauffage) et `npm run test:anomalies` (qualité automatique,
+    diagnostic) sans échec nouveau face à main.
+- Liens : US-135 (détecteur resté muet sur ce gel), US-036 (la rafale qui précède le gel), US-137 (rapport perdu
+  pendant le gel), US-014 (programmes compilés en vol), US-005.15.
+- Sources : rapport v767 relayé le 13/12/2026 21:22 (`esme-rapport-767-2026-12-13-18-44-18.json` : `aCoups`,
+  `anomalies`, `journal`) ; complément de Milan du 13/12/2026 21:26 ; résumés dans `test-results/rapports/rapports.json`.
+
 ---
 
 ## 2. Backlog trié
@@ -561,6 +639,47 @@ Ordre : priorité, puis valeur pour le joueur rapportée aux points.
     correction dans `tests/helpers/` ou le test, aucune tolérance élargie sans cause prouvée ;
   - 5 check:full d'affilée sans échec de ce test.
 - Sources : chaîne de fusion des 12 et 13/12/2026 (`sorties/chaine/chaine.log`).
+
+#### US-135 — Un gel de plus d'une seconde est une anomalie grave (diagnostic muet sur le gel de 13 s du rapport v767)
+
+- Récit : En tant que mainteneur, je veux qu'une image figée de plus d'une seconde soit notée comme anomalie grave, avec
+  sa durée et son contexte (vue, appareil, préréglage, dernier changement), afin que les gels vécus par les joueurs
+  arrivent dans les rapports et que la DoD « journal sans anomalie nouvelle » ait un sens.
+- Statut : Bug ouvert · Priorité : Haute (le gel de 13,2 s d'US-134 n'a laissé qu'une `image-longue` de 59 ms ; DoD ;
+  ENF-4) · Points : 3 · Niveau : A (diagnostic des gels, comme US-010) · ENF : ENF-4, ENF-8
+- Constat (rapport v767) : aucune anomalie grave (`resume.graves` = 0) ; seule trace côté anomalies : `image-longue`
+  `{ ms: 59, seuil: 50 }`, `fois` 157, de t = 64,2 à 87,9. Le gel de 13 233 ms (t = 86, `aCoups`) est compté dans ces
+  157 fois sans que sa durée soit gardée. Les gels de 2 576 ms et 2 234 ms (t = 20 et 58, hors vol) ne sont nulle part
+  dans les anomalies. Causes lues dans le code (constats, pas des hypothèses) :
+  - regroupement : une même anomalie dans les 60 s (`cooldown`, `js/AnomalyThresholds.js:9`) ne fait que `fois++` et
+    `derniere` ; les valeurs restent celles de la première (`js/AnomalyMonitor.js:55-58`) : 59 ms gardés, 13 233 ms
+    perdus ; l'envoi automatique ne part qu'à la première occurrence (résumé du relais : `fois` 1, 59 ms) ;
+  - gravité fixe : `image-longue` est toujours « info », quelle que soit la durée (`js/AnomalyThresholds.js:14, 65`) ;
+    aucun type pour un gel ;
+  - pas manqués : une image de 5 s ou plus n'est jamais comptée (`js/sim/Diagnostic.js:96-98`, choix fait pour l'écran
+    du crash et la page cachée, rapport v590) : `pas-manques` (alerte, plus de 1 s perdue en 60 s,
+    `js/AnomalyThresholds.js:43`) est resté muet ;
+  - hors vol, rien n'est jugé (`judged` exige `gamePhase() === 'vol'`, `js/sim/Diagnostic.js:94`) ; les à-coups de
+    `FreezeRecorder` (`js/sim/FreezeRecorder.js:16, 52-58`) sont dans le fichier du rapport, jamais dans les anomalies
+    ni sur les relais.
+- Seuil : 1 s, demande de Milan relayée le 13/12/2026 (« un gel > 1 s doit être une anomalie grave, avec le
+  contexte ») ; à écrire dans `AnomalyThresholds.js` seulement, avec cette source.
+- Critères d'acceptation (Gherkin, à relire par Milan) :
+  - Étant donné un vol en temps réel, page visible, quand une image dure plus de 1 s (gel injecté par le mode test,
+    boucle bloquante de 1,5 s puis de 13 s), alors une anomalie « gel » de gravité grave est notée avec sa durée, la
+    vue, l'appareil, le préréglage et le dernier changement de réglage, de vue ou d'étape des 15 s d'avant, un
+    instantané est pris et elle part par l'envoi automatique (test Node du moniteur et test e2e portant US-135, rouges
+    avant, verts après).
+  - Étant donné une `image-longue` déjà notée dans la minute, quand une image plus longue arrive, alors l'entrée garde
+    la durée la plus longue (valeur maximale) en plus de la première.
+  - Étant donné une image de plus de 1 s au hangar, au départ ou au choix de la carte (hors écran de chargement), quand
+    elle survient, alors elle est notée aussi (gravité à fixer par Milan à la relecture : alerte proposée).
+  - Étant donné la page cachée, l'écran du crash ou la fin d'un rejeu, quand la première image revient, alors aucun gel
+    n'est noté (cas de `tests/anomalies.test.js` et `tests/e2e/anomalies.spec.js` gardés) ; `npm run test:anomalies`
+    sans fausse alerte nouvelle (règle de `CLAUDE.md` : `AnomalyThresholds.js`, `AnomalyMonitor.js` touchés).
+- Liens : US-134 (le gel), US-010 (pas-manques sous charge : ne pas masquer un vrai gel), US-021 (écran de chargement).
+- Sources : rapport v767 relayé le 13/12/2026 21:22 (`anomalies`, `resume`, `aCoups`) ; résumés dans
+  `test-results/rapports/rapports.json`.
 
 #### US-012 — Épique : hangar fiable et rapide
 
@@ -1125,11 +1244,98 @@ séparables, à découper) · A · ENF-1, ENF-5
   `test:images` sans échec nouveau.
 - Sources : workflow d'enquête wf_b23f4380-15a.
 
+#### US-136 — Téléchargements bloqués 20 s sans un octet au chargement de Provence (iPad, v590 et v767)
+
+- Récit : En tant que joueur sur iPad, je veux qu'un fichier bloqué soit relancé bien avant 20 s, afin de ne pas
+  attendre 20 s de plus avant mon vol.
+- Statut : Bug ouvert · Priorité : Moyenne (le chargement aboutit au 2e essai, mais 20 s perdues sur les 45 s d'ENF-5 ;
+  récurrent sur le même iPad) · Points : 3 · Niveau : A (chargement, service worker) · ENF : ENF-5, ENF-6
+- Constat (rapport v767, `reseau.attemptsFailed` et journal) : à 18:43:12, trois essais abandonnés ensemble après
+  20 003 ms, 0 octet reçu (« aucun octet reçu depuis 20 s ») : `asset/textures/rock_face_03_diff_1k.jpg`,
+  `asset/textures/snow_02_diff_1k.jpg`, `data/provence/relief/index.json`, partis donc ensemble vers 18:42:52 (étape
+  « chargement (avion) ») ; 2e essai réussi, 21 170 à 21 192 ms au total (`fichier-lent`, info). 608 requêtes, 3 essais
+  ratés en tout. Même iPad (même journal), session v590 du 05/12/2026 : `rock_face_03_diff_1k.jpg` bloqué
+  20 009 ms à 11:17:43, 0 octet, puis `fichier-lent` 24 995 ms. Code : abandon après `RULES.stallMs` = 20 000 ms
+  sans octet (`js/Net.js:37, 207-208`) ; 4 téléchargements à la fois (`RULES.concurrency`) : trois places tenues 20 s ;
+  les trois adresses portent une empreinte (`js/AssetHashes.js`) et passent donc par `hashedCached` du service worker
+  (`sw.js:126-140` : `caches.open`, `cache.match`, puis `fetch` ; à chaque fichier rangé, `cache.keys()` parcouru en
+  entier pour retirer les anciennes versions, `sw.js:133`).
+- Hypothèses (aucune prouvée) : (1) service worker ou Cache Storage de Safari en attente : les deux sessions bloquées
+  sont les premières après une mise à jour (v473 → v590, v590 → v767 d'après le journal) : nouveau service worker
+  installé et activé pendant le chargement (`skipWaiting`, `clients.claim`), nombreux fichiers à empreinte nouvelle
+  rangés et autant de parcours de `cache.keys()` ; (2) connexion HTTP/2 de Safari vers GitHub Pages bloquée (trois
+  requêtes partageant la même connexion, toutes arrêtées au même instant) ; (3) fil principal tenu (à-coups de 0,4 à
+  1,8 s hors image de t = 12 à 17) retardant la lecture des octets : peu probable sur 20 s.
+- Mesure qui tranche : `npm run test:chargement` avec `?sw=1`, version qui change entre deux parties (`/__net/deploy`),
+  cache plein d'une version précédente, sous WebKit : durée de `cache.match` et de `hashedCached` par fichier (journal
+  du service worker en mode test) ; même essai sans service worker ; sur l'iPad de Milan, premier lancement après une
+  mise à jour, relevé F9 et `window.esmeNet.summary()`.
+- Critères d'acceptation (Gherkin, à relire par Milan) :
+  - Étant donné un cache plein d'une version précédente et une mise à jour du site (service worker remplacé), quand le
+    joueur charge Provence sous WebKit, alors aucun essai ne reste 20 s sans octet (test portant US-136 dans
+    `tests/e2e/chargement-robuste.spec.js` ou à côté, rouge avant si la cause (1) est prouvée, vert après).
+  - Étant donné un fichier dont aucun octet n'arrive, quand la cause est prouvée, alors l'essai est relancé selon une
+    règle mesurée (délai sans octet réduit pour les petits fichiers, ou requête relancée hors du service worker), sans
+    abandonner un gros fichier lent qui avance (règle de `js/Net.js`) ; `npm run test:chargement` sans aucun message
+    d'erreur (règle de `CLAUDE.md` : `Net.js`, `sw.js` touchés).
+- Sources : rapport v767 relayé le 13/12/2026 21:22 (`reseau`, `journal` des sessions v767 et v590) ; résumés dans
+  `test-results/rapports/rapports.json` (`fichier-lent` v767).
+
+#### US-137 — Rapport `resolution-rafale` non envoyé : délai de l'envoi écoulé pendant un gel
+
+- Récit : En tant que mainteneur, je veux qu'un rapport d'anomalie parte même si le jeu se fige juste après, afin de
+  recevoir justement les rapports des sessions qui vont mal.
+- Statut : Bug ouvert · Priorité : Moyenne (rapport perdu sur la session du pire gel relevé ; EF-14) · Points : 2 ·
+  Niveau : C (rapports) · ENF : aucune
+- Constat (rapport v767, `envoyes`) : `fichier-lent` ok (2 relais), `image-longue` ok (2 relais), `resolution-rafale`
+  **ok = false, relais = 0**. La rafale est notée à t = 72,9, dans l'image qui a duré 13,2 s (US-134). Code :
+  `send` est lancé dès l'anomalie (`simulator.js:3900`) ; chaque relais a 10 s pour se connecter (`CONNECT_TIMEOUT`,
+  `js/ReportSender.js:8`) et une minuterie de 12 s rend l'échec (`js/ReportSender.js:49`) ; le type est marqué envoyé
+  avant le résultat et n'est jamais réessayé (`js/ReportSender.js:23, 26`).
+- Hypothèse (la plus probable, non prouvée) : les deux connexions MQTT ouvertes juste avant le gel ; à la reprise du fil
+  principal, les minuteries de 10 et 12 s, échues pendant le gel, passent avant les événements de connexion : échec
+  sur les deux relais.
+- Mesure qui tranche : test Node de `ReportSender` avec un relais local et une boucle bloquante de 13 s juste après
+  `send` ; même essai avec un relais vraiment injoignable.
+- Critères d'acceptation : rapport envoyé après un gel de 13 s qui suit `send` (test Node portant US-137, rouge avant,
+  vert après) ; un envoi raté est réessayé une fois plus tard (ou au rapport suivant), sans dépasser `MAX_SENT`
+  (`js/AnomalyReport.js:15`) ; un relais vraiment injoignable reste un échec noté.
+- Liens : US-134 (le gel), US-135 (l'anomalie « gel » devra partir elle aussi).
+- Sources : rapport v767 relayé le 13/12/2026 21:22 (`envoyes`) ; résumés dans `test-results/rapports/rapports.json`
+  (le résumé `resolution-rafale` de la v767 n'y est pas).
+
+#### US-138 — Mémoire de l'iPad : budget à mesurer (pic de 572 Mo, arrêts brutaux à 593 et 624 Mo)
+
+- Récit : En tant que joueur sur iPad, je veux que le jeu reste sous la limite de mémoire de Safari, afin que l'onglet ne
+  soit pas tué en plein vol.
+- Statut : À faire (mesure d'abord) · Priorité : Moyenne (deux arrêts brutaux sur le même iPad ; ENF-1 ; risque Rendu
+  iPhone C = 12) · Points : 3 · Niveau : A (mémoire) · ENF : ENF-1 (budget iPhone de 400 Mo, `IPHONE_BUDGET`,
+  `js/MemoryInventory.js:314` ; aucun budget pour l'iPad : à proposer à Milan comme extension d'ENF-1)
+- Constat (journal du rapport v767, même iPad) :
+  - v767 (13/12) : pic **572 Mo au hangar (f15)** (textures 245, géométries 137, cibles de rendu 128, affichage 14,
+    canvas 26, sons 22) ; 486 Mo en vol après la baisse à Bas (cibles de rendu 22) ; session encore ouverte à l'envoi ;
+  - v590 (05/12) : **ARRÊT BRUTAL**, pic 624 Mo en vol (f15) (cibles de rendu 140), après une `sortie-nan` grave du
+    F-15 (version antérieure au correctif des flammes du F-15, `docs/diagnostics/2026-12-10.md:32`) ;
+  - v473 (29/11) : **ARRÊT BRUTAL** après « crash (f15) », pic 593 Mo en vol (cibles de rendu 100).
+  Marge du pic v767 : 21 Mo sous le plus bas des arrêts. Les cibles de rendu font l'écart (128 Mo au hangar en Moyen).
+- Hypothèses (aucune prouvée) : (1) limite de Safari sur cet iPad entre ~570 et ~590 Mo d'inventaire (le tas
+  JavaScript n'est pas compté, US-013) ; (2) un arrêt brutal peut avoir une autre cause (plantage, onglet fermé sans
+  `pagehide`) : le journal ne les distingue pas.
+- Mesure qui tranche : sur l'iPad de Milan, page du mode test qui alloue des textures par paliers de 16 Mo et écrit le
+  dernier palier atteint dans le journal persistant, jusqu'à l'arrêt de l'onglet (limite réelle) ; au banc, profil
+  iPad (`tests/e2e/entree-carte.spec.js:15`), inventaire au hangar et en vol, F-15 sur Provence, Moyen.
+- Critères d'acceptation : limite mesurée et écrite dans `docs/cahier-des-charges.md` (ENF-1) ; budget iPad décidé par
+  Milan ; pic au hangar et en vol sous ce budget (test au profil iPad, comme `tests/e2e/iphone.spec.js`) ; aucune
+  image changée sans accord.
+- Liens : US-013 (tas JavaScript), US-134 (réallocations au changement de préréglage), US-005.16 et US-005.17
+  (économies mémoire).
+- Sources : rapport v767 relayé le 13/12/2026 21:22 (`journal` : sessions v767, v590, v473) ; résumés dans
+  `test-results/rapports/rapports.json`.
+
 ### Priorité basse
 
 | US | Titre | Récit (je veux … afin de …) | Statut | Pts | Niv | Critères d'acceptation | Sources | ENF |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| US-036 | resolution-rafale : historique de la résolution dans le rapport | (mainteneur) garder l'historique de la résolution, afin d'expliquer l'alerte de la v653 | Bug ouvert | 2 | C | historique dans le rapport ; cause expliquée ; « appareil entre 20 et 42 i/s » et « remise au plafond toutes les 30 s » toujours relevés | feuille-de-route:763-765 | ENF-2 |
 | US-037 | Écarts du décrochage réaliste | (joueur) une perte d'altitude conforme au POH, afin d'apprendre la bonne sortie | À faire | 3 | B | perte ≤ 230 ft manche tenu 2 s (238 aujourd'hui) ou source qui la justifie ; test propre pour avertisseur sonore, buffet et tremblements | feuille-de-route:186-191 | — |
 | US-038 | Turbulence de Dryden au-dessus de 2 000 ft | (joueur) une turbulence d'intensité normée en altitude, afin d'un vol réaliste | À faire | 2 | D | intensité selon la table MIL-F-8785C (`tests/turbulence.test.js`) | feuille-de-route:281 | — |
 | US-039 | Indicateur de dépression : panne de pompe à vide | (élève) voir l'indicateur réagir à la panne, afin de reconnaître la panne au panneau partiel | À faire (à confirmer : la leçon « Pannes » du lot 11 simule la dépression) | 1 | C | indicateur réagit à une panne de pompe à vide (test Node) ; voltmètre déjà fait | feuille-de-route:302, 327-328 | — |
@@ -1149,6 +1355,31 @@ séparables, à découper) · A · ENF-1, ENF-5
 | US-053 | Remise à zéro de l'historique des nuages après déplacement par le test (Bas) | (mainteneur) savoir pourquoi l'historique est remis à zéro, afin de ne pas laisser une fausse alerte | Bug ouvert | 2 | D | cause identifiée par le champ raison ; pas d'alerte injustifiée après téléportation par le test | feuille-de-route:704-705 | — |
 | US-054 | Audit d'ATC.js, Weapons.js, City.js et des cabines 3D | (mainteneur) un audit détaillé, afin de trouver les défauts cachés | À faire | 3 | E | constats notés dans le backlog | feuille-de-route:840 | — |
 | US-005.18 | Optimisation lot 16 : ombre du décor en cache et maisons instanciées | (joueur sur Provence) des maisons instanciées (~230 Mo) et une ombre du décor en cache, afin de libérer mémoire et temps de rendu | À faire (« plus tard », décision de Milan ; à découper) | 8 | D | ombre : nombre de programmes inchangé, `scintillement.mjs` au sol, test:images vert ; maisons : captures au survol d'Aix, `MemoryInventory` geometries en baisse, `iphone.spec.js`, test:images et check:full verts | synthese:313-324 ; relais/optimisation:42, 48 | ENF-1, ENF-3 |
+
+#### US-036 — resolution-rafale : historique de la résolution et du préréglage dans le rapport
+
+- Récit : (mainteneur) garder l'historique de la résolution et du préréglage, afin d'expliquer les alertes
+  `resolution-rafale` (v653, iPad v725, iPad v767).
+- Statut : Bug ouvert · Priorité : Basse (la rafale elle-même ne gêne pas le joueur ; le gel qui la suit est US-134) ·
+  Points : 2 · Niveau : C · ENF : ENF-2 · **Dépend d'US-134** : la dernière baisse de la rafale v767 est celle qui
+  précède le gel ; à rejuger une fois US-134 corrigé.
+- Critères (d'origine) : historique dans le rapport ; cause expliquée ; « appareil entre 20 et 42 i/s » et « remise au
+  plafond toutes les 30 s » toujours relevés.
+- Constat v767 (rapport relayé le 13/12/2026 21:22) : `resolution-rafale` (alerte) à t = 72,9, 5 changements en 30 s
+  (plus de 4, `js/AnomalyThresholds.js:21`), dernier « preset » (Moyen → Bas), vue cabine, 181 kt, iPad Provence F-15.
+  Le rapport ne dit pas quand ont eu lieu les quatre autres : rapport de pixels 1,4 au chargement, déjà 1 (plancher
+  de l'iPad, US-005.3) à t = 64,2 ; ils tombent donc entre t = 42,9 et 64,2, en partie au hangar et au départ
+  (étapes de 18:43:32 à 18:43:47), où le changement est compté (`churn`, `js/sim/Diagnostic.js:159-168`) sans que
+  le vol soit jugé. Même schéma que l'iPad v725 (« cinq crans de 1,5 à 1,0 », puis Moyen → Bas,
+  `docs/feuille-de-route.md:811-813`, US-103).
+- Ordre des faits, contraire à l'hypothèse relayée « rafale déclenchée par les gels » : images de 59 ms et plus en
+  Moyen dès t = 64,2 (157 fois), baisse Moyen → Bas à t = 72,9, gel de 13,2 s ensuite (US-134). Les gels de 2,2 s
+  (départ, t = 58) et 0,4 s (hangar, t = 43) ont pu faire baisser la résolution avant le vol : hypothèse, à trancher
+  par l'historique demandé ici.
+- Critère ajouté : étant donné une `resolution-rafale`, quand le rapport est écrit, alors chaque changement de la
+  fenêtre y figure (instant, étape, résolution ou préréglage avant et après, i/s de la seconde qui l'a décidé).
+- Sources : feuille-de-route:763-765 ; rapport v767 relayé le 13/12/2026 21:22 ; résumés dans
+  `test-results/rapports/rapports.json`.
 
 #### US-045 — Lot 15 : restes du vol de nuit
 
@@ -1193,15 +1424,15 @@ séparables, à découper) · A · ENF-1, ENF-5
 
 | Bloc | Points |
 | --- | --- |
-| Engagement proposé du sprint 1 | 28 |
+| Engagement proposé du sprint 1 | 33 (dont US-134, 5) |
 | Réserve du sprint 1 | 15 |
-| Priorité haute (hors sprint 1) | 3 + 12 + 2 + 5 + 40 + 59 + 1 + 1 + 8 + 3 + 2 + 16 = 152 |
-| Priorité moyenne | 41 + 38 + 34 + 3 + 40 = 156 |
+| Priorité haute (hors sprint 1) | 3 + 12 + 2 + 5 + 40 + 59 + 1 + 1 + 8 + 3 + 2 + 16 + 3 = 155 |
+| Priorité moyenne | 41 + 38 + 34 + 3 + 40 + 8 = 164 |
 | Priorité basse | 44 + 8 + 7 + 12 + 19 = 90 |
 
 (Détail : haute = US-011, US-012 (dont US-012.1 en réserve du sprint 1), US-013, US-014, US-015, US-016 restant, US-017,
-US-004.2, US-005.16, US-005.13, US-005.12, US-006.3 à .6 ; moyenne = US-018 à US-032, US-033, US-034, US-035 et les
-suites US-004.3 à .6, US-005.14, .15, .17, .19 ; basse = tableau (dont US-005.18), US-045, US-055, US-056.)
+US-004.2, US-005.16, US-005.13, US-005.12, US-006.3 à .6, US-135 ; moyenne = US-018 à US-032, US-033, US-034, US-035,
+les suites US-004.3 à .6, US-005.14, .15, .17, .19, et US-136 à US-138 ; basse = tableau (dont US-005.18), US-036, US-045, US-055, US-056.)
 
 ---
 
