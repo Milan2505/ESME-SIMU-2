@@ -478,6 +478,29 @@ Ordre : priorité, puis valeur pour le joueur rapportée aux points.
   trouvée, sinon tolérance du banc corrigée dans `tests/helpers/` seulement.
 - Sources : relais/lot-08-poids:39-43, 66.
 
+#### US-131 — Test instable `alarmes.spec.js:117` (rebonds du train, C172)
+
+- Récit : En tant que mainteneur, je veux que `tests/e2e/alarmes.spec.js:117` (décollage et rebonds au toucher du C172,
+  décrochage réel) reste vert dans un check:full, afin que le train de fusion ne s'arrête plus sur un test sans lien avec
+  le chantier.
+- Statut : Bug ouvert (créneau de bugs) · Priorité : Haute (a arrêté deux check:full le 13/12/2026) · Points : 3 ·
+  Niveau : C (alarmes) ; B si la cause est dans le modèle de vol · ENF : aucune
+- Constat (règle des tests instables de `CLAUDE.md`) : rouge dans deux check:full de chantiers qui ne touchent ni au vol
+  ni aux alarmes, vert rejoué seul les deux fois :
+  - lot 12 de l'optimisation (13/12, `sorties/chaine/logs/check-full-opt-lot12-1.log:1206`) : « rebonds du train »,
+    0 contact compté en 8 s après le toucher ferme (attendu ≥ 1), sans crash ;
+  - `methode` (13/12, documentation seule, `sorties/chaine/logs/check-full-methode-1.log:1165, 1356`) : page fermée
+    après 18 s, pendant `waitPhase` de `toHangar` (`tests/e2e/parcours-commun.js:51`), avant tout vol.
+  Deux symptômes différents : le second ressemble à une page du navigateur tombée au chargement, pas au test lui-même.
+  Condition (2) de la règle (même échec sur main) à vérifier en premier.
+- Critères d'acceptation :
+  - cause de chaque symptôme écrite avec la mesure qui la prouve (rejeu du toucher sur le relevé, journal de la page
+    fermée) avant toute modification ;
+  - toucher ferme qui rebondit à coup sûr dans le banc (pilote `sink` et coups de manche), ou bien critère du rebond
+    revu sur une source ; aucune tolérance élargie sans cause prouvée ;
+  - 5 check:full d'affilée sans échec de ce test.
+- Sources : chaîne de fusion du 13/12/2026 (`sorties/chaine/chaine.log`).
+
 #### US-012 — Épique : hangar fiable et rapide
 
 - Récit : En tant que joueur, je veux changer d'appareil au hangar sans le voir enfoncé dans le sol et sans attendre,
