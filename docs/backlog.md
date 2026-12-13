@@ -47,16 +47,17 @@ Backlog unique du projet, tenu selon la méthode de travail du 11/12/2026 (`docs
 
 ## Dépendances (chemin critique)
 
-- Fiabilité du train : US-002 (verrou GPU), US-010 (détecteur pas-manques sous charge) et US-011 (multijoueur instable)
-  → toutes les fusions par `npm run fusion`.
+- Fiabilité du train : US-002 (verrou GPU, Fait v0.727), US-010 (détecteur pas-manques sous charge) et US-011
+  (multijoueur instable) → toutes les fusions par `npm run fusion`.
 - US-007 (intégration continue) → US-008 (train de fusion) → US-009 (test de fumée).
-- US-004.1 (lot 8) → US-004.2 (publication par Actions) → première publication vérifiée par US-009.
-- Optimisation : US-005.8 → US-005.9 → US-005.10 (lots 6, 7, 8 dans cet ordre) ; US-005.3 (13a) → US-005.15 (13b) ;
+- US-004.1 (lot 8, Fait v0.735) → US-004.2 (publication par Actions) → première publication vérifiée par US-009.
+- Optimisation : US-005.8 → US-005.9 → US-005.10 (lots 6, 7, 8 dans cet ordre ; 6 et 7 faits, v0.847 et v0.849) ;
+  US-005.3 (13a, Fait v0.749) → US-005.15 (13b) ;
   US-016 (nuages) → US-005.14 (lot 9) → cran « nuages allégés » de US-005.15.
 - US-016.2 (causes 1 et 2 à la cible) bloque US-016.5, .7 et .8 (causes 3, 5, 6). Fichiers réservés au chantier
   nuages : `VolumetricClouds.js`, `TemporalAA.js`, `CloudMap.js`, `CloudField.js`, ordre des passes de `Graphics.js`.
-- US-006 (lot 14 R44, fusion par US-006.6) → US-040 (badin du R44, chantier séparé, décision du 11/12). US-033.1
-  (accord de Milan) → lot 13. US-004 (lot 8) → US-034 (lot 18).
+- US-006 (lot 14 R44, fusion par US-006.6, Fait v0.824) → US-040 (badin du R44, chantier séparé, décision du 11/12).
+  US-033.1 (accord de Milan) → lot 13. US-004 (lot 8) → US-034 (lot 18).
 - US-015 (multijoueur) → US-055 (anglais) → US-056 (réalité virtuelle). US-035 (code mort) : suppression en dernier.
 - Méthode : US-107 (critères relus) et US-109 (note de sprint) avant la planification du 14/12 ; US-109 → US-110
   (absence de progrès) ; US-007 → US-112 (c8) → US-127 (mutation) ; US-112 → US-113 (tsc) ; US-121 (vision) →
@@ -78,21 +79,21 @@ Vélocité : inconnue (premier sprint mesuré). Le tableau donne l'ordre d'ouver
 
 | Ordre | Créneau | US | Titre | Pts | Statut |
 | --- | --- | --- | --- | --- | --- |
-| 1 | 1 (train) | US-001 | Méthode de travail en place | 2 | En cours (chantier/methode) |
+| 1 | 1 (train) | US-001 | Méthode de travail en place | 2 | En cours (fusionné v0.838 ; reste l'archive de la feuille de route) |
 | 2 | 1 (train) | US-107 | Critères d'acceptation écrits avant le code et relus par Milan | 2 | À faire (chantier/methode) |
 | 3 | 1 (train) | US-109 | Note de sprint : budget temps et tokens, TCO, burn down | 3 | À faire (chantier/methode) |
-| 4 | 1 (train) | US-002 | Verrou GPU sur tout lancement de navigateur | 1 | En cours (chantier/verrou-gpu-tous) |
-| 5 | 1 (train) | US-003 | Gel à l'entrée sur la carte Mer | 2 | En cours (chantier/diagnostic-2026-12-11) |
-| 6 | 1 (train) | US-004.1 | Lot 8 : fin et fusion du poids du site | 3 | En cours (chantier/lot-08-poids) |
-| 7 | 1 (train) | US-005.1 à .5 | Optimisation série 1 : lots 1, 2, 13a, 12, 4 | 7 | En cours (branches d'optimisation) |
+| 4 | 1 (train) | US-002 | Verrou GPU sur tout lancement de navigateur | 1 | Fait (v0.727, 12/12/2026) |
+| 5 | 1 (train) | US-003 | Gel à l'entrée sur la carte Mer | 2 | Fait (v0.845, 13/12/2026) |
+| 6 | 1 (train) | US-004.1 | Lot 8 : fin et fusion du poids du site | 3 | Fait (v0.735, 12/12/2026) |
+| 7 | 1 (train) | US-005.1 à .5 | Optimisation série 1 : lots 1, 2, 13a, 12, 4 | 7 | Fait (v0.737 à v0.756, 12 et 13/12/2026) |
 | 8 | 2 (DevOps) | US-007 | Intégration continue : `npm run check` à chaque push | 2 | À faire |
 | 9 | 2 (DevOps) | US-008 | Tableau des chantiers et train de fusion | 5 | À faire |
 | 10 | 2 (DevOps) | US-009 | Test de fumée en ligne | 3 | À faire |
 | 11 | 3 (bugs) | US-010 | Fiabiliser le détecteur pas-manques sous charge | 5 | Bug ouvert |
 | | | | **Total engagement proposé** | **35** | |
-| R1 | 3 | US-006.2 | Lot 14 R44, E5 : low-G et roulis dynamique | 5 | En cours (chantier/lot-14-r44) |
-| R2 | 1 | US-005.6 à .11 | Optimisation série 2 : lots 10, 3, 6, 7, 8, 11 | 8 | En cours (chantier/optimisation-2) |
-| R3 | 3 | US-012.1 | Hangar : banc de mesure lancé, enquête contre-examinée | 2 | En cours (chantier/hangar) |
+| R1 | 3 | US-006.2 | Lot 14 R44, E5 : low-G et roulis dynamique | 5 | Fait (v0.824, 13/12/2026) |
+| R2 | 1 | US-005.6 à .11 | Optimisation série 2 : lots 10, 3, 6, 7, 8, 11 | 8 | Lots 10, 3, 6, 7, 11 faits (v0.752 à v0.849, 13/12/2026) ; lot 8 en cours (chantier/opt-lot08) |
+| R3 | 3 | US-012.1 | Hangar : banc de mesure lancé, enquête contre-examinée | 2 | Fait (main 3e4f187, 13/12/2026) |
 | | | | **Réserve si un créneau se libère** | **15** | |
 
 Créneaux (3 récits ouverts au plus) :
@@ -104,17 +105,19 @@ Créneaux (3 récits ouverts au plus) :
    doivent être prêts pour la planification du lundi 14/12 (critères du sprint relus, burn down du jour 1).
 2. **DevOps** : les trois objectifs du sprint 1, dans l'ordre US-007 → US-008 → US-009.
 3. **Bugs** (créneau de maintenance réservé, méthode § 7, US-119) : US-010 d'abord, car il rend les `check:full`
-   rouges et bloque le créneau 1 ; puis la réserve R1.
+   rouges et bloque le créneau 1 ; puis la réserve R1 (US-006.2, faite par la fusion du lot 14, v0.824).
 
 En pause pendant le sprint 1 (branches gardées, aucune session dessus) : US-016 nuages (attend aussi le choix de Milan,
-US-016.3 : s'il tranche lundi, le chantier peut prendre le créneau 3 à la place de R1), US-012 hangar (sauf R3),
-US-006.3 à .6 lot 14.
+US-016.3 : s'il tranche lundi, le chantier peut prendre le créneau 3 à la place de R1), US-012.4 (reste du hangar).
+US-006.3 à .6 (lot 14) et US-012.1 à .3 (hangar) sont fusionnés (v0.824 ; main 3e4f187).
 
 ### US-001 — Méthode de travail en place (backlog, cahier des charges, risques, Definition of Done)
 
 - Récit : En tant que Milan, Product Owner, je veux un backlog unique, un cahier des charges, un registre des risques
   et une Definition of Done dans le dépôt, afin de piloter les sprints sans relire le code des agents.
-- Statut : En cours (chantier/methode : DoD et niveaux A à E dans `CLAUDE.md`, `docs/methode.md` commités)
+- Statut : En cours (chantier/methode fusionné le 13/12/2026, v0.838 : DoD et niveaux A à E dans `CLAUDE.md`,
+  `docs/methode.md`, backlog, cahier des charges, risques ; reste le dernier critère, `docs/feuille-de-route.md` en
+  archive à la fin du sprint 0, le lot 8 de l'optimisation (US-005.10) n'étant pas encore fusionné)
 - Priorité : Haute (risque Organisation « chantiers parallèles », C = 12) · Points : 2 · Niveau : E · ENF : aucune
 - Critères d'acceptation :
   - `docs/backlog.md`, `docs/cahier-des-charges.md` et `docs/risques.md` présents, avec le contenu initial de la
@@ -130,7 +133,8 @@ US-006.3 à .6 lot 14.
 
 - Récit : En tant que mainteneur, je veux que tout lancement Playwright et tout outil qui ouvre un navigateur prenne le
   verrou GPU, afin que deux bancs ne se gênent plus et que les vérifications ne soient plus coupées ou rouges.
-- Statut : En cours (chantier/verrou-gpu-tous, e406ba5, v0.727 ; le `check:full` lancé vers 13:40 n'a laissé aucun relevé)
+- Statut : Fait (v0.727, 12/12/2026, e406ba5 ; règle du verrou GPU dans `.claude/rules/tests.md` portée par la fusion
+  de diagnostic-2026-12-11, v0.845)
 - Priorité : Haute (risque Machine C = 6, et débloque le train : risque Organisation C = 12) · Points : 1 · Niveau : E · ENF : aucune
 - Critères d'acceptation :
   - `tests/verrou-gpu-tous.test.js` rouge avant, vert après : deux lancements simultanés s'attendent, un enfant du
@@ -147,8 +151,7 @@ US-006.3 à .6 lot 14.
 
 - Récit : En tant que joueur sur iPad, je veux entrer sur la carte Mer sans blocage d'une seconde, afin de commencer
   mon vol sur le porte-avions sans croire que le jeu a planté.
-- Statut : En cours (chantier/diagnostic-2026-12-11, b76c210, v0.730 ; check:full rouge sur `pannes.spec.js:108`,
-  alerte pas-manques verte rejouée seule : voir US-010, où un gel réel à l'entrée en vol n'est pas encore écarté)
+- Statut : Fait (v0.845, 13/12/2026 ; l'alerte pas-manques de `pannes.spec.js:108` reste suivie par US-010)
 - Priorité : Haute (ENF-4, ENF-6 ; risque Rendu iPhone C = 12) · Points : 2 · Niveau : A · ENF : ENF-4, ENF-6, ENF-8
 - Critères d'acceptation :
   - Étant donné la carte Mer, le F-15 sur le pont et le préréglage Moyen automatique, quand le jeu passe de l'écran de
@@ -178,8 +181,7 @@ US-006.3 à .6 lot 14.
 
 - Récit : En tant que joueur en 4G, je veux des sons compressés et des modèles compressés, afin de télécharger
   17,9 Mo au lieu de 31,4 Mo avant mon premier vol sur PC.
-- Statut : En cours (chantier/lot-08-poids, 6 commits, dernier 292cbfb, v0.732 ; deux check:full rouges sur des tests
-  sans lien, poste chargé ; fusion refusée deux fois)
+- Statut : Fait (v0.735, 12/12/2026)
 - Priorité : Haute · Points : 3 · Niveau : A · ENF : ENF-1, ENF-5, ENF-6
 - Critères d'acceptation :
   - Étant donné un cache vide et la 4G simulée, quand le joueur lance un premier vol C172 sur Campagne, alors il
@@ -203,8 +205,9 @@ US-006.3 à .6 lot 14.
 
 - Récit : En tant que joueur, quel que soit mon appareil, je veux que les gains de l'audit d'optimisation du 11/12 soient
   fusionnés un lot à la fois, afin d'avoir plus d'images par seconde et moins de mémoire sans changement d'image.
-- Statut : En cours (lots faits sur chantier/opt-lot01, chantier/optimisation et chantier/optimisation-2 ; rien
-  vérifié ni fusionné ; `optimisation-notes/fusion-lots.sh`)
+- Statut : En cours (lots 1, 2, 3, 4, 6, 7, 10, 11 étape 1, 12 et 13a fusionnés les 12 et 13/12/2026, v0.737 à v0.849 ;
+  lot 8 (US-005.10) en vérification sur chantier/opt-lot08, 3e check:full décidé par Milan le 13/12 ; US-005.12 à .19
+  restent au Backlog trié)
 - Priorité : Haute (ENF-1 à ENF-4 ; risque Rendu iPhone C = 12) · Points : 62 (19 enfants) · Niveau : A à D selon le lot
 - Critères communs à chaque enfant : branche `chantier/opt-<lot>` créée depuis origin/main ; cherry-pick, `npm run check`,
   `version.sh`, `npm run check:full` vert, tests longs du lot, `npm run fusion` ; « Version 0.N » donnée à Milan ; un lot
@@ -217,8 +220,7 @@ US-006.3 à .6 lot 14.
 
 Série 1 (engagement du sprint 1) :
 
-**US-005.1 — Lot 1 : voix radio et `memorySaving()`** · En cours (chantier/opt-lot01, e6ede58, v728 ; check:full coupé
-de l'extérieur, relevé rouge) · Haute · 1 pt · A · ENF-1
+**US-005.1 — Lot 1 : voix radio et `memorySaving()`** · Fait (v0.737, 12/12/2026) · Haute · 1 pt · A · ENF-1
 
 - En tant que joueur sur un appareil à 4 Go ou moins, je veux que les voix neuronales ne soient pas préchargées, afin
   d'économiser jusqu'à ~1,2 Go et de ne pas voir la page rechargée.
@@ -227,7 +229,7 @@ de l'extérieur, relevé rouge) · Haute · 1 pt · A · ENF-1
   quand le menu est affiché, alors le poste `voices` de `window.__sim.memory` vaut 0 Mo ; check:full vert, fusion seule.
 - Sources : synthese:68-80 ; relais/optimisation:13, 27-33.
 
-**US-005.2 — Lot 2 : préchargement du Cessna avec l'empreinte `?h=`** · En cours (chantier/optimisation, e180b7c) ·
+**US-005.2 — Lot 2 : préchargement du Cessna avec l'empreinte `?h=`** · Fait (v0.744, 12/12/2026) ·
 Haute · 1 pt · A · ENF-5
 
 - En tant que joueur, je veux que le Cessna ne soit téléchargé qu'une fois, afin de gagner 4,0 Mo sur ordinateur et
@@ -237,8 +239,8 @@ Haute · 1 pt · A · ENF-5
   `npm run test:chargement` verts.
 - Sources : synthese:82-88 ; relais/optimisation:14, 31-32.
 
-**US-005.3 — Lot 13a : qualité automatique en vol, partie sûre** · En cours (chantier/optimisation, febd839, bb3fed5,
-402278b, 8995a6a) · Haute · 2 pts · C · ENF-2, ENF-3
+**US-005.3 — Lot 13a : qualité automatique en vol, partie sûre** · Fait (v0.749, 13/12/2026) · Haute · 2 pts · C ·
+ENF-2, ENF-3
 
 - En tant que joueur sur un appareil lent, je veux que la résolution ne remonte pas au menu et ne soit pas remise au
   plafond après une baisse de préréglage, afin de ne pas payer 20 à 40 s sous 42 i/s au début du vol.
@@ -249,8 +251,8 @@ Haute · 1 pt · A · ENF-5
   `mesure-premier-vol --cpu=3`.
 - Sources : synthese:252-255 ; relais/optimisation:15-16, 54-55 ; feuille-de-route:756-762.
 
-**US-005.4 — Lot 12 : interface, son et cabines côté processeur** · En cours (chantier/optimisation, 6e43e8e, 13f541e,
-f1e3915) · Moyenne · 1 pt · C · ENF-2
+**US-005.4 — Lot 12 : interface, son et cabines côté processeur** · Fait (v0.756, 13/12/2026) · Moyenne · 1 pt · C ·
+ENF-2
 
 - En tant que joueur sur téléphone, je veux que le HUD, les écrans du F-15 et les sons ne soient recalculés que quand
   ils changent, afin de garder des images par seconde pour le vol.
@@ -258,8 +260,7 @@ f1e3915) · Moyenne · 1 pt · C · ENF-2
   audio ; `tests/e2e/iphone.spec.js` vert ; check:full vert.
 - Sources : synthese:234-249 ; relais/optimisation:17-18.
 
-**US-005.5 — Lot 4 : démarrage et robustesse GPU** · En cours (chantier/optimisation, 5c51ff8, 35f0aaa, 12bf3d7,
-70266ba) · Haute · 2 pts · A · ENF-6, ENF-8
+**US-005.5 — Lot 4 : démarrage et robustesse GPU** · Fait (v0.742, 12/12/2026) · Haute · 2 pts · A · ENF-6, ENF-8
 
 - En tant qu'ami sur un navigateur incompatible ou une carte modeste, je veux un message juste et un rendu borné par ce
   que la carte sait faire, afin de ne jamais rester devant un écran noir.
@@ -272,7 +273,7 @@ f1e3915) · Moyenne · 1 pt · C · ENF-2
 
 Série 2 (réserve R2, sinon sprint 2) :
 
-**US-005.6 — Lot 10 : bouffées de nuages, envoi limité et tri repris** · En cours (chantier/optimisation-2, ee9a229) ·
+**US-005.6 — Lot 10 : bouffées de nuages, envoi limité et tri repris** · Fait (v0.826, 13/12/2026) ·
 Moyenne · 1 pt · D · ENF-2
 
 - En tant que joueur, je veux que seules les bouffées dessinées soient envoyées à la carte graphique (680 ko → ~65 ko
@@ -281,8 +282,8 @@ Moyenne · 1 pt · D · ENF-2
   Moyen et Ultra, jour et nuit ; check:full et test:images verts ; `mesure-vol --preset=bas --profil` ; `iphone.spec.js`.
 - Sources : synthese:215-220 ; relais/optimisation-2:12, 29-31.
 
-**US-005.7 — Lot 3 : occultation ambiante (AO) à image identique** · En cours (chantier/optimisation-2, 525a0fc,
-d7cf694) · Moyenne · 1 pt · D · ENF-3
+**US-005.7 — Lot 3 : occultation ambiante (AO) à image identique** · Fait (v0.752, 13/12/2026) · Moyenne · 1 pt · D ·
+ENF-3
 
 - En tant que joueur sur PC, je veux que l'AO soit sautée au-delà de 401 m et rendue en RG16F, afin d'alléger le rendu
   sans changer l'image.
@@ -290,7 +291,7 @@ d7cf694) · Moyenne · 1 pt · D · ENF-3
   nuit : écart nul ; check:full et test:images verts.
 - Sources : synthese:90-104 ; relais/optimisation-2:13-14, 29-31.
 
-**US-005.8 — Lot 6 : graphe de scène sans recalcul des matrices** · En cours (chantier/optimisation-2, 2686f0a) ·
+**US-005.8 — Lot 6 : graphe de scène sans recalcul des matrices** · Fait (v0.847, 13/12/2026) ·
 Moyenne · 2 pts · A · ENF-3, ENF-4
 
 - En tant que joueur, je veux que les conteneurs fixes ne recalculent plus leurs matrices, afin de réduire
@@ -299,7 +300,7 @@ Moyenne · 2 pts · A · ENF-3, ENF-4
   mesure `mesure-premier-vol --cpu=3 --profil` ; check:full vert ; fusion avant le lot 7.
 - Sources : synthese:148-163 ; relais/optimisation-2:15-17, 30-32.
 
-**US-005.9 — Lot 7 : dalles du relief triées en fenêtre** · En cours (chantier/optimisation-2, c8dabde) · Moyenne ·
+**US-005.9 — Lot 7 : dalles du relief triées en fenêtre** · Fait (v0.849, 13/12/2026) · Moyenne ·
 1 pt · D · ENF-4
 
 - En tant que joueur sur Provence, je veux un tri des dalles limité à la fenêtre autour de la caméra, afin d'alléger
@@ -309,8 +310,8 @@ Moyenne · 2 pts · A · ENF-3, ENF-4
   US-005.8, avant US-005.10.
 - Sources : synthese:165-175 ; relais/optimisation-2:18-19, 32.
 
-**US-005.10 — Lot 8 : dalle du relief construite par tranches et en avance** · En cours (chantier/optimisation-2,
-c9d525a) · Haute · 2 pts · D · ENF-4
+**US-005.10 — Lot 8 : dalle du relief construite par tranches et en avance** · En cours (chantier/opt-lot08, 032f289 ;
+pas encore fusionné, 3e check:full décidé par Milan le 13/12/2026) · Haute · 2 pts · D · ENF-4
 
 - En tant que joueur, je veux que la dalle de pleine finesse soit construite par tranches avec 400 m d'anticipation,
   afin de supprimer les images de 12 à 24 ms toutes les 3 à 20 s.
@@ -319,7 +320,7 @@ c9d525a) · Haute · 2 pts · D · ENF-4
   24 ms ; check:full et test:images verts ; `mesure-premier-vol` sur plusieurs essais.
 - Sources : synthese:177-188 ; relais/optimisation-2:20-21, 29-32 ; feuille-de-route:749-752.
 
-**US-005.11 — Lot 11, étape 1 : décor instancié, envoi utile** · En cours (chantier/optimisation-2, 0b4e216) ·
+**US-005.11 — Lot 11, étape 1 : décor instancié, envoi utile** · Fait (v0.828, 13/12/2026) ·
 Moyenne · 1 pt · D · ENF-2
 
 - En tant que joueur en F-15, je veux que seules les instances dessinées soient envoyées (~20 Mo/s de moins), afin
@@ -334,13 +335,15 @@ Les enfants US-005.12 à US-005.19 (À faire ou En attente de Milan) sont dans l
 
 - Récit : En tant que joueur en R44, je veux un hélicoptère qui vole comme le dit son POH (plafonds, Vne,
   autorotation, low-G, régulateur), afin d'apprendre de vrais réflexes de pilote d'hélicoptère.
-- Statut : En cours (chantier/lot-14-r44, 14 commits devant main ; E1 à E4 faites sur la branche)
+- Statut : Fait (v0.824, 13/12/2026 : E1 à E9 fusionnées ; arrondi d'autorotation selon le chargement et rotor au-delà
+  de 108 % à l'arrondi reportés au récit US-129, décisions de Milan du 12/12/2026)
 - Priorité : Haute (beaucoup de travail fini non fusionné : risque Organisation C = 12) · Points : 21 restants · Niveau : B
-- Enfants : US-006.1 (Fait sur la branche), US-006.2 (réserve R1 du sprint 1), US-006.3 à .6 (Backlog trié).
+- Enfants : US-006.1 (Fait, v0.824), US-006.2 (réserve R1 du sprint 1, Fait, v0.824), US-006.3 à .6 (Backlog trié,
+  Fait, v0.824).
 - Sources : feuille-de-route:193, 659-660, 681 ; consigne 02:62-66 ; relais/lot-14-r44:3-43 ; `docs/lot-14-r44.md` (branche).
 
-**US-006.1 — E0 à E4 : banc, puissance, couple transmis, plafonds, autorotation, Vne** · Fait sur la branche
-(non fusionné) · Haute · — · B · ENF : aucune
+**US-006.1 — E0 à E4 : banc, puissance, couple transmis, plafonds, autorotation, Vne** · Fait (v0.824, 13/12/2026) ·
+Haute · — · B · ENF : aucune
 
 - En tant que joueur en R44, je veux un rotor calé sur le POH R44 II et un lacet immédiat à la panne moteur, afin que
   l'autorotation et la panne se pilotent comme en vrai.
@@ -349,8 +352,8 @@ Les enfants US-005.12 à US-005.19 (À faire ou En attente de Milan) sont dans l
   dès la coupure moteur ; Vne du jour (`R44Limits.js`, plaque p. 2-9) au HUD et au carnet ; Cessna et F-15 inchangés.
 - Sources : feuille-de-route:193 ; consigne 02:64 ; relais/lot-14-r44:3-17, 33-37.
 
-**US-006.2 — E5 : faible facteur de charge (low-G), mast bumping, roulis dynamique** · En cours (5546a54, non relu,
-agent interrompu) · Moyenne · 5 pts · B · ENF : aucune
+**US-006.2 — E5 : faible facteur de charge (low-G), mast bumping, roulis dynamique** · Fait (v0.824, 13/12/2026) ·
+Moyenne · 5 pts · B · ENF : aucune
 
 - En tant que joueur en R44, je veux que le low-G et le roulis dynamique au sol soient calculés sur la géométrie, afin
   que les erreurs mortelles décrites par les Safety Notices soient reproduites.
@@ -530,11 +533,13 @@ Ordre : priorité, puis valeur pour le joueur rapportée aux points.
 
 - Récit : En tant que joueur, je veux changer d'appareil au hangar sans le voir enfoncé dans le sol et sans attendre,
   afin de choisir mon avion sereinement sur ordinateur, iPhone et iPad.
-- Statut : En cours (chantier/hangar : banc écrit, enquête non mesurée) · Priorité : Haute (vu par Milan sur les trois
+- Statut : En cours (chantier/hangar fusionné le 13/12/2026, main 3e4f187 ; numéro affiché resté à 0.767 par erreur,
+  corrigé par la fusion suivante ; US-012.1 à .3 faits, reste US-012.4) · Priorité : Haute (vu par Milan sur les trois
   appareils ; ENF-6) · Points : 12 · Niveau : C
 - Sources : relais/hangar:8-51 ; `docs/hangar-enquete.md` (branche).
 
-**US-012.1 — Banc de mesure du hangar lancé et enquête contre-examinée** · En cours · Haute · 2 pts · E
+**US-012.1 — Banc de mesure du hangar lancé et enquête contre-examinée** · Fait (main 3e4f187, 13/12/2026 ; causes 1,
+3 et S5 mesurées ; S2, S3, S7 à S9 non mesurées une à une, reportées en US-012.4) · Haute · 2 pts · E
 
 - En tant que mainteneur, je veux mesurer chaque cause de l'enquête, afin de ne corriger que des causes prouvées.
 - Critères : `node tools/mesure-hangar.mjs` lancé jusqu'au bout sous le verrou GPU, relevé dans
@@ -542,7 +547,9 @@ Ordre : priorité, puis valeur pour le joueur rapportée aux points.
   remplacements de texte du banc remis à jour si `simulator.js`, `WorldLoading.js` ou `SpawnChoice.js` changent.
 - Sources : relais/hangar:13-18, 27-29, 38-39, 48-49.
 
-**US-012.2 — L'avion ne s'enfonce plus dans le sol au changement d'appareil** · À faire · Haute · 3 pts · C · ENF-6
+**US-012.2 — L'avion ne s'enfonce plus dans le sol au changement d'appareil** · Fait (main 3e4f187, 13/12/2026 ;
+fusionné sur check:full seul, décision de Milan du 13/12 ; le rouge de test:images est US-128) · Haute · 3 pts · C ·
+ENF-6
 
 - En tant que joueur, je veux que le nouvel appareil soit posé au sol dès qu'il apparaît, afin de ne plus le voir
   0,4 à 1,2 m sous le sol pendant quelques images à plus de 8 s.
@@ -551,13 +558,17 @@ Ordre : priorité, puis valeur pour le joueur rapportée aux points.
   aucune image figée ajoutée au premier vol (test:images) ; check, check:full, test:images verts, fusion.
 - Sources : relais/hangar:8-21, 30-32, 50.
 
-**US-012.3 — Roulette de nez du Cessna 5 cm sous les roues principales** · Bug ouvert · Moyenne · 2 pts · D
+**US-012.3 — Roulette de nez du Cessna 5 cm sous les roues principales** · Fait (main 3e4f187, 13/12/2026) · Moyenne ·
+2 pts · D
 
 - En tant que joueur, je veux que les trois roues du Cessna touchent le sol, afin que l'avion ne paraisse pas enfoncé.
 - Critères : point le plus bas de chaque roue mesuré par `tools/mesure-hangar.mjs` ; roulette de nez au sol à 1 cm près.
 - Sources : relais/hangar:21-22.
 
-**US-012.4 — Changement d'appareil rapide au hangar** · À faire · Moyenne · 5 pts · C · ENF-4, ENF-5
+**US-012.4 — Changement d'appareil rapide au hangar** · À faire (en partie fait par la fusion du hangar, 3e4f187 :
+main rendue avant les variantes de nuit, faites en tâche de fond, S6 supprimé ; restent la progression affichée, S7,
+S8, S9 et la pire image au premier choix du F-15, 367 à 525 ms : « Reste » de `docs/hangar-enquete.md`) · Moyenne ·
+5 pts · C · ENF-4, ENF-5
 
 - En tant que joueur, je veux voir la progression et garder la main pendant le chargement du F-15 ou du R44, afin de ne
   pas croire que le jeu est bloqué.
@@ -730,7 +741,8 @@ Moyenne · 2 pts · D · ENF-1
   des routes (mêmes triangles par case, dévers et ponts) ; check:full et test:images verts.
 - Sources : synthese:222-232 ; relais/optimisation-2:22, 25-26.
 
-**US-006.3 — Lot 14, E6 : anneau tourbillonnaire, alarmes du régime rotor, régulateur** · À faire · Moyenne · 5 pts · B
+**US-006.3 — Lot 14, E6 : anneau tourbillonnaire, alarmes du régime rotor, régulateur** · Fait (v0.824, 13/12/2026) ·
+Moyenne · 5 pts · B
 
 - En tant que joueur en R44, je veux les alarmes du POH et un régulateur stable, afin de réagir aux bons signaux.
 - Critères : régime rotor sans oscillation en stationnaire HOGE à 2 500 lb (bornes chiffrées ; aujourd'hui 100,5-102,1 %
@@ -738,7 +750,8 @@ Moyenne · 2 pts · D · ENF-1
   seuils du POH p. 3-11, un test chacun ; anneau tourbillonnaire dans le domaine de la FAA HFH.
 - Sources : consigne 02:65 ; relais/lot-14-r44:23-25.
 
-**US-006.4 — Lot 14, E7 : masse, centrage et consommation du R44** · À faire · Moyenne · 3 pts · B
+**US-006.4 — Lot 14, E7 : masse, centrage et consommation du R44** · Fait (v0.824, 13/12/2026 ; arrondi selon le
+chargement reporté en US-129) · Moyenne · 3 pts · B
 
 - En tant que joueur en R44, je veux un centrage et une consommation conformes au POH, afin que l'arrondi et
   l'autonomie soient justes.
@@ -746,7 +759,8 @@ Moyenne · 2 pts · D · ENF-1
   consommation de croisière conforme ; tests d'arrondi relancés et verts.
 - Sources : consigne 02:64 ; relais/lot-14-r44:26.
 
-**US-006.5 — Lot 14, E8 : leçon « Autorotation »** · À faire · Moyenne · 5 pts · C
+**US-006.5 — Lot 14, E8 : leçon « Autorotation »** · Fait (v0.824, 13/12/2026 ; rotor au-delà de 108 % à l'arrondi
+reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
 
 - En tant que joueur débutant en R44, je veux une leçon d'autorotation avec démonstration, afin d'apprendre la panne
   moteur en hélicoptère.
@@ -754,7 +768,7 @@ Moyenne · 2 pts · D · ENF-1
   comme les autres et jouée de bout en bout par un test ; `npm run test:initiation` vert.
 - Sources : consigne 02:66 ; relais/lot-14-r44:27-28.
 
-**US-006.6 — Lot 14, E9 : documentation, vérifications et fusion** · À faire · Moyenne · 3 pts · E
+**US-006.6 — Lot 14, E9 : documentation, vérifications et fusion** · Fait (v0.824, 13/12/2026) · Moyenne · 3 pts · E
 
 - En tant que Milan, je veux le lot 14 fusionné et documenté, afin que les amis volent le nouveau R44.
 - Critères : manuel, tablette, périphériques, `.claude/rules`, backlog à jour ; rebase, `version.sh`, test:initiation et
