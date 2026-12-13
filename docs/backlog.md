@@ -532,6 +532,36 @@ Ordre : priorité, puis valeur pour le joueur rapportée aux points.
   - 5 check:full d'affilée sans échec de ce test.
 - Sources : chaîne de fusion du 13/12/2026 (`sorties/chaine/chaine.log`).
 
+#### US-132 — Test instable `contexte-perdu.spec.js:37` (restauration du contexte WebGL en vol)
+
+- Récit : En tant que mainteneur, je veux que `tests/e2e/contexte-perdu.spec.js:37` (contexte WebGL perdu en vol puis
+  rendu, vol gardé) reste vert dans un check:full, afin que le train de fusion ne s'arrête plus sur ce test ; et, en tant
+  que joueur, que le retour du contexte ne finisse jamais en rechargement quand il pourrait réussir.
+- Statut : Bug ouvert (créneau de bugs) · Priorité : Moyenne (deux check:full arrêtés) · Points : 3 · Niveau : A
+  (rendu, chargement) tant que la cause n'est pas tranchée ; E si c'est le banc
+- Constat (règle des tests instables de `CLAUDE.md`) :
+  - `backlog-suite` (13/12/2026 20:37, documentation seule, `sorties/chaine/logs/check-full-backlog-suite-1.log:1241,
+    1463-1485`) : après `restoreContext()`, `contextEvents` vaut `['perdu', 'rendu', 'echec : erreur WebGL 0x502
+    (image)']` au lieu de `['perdu', 'rendu', 'restaure']` ; vert rejoué seul, puis check:full n°2 vert ;
+  - `methode` (12/12/2026 20:08, documentation seule) : rouge sur ce test d'après `sorties/chaine/chaine.log` ; le relevé
+    détaillé a été réécrit par un lancement suivant (message d'erreur non comparable).
+  - 0x502 = INVALID_OPERATION, levée par la vérification de `restoreReleased` (`js/CanvasMemory.js:94`) après
+    `renderer.initTexture` d'une texture nommée « image » : une restauration ratée qui, chez un joueur, mène au
+    rechargement propre vers le menu (cas de `contexte-perdu.spec.js:93`).
+- Hypothèses à départager (aucune prouvée) : erreur WebGL d'une autre source restée en attente entre `gl.getError()` et
+  `initTexture` (une image dessinée entre le retour du contexte et le rattrapage) ; texture « image » renvoyée en 1 x 1
+  avant le rattrapage et `dispose` incomplet ; charge de la machine (check:full, 3 simulateurs en parallèle) qui change
+  l'ordre des événements.
+- Mesure qui tranche : rejouer le test en boucle sous charge (3 simulateurs en parallèle, comme check:full), en relevant
+  pour chaque échec la texture, l'appel WebGL fautif (`WEBGL_debug` ou enveloppe de `getError` autour de chaque appel de
+  `initTexture`) et ce qui a été dessiné depuis `webglcontextrestored` ; comparer avec main.
+- Critères d'acceptation :
+  - cause écrite avec la mesure qui la prouve, avant toute modification ;
+  - si c'est le simulateur : restauration qui réussit à coup sûr, test rouge avant, vert après ; si c'est le banc :
+    correction dans `tests/helpers/` ou le test, aucune tolérance élargie sans cause prouvée ;
+  - 5 check:full d'affilée sans échec de ce test.
+- Sources : chaîne de fusion des 12 et 13/12/2026 (`sorties/chaine/chaine.log`).
+
 #### US-012 — Épique : hangar fiable et rapide
 
 - Récit : En tant que joueur, je veux changer d'appareil au hangar sans le voir enfoncé dans le sol et sans attendre,
