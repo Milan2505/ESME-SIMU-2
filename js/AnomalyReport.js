@@ -1,6 +1,6 @@
 // Rapports d'anomalies (diagnostic en temps réel, 03/12/2026). Deux usages :
 //  - « Envoyer le rapport » (panneau P) : un fichier JSON téléchargé, avec tout (anomalies, journal, instantanés et
-//    leurs images) ; le joueur le transmet lui-même ;
+//    leurs images), aussi envoyé sans les images au relais des rapports, qui en fait une issue GitHub (ReportRelay.js) ;
 //  - envoi automatique (réglage « Rapports d'anomalies automatiques », désactivé par défaut, proposé une fois) : chaque
 //    anomalie, réduite aux données techniques, publiée sur un sujet MQTT non annoncé des relais publics, en message
 //    retenu (le relais le garde jusqu'à ce que tools/rapports.mjs le récupère). Ni pseudo, ni code de partie, ni

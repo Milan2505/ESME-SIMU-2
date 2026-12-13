@@ -12,6 +12,8 @@ paths:
   - "js/CanvasMemory.js"
   - "js/Device.js"
   - "js/ReportSender.js"
+  - "js/ReportRelay.js"
+  - "js/Turnstile.js"
   - "js/Relays.js"
   - "tools/diagnostic*"
   - "tools/rapports.mjs"
@@ -41,7 +43,11 @@ paths:
   RemotePlayers (`onStep`), VolumetricClouds (`onHistoryReset`, raison), Graphics (`onPixelRatio`, `temporalResetAt`),
   CDN (`signalCdnFailure` : Scenery, RadioVoices ; gravité facultative du service). Aucun rapport envoyé par un navigateur piloté hors du mode test (`navigator.webdriver` : bancs de tools/). Performance jugée seulement en vol, page visible, temps réel (×1).
   Anomalie : `Journal.anomaly` (persistant), voyant `#anomalies-voyant` (réglage `anomalyIndicator`), liste du panneau P,
-  grave : instantané (`Diagnostic.instantSnapshot`, un par minute) ; « Envoyer le rapport » (fichier) ; envoi automatique
+  grave : instantané (`Diagnostic.instantSnapshot`, un par minute) ; « Envoyer le rapport » (fichier, et envoi sans les
+  images au relais Cloudflare `relais/` -> issue du dépôt privé des rapports : `ReportRelay.js` (corps, file hors ligne
+  bornée `esme-rapports-attente`, renvoi au retour du réseau et au lancement), `Turnstile.js` (script chargé au premier
+  envoi, clé de test hors de milan2505.github.io) ; mode test : `?envoiRapport=1` ; tests `tests/rapport-envoi.test.js`,
+  `tests/e2e/rapport-relais.spec.js`) ; envoi automatique
   anonyme (réglage `anomalyReports`, désactivé, proposé une fois : localStorage `esme-rapports-propose`) par
   `ReportSender.js` (`AnomalyReport.js` : champs techniques en liste fermée, sujet MQTT retenu non annoncé) ; relais dans
   `Relays.js` ; `tools/rapports.mjs` les récupère et les regroupe (anomalie, appareil, version).

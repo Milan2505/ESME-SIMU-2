@@ -8,6 +8,8 @@ import { instantSnapshot, downloadJson, posteInfo } from '../Diagnostic.js';
 import { THRESHOLDS } from '../AnomalyThresholds.js';
 import { browserName } from '../AnomalyReport.js';
 import { ReportSender } from '../ReportSender.js';
+import { ReportQueue, RelaySender, relayBody, relayMessage, siteKeyFor } from '../ReportRelay.js';
+import { createTurnstile } from '../Turnstile.js';
 
 export function installDiagnostic(S) {
     // --- Diagnostic en temps réel (03/12/2026) ------------------------------------------------------------------------
@@ -33,11 +35,14 @@ export function installDiagnostic(S) {
     const automated = Boolean(globalThis.navigator?.webdriver) && !S.TEST_MODE;
     const reportSender = new ReportSender({ brokers: S.multiplayer.offline || automated ? [] : S.multiplayer.brokers, version: VERSION });
 
+    // Classe d'appareil (« ordinateur », « tablette iOS »…) : clé de regroupement des rapports
+    const deviceClass = () => `${isPhone() ? 'téléphone' : isTablet() ? 'tablette' : 'ordinateur'}${isIOS() ? ' iOS' : ''}`;
+
     // Contexte d'une anomalie : technique seulement (ni pseudo ni partie)
     function anomalyContext() {
         const p = S.aircraft.position;
         return {
-            version: VERSION, appareil: `${isPhone() ? 'téléphone' : isTablet() ? 'tablette' : 'ordinateur'}${isIOS() ? ' iOS' : ''}`,
+            version: VERSION, appareil: deviceClass(),
             gpu: anomalyGpu, navigateur: browserName(navigator.userAgent), carte: S.MAP, avion: S.aircraftType, phase: S.gamePhase(),
             vue: S.chaseView ? 'exterieure' : 'cabine', meteo: S.weatherName, multijoueur: Boolean(S.multiplayer.code),
             reglages: { preset: S.settings.preset, auto: S.settings.auto, resolution: S.settings.values.resolution, antialias: S.settings.values.antialias,
@@ -228,10 +233,60 @@ export function installDiagnostic(S) {
             instantanes: anomalySnapshots,
         };
     }
+    // … et envoyé au relais des rapports (épique « Rapports vers les issues GitHub », js/ReportRelay.js) : sans les images,
+    // jeton Turnstile neuf (script chargé au premier envoi seulement), issue du dépôt privé des rapports. Hors ligne,
+    // relais indisponible, trop de rapports : gardé (file bornée, localStorage), renvoyé au retour du réseau, au lancement
+    // suivant (file non vide seulement) ou une minute après un « trop de rapports ». Navigateur piloté hors du mode test
+    // (bancs de tools/) : aucun envoi ; mode test : seulement avec ?envoiRapport=1 (tests/e2e/rapport-relais.spec.js,
+    // relais et Turnstile simulés). Rien n'est fait par image.
+    const relayEnabled = !automated && (!S.TEST_MODE || new URLSearchParams(location.search).get('envoiRapport') === '1');
+    const relayQueue = new ReportQueue((() => { try { return localStorage; } catch { return null; } })());
+    const turnstile = createTurnstile({ siteKey: siteKeyFor(location.hostname, S.TEST_MODE) });
+    const relaySender = new RelaySender({ fetch: (...args) => fetch(...args), token: () => turnstile.token(), queue: relayQueue,
+        online: () => navigator.onLine !== false, onSent: (result) => S.weaponHud.message(`Rapport en attente envoyé, merci${result.issue ? ` (#${result.issue})` : ''}`) });
+    let relaySending = false, relayRetry = 0;
+    function flushRelay() {
+        if (!relayEnabled || relaySending || !relayQueue.size) return Promise.resolve(0);
+        return relaySender.flush().catch(() => 0);
+    }
+    function retryRelayLater(result) {
+        if (result.etat !== 'trop' || result.motif !== 'trop-de-rapports' || relayRetry) return;
+        relayRetry = setTimeout(() => { relayRetry = 0; flushRelay(); }, 65_000);
+    }
+    addEventListener('online', () => flushRelay());
+    if (relayEnabled && relayQueue.size) setTimeout(flushRelay, 20_000);   // (lancement : après le chargement du menu)
+    // Message d'erreur affiché au joueur (écran de chargement) : joint au rapport
+    function displayedError() {
+        const box = document.getElementById('chargement-erreur');
+        return box && !box.hidden ? document.getElementById('chargement-erreur-texte')?.textContent ?? '' : '';
+    }
+    async function sendToRelay(data, button) {
+        if (!relayEnabled || relaySending) return null;
+        relaySending = true;
+        button.textContent = 'Envoi du rapport…';
+        try {
+            const body = relayBody(data, { origine: 'panneau-p', appareil: deviceClass(), message: displayedError() });
+            const result = await relaySender.send(body);
+            const text = relayMessage(result);
+            button.textContent = result.etat === 'envoye' ? `Rapport envoyé ✓${result.issue ? ` (#${result.issue})` : ''}` : 'Rapport enregistré ✓ (envoi : voir le message)';
+            button.title = text;
+            S.weaponHud.message(text, result.etat !== 'envoye');
+            retryRelayLater(result);
+            return result;
+        } catch (error) {
+            S.weaponHud.message(`Envoi du rapport impossible (${error?.message ?? error}) : le fichier enregistré reste à transmettre`, true);
+            return null;
+        } finally {
+            relaySending = false;
+        }
+    }
     document.getElementById('perf-rapport').addEventListener('click', (event) => {
-        const name = downloadJson(`esme-rapport-${VERSION}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.json`, anomalyReportData());
-        event.currentTarget.textContent = 'Rapport enregistré ✓';
-        S.weaponHud.message(`Rapport enregistré : ${name} (dossier Téléchargements)`);
+        const button = event.currentTarget;
+        const data = anomalyReportData();
+        const name = downloadJson(`esme-rapport-${VERSION}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.json`, data);
+        button.textContent = 'Rapport enregistré ✓';
+        S.weaponHud.message(`Rapport enregistré : ${name} (dossier Téléchargements)${relayEnabled ? ', envoi en cours' : ''}`);
+        sendToRelay(data, button);
     });
 
     // Envoi automatique proposé une fois (première alerte), jamais en mode test sauf ?proposer=1
@@ -261,6 +316,9 @@ export function installDiagnostic(S) {
         summary: () => S.anomalies.summary(),
         snapshots: () => anomalySnapshots.map((s) => ({ type: s.anomalie.type, image: s.capture.image.length, nuages: Boolean(s.capture.clouds), images: s.images.length, ms: s.ms })),
         sent: () => reportSender.log.slice(),
+        // Envoi au relais (?envoiRapport=1) : résultats, rapports en attente, renvoi de la file
+        relay: () => ({ actif: relayEnabled, envois: relaySender.log.slice(), attente: relayQueue.items().map((x) => JSON.parse(x.body)) }),
+        flushRelay: () => flushRelay(),
         report: () => { const r = anomalyReportData(); return { ...r, instantanes: r.instantanes.length }; },
         // Balayage complet de la prochaine image (chaque point : NaN, infini, aberrant, luminance la plus forte)
         scanImage: () => S.graphics.probe.scan(),
