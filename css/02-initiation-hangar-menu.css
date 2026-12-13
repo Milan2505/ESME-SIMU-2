@@ -631,6 +631,15 @@ html.menu-vu #chargement.demarrage {
   flex-wrap: wrap;
   gap: 8px;
 }
+/* État de l'envoi du rapport (bouton « Envoyer le rapport » de la boîte d'erreur, js/sim/Diagnostic.js) */
+#chargement-envoi-etat {
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 1.4;
+}
+#chargement-envoi-etat:empty {
+  display: none;
+}
 .ch-bouton {
   min-height: 44px;   /* cible confortable au doigt */
   padding: 10px 20px;

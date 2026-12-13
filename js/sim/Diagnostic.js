@@ -8,7 +8,7 @@ import { instantSnapshot, downloadJson, posteInfo } from '../Diagnostic.js';
 import { THRESHOLDS } from '../AnomalyThresholds.js';
 import { browserName } from '../AnomalyReport.js';
 import { ReportSender } from '../ReportSender.js';
-import { ReportQueue, RelaySender, relayBody, relayMessage, siteKeyFor } from '../ReportRelay.js';
+import { ReportQueue, RelaySender, relayBody, relayMessage, siteKeyFor, relayAllowed, displayedError } from '../ReportRelay.js';
 import { createTurnstile } from '../Turnstile.js';
 
 export function installDiagnostic(S) {
@@ -236,15 +236,18 @@ export function installDiagnostic(S) {
     // … et envoyé au relais des rapports (épique « Rapports vers les issues GitHub », js/ReportRelay.js) : sans les images,
     // jeton Turnstile neuf (script chargé au premier envoi seulement), issue du dépôt privé des rapports. Hors ligne,
     // relais indisponible, trop de rapports : gardé (file bornée, localStorage), renvoyé au retour du réseau, au lancement
-    // suivant (file non vide seulement) ou une minute après un « trop de rapports ». Navigateur piloté hors du mode test
-    // (bancs de tools/) : aucun envoi ; mode test : seulement avec ?envoiRapport=1 (tests/e2e/rapport-relais.spec.js,
-    // relais et Turnstile simulés). Rien n'est fait par image.
-    const relayEnabled = !automated && (!S.TEST_MODE || new URLSearchParams(location.search).get('envoiRapport') === '1');
+    // suivant (file non vide seulement) ou une minute après un « trop de rapports ». Seulement sur le site publié ;
+    // navigateur piloté hors du mode test (bancs de tools/) : aucun envoi ; mode test : seulement avec ?envoiRapport=1
+    // (tests/e2e/rapport-relais.spec.js, relais et Turnstile simulés) : relayAllowed. Rien n'est fait par image.
+    // Deux boutons : « Envoyer le rapport » du panneau P (fichier + envoi) et celui de la boîte d'erreur de l'écran de
+    // chargement (#chargement-envoyer : envoi seul, origine « erreur » ; fichier seulement si l'envoi est coupé).
+    const relayEnabled = relayAllowed({ hostname: location.hostname, testMode: S.TEST_MODE, automated,
+        envoiRapport: new URLSearchParams(location.search).get('envoiRapport') });
     const relayQueue = new ReportQueue((() => { try { return localStorage; } catch { return null; } })());
     const turnstile = createTurnstile({ siteKey: siteKeyFor(location.hostname, S.TEST_MODE) });
     const relaySender = new RelaySender({ fetch: (...args) => fetch(...args), token: () => turnstile.token(), queue: relayQueue,
         online: () => navigator.onLine !== false, onSent: (result) => S.weaponHud.message(`Rapport en attente envoyé, merci${result.issue ? ` (#${result.issue})` : ''}`) });
-    let relaySending = false, relayRetry = 0;
+    let relaySending = false, relayRetry = 0, relayFlushAfter = false;
     function flushRelay() {
         if (!relayEnabled || relaySending || !relayQueue.size) return Promise.resolve(0);
         return relaySender.flush().catch(() => 0);
@@ -255,38 +258,72 @@ export function installDiagnostic(S) {
     }
     addEventListener('online', () => flushRelay());
     if (relayEnabled && relayQueue.size) setTimeout(flushRelay, 20_000);   // (lancement : après le chargement du menu)
-    // Message d'erreur affiché au joueur (écran de chargement) : joint au rapport
-    function displayedError() {
-        const box = document.getElementById('chargement-erreur');
-        return box && !box.hidden ? document.getElementById('chargement-erreur-texte')?.textContent ?? '' : '';
-    }
-    async function sendToRelay(data, button) {
-        if (!relayEnabled || relaySending) return null;
-        relaySending = true;
-        button.textContent = 'Envoi du rapport…';
+    // Envoi d'un rapport (message d'erreur affiché joint, s'il y en a un) ; show(résultat | null, texte) : affichage du
+    // bouton qui l'a demandé. Deuxième demande pendant un envoi : rapport gardé dans la file, envoyé juste après.
+    async function sendToRelay(data, { origine, show }) {
+        if (!relayEnabled) return null;
+        let body;
         try {
-            const body = relayBody(data, { origine: 'panneau-p', appareil: deviceClass(), message: displayedError() });
+            body = relayBody(data, { origine, appareil: deviceClass(), message: displayedError(document) });
+        } catch (error) {
+            show({ etat: 'echec' }, `Envoi du rapport impossible (${error?.message ?? error}) : le fichier enregistré reste à transmettre`);
+            return null;
+        }
+        if (relaySending) {
+            const result = { etat: 'en-file', garde: relayQueue.add(body) };
+            relayFlushAfter ||= result.garde;
+            show(result, relayMessage(result));
+            return result;
+        }
+        relaySending = true;
+        try {
+            show(null, 'Envoi du rapport…');
             const result = await relaySender.send(body);
-            const text = relayMessage(result);
-            button.textContent = result.etat === 'envoye' ? `Rapport envoyé ✓${result.issue ? ` (#${result.issue})` : ''}` : 'Rapport enregistré ✓ (envoi : voir le message)';
-            button.title = text;
-            S.weaponHud.message(text, result.etat !== 'envoye');
+            show(result, relayMessage(result));
             retryRelayLater(result);
             return result;
         } catch (error) {
-            S.weaponHud.message(`Envoi du rapport impossible (${error?.message ?? error}) : le fichier enregistré reste à transmettre`, true);
+            show({ etat: 'echec' }, `Envoi du rapport impossible (${error?.message ?? error}) : le fichier enregistré reste à transmettre`);
             return null;
         } finally {
             relaySending = false;
+            if (relayFlushAfter) {
+                relayFlushAfter = false;
+                flushRelay();
+            }
         }
     }
+    const reportFileName = () => `esme-rapport-${VERSION}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.json`;
     document.getElementById('perf-rapport').addEventListener('click', (event) => {
         const button = event.currentTarget;
         const data = anomalyReportData();
-        const name = downloadJson(`esme-rapport-${VERSION}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.json`, data);
+        const name = downloadJson(reportFileName(), data);
         button.textContent = 'Rapport enregistré ✓';
         S.weaponHud.message(`Rapport enregistré : ${name} (dossier Téléchargements)${relayEnabled ? ', envoi en cours' : ''}`);
-        sendToRelay(data, button);
+        sendToRelay(data, { origine: 'panneau-p', show: (result, text) => {
+            if (!result) { button.textContent = text; return; }
+            button.textContent = result.etat === 'envoye' ? `Rapport envoyé ✓${result.issue ? ` (#${result.issue})` : ''}` : 'Rapport enregistré ✓ (envoi : voir le message)';
+            button.title = text;
+            S.weaponHud.message(text, result.etat !== 'envoye');
+        } });
+    });
+    // Boîte d'erreur de l'écran de chargement (modale : le panneau P n'y est pas accessible, ni au doigt) : « Envoyer le
+    // rapport » envoie le rapport avec le message affiché ; état écrit sous les boutons (#chargement-envoi-etat)
+    const errorSend = document.getElementById('chargement-envoyer');
+    const errorStatus = document.getElementById('chargement-envoi-etat');
+    errorSend?.addEventListener('click', () => {
+        const data = anomalyReportData();
+        if (!relayEnabled) {
+            errorStatus.textContent = `Rapport enregistré : ${downloadJson(reportFileName(), data)} (dossier Téléchargements)`;
+            return;
+        }
+        errorSend.disabled = true;
+        sendToRelay(data, { origine: 'erreur', show: (result, text) => {
+            errorStatus.textContent = text;
+            if (!result) return;
+            errorSend.disabled = false;
+            if (result.etat === 'envoye') errorSend.textContent = `Rapport envoyé ✓${result.issue ? ` (#${result.issue})` : ''}`;
+        } });
     });
 
     // Envoi automatique proposé une fois (première alerte), jamais en mode test sauf ?proposer=1

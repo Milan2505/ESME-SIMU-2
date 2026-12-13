@@ -8,9 +8,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { RELAY_URL, TURNSTILE_SCRIPT, TURNSTILE_SITE_KEY, TURNSTILE_TEST_KEY, MAX_BODY_BYTES, QUEUE_KEY, QUEUE_MAX,
-    siteKeyFor, relayReport, relayBody, ReportQueue, RelaySender, relayMessage } from '../js/ReportRelay.js';
+    siteKeyFor, relayReport, relayBody, ReportQueue, RelaySender, relayMessage, relayAllowed, displayedError } from '../js/ReportRelay.js';
 import { createTurnstile } from '../js/Turnstile.js';
 import { nettoyerRapport, TAILLE_MAX } from '../relais/src/rapport.js';
+import { traiter } from '../relais/src/relais.js';
 
 const RACINE = 'C:/Users/melia/Documents/IronCraft 25/ESME-SIMU-2-chantiers/rapports-issues';
 const JOUR = 24 * 3600 * 1000;
@@ -329,8 +330,100 @@ test('Rapports vers issues (jeu) : sw.js laisse passer le script Turnstile et le
 
 test('Rapports vers issues (jeu) : branchement du bouton du panneau P (Diagnostic.js) : fichier gardé, envoi coupé pour les bancs pilotés, file renvoyée', () => {
     const source = readFileSync(`${RACINE}/js/sim/Diagnostic.js`, 'utf8');
-    assert.match(source, /downloadJson\(`esme-rapport-\$\{VERSION\}/, 'fichier toujours téléchargé');
+    assert.match(source, /const reportFileName = \(\) => `esme-rapport-\$\{VERSION\}/);
+    assert.match(source, /addEventListener\('click', \(event\) => \{\n {8}const button = event\.currentTarget;\n {8}const data = anomalyReportData\(\);\n {8}const name = downloadJson\(reportFileName\(\), data\);/, 'fichier toujours téléchargé (panneau P)');
     assert.match(source, /relayBody\(/);
     assert.match(source, /addEventListener\('online'/, 'renvoi au retour du réseau');
-    assert.match(source, /const relayEnabled = !automated/, 'navigateur piloté hors mode test : aucun envoi');
+    assert.match(source, /const relayEnabled = relayAllowed\(\{ hostname: location\.hostname, testMode: S\.TEST_MODE, automated,/, 'site publié seulement, navigateur piloté hors mode test : aucun envoi');
+});
+
+// --- Relecture indépendante du 13/12/2026 ---
+// Document factice : écran de chargement (#chargement) et boîte d'erreur (#chargement-erreur, index.html)
+function documentFactice({ ecran = true, boite = true, texte = '' } = {}) {
+    const elements = {
+        'chargement': { hidden: !ecran },
+        'chargement-erreur': { hidden: !boite },
+        'chargement-erreur-texte': { textContent: texte },
+    };
+    return { getElementById: (id) => elements[id] ?? null };
+}
+
+// GitHub simulé pour le relais (dépôt vide, issues créées en mémoire) et fetch du jeu branché sur le vrai relais
+function relaisReel() {
+    const issues = [];
+    const reponse = (corps, status = 200) => new Response(JSON.stringify(corps), { status, headers: { 'Content-Type': 'application/json' } });
+    const exterieur = async (entree, init = {}) => {
+        const requete = new Request(entree, init);
+        const url = new URL(requete.url);
+        if (url.hostname === 'challenges.cloudflare.com') return reponse({ success: true, hostname: 'milan2505.github.io', action: 'rapport' });
+        if (requete.method === 'GET') return reponse([]);
+        if (requete.method === 'POST' && url.pathname.endsWith('/issues')) {
+            const donnees = JSON.parse(await requete.text());
+            issues.push({ number: issues.length + 1, ...donnees });
+            return reponse({ number: issues.length, html_url: `https://github.com/x/y/issues/${issues.length}`, labels: donnees.labels.map((name) => ({ name })) }, 201);
+        }
+        throw new Error(`appel non simulé : ${requete.method} ${requete.url}`);
+    };
+    const env = { GITHUB_TOKEN: 'jeton-simule', TURNSTILE_SECRET: 'secret-simule', ORIGINE: 'https://milan2505.github.io', PLAFOND_JOUR: '50' };
+    const fetch = async (url, init) => {
+        const requete = new Request(url, { ...init, headers: { ...init.headers, Origin: 'https://milan2505.github.io', 'CF-Connecting-IP': '203.0.113.5' } });
+        return traiter(requete, env, {}, { fetch: exterieur, memoire: new Map() });
+    };
+    return { issues, fetch };
+}
+
+test('Rapports vers issues (jeu) : envoi permis sur le site publié seulement ; mode test avec ?envoiRapport=1 ; jamais pour un navigateur piloté', () => {
+    assert.equal(relayAllowed({ hostname: 'milan2505.github.io', testMode: false, automated: false }), true);
+    for (const hostname of [ 'localhost', '127.0.0.1', 'milan2505.github.io.example.com' ])
+        assert.equal(relayAllowed({ hostname, testMode: false, automated: false }), false, hostname);
+    assert.equal(relayAllowed({ hostname: 'localhost', testMode: true, automated: false, envoiRapport: '1' }), true);
+    assert.equal(relayAllowed({ hostname: 'localhost', testMode: true, automated: false, envoiRapport: null }), false);
+    assert.equal(relayAllowed({ hostname: 'milan2505.github.io', testMode: true, automated: false, envoiRapport: null }), false);
+    assert.equal(relayAllowed({ hostname: 'milan2505.github.io', testMode: false, automated: true, envoiRapport: '1' }), false);
+});
+
+test('Rapports vers issues (jeu) : message d\'erreur affiché lu dans la boîte d\'erreur visible de l\'écran de chargement seulement', () => {
+    const texte = 'Impossible de charger : asset/carrier/truman.glb (3 essais). Vérifiez la connexion Internet, puis réessayez.';
+    assert.equal(displayedError(documentFactice({ texte: `  ${texte}\n` })), texte);
+    assert.equal(displayedError(documentFactice({ texte, boite: false })), '', 'boîte cachée');
+    assert.equal(displayedError(documentFactice({ texte, ecran: false })), '', 'écran de chargement fermé');
+    assert.equal(displayedError({ getElementById: () => null }), '');
+    assert.equal(displayedError(undefined), '');
+});
+
+test('Rapports vers issues (jeu) : message d\'erreur -> « Envoyer le rapport » -> issue « erreur-affichee » avec le message (vrai relais, GitHub simulé)', async () => {
+    const texte = 'Impossible de charger : asset/carrier/truman.glb (3 essais). Vérifiez la connexion Internet, puis réessayez.';
+    const message = displayedError(documentFactice({ texte }));
+    const corps = relayBody(rapportComplet({ anomalies: [] }), { origine: 'erreur', appareil: 'tablette iOS', message });
+    const relais = relaisReel();
+    const sender = new RelaySender({ fetch: relais.fetch, queue: new ReportQueue(stockage()), token: async () => 'jeton' });
+    const r = await sender.send(corps);
+    assert.equal(r.etat, 'envoye');
+    assert.equal(r.issue, 1);
+    assert.equal(relayMessage(r), 'Rapport envoyé, merci (#1)');
+    const [ issue ] = relais.issues;
+    assert.equal(issue.title, '[rapport] erreur-affichee · tablette iOS · v870');
+    assert.ok(issue.labels.includes('grave') && issue.labels.includes('sig:erreur-affichee/tablette-ios/v870'), issue.labels.join(', '));
+    assert.ok(issue.body.includes(`Message d'erreur affiché :\n\n\`\`\`text\n${texte}\n\`\`\``), 'message en bloc de code');
+    assert.match(issue.body, /joueur anonyme/);
+});
+
+test('Rapports vers issues (jeu) : rapport refusé par GitHub (400 « rapport-refuse ») retiré de la file ; deuxième envoi pendant un envoi : message « gardé »', async () => {
+    const { sender, queue } = envoyeur({ reponses: [ 400 ] });
+    queue.add('{"version":870}');
+    assert.equal(await sender.flush(), 0);
+    assert.equal(queue.size, 0, 'refusé : retiré, jamais renvoyé');
+    assert.match(relayMessage({ etat: 'en-file', garde: true }), /déjà en cours : rapport gardé, il partira juste après/);
+    assert.match(relayMessage({ etat: 'en-file', garde: false }), /impossible de garder ce rapport, le fichier enregistré reste à transmettre/);
+});
+
+test('Rapports vers issues (jeu) : bouton « Envoyer le rapport » dans la boîte d\'erreur de l\'écran de chargement (index.html, Diagnostic.js)', () => {
+    const html = readFileSync(`${RACINE}/index.html`, 'utf8');
+    const boite = html.slice(html.indexOf('<div id="chargement-erreur"'), html.indexOf('</div>\n\t\t</div>\n\t</div>', html.indexOf('<div id="chargement-erreur"')));
+    assert.match(boite, /<button id="chargement-envoyer" class="ch-bouton[^"]*">Envoyer le rapport<\/button>/);
+    assert.match(boite, /<p id="chargement-envoi-etat" aria-live="polite"><\/p>/);
+    const source = readFileSync(`${RACINE}/js/sim/Diagnostic.js`, 'utf8');
+    assert.match(source, /getElementById\('chargement-envoyer'\)/);
+    assert.match(source, /origine: 'erreur'/);
+    assert.match(source, /displayedError\(document\)/);
 });

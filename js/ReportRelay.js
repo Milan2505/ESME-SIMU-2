@@ -1,10 +1,11 @@
-// Envoi du rapport du panneau P au relais des rapports (épique « Rapports vers les issues GitHub », 13/12/2026).
-// « Envoyer le rapport » enregistre toujours le fichier complet (images comprises) ; il envoie aussi le rapport, sans les
+// Envoi du rapport au relais des rapports (épique « Rapports vers les issues GitHub », 13/12/2026), depuis le panneau P
+// ou depuis la boîte d'erreur de l'écran de chargement (bouton « Envoyer le rapport », origine « erreur »).
+// « Envoyer le rapport » du panneau P enregistre toujours le fichier complet (images comprises) ; il envoie aussi le rapport, sans les
 // images, au Worker Cloudflare esme-rapports (relais/), qui en fait une issue du dépôt privé des rapports (ou un
 // commentaire sur l'issue de même signature). Un jeton Turnstile neuf par envoi (js/Turnstile.js, script chargé au
 // premier envoi seulement). Hors ligne, relais indisponible ou trop de rapports : rapport gardé dans une file bornée
 // (localStorage, QUEUE_MAX rapports, QUEUE_DAYS jours), renvoyé au retour du réseau ou au lancement suivant.
-// Rien d'ajouté au contenu du fichier : origine (« panneau-p »), classe d'appareil (« ordinateur »…) et message d'erreur
+// Rien d'ajouté au contenu du fichier : origine (« panneau-p » ou « erreur »), classe d'appareil (« ordinateur »…) et message d'erreur
 // affiché, s'il y en a un ; pseudos des autres joueurs retirés du journal (événements « coup-refuse »). Ni identifiant
 // de joueur ni de session : rien ne relie deux rapports, sauf leur contenu.
 // Pur (réseau, jeton et stockage fournis) : tests/rapport-envoi.test.js.
@@ -19,6 +20,22 @@ export const QUEUE_KEY = 'esme-rapports-attente';
 export const QUEUE_MAX = 3;
 export const QUEUE_DAYS = 7;
 const SEND_TIMEOUT = 20_000;                 // ms
+
+// Envoi au relais permis ? Navigateur piloté hors du mode test (bancs de tools/) : jamais ; mode test : seulement avec
+// ?envoiRapport=1 (tests/e2e/rapport-relais.spec.js, relais simulé) ; sinon sur le site publié seulement (ailleurs, le
+// relais refuse l'origine : le rapport serait gardé et renvoyé pour rien pendant QUEUE_DAYS jours).
+export function relayAllowed({ hostname, testMode, automated, envoiRapport }) {
+    if (automated) return false;
+    return testMode ? envoiRapport === '1' : hostname === PUBLIC_HOST;
+}
+
+// Message d'erreur affiché au joueur (boîte #chargement-erreur de l'écran de chargement, index.html), '' s'il n'y en a pas
+export function displayedError(doc) {
+    const screen = doc?.getElementById?.('chargement');
+    const box = doc?.getElementById?.('chargement-erreur');
+    if (!screen || screen.hidden || !box || box.hidden) return '';
+    return String(doc.getElementById('chargement-erreur-texte')?.textContent ?? '').trim();
+}
 
 // Clé de site : celle du widget sur le site publié, clé de test ailleurs (localhost, mode test : domaine non autorisé)
 export function siteKeyFor(hostname, testMode) {
@@ -213,6 +230,9 @@ export function relayMessage(result) {
         : `Trop de rapports envoyés d'affilée : rapport gardé, nouvel essai dans une minute${kept}`;
     case 'indisponible': return `Relais des rapports indisponible : rapport gardé, nouvel essai plus tard${kept}`;
     case 'refuse': return `Rapport refusé par le relais (${result.motif}) : le fichier enregistré reste à transmettre`;
+    case 'en-file': return result.garde
+        ? 'Un envoi est déjà en cours : rapport gardé, il partira juste après'
+        : 'Un envoi est déjà en cours : impossible de garder ce rapport, le fichier enregistré reste à transmettre';
     case 'desactive': return 'Envoi coupé (navigateur piloté) : fichier enregistré seulement';
     default: return 'Envoi du rapport impossible : le fichier enregistré reste à transmettre';
     }

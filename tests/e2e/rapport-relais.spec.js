@@ -5,12 +5,21 @@
 // « Rapport envoyé ✓ (#N) ». Hors ligne : gardé, renvoyé au retour du réseau ; refusé : pas gardé ; « trop de rapports » :
 // gardé ; au lancement suivant, la file est renvoyée seule. Relais et Turnstile simulés (page.route) : aucun appel réel,
 // tout autre hôte que localhost coupé. Partie pure : tests/rapport-envoi.test.js.
+// Relecture du 13/12/2026 : le relais simulé répond comme le vrai (Access-Control-Allow-Origin = origine exacte de la
+// page, jamais « * ») ; deuxième test : message d'erreur de l'écran de chargement -> « Envoyer le rapport » -> envoi.
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { waitStarted } from './sim-time.js';
+import { waitStarted, waitPhase, LOADING } from './sim-time.js';
 
 const RELAIS = 'https://esme-rapports.milan-eliayan.workers.dev/rapport';
 const CLE_TEST = '1x00000000000000000000AA';
+// Relais simulé : en-têtes CORS de l'origine exacte de la demande (comme relais/src/relais.js) ; origines relevées
+function corsDe(request, origines) {
+    const origine = request.headers().origin;
+    origines.push(origine);
+    return { 'Access-Control-Allow-Origin': origine, 'Vary': 'Origin', 'Access-Control-Allow-Headers': 'Content-Type, X-Turnstile-Jeton',
+        'Access-Control-Allow-Methods': 'POST, OPTIONS' };
+}
 // Turnstile simulé : chaque widget rendu donne aussitôt un jeton numéroté ; clés de site relevées
 const TURNSTILE = `window.__turnstile = { cles: [], retires: 0 };
 window.turnstile = {
@@ -23,6 +32,7 @@ test('rapport du panneau P envoyé au relais (Turnstile et relais simulés) : en
     page.on('pageerror', (error) => errors.push(error.message));
     const scripts = [];
     const envois = [];
+    const origines = [];
     let reponse = { status: 202, corps: { issue: 7, url: 'https://github.com/x/y/issues/7', regroupe: false } };
     await page.route('**/*', async (route) => {
         const request = route.request();
@@ -33,7 +43,7 @@ test('rapport du panneau P envoyé au relais (Turnstile et relais simulés) : en
             return route.fulfill({ status: 200, contentType: 'text/javascript', body: TURNSTILE });
         }
         if (request.url() === RELAIS) {
-            const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type, X-Turnstile-Jeton', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
+            const cors = corsDe(request, origines);
             if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
             envois.push({ jeton: request.headers()['x-turnstile-jeton'], type: request.headers()['content-type'], corps: JSON.parse(request.postData()) });
             return route.fulfill({ status: reponse.status, headers: cors, contentType: 'application/json', body: JSON.stringify(reponse.corps) });
@@ -70,6 +80,7 @@ test('rapport du panneau P envoyé au relais (Turnstile et relais simulés) : en
     expect(envoye.envoyes).toBeUndefined();
     expect(envoye.anomalies.map((a) => a.type)).toContain('erreur-js');
     expect(JSON.stringify(envoye).length).toBeLessThan(60_000);
+    expect(origines.every((o) => o === new URL(page.url()).origin), `origines : ${origines}`).toBe(true);
 
     // 2. Hors ligne : gardé, message clair ; au retour du réseau : renvoyé seul, avec un jeton neuf
     await context.setOffline(true);
@@ -124,4 +135,52 @@ test('rapport du panneau P : sans ?envoiRapport=1, mode test : fichier seulement
     await telechargement;
     await expect(page.locator('#perf-rapport')).toHaveText('Rapport enregistré ✓');
     expect(exterieur.filter((u) => /challenges\.cloudflare\.com|workers\.dev/.test(u))).toEqual([]);
+});
+
+test('message d\'erreur de l\'écran de chargement -> « Envoyer le rapport » -> rapport envoyé avec le message (Turnstile et relais simulés)', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    const envois = [];
+    const origines = [];
+    let bloque = true;
+    await page.route('**/*', async (route) => {
+        const request = route.request();
+        const url = new URL(request.url());
+        if (url.hostname === 'localhost') {
+            // porte-avions coupé : la boîte d'erreur apparaît après les essais automatiques (comme chargement-reessayer.spec.js)
+            if (bloque && /\/asset\/carrier\/truman[^/]*\.glb$/.test(url.pathname)) return route.abort('failed');
+            return route.continue();
+        }
+        if (url.hostname === 'challenges.cloudflare.com' && url.pathname === '/turnstile/v0/api.js')
+            return route.fulfill({ status: 200, contentType: 'text/javascript', body: TURNSTILE });
+        if (request.url() === RELAIS) {
+            const cors = corsDe(request, origines);
+            if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+            envois.push(JSON.parse(request.postData()));
+            return route.fulfill({ status: 202, headers: cors, contentType: 'application/json', body: JSON.stringify({ issue: 9, regroupe: false }) });
+        }
+        return route.abort();
+    });
+    await page.goto('/?test=1&envoiRapport=1&carte=mer');
+    await waitStarted(page);
+    await page.click('#mp-vol-libre');
+    await page.click('#carte-liste button[data-carte="mer"]');
+    await page.click('#carte-continuer');
+    const envoyer = page.locator('#chargement-envoyer');
+    await envoyer.waitFor({ state: 'visible', timeout: LOADING });
+    const affiche = (await page.locator('#chargement-erreur-texte').textContent()).trim();
+    expect(affiche).toMatch(/truman/);
+    await envoyer.click();
+    await expect(page.locator('#chargement-envoi-etat')).toHaveText('Rapport envoyé, merci (#9)');
+    await expect(envoyer).toHaveText('Rapport envoyé ✓ (#9)');
+    expect(envois).toHaveLength(1);
+    expect(envois[0].origine).toBe('erreur');
+    expect(envois[0].message).toBe(affiche);
+    expect(envois[0].instantanes).toBeUndefined();
+    expect(origines.every((o) => o === new URL(page.url()).origin), `origines : ${origines}`).toBe(true);
+    // la partie continue normalement ensuite (Réessayer)
+    bloque = false;
+    await page.click('#chargement-reessayer');
+    await waitPhase(page, 'aerodrome');
+    expect(errors.filter((m) => !/erreur provoquée/.test(m))).toEqual([]);
 });

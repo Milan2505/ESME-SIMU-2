@@ -2,13 +2,18 @@
 // POST /rapport (et OPTIONS) depuis https://milan2505.github.io seulement. Dans l'ordre :
 //   1. chemin (404), préparation CORS (204 ou 403), méthode (405), origine (403), configuration (503) ;
 //   2. limite par adresse IP (429) : clé = HMAC-SHA-256 (sel : secret Turnstile, jour UTC) de l'adresse, jamais en clair ;
-//   3. taille annoncée (413), jeton Turnstile (en-tête X-Turnstile-Jeton) vérifié par siteverify avant tout le reste (403) ;
+//   3. taille annoncée (413), jeton Turnstile (en-tête X-Turnstile-Jeton) vérifié par siteverify avant tout le reste (403 ;
+//      succès, nom d'hôte d'une origine admise et action « rapport » exigés) ;
 //   4. corps lu jusqu'à 64 Ko (413), JSON (400), schéma (400 ; champs inconnus retirés : rapport.js) ;
-//   5. plafond quotidien global (429) : issues « rapport-auto » et commentaires du relais créés depuis 0 h UTC ;
+//   5. plafond quotidien global (429) : issues et commentaires du relais (marqueur dans le corps, pas les libellés) créés
+//      depuis 0 h UTC ;
 //   6. issue de même signature (libellé sig:…) : commentaire (fermée : rouverte si ROUVRIR_FERMEES = « oui ») ; sinon
 //      nouvelle issue (libellés rapport-auto, gravité, signature) ;
 //   7. 202 { issue, url, regroupe }.
-// Erreurs : { erreur: <code court> }, sans détail interne. Réseau par outils.fetch (simulé par les tests).
+// Erreurs : { erreur: <code court> }, sans détail interne, toujours avec les en-têtes CORS d'une origine admise (le jeu
+// lit le code) : GitHub refuse le rapport (400, 422 : 400 « rapport-refuse », inutile de le renvoyer), GitHub en panne ou
+// inaccessible (502), erreur imprévue (500 « erreur-interne »). Réseau par outils.fetch (simulé par les tests).
+// Limites connues (relais/LISEZMOI.md « Limites ») : plafond et regroupement non atomiques entre envois simultanés.
 import { TAILLE_MAX, LIBELLE_RAPPORT, MARQUEUR_RAPPORT, nettoyerRapport, signature, titreIssue, corpsIssue, corpsCommentaire } from './rapport.js';
 
 const CHEMIN = '/rapport';
@@ -19,12 +24,18 @@ const LIMITE_IP = { nombre: 3, periode: 60 };   // par adresse IP (même règle 
 const SITEVERIFY = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 const GITHUB = 'https://api.github.com';
 const ENTETE_JETON = 'X-Turnstile-Jeton';
+const ACTION_TURNSTILE = 'rapport';         // (js/Turnstile.js : action du widget)
 
 // Limite en mémoire de l'isolat : seulement sans binding LIMITE_IP (wrangler dev, tests)
 const memoireParDefaut = new Map();
 
 function origines(env) {
     return String(env.ORIGINE ?? ORIGINE_PAR_DEFAUT).split(',').map((o) => o.trim()).filter(Boolean);
+}
+
+// Noms d'hôte des origines admises (contrôle du nom d'hôte rendu par siteverify)
+function hotes(env) {
+    return origines(env).map((o) => { try { return new URL(o).hostname; } catch { return null; } }).filter(Boolean);
 }
 
 function entetesCors(origine) {
@@ -85,19 +96,28 @@ async function lireCorps(request) {
     return new TextDecoder().decode(tout);
 }
 
-// Turnstile : true (accepté), false (refusé), null (service injoignable)
-async function verifierJeton(jeton, env, fetcher) {
+// Turnstile : true (accepté), false (refusé), null (service injoignable). Accepté : succès, jeton émis sur une page d'une
+// origine admise (hostname) pour l'action du jeu (recommandations de Cloudflare). remoteip : adresse du joueur, donnée
+// à siteverify seulement (Cloudflare la voit déjà par le widget), jamais écrite.
+async function verifierJeton(jeton, ip, env, fetcher) {
     try {
-        const reponse = await fetcher(SITEVERIFY, { method: 'POST', body: new URLSearchParams({ secret: env.TURNSTILE_SECRET, response: jeton }) });
+        const formulaire = new URLSearchParams({ secret: env.TURNSTILE_SECRET, response: jeton });
+        if (ip) formulaire.set('remoteip', ip);
+        const reponse = await fetcher(SITEVERIFY, { method: 'POST', body: formulaire });
         if (!reponse.ok) return null;
         const resultat = await reponse.json();
-        return resultat?.success === true;
+        return resultat?.success === true && hotes(env).includes(resultat.hostname) && resultat.action === ACTION_TURNSTILE;
     } catch {
         return null;
     }
 }
 
-class ErreurGithub extends Error {}
+class ErreurGithub extends Error {
+    constructor(message, status = null) {
+        super(message);
+        this.status = status;
+    }
+}
 
 function github(env, fetcher) {
     const depot = env.DEPOT ?? DEPOT_PAR_DEFAUT;
@@ -113,30 +133,51 @@ function github(env, fetcher) {
             },
             body: corps ? JSON.stringify(corps) : undefined,
         }).catch(() => null);
-        if (!reponse || !reponse.ok) throw new ErreurGithub(`${methode} ${chemin} : ${reponse?.status ?? 'injoignable'}`);
-        return reponse.json();
+        if (!reponse || !reponse.ok) throw new ErreurGithub(`${methode} ${chemin} : ${reponse?.status ?? 'injoignable'}`, reponse?.status ?? null);
+        try {
+            return await reponse.json();
+        } catch {
+            throw new ErreurGithub(`${methode} ${chemin} : réponse illisible`);
+        }
     };
 }
+// Liste rendue par GitHub (sinon : réponse inattendue, traitée comme une panne)
+function listeGithub(valeur, chemin) {
+    if (!Array.isArray(valeur)) throw new ErreurGithub(`GET ${chemin} : liste attendue`);
+    return valeur;
+}
 
-// Rapports créés depuis 0 h UTC : issues « rapport-auto » + commentaires portant le marqueur du relais (une page de 100,
-// triée du plus récent au plus ancien, suffit tant que le plafond reste sous 100)
+// Rapports créés depuis 0 h UTC : issues et commentaires portant le marqueur du relais dans leur corps (une page de 100
+// chacun, triée du plus récent au plus ancien, suffit tant que le plafond reste sous 100). Sans filtre de libellé : le
+// plafond tient même si GitHub laisse tomber les libellés (relecture du 13/12/2026 : sinon, plus aucun plafond).
 async function rapportsDuJour(api, debut) {
     const depuis = encodeURIComponent(debut);
-    const issues = await api('GET', `/issues?labels=${LIBELLE_RAPPORT}&state=all&since=${depuis}&sort=created&direction=desc&per_page=100`);
-    const commentaires = await api('GET', `/issues/comments?since=${depuis}&sort=created&direction=desc&per_page=100`);
-    const duJour = (x) => typeof x?.created_at === 'string' && x.created_at >= debut;
-    return issues.filter((i) => duJour(i) && !i.pull_request).length
-        + commentaires.filter((c) => duJour(c) && String(c.body ?? '').includes(MARQUEUR_RAPPORT)).length;
+    const issues = listeGithub(await api('GET', `/issues?state=all&since=${depuis}&sort=created&direction=desc&per_page=100`), '/issues');
+    const commentaires = listeGithub(await api('GET', `/issues/comments?since=${depuis}&sort=created&direction=desc&per_page=100`), '/issues/comments');
+    const duRelais = (x) => typeof x?.created_at === 'string' && x.created_at >= debut && String(x.body ?? '').includes(MARQUEUR_RAPPORT);
+    return issues.filter((i) => duRelais(i) && !i.pull_request).length + commentaires.filter(duRelais).length;
 }
 
 // Issue de même signature : la plus ancienne ouverte, sinon la plus ancienne fermée, sinon null
 async function issueDeSignature(api, libelle) {
-    const liste = await api('GET', `/issues?labels=${encodeURIComponent(libelle)}&state=all&sort=created&direction=asc&per_page=20`);
-    const issues = liste.filter((i) => !i.pull_request);
+    const liste = listeGithub(await api('GET', `/issues?labels=${encodeURIComponent(libelle)}&state=all&sort=created&direction=asc&per_page=20`), '/issues');
+    const issues = liste.filter((i) => i && !i.pull_request);
     return issues.find((i) => i.state === 'open') ?? issues[0] ?? null;
 }
 
+// Toute erreur imprévue (corps interrompu, bogue) : 500 « erreur-interne » lisible par le jeu (en-têtes CORS), jamais
+// une exception renvoyée à la plateforme (réponse sans CORS : le jeu croirait le réseau coupé)
 export async function traiter(request, env = {}, ctx, outils = {}) {   // (ctx : contexte du Worker, inutilisé)
+    try {
+        return await traiterSansFilet(request, env, outils);
+    } catch (e) {
+        console.error('relais : erreur imprévue', e?.name ?? typeof e);
+        const origine = request.headers.get('Origin');
+        return erreur('erreur-interne', 500, origine && origines(env).includes(origine) ? origine : null);
+    }
+}
+
+async function traiterSansFilet(request, env, outils) {
     const fetcher = outils.fetch ?? ((...a) => fetch(...a));
     const maintenant = (outils.maintenant ?? Date.now)();
     const memoire = outils.memoire ?? memoireParDefaut;
@@ -167,7 +208,7 @@ export async function traiter(request, env = {}, ctx, outils = {}) {   // (ctx :
     // Jeton Turnstile, avant de lire le rapport
     const jeton = request.headers.get(ENTETE_JETON);
     if (!jeton || jeton.length > 4096) return erreur('jeton-absent', 403, autorisee);
-    const verdict = await verifierJeton(jeton, env, fetcher);
+    const verdict = await verifierJeton(jeton, request.headers.get('CF-Connecting-IP'), env, fetcher);
     if (verdict === null) return erreur('verification-indisponible', 502, autorisee);
     if (!verdict) return erreur('jeton-refuse', 403, autorisee);
 
@@ -196,13 +237,13 @@ export async function traiter(request, env = {}, ctx, outils = {}) {   // (ctx :
             labels: [ LIBELLE_RAPPORT, sig.gravite, sig.libelle ] });
         // (GitHub laisse tomber sans erreur les libellés d'un jeton sans droit d'écriture : sans libellé de signature, plus de
         // regroupement ; signalé dans les journaux du Worker, relais/LISEZMOI.md « Vérifier après le premier déploiement »)
-        if (!(issue.labels ?? []).some((l) => (l?.name ?? l) === sig.libelle)) console.error('relais : libellé de signature absent de l\'issue', issue.number);
+        if (!(Array.isArray(issue?.labels) ? issue.labels : []).some((l) => (l?.name ?? l) === sig.libelle)) console.error('relais : libellé de signature absent de l\'issue', issue.number);
         return json({ issue: issue.number, url: issue.html_url, regroupe: false }, 202, autorisee);
     } catch (e) {
-        if (e instanceof ErreurGithub) {
-            console.error('relais : GitHub', e.message);
-            return erreur('github-indisponible', 502, autorisee);
-        }
-        throw e;
+        if (!(e instanceof ErreurGithub)) throw e;
+        console.error('relais : GitHub', e.message);
+        // Rapport refusé par GitHub (corps ou libellé invalide) : définitif, le jeu ne le garde pas pour le renvoyer
+        if (e.status === 400 || e.status === 422) return erreur('rapport-refuse', 400, autorisee);
+        return erreur('github-indisponible', 502, autorisee);
     }
 }
