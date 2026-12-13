@@ -2,7 +2,7 @@
 // image « asi ») porte les repères du POH R44 II p. 2-7 (relu, docs/lot-14-sources.md) : arc vert 0-110, arc jaune
 // 110-130, hachures rouges à 100 KIAS (Vne moteur coupé), trait rouge à 130. Image décodée par tools/badin-r44.mjs ;
 // angles du cadran : graduations imprimées (GRADUATIONS), vérifiées ici sur l'image d'origine et sur l'image modifiée ;
-// pivot de l'aiguille (PIVOT, US-132) vérifié sur la géométrie du GLB et l'animation FlightGear.
+// pivot de l'aiguille (PIVOT, US-133) vérifié sur la géométrie du GLB et l'animation FlightGear.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

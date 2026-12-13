@@ -289,7 +289,7 @@ export const AIGUILLE = [[0, 0], [20, 14], [50, 90], [80, 180.5], [117, 270], [1
  * (`center` de r44-anim.json, (0,039 ; -0,504 ; -4,228) m, 1,7 mm derrière la face) porté sur la face du cadran
  * (m14__face, plaquée sans déformation : résidu ~0,001 px) le long de l'axe de rotation. Il est à 3,8 px du centre du
  * cadran imprimé (`CADRAN`), surtout en hauteur (3,5 px) : défaut d'origine de FlightGear, non corrigé ici (récit
- * US-132). L'aiguille au repos pointe vers le haut (angle 0) et tourne en sens horaire pour le pilote (axe ≈ -z, œil en
+ * US-133). L'aiguille au repos pointe vers le haut (angle 0) et tourne en sens horaire pour le pilote (axe ≈ -z, œil en
  * z = -3,4 devant la face en z = -4,2 ; u croît avec x, v décroît avec y : pas de miroir), comme les angles de `polaire`.
  * Conséquence (`vitesseLue`) : face aux hachures (100 kt), l'aiguille montre ~101,9 kt (de 101,3 à 102,5 kt d'un bord à
  * l'autre) ; au début du jaune (110 kt), ~111,0 kt ; au trait 130, ~130,9 kt.
