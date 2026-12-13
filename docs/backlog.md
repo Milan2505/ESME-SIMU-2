@@ -80,8 +80,8 @@ Vélocité : inconnue (premier sprint mesuré). Le tableau donne l'ordre d'ouver
 | Ordre | Créneau | US | Titre | Pts | Statut |
 | --- | --- | --- | --- | --- | --- |
 | 1 | 1 (train) | US-001 | Méthode de travail en place | 2 | En cours (fusionné v0.838 ; reste l'archive de la feuille de route) |
-| 2 | 1 (train) | US-107 | Critères d'acceptation écrits avant le code et relus par Milan | 2 | À faire (chantier/methode) |
-| 3 | 1 (train) | US-109 | Note de sprint : budget temps et tokens, TCO, burn down | 3 | À faire (chantier/methode) |
+| 2 | 1 (train) | US-107 | Critères d'acceptation écrits avant le code et relus par Milan | 2 | À faire (branche à créer) |
+| 3 | 1 (train) | US-109 | Note de sprint : budget temps et tokens, TCO, burn down | 3 | À faire (branche à créer) |
 | 4 | 1 (train) | US-002 | Verrou GPU sur tout lancement de navigateur | 1 | Fait (v0.727, 12/12/2026) |
 | 5 | 1 (train) | US-003 | Gel à l'entrée sur la carte Mer | 2 | Fait (v0.845, 13/12/2026) |
 | 6 | 1 (train) | US-004.1 | Lot 8 : fin et fusion du poids du site | 3 | Fait (v0.735, 12/12/2026) |
@@ -93,7 +93,7 @@ Vélocité : inconnue (premier sprint mesuré). Le tableau donne l'ordre d'ouver
 | | | | **Total engagement proposé** | **35** | |
 | R1 | 3 | US-006.2 | Lot 14 R44, E5 : low-G et roulis dynamique | 5 | Fait (v0.824, 13/12/2026) |
 | R2 | 1 | US-005.6 à .11 | Optimisation série 2 : lots 10, 3, 6, 7, 8, 11 | 8 | Lots 10, 3, 6, 7, 11 faits (v0.752 à v0.849, 13/12/2026) ; lot 8 en cours (chantier/opt-lot08) |
-| R3 | 3 | US-012.1 | Hangar : banc de mesure lancé, enquête contre-examinée | 2 | Fait (main 3e4f187, 13/12/2026) |
+| R3 | 3 | US-012.1 | Hangar : banc de mesure lancé, enquête contre-examinée | 2 | En cours (fusionné, main 3e4f187 ; S1 à S4, S7 à S9 à confirmer ou infirmer ; contre-examen à faire) |
 | | | | **Réserve si un créneau se libère** | **15** | |
 
 Créneaux (3 récits ouverts au plus) :
@@ -101,15 +101,17 @@ Créneaux (3 récits ouverts au plus) :
 1. **Train de fusion** : un récit à la fois, chacun ne demande plus que vérification et fusion
    (`check:full` vert, `npm run fusion`). Un récit rouge 3 fois sort du train avec un rapport (méthode § 7) ; un test
    instable repéré selon la règle de `CLAUDE.md` ne compte pas, mais devient un récit. US-107 et US-109 sont des
-   documents de méthode : ils se font sur `chantier/methode` avec US-001 (même récit ouvert, pas un de plus) et
+   documents de méthode : ils se font sur une branche à créer (`chantier/methode` est fusionné, v0.838) avec la fin
+   d'US-001 (même récit ouvert, pas un de plus) et
    doivent être prêts pour la planification du lundi 14/12 (critères du sprint relus, burn down du jour 1).
 2. **DevOps** : les trois objectifs du sprint 1, dans l'ordre US-007 → US-008 → US-009.
 3. **Bugs** (créneau de maintenance réservé, méthode § 7, US-119) : US-010 d'abord, car il rend les `check:full`
    rouges et bloque le créneau 1 ; puis la réserve R1 (US-006.2, faite par la fusion du lot 14, v0.824).
 
 En pause pendant le sprint 1 (branches gardées, aucune session dessus) : US-016 nuages (attend aussi le choix de Milan,
-US-016.3 : s'il tranche lundi, le chantier peut prendre le créneau 3 à la place de R1), US-012.4 (reste du hangar).
-US-006.3 à .6 (lot 14) et US-012.1 à .3 (hangar) sont fusionnés (v0.824 ; main 3e4f187).
+US-016.3 : s'il tranche lundi, le chantier peut prendre le créneau 3 après US-010), US-012.4 (reste du hangar).
+US-006.3 à .6 (lot 14) et US-012.2 et .3 (hangar) sont faits (v0.824 ; main 3e4f187) ; US-012.1 est fusionné mais
+reste en cours (causes S1 à S4, S7 à S9 à confirmer ou infirmer, contre-examen à faire).
 
 ### US-001 — Méthode de travail en place (backlog, cahier des charges, risques, Definition of Done)
 
@@ -117,7 +119,8 @@ US-006.3 à .6 (lot 14) et US-012.1 à .3 (hangar) sont fusionnés (v0.824 ; mai
   et une Definition of Done dans le dépôt, afin de piloter les sprints sans relire le code des agents.
 - Statut : En cours (chantier/methode fusionné le 13/12/2026, v0.838 : DoD et niveaux A à E dans `CLAUDE.md`,
   `docs/methode.md`, backlog, cahier des charges, risques ; reste le dernier critère, `docs/feuille-de-route.md` en
-  archive à la fin du sprint 0, le lot 8 de l'optimisation (US-005.10) n'étant pas encore fusionné)
+  archive à la fin du sprint 0, les chantiers ouverts (lot 8 de l'optimisation, US-005.10 ; nuages, US-016…)
+  n'étant pas encore fusionnés)
 - Priorité : Haute (risque Organisation « chantiers parallèles », C = 12) · Points : 2 · Niveau : E · ENF : aucune
 - Critères d'acceptation :
   - `docs/backlog.md`, `docs/cahier-des-charges.md` et `docs/risques.md` présents, avec le contenu initial de la
@@ -340,7 +343,7 @@ Les enfants US-005.12 à US-005.19 (À faire ou En attente de Milan) sont dans l
 - Priorité : Haute (beaucoup de travail fini non fusionné : risque Organisation C = 12) · Points : 21 restants · Niveau : B
 - Enfants : US-006.1 (Fait, v0.824), US-006.2 (réserve R1 du sprint 1, Fait, v0.824), US-006.3 à .6 (Backlog trié,
   Fait, v0.824).
-- Sources : feuille-de-route:193, 659-660, 681 ; consigne 02:62-66 ; relais/lot-14-r44:3-43 ; `docs/lot-14-r44.md` (branche).
+- Sources : feuille-de-route:193, 659-660, 681 ; consigne 02:62-66 ; relais/lot-14-r44:3-43 ; `docs/lot-14-r44.md`.
 
 **US-006.1 — E0 à E4 : banc, puissance, couple transmis, plafonds, autorotation, Vne** · Fait (v0.824, 13/12/2026) ·
 Haute · — · B · ENF : aucune
@@ -433,7 +436,7 @@ Moyenne · 5 pts · B · ENF : aucune
 - Décision de Milan (11/12) : **un seul récit** couvre les deux tests instables `tests/e2e/anomalies.spec.js:130` et
   `tests/e2e/pannes.spec.js:108` (il reprend l'ancien US-010 « Alertes pas-manques à l'entrée en vol ») ; chercher la
   cause commune avant d'élargir un seuil.
-- Statut : Bug ouvert (créneau de bugs du sprint 1) · Priorité : Haute (bloque US-003, US-004.1 et toutes les fusions ;
+- Statut : Bug ouvert (créneau de bugs du sprint 1) · Priorité : Haute (bloque toutes les fusions ;
   risque Machine C = 6 ; un gel réel masqué toucherait ENF-4) · Points : 5 · Niveau : A (diagnostic temps réel et
   entrée en vol ; une correction limitée au banc d'essai reste dans `tests/helpers/`) · ENF : ENF-4, ENF-8
 - Acquis de l'enquête du 11/12 :
@@ -534,12 +537,12 @@ Ordre : priorité, puis valeur pour le joueur rapportée aux points.
 - Récit : En tant que joueur, je veux changer d'appareil au hangar sans le voir enfoncé dans le sol et sans attendre,
   afin de choisir mon avion sereinement sur ordinateur, iPhone et iPad.
 - Statut : En cours (chantier/hangar fusionné le 13/12/2026, main 3e4f187 ; numéro affiché resté à 0.767 par erreur,
-  corrigé par la fusion suivante ; US-012.1 à .3 faits, reste US-012.4) · Priorité : Haute (vu par Milan sur les trois
+  à corriger par la prochaine fusion (numéro juste : 0.860) ; US-012.2 et .3 faits, US-012.1 en cours, reste US-012.4) · Priorité : Haute (vu par Milan sur les trois
   appareils ; ENF-6) · Points : 12 · Niveau : C
-- Sources : relais/hangar:8-51 ; `docs/hangar-enquete.md` (branche).
+- Sources : relais/hangar:8-51 ; `docs/hangar-enquete.md`.
 
-**US-012.1 — Banc de mesure du hangar lancé et enquête contre-examinée** · Fait (main 3e4f187, 13/12/2026 ; causes 1,
-3 et S5 mesurées ; S2, S3, S7 à S9 non mesurées une à une, reportées en US-012.4) · Haute · 2 pts · E
+**US-012.1 — Banc de mesure du hangar lancé et enquête contre-examinée** · En cours (fusionné, main 3e4f187 ; causes 1,
+3, S5 et S6 mesurées ; S1 à S4, S7 à S9 à confirmer ou infirmer ; contre-examen à faire) · Haute · 2 pts · E
 
 - En tant que mainteneur, je veux mesurer chaque cause de l'enquête, afin de ne corriger que des causes prouvées.
 - Critères : `node tools/mesure-hangar.mjs` lancé jusqu'au bout sous le verrou GPU, relevé dans
