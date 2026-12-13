@@ -100,3 +100,30 @@ Ligne directrice (Uncle Bob) : Milan ne relit pas le code des agents ; il les en
 - Incrément = étiquette git ; burn down (points restants par jour) dans la note de sprint.
 - Plans DO-178C en version légère : CLAUDE.md = plan de développement et standard de code ; docs/methode.md = plan de vérification ; git + train = gestion de configuration ; note de sprint = Software Accomplishment Summary.
 - Cycle en V réservé aux épiques lourdes : spécification puis tests d'acceptation écrits avant le code.
+
+## 8. Priorités et budgets (accord de Milan du 13/12/2026)
+
+Pourquoi : le 13/12/2026, 13 travaux tournaient en même temps et la limite hebdomadaire d'utilisation partait trop
+vite. Règles reprises dans `CLAUDE.md` (section « Méthode de travail ») :
+
+- Priorités (accord de Milan du 13/12/2026) : chaque récit et chaque demande de Milan reçoit une classe dès son
+  arrivée (P2 par défaut, Milan peut la monter) :
+  | Classe | Contenu | Règle |
+  |---|---|---|
+  | P0 urgence | bug de niveau A en ligne (plantage, écran noir, gel > 5 s) ou chaîne de fusion cassée | passe devant tout, prend le verrou GPU en premier, peut suspendre un P2 ; un seul à la fois |
+  | P1 sprint | récit engagé en planification, ou demande de Milan marquée prioritaire | 2 au plus |
+  | P2 fond | inventaires, prototypes non engagés, relectures de confort, ménage | 1 au plus, si P0 et P1 laissent de la place |
+  | P3 idée | backlog seulement | jamais commencé hors planification |
+- Agents : 6 au plus en même temps, toutes classes confondues.
+- Relecture indépendante : niveaux A et B, et tout ce qui touche à la sécurité ou aux secrets ; niveaux C, D et E :
+  auto-vérification.
+- Verrou GPU : P0, puis P1, puis P2 ; à priorité égale, ordre d'arrivée.
+- Budget hebdomadaire (jauge donnée par Milan au point quotidien) : au-delà de 70 %, P0 et P1 seulement ; au-delà de
+  85 %, P0 seulement.
+- Relais : une ligne par travail en cours (classe, agents, depuis quand) ; au point quotidien : en cours / en attente /
+  en pause.
+
+Tableau quotidien (dans le relais de la session, `sorties/relais/`), une ligne par travail :
+
+| Classe | Travail (récit, branche) | État (en cours / en attente / en pause) | Agents | Depuis |
+|---|---|---|---|---|
