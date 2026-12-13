@@ -483,7 +483,7 @@ Ordre : priorité, puis valeur pour le joueur rapportée aux points.
 - Récit : En tant que mainteneur, je veux que `tests/e2e/alarmes.spec.js:117` (décollage et rebonds au toucher du C172,
   décrochage réel) reste vert dans un check:full, afin que le train de fusion ne s'arrête plus sur un test sans lien avec
   le chantier.
-- Statut : Bug ouvert (créneau de bugs) · Priorité : Haute (a arrêté trois check:full le 13/12/2026) · Points : 3 ·
+- Statut : Bug ouvert (créneau de bugs) · Priorité : Haute (a arrêté quatre check:full le 13/12/2026) · Points : 3 ·
   Niveau : C (alarmes) ; B si la cause est dans le modèle de vol · ENF : aucune
 - Constat (règle des tests instables de `CLAUDE.md`) : rouge dans trois check:full de chantiers sans lien avec le vol
   ni les alarmes (le lot 7 touche au relief, mais à constructions égales), vert rejoué seul chaque fois :
@@ -495,6 +495,29 @@ Ordre : priorité, puis valeur pour le joueur rapportée aux points.
     « rebonds du train », 0 contact compté, comme au lot 12, qui ne touchait qu'à l'interface et au son.
   Deux symptômes différents : celui de `methode` ressemble à une page du navigateur tombée au chargement, pas au test lui-même.
   Condition (2) de la règle (même échec sur main) à vérifier en premier.
+  Quatrième échec, même symptôme : lot 8 (`check-full-lot08-1.log:1184, 1447`). Taux : 4 sur 22 check:full du 12 au
+  13/12 ; le même commit échoue puis passe (lot 12, lot 7, lot 8) : banc instable, pas de régression.
+- Enquête du 13/12/2026 (lecture seule, enquêteur puis vérificateur indépendant, workflow wf_2f7358d7-e0b) :
+  - Faits du code : le test tourne à l'échelle 1 (pas de `setTimeScale`) ; `onGround` ne passe à faux qu'après 0,3 s
+    sans roue au sol **et** 0,1 m de dégagement (`js/RigidBodyModel.js:25-26, 687-696`) ; le pilote agit à chaque pas
+    (`beforeTick`), mais le compteur lit `onGround` une fois par image (`alarmes.spec.js:146-157`) ; la tirée passe par
+    `InputRamp` (`controlRamp` 0,5 : course complète en 1 s, ×4 sous 60 kt) ; les deux coups s'enchaînent en une tirée
+    de 1,2 s si le premier ne fait pas décoller.
+  - Cause la plus probable (PLAUSIBLE) : saut trop petit pour franchir le seuil de 0,3 s / 0,1 m, `onGround` reste
+    vrai. Le saut dépend de l'état de l'avion au toucher (vitesse, assiette, vitesse verticale), qui varie avec les
+    délais de Playwright pendant toute l'approche (sondages de 250 ms réelles, allers-retours vers la page) et avec le
+    retard de l'armement de `bounces` après le toucher. Le simulateur est déterministe à commandes égales.
+  - Cause secondaire (PLAUSIBLE) : compteur par image qui manque un passage en l'air plus court qu'une image ; faute du
+    banc au regard de `.claude/rules/tests.md:37` (banc au pas de la physique). Rebond fini avant le compteur : REJETÉE.
+    Défaut du simulateur : aucun établi.
+  - Mesure qui tranche : relever au pas (crochet `beforeTick`, `console.log`) l'état au premier contact, le retard de
+    l'armement, la durée en l'air et le dégagement maximaux, chaque bascule d'`onGround` ; puis balayage en Node
+    (comme `tests/flight-regression.test.js`) du retard d'armement, de la vitesse (55-75 kt) et de la vitesse verticale
+    au toucher.
+  - Correction proposée (banc seulement, les deux `expect` gardés) : tout le scénario joué par le pilote dans la page,
+    au pas de la physique (rotation, envol, descente à 8 m, tirée au contact), sans commande qui dépende de la latence
+    de Playwright ; contacts comptés au pas ; second coup armé seulement après un envol reconnu ; DÉCROCHAGE ou SINK
+    RATE légitimes vérifiés avant de valider ; commentaire de la ligne 53 corrigé.
 - Critères d'acceptation :
   - cause de chaque symptôme écrite avec la mesure qui la prouve (rejeu du toucher sur le relevé, journal de la page
     fermée) avant toute modification ;
