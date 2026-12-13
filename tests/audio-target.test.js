@@ -78,6 +78,7 @@ const quietSound = async (file, name) => {
     const sets = [];
     sound._audio = { currentTime: 0 };
     sound._loops = new Proxy({}, { get: (loops, key) => (loops[key] ??= { set: (...args) => sets.push([key, ...args]) }) });
+    sound._overspeed = { gain: { setTargetAtTime: (...args) => sets.push(['overspeed', ...args]) } };   // (tonalité de survitesse du R44, lot 14)
     sound.play = (shot) => sets.push(['play', shot]);
     return { sound, sets };
 };

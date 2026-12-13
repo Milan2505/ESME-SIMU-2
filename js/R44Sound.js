@@ -216,7 +216,7 @@ class R44Sound {
         // Klaxon de bas régime : son continu tant que l'alarme dure (cabine ou dehors : on l'entend)
         this._loops.horn.set(state.horn && volume > 0 ? 0.55 : 0, 1, now, 0.02);
         // Survitesse du rotor (R44Systems.warnings.overspeed)
-        this._overspeed.gain.setTargetAtTime(state.overspeed && volume > 0 ? OVERSPEED_TONE.gain : 0, now, 0.02);
+        setTarget(this._overspeed.gain, state.overspeed && volume > 0 ? OVERSPEED_TONE.gain : 0, now, 0.02);
         // Contact rotor-mât (HeliModel.mastContact) : un coup par tour du rotor
         const mast = Math.max(0, Math.min(1, state.mast ?? 0));
         this._loops.mastKnock.set(mast * MAST_KNOCK.gain * volume, (state.rotorRpm ?? 0) / ROTOR_REF, now, 0.03);
