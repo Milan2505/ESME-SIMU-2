@@ -10,8 +10,10 @@
 // test (ailes à plat, altitude tenue) ; baisse Moyen -> Bas par le chemin de la qualité automatique
 // (window.__sim.lowerPresetAuto : js/sim/SettingsUi.js, lowerPreset ; la décision de FpsGovernor est coupée en mode test).
 // Jugé : aucun programme créé pendant une image après la baisse (premier usage : compilation dans l'image, ce qui figeait
-// l'écran sur l'iPad), en cabine puis en vue extérieure ; sous Chromium aussi, aucune image de plus de 1 s (WebKit sous
-// Windows : rendu logiciel à ~10 i/s, durées non jugées, comme tests/e2e/images-vol.spec.js).
+// l'écran sur l'iPad), en cabine puis en vue extérieure ; cible de la scène gardée (mêmes échantillons du MSAA, même
+// texture de profondeur attachée : sous Metal, l'état de dessin de chaque programme en dépend, voir
+// Graphics.setAntialias) ; sous Chromium aussi, aucune image de plus de 1 s (WebKit sous Windows : rendu logiciel à
+// ~10 i/s, durées non jugées, comme tests/e2e/images-vol.spec.js).
 // Relevé (pièce jointe « qualite-vol ») : programmes créés, plus longues images, état du rendu avant et après.
 import { test, expect } from '@playwright/test';
 import { LOADING, waitPhase, waitSimSeconds, waitStarted } from './sim-time.js';
@@ -99,6 +101,13 @@ test.describe('qualité automatique en vol', () => {
         });
         const before = await renderState();
         expect(before, 'départ en Moyen').toMatch(/^préréglage moyen/);
+        // (cible de la scène : échantillons du MSAA et texture de profondeur attachée, par son identifiant)
+        const sceneTarget = () => page.evaluate(() => {
+            const target = window.esmeDebug.graphics.composer.renderTarget1;
+            return { samples: target.samples, depthTexture: target.depthTexture?.uuid ?? null };
+        });
+        const targetBefore = await sceneTarget();
+        expect(targetBefore.depthTexture, 'Moyen : profondeur de la scène attachée (occlusion ambiante, nuages volumiques)').not.toBeNull();
 
         // --- Baisse par la qualité automatique, en cabine ---
         const from = await page.evaluate(() => {
@@ -108,6 +117,7 @@ test.describe('qualité automatique en vol', () => {
         await waitSimSeconds(page, 5);
         const afterCabin = await renderState();
         expect(afterCabin, 'qualité automatique : Bas').toMatch(/^préréglage bas/);
+        const targetAfter = await sceneTarget();
         // --- Retour en vue extérieure (rapport : 392 ms à ce moment), puis de nouveau en cabine ---
         await page.evaluate(() => window.esmeDebug.toggleView());
         await waitSimSeconds(page, 3);
@@ -119,6 +129,7 @@ test.describe('qualité automatique en vol', () => {
         const inFlight = created.filter((c) => c.at >= from - 50 && c.at <= to);
         const long = frames.filter((f) => f.at >= from - 50 && f.at <= to).sort((a, b) => b.ms - a.ms);
         const lines = [`Qualité automatique Moyen -> Bas en vol (${testInfo.project.name}) : avant ${before} ; après ${afterCabin}`,
+            `cible de la scène : avant ${JSON.stringify(targetBefore)} ; après ${JSON.stringify(targetAfter)}`,
             `plus longues images après la baisse : ${long.slice(0, 5).map((f) => `${f.ms} ms (+${Math.round(f.at - from)} ms)`).join(', ') || '-'}`,
             ...inFlight.map((c) => `programmes créés au rendu (+${Math.round(c.at - from)} ms, ${c.ms} ms, vue ${c.vue}, ${c.preset}) : ${c.programmes.length} : ${c.programmes.slice(0, 12).join(', ')}`)];
         console.log(lines.join('\n'));
@@ -126,6 +137,8 @@ test.describe('qualité automatique en vol', () => {
 
         expect(errors, 'aucune erreur de page').toEqual([]);
         expect(await page.evaluate(() => window.__sim.phase), 'toujours en vol').toBe('vol');
+        // Cible de la scène gardée : sinon, sous Metal, état de dessin de chaque programme refait à son premier dessin
+        expect(targetAfter, `cible de la scène après la baisse (échantillons, profondeur attachée)\n${lines.join('\n')}`).toEqual(targetBefore);
         // Aucun programme compilé au premier usage après la baisse : la variante de chaque matière reste celle du préchauffage
         expect(inFlight.flatMap((c) => c.programmes), `programmes compilés pendant une image après la baisse\n${lines.join('\n')}`).toEqual([]);
         if (browserName === 'chromium') {

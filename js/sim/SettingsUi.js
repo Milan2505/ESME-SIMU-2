@@ -35,6 +35,12 @@ export function installSettingsUi(S) {
     // plancher, au lieu de repartir du plafond (keep, voir Graphics.setResolution) ; choix du joueur : plafond, comme avant
     let appliedQuality = null;
     let governorLowering = false;
+    // Qualité du moment venue de la qualité automatique (US-134), jusqu'à ce que le joueur en choisisse une : aucun
+    // programme ni état de dessin des programmes refait (ombres masquées, cubemap du ciel et cible de la scène gardées,
+    // voir Graphics.setShadows, setLightingLevel, setAntialias), aussi quand les réglages sont refaits ensuite sans
+    // changer la qualité (touche P, volume de la radio...). Préréglage choisi par le joueur (Settings.auto faux), même celui
+    // où la qualité automatique l'avait mis : fin de l'état gardé, réglages appliqués comme avant (MSAA coupé en Bas)
+    let keepPrograms = false;
     function applySettings(values) {
         S.watchNewShaders();
         fpsLimit = values.fps;
@@ -42,16 +48,19 @@ export function installSettingsUi(S) {
         const quality = JSON.stringify(Object.keys(PRESETS.haut).map((key) => values[key]));
         if (quality !== appliedQuality) {
             appliedQuality = quality;
+            keepPrograms = governorLowering;
             S.graphics.setResolution(values.resolution, { keep: governorLowering });
         }
-        S.graphics.setAntialias(values.antialias);
+        if (S.settings.auto === false) keepPrograms = false;
+        // (premier réglage de la cible de la scène : la garde, ou non, pour toute la suite, voir Graphics.setAntialias)
+        S.graphics.setAntialias(values.antialias, { keepPrograms });
         S.graphics.setTemporalAA(values.taa);
         // (qualité automatique en vol : ombres masquées et cubemap du ciel gardée, aucun programme recompilé ; US-134, voir
         // Graphics.setShadows et setLightingLevel)
-        S.graphics.setShadows(values.shadows, { keepPrograms: governorLowering });
+        S.graphics.setShadows(values.shadows, { keepPrograms });
         S.graphics.setBloom(values.bloom);
         S.graphics.setAtmosphereLevel(values.sky ?? 'complet');
-        S.graphics.setLightingLevel(values.lighting ?? 'complet', { keepPrograms: governorLowering });
+        S.graphics.setLightingLevel(values.lighting ?? 'complet', { keepPrograms });
         S.clouds.setStyle(values.cloudRender ?? 'complet', S.graphics.setCloudLevel(values.cloudRender ?? 'complet', values.clouds));
         // (pas d'ombres de nuages sous un ciel sans nuages : réglage « Nuages » désactivé)
         S.terrain.cloudShadowEnabled = (values.cloudRender ?? 'complet') !== 'coupe' && values.clouds > 0;

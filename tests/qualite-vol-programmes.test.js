@@ -10,12 +10,16 @@
 // Toutes les matières à l'écran recompilées à la première image d'après, d'un coup ; Safari les compile une à une au
 // premier usage. Le préchauffage (WorldLoading : compileScene, prepareForDisplay, prepareAircraft) ne prépare que la
 // variante du préréglage en cours.
+// Et la cible de la scène (composer.renderTarget1) changeait : MSAA 2 -> 0 (iPad : maxSamples 2) et texture de profondeur
+// détachée (occlusion ambiante, nuages volumiques coupés). Sous Metal, l'état de dessin (pipeline) de chaque programme
+// dépend des échantillons et des attachements de la cible : refait au premier dessin d'après pour tout ce qui est à
+// l'écran, et le premier dessin fait d'avance (WorldLoading.drawOnce, cible de même format) ne valait plus.
 // Ici, sans carte graphique : vraie section des réglages (js/sim/SettingsUi.js, qualité automatique FpsGovernor), vrai
 // Graphics (méthodes des réglages) et vraie lumière du ciel (Lighting.js) sur un renderer factice ; état qui entre dans
 // la clé des programmes relevé avant et après la baisse. Dans le vrai jeu : tests/e2e/qualite-vol-ipad.spec.js.
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { DirectionalLight, PCFSoftShadowMap, WebGLRenderTarget } from 'three';
+import { DepthTexture, DirectionalLight, PCFSoftShadowMap, WebGLRenderTarget } from 'three';
 import { PRESETS } from '../js/Settings.js';
 import { FpsGovernor } from '../js/QualityAuto.js';
 
@@ -37,7 +41,9 @@ function stub(overrides = {}) {
 }
 
 // Graphics des réglages, options d'un iPad (simulator.js, memoryLimited : MSAA 2, ombres 1024 au plus, pas de lissage
-// temporel), sans carte graphique : objets WebGL remplacés par des cibles de rendu jamais dessinées
+// temporel), sans carte graphique : objets WebGL remplacés par des cibles de rendu jamais dessinées ; cible de la scène et
+// texture de profondeur comme le constructeur de Graphics les crée (MSAA au plus, profondeur détachée), réglées par les
+// vraies méthodes (setAntialias, _updateDepth, _resetSceneTarget)
 async function graphicsBench() {
     const { Graphics } = await import('../js/Graphics.js');
     const { SkyEnvironment } = await import('../js/Lighting.js');
@@ -67,8 +73,9 @@ async function graphicsBench() {
         bloom: { enabled: true, renderTargetBright: target(), renderTargetsHorizontal: [target()], renderTargetsVertical: [target()] },
         final: { uniforms: { uBloom: { value: 1 }, uAutoExposure: { value: 1 }, uSaturation: { value: 1 } } },
         exposure: { enabled: false, reset() {} },
-        composer: { renderTarget1: target(), renderTarget2: target() },
-        _setShadowSize() {}, _updateDepth() {}, _updateAO() {}, _updateCloudResolution() {}, _resetSceneTarget() {},
+        composer: { renderTarget1: new WebGLRenderTarget(4, 4, { samples: 2 }), renderTarget2: target() },
+        _depthTexture: new DepthTexture(1, 1),
+        _setShadowSize() {}, _updateAO() {}, _updateCloudResolution() {},
         setResolution() {},
         // (lumière du ciel calculée sur la carte graphique : rien à calculer ici ; la taille de sa cubemap est posée par
         // SkyEnvironment.setLevel)
@@ -91,6 +98,13 @@ function programState(g) {
         toneMapping: g.renderer.toneMapping,
         envCube: g.environment.cube?.width ?? null,
     };
+}
+
+// Cible de la scène : nombre d'échantillons (MSAA) et texture de profondeur attachée (aucune : null), ce qui fixe, avec le
+// format, l'état de dessin de chaque programme sous Metal
+function sceneTargetState(g) {
+    const target = g.composer.renderTarget1;
+    return { samples: target.samples, depthTexture: target.depthTexture };
 }
 
 // Vraie section des réglages sur ce Graphics ; préréglage choisi par le jeu (auto), en vol
@@ -169,4 +183,63 @@ test('US-134 : ombres coupées par le joueur hors baisse automatique : comme ava
     assert.equal(graphics.renderer.shadowMap.enabled, false);
     assert.equal(graphics.sunLight.castShadow, false);
     assert.equal(graphics.environment.cube.width, 32, 'éclairage léger : cubemap de 32');
+});
+
+test('US-134 : qualité automatique Moyen -> Bas en vol, cible de la scène gardée (échantillons du MSAA, texture de profondeur)', async () => {
+    const { graphics, settings } = await bench('moyen');
+    const before = sceneTargetState(graphics);
+    assert.deepEqual(before, { samples: 2, depthTexture: graphics._depthTexture }, 'Moyen sur iPad : MSAA 2, profondeur attachée (occlusion ambiante, nuages volumiques)');
+    let recreated = 0;
+    graphics.composer.renderTarget1.addEventListener('dispose', () => recreated++);
+    lowerInFlight(graphics);
+    assert.equal(settings.preset, 'bas', 'qualité automatique : Bas');
+    assert.deepEqual(sceneTargetState(graphics), before, 'échantillons et profondeur attachée inchangés par la baisse');
+    assert.equal(recreated, 0, 'cible de la scène pas refaite');
+    assert.equal(graphics.ao.enabled, false, 'occlusion ambiante coupée quand même');
+    assert.equal(graphics.clouds3d.enabled, false, 'nuages volumiques coupés quand même');
+    assert.equal(graphics.ao.depthTexture, null, 'profondeur plus lue par l\'occlusion ambiante');
+    assert.equal(graphics.clouds3d.depthTexture, null, 'ni par les nuages volumiques');
+    // Réglages refaits sans changer la qualité (touche P, volume de la radio…) : toujours gardée
+    settings.dispatchEvent(new CustomEvent('change', { detail: { ...settings.values, perf: true } }));
+    assert.deepEqual(sceneTargetState(graphics), before, 'réglages refaits en Bas : cible toujours gardée');
+    assert.equal(recreated, 0);
+    // Bas choisi par le joueur (fin de l'état gardé) : réglages de Bas appliqués comme avant, sans MSAA ni profondeur
+    settings.applyPreset('bas', { auto: false });
+    assert.deepEqual(sceneTargetState(graphics), { samples: 0, depthTexture: null }, 'choix du joueur : cible de Bas');
+});
+
+test('US-134 : Bas choisi par le joueur depuis Moyen : cible de la scène de Bas, comme avant', async () => {
+    const { graphics, settings } = await bench('moyen');
+    settings.applyPreset('bas', { auto: false });
+    assert.deepEqual(sceneTargetState(graphics), { samples: 0, depthTexture: null });
+});
+
+test('US-134 : contexte WebGL perdu puis rendu, ombres masquées : carte d\'un texel redessinée, toujours sans effet, aucun programme à recompiler', async () => {
+    const { graphics } = await bench('moyen');
+    const before = programState(graphics), target = sceneTargetState(graphics);
+    const canvas = new EventTarget();
+    graphics.watchContext(canvas);
+    lowerInFlight(graphics);
+    // (première image d'après la baisse : carte d'un texel dessinée, three.js remet needsUpdate à faux)
+    const shadowMap = graphics.renderer.shadowMap;
+    assert.equal(shadowMap.needsUpdate, true, 'carte d\'un texel dessinée à l\'image suivante');
+    shadowMap.needsUpdate = false;
+    // Retour du contexte : three.js 0.174 (onContextRestore) refait son état sans aucune texture, garde enabled,
+    // autoUpdate, needsUpdate et type de shadowMap
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+    assert.equal(shadowMap.needsUpdate, true, 'carte d\'un texel refaite à l\'image suivante');
+    assert.equal(shadowMap.autoUpdate, false, 'ombres toujours plus dessinées à chaque image');
+    for (const l of [graphics.sunLight, graphics.detailLight]) {
+        assert.equal(l.shadow.intensity, 0, 'ombre toujours sans effet');
+        assert.equal(l.shadow.mapSize.x * l.shadow.mapSize.y, 1, 'carte toujours d\'un texel');
+    }
+    assert.deepEqual(programState(graphics), before, 'rien à recompiler');
+    assert.deepEqual(sceneTargetState(graphics), target, 'cible de la scène toujours gardée');
+    // Ombres non masquées : rien de changé au retour du contexte (dessinées à chaque image)
+    const { graphics: plain } = await bench('moyen');
+    const plainCanvas = new EventTarget();
+    plain.watchContext(plainCanvas);
+    plainCanvas.dispatchEvent(new Event('webglcontextrestored'));
+    assert.equal(plain.renderer.shadowMap.needsUpdate, false);
+    assert.equal(plain.renderer.shadowMap.autoUpdate, true);
 });

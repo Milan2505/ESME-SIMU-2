@@ -733,6 +733,23 @@ class Graphics {
         this.autoResolution = true;
         this.targetFps = 60;            // i/s visées (réglage "Images par seconde")
         this._quality = { frames: 0, start: performance.now(), goodSeconds: 0, badSeconds: 0, holdUntil: 0, raisedAt: -Infinity, noRaiseUntil: 0, changedAt: -Infinity };
+        this.watchContext(renderer.domElement);
+    }
+
+    // Retour du contexte WebGL (écouté après three.js, inscrit dans le constructeur du renderer : son état est refait
+    // quand contextRestored est appelé)
+    watchContext(canvas) {
+        canvas?.addEventListener?.('webglcontextrestored', () => this.contextRestored());
+    }
+
+    // Ombres masquées (voir _maskShadows) au retour du contexte : three.js 0.174 (onContextRestore) refait son état sans
+    // aucune texture et garde shadowMap.autoUpdate (coupé) et needsUpdate (retombé après le dessin du masquage) : la carte
+    // d'un texel n'aurait plus jamais été refaite, les matières éclairées auraient lu une texture absente. Dessinée une
+    // fois de nouveau à l'image suivante ; intensité nulle, carte d'un texel, castShadow et shadowMap.enabled sont des
+    // réglages en JavaScript, gardés : même clé des programmes, ombres toujours sans effet. Cible de la scène gardée
+    // (sceneTargetKept) : échantillons et profondeur attachée gardés aussi, three.js la recrée telle quelle
+    contextRestored() {
+        if (this.shadowsMasked) this.renderer.shadowMap.needsUpdate = true;
     }
 
     // --- Réglages de qualité (menu Paramètres) ---
@@ -756,10 +773,20 @@ class Graphics {
         this._quality.holdUntil = now + 2000;
     }
 
-    // samples : 0 (sans), 2 ou 4 (MSAA)
-    setAntialias(samples) {
+    // samples : 0 (sans), 2 ou 4 (MSAA). keepPrograms (préréglage baissé par la qualité automatique, tant que le joueur ne
+    // choisit pas lui-même sa qualité : js/sim/SettingsUi.js ; US-134) : cible de la scène gardée telle qu'avant la baisse,
+    // même nombre d'échantillons et même texture de profondeur attachée (voir _updateDepth, sceneTargetKept, posé ici :
+    // premier réglage de la cible appliqué par applySettings). Sous Metal (Safari, iPad), l'état de dessin d'un programme
+    // (pipeline) dépend du nombre d'échantillons et des attachements de la cible : changés en vol, chaque programme de la
+    // scène refaisait le sien à son premier dessin d'après, et le premier dessin fait d'avance (WorldLoading.drawOnce,
+    // cible de même format que celle-ci) ne valait plus. Les effets coupés (occlusion ambiante, nuages volumiques, lissage
+    // temporel) le restent ; coût gardé : celui du MSAA de Moyen (iPad, ~0,93 million de pixels au plancher : ~22 Mo de
+    // tampons multi-échantillonnés et la copie de résolution à chaque image), au lieu d'une image figée
+    setAntialias(samples, { keepPrograms = false } = {}) {
         samples = Math.min(samples, this.maxSamples);
         const target = this.composer.renderTarget1; // celle où la scène est dessinée (voir constructeur)
+        this.sceneTargetKept = keepPrograms;
+        if (keepPrograms) return;
         if (target.samples === samples) return;
         target.samples = samples;
         this._resetSceneTarget(); // recréée à la prochaine image avec le nouvel échantillonnage
@@ -839,12 +866,14 @@ class Graphics {
     }
 
     // Profondeur de la scène (texture de la cible du rendu) : seulement si l'occlusion ambiante ou les nuages volumiques
-    // la lisent (sinon, ni sa mémoire ni sa copie après le multi-échantillonnage)
+    // la lisent (sinon, ni sa mémoire ni sa copie après le multi-échantillonnage). Cible gardée (sceneTargetKept, baisse
+    // par la qualité automatique, voir setAntialias) : texture attachée laissée en place, même si plus rien ne la lit
     _updateDepth() {
         const need = this.ao.enabled || this.clouds3d.enabled || this.taa.enabled;
         const target = this.composer.renderTarget1;
-        if (Boolean(target.depthTexture) !== need) {
-            target.depthTexture = need ? this._depthTexture : null;
+        const attach = need || (Boolean(this.sceneTargetKept) && Boolean(target.depthTexture));
+        if (Boolean(target.depthTexture) !== attach) {
+            target.depthTexture = attach ? this._depthTexture : null;
             this._resetSceneTarget();   // (recréée à la prochaine image)
         }
         this.ao.depthTexture = this.ao.enabled ? this._depthTexture : null;
@@ -985,7 +1014,9 @@ class Graphics {
     // Ombres masquées (voir setShadows, keepPrograms) : lumières, castShadow et shadowMap.enabled inchangés (clé des
     // programmes inchangée) ; intensité nulle (getShadow de three.js : mix(1, ombre, intensité) = 1, carte fine comprise) ;
     // cartes rendues à la carte graphique, refaites à un texel et dessinées une seule fois (needsUpdate), puis plus jamais
-    // (autoUpdate coupé : les passes qui le coupent le temps de leur rendu le remettent tel qu'elles l'ont trouvé)
+    // (autoUpdate coupé : les passes qui le coupent le temps de leur rendu le remettent tel qu'elles l'ont trouvé), sauf
+    // au premier dessin fait d'avance des objets ajoutés ensuite (WorldLoading.drawOnce : passe d'ombre dessinée une fois,
+    // programmes de profondeur prêts pour le retour des ombres) et au retour du contexte (contextRestored)
     _maskShadows() {
         if (this.shadowsMasked) return;
         this.shadowsMasked = true;

@@ -438,6 +438,12 @@ export function installWorldLoading(S) {
         }
         S.scene.traverseVisible((object) => { if (object.isLight && object.layers.test(camera.layers)) mark(object, false); });
         const mask = camera.layers.mask, previous = S.renderer.getRenderTarget();
+        // Ombres masquées par la baisse de qualité automatique (Graphics._maskShadows, US-134 : shadowMap.autoUpdate coupé
+        // pour le reste de la page) : passe d'ombre dessinée quand même, une fois, dans la carte d'un texel (intensité
+        // nulle : rien de visible). Sinon, les programmes de profondeur des objets ajoutés pendant le masquage (autre
+        // appareil, autre carte, aérodrome) n'étaient jamais dessinés d'avance, et tombaient tous à la première image du
+        // retour des ombres. (three.js remet needsUpdate à faux après la passe)
+        if (S.graphics.shadowsMasked === true) S.renderer.shadowMap.needsUpdate = true;
         try {
             camera.layers.set(WARM_LAYER);
             S.renderer.setRenderTarget(warmTarget);
