@@ -977,6 +977,59 @@ séparables, à découper) · A · ENF-1, ENF-5
   images par seconde tenues relevées contre la cible ENF-3 de 60 i/s (décision du 11/12), par carte.
 - Sources : relais/optimisation:57.
 
+#### US-128 — Halo de nuit du R44 compilé en vol à l'arrivée d'un R44 distant
+
+- Récit : En tant qu'ami en multijoueur sur iPhone, je veux qu'un autre joueur en R44 entre dans ma partie sans
+  saccade, afin que l'arrivée des autres joueurs ne fige pas mon vol.
+- Statut : Bug ouvert · Priorité : Moyenne (ENF-4 ; ENF-2 sur téléphone ; défaut antérieur au hangar, décision de
+  Milan du 13/12/2026 : hangar fusionné, ce défaut devient un récit) · Points : 3 · Niveau : A (rendu, préchauffage)
+  · ENF : ENF-4, ENF-2
+- Constat : `test:images`, cas « iphone · mer · multijoueur » (chromium, profil iPhone) : à l'arrivée d'un R44
+  distant (+21 s de vol), programme `SpriteMaterial` (brouillard, `sizeAttenuation`, 6 projecteurs) compilé en vol ;
+  image de 100 à 250 ms. Clé du programme = variante de nuit des halos `heliLights` du R44
+  (`js/AircraftLights.js:212`) : `precompileNightLightsNow` la compile au hangar (`buildNightQueue` parcourt toute la
+  scène, `heliFrame` caché compris), mais `prepareHidden(heliFrame)` (`simulator.js:1567`, `js/sim/WorldLoading.js:475,
+  484`) s'en sert pour la première fois en vol ; sur le profil iPhone le R44 n'est pas préchargé (`simulator.js:3204`).
+  Même clé relevée sur main le 10/12 (diagnostic-2026-12-10, réf. 52). Mesures du 13/12 (3 essais chacun) : main 83,
+  250 (poste chargé), 50 ms ; hangar 100, 99,9, 133 ms (poste chargé).
+- Hypothèses à départager (enquête du 13/12, enquêteur et vérificateur indépendant) : (1) attente de la file du GPU ;
+  (2) coût du premier usage d'une variante de nuit ; (3) dessin suspendu par `checkNewShaders` parce que `heliFrame`
+  et la cabine du R44 ne sont pas `userData.transient` (`js/sim/Warmup.js:39-66`, `simulator.js:4421-4426`).
+- Mesure qui tranche, à faire avant le code : dans `slow()` de `tests/e2e/sonde-images.js`, garder le nom de l'appel et
+  l'âge du programme ; appel de contrôle synchrone chronométré avant la boucle de premier usage de `prepareHidden` ;
+  A/B avec les variantes de nuit exclues.
+- Critères d'acceptation (Gherkin) :
+  - Étant donné le profil iPhone sur la carte Mer en multijoueur, quand un R44 distant arrive en vol, alors aucun
+    programme n'est compilé en vol et aucune image ne dépasse 100 ms (test portant US-128 dans
+    `tests/e2e/images-vol.spec.js`, rouge avant, vert après, poste libre).
+  - Étant donné la cause prouvée par la mesure ci-dessus, quand la correction est faite, alors elle porte sur cette
+    cause seule et `test:images` reste sans échec nouveau face à main.
+- Sources : `sorties/chaine/mesure-mer-multi.log` (13/12) ; workflow d'enquête wf_b23f4380-15a ; relais/session-unique.
+
+#### US-129 — Arrondi d'autorotation du R44 : centrage avant, ballon, nez à ~30°, rotor au-delà de 108 %
+
+- Récit : En tant que joueur, je veux poser le R44 en autorotation avec n'importe quel chargement de l'enveloppe (POH
+  p. 2-4), sans ballon ni survitesse du rotor, afin que l'arrondi du POH (p. 3-2) marche comme dans le manuel.
+- Statut : À faire (issu du lot 14, E7 et E8 ; décisions de Milan du 12/12/2026 « Banc d'E3 + récit » et « Récit
+  unique ») · Priorité : à fixer par Milan · Points : 8 (recalage du modèle et des tests sourcés qu'il touche ; à
+  découper à la planification) · Niveau : B (modèle de vol) · ENF : aucune
+- Critères : arrondi réussi sur toute la grille `flareGrid` (`node tools/arrondi-r44.mjs`), centrage avant à 92,8 in
+  compris ; rotor ≤ 108 % jusqu'au toucher (POH p. 2-2), sans ballon, remise à plat à 8 ft à l'assiette du POH ;
+  démonstration de la leçon « Autorotation » jugée jusqu'au toucher ; tests sourcés SN-11 et D41 verts sans tolérance
+  assouplie.
+- Sources : `docs/lot-14-r44.md`, § 7 « Arrondi d'autorotation du R44 » (constat, cause mesurée, remèdes essayés).
+
+#### US-130 — Étiquette d'un joueur distant renvoyée au GPU toutes les 0,5 s
+
+- Récit : En tant qu'ami en multijoueur sur iPhone, je veux que les étiquettes des autres joueurs ne coûtent rien
+  quand elles ne changent pas, afin de garder mes images par seconde en multijoueur.
+- Statut : À faire · Priorité : Moyenne (ENF-2 ; vu sous WebKit) · Points : 2 · Niveau : D · ENF : ENF-2
+- Constat (enquête du 13/12) : la texture de canvas 512×168 de l'étiquette est renvoyée toutes les 0,5 s
+  (`js/RemotePlayers.js:118, 416-421`), même texte inchangé.
+- Critères : texture renvoyée seulement quand le texte affiché change (test Node sur le nombre d'envois) ;
+  `test:images` sans échec nouveau.
+- Sources : workflow d'enquête wf_b23f4380-15a.
+
 ### Priorité basse
 
 | US | Titre | Récit (je veux … afin de …) | Statut | Pts | Niv | Critères d'acceptation | Sources | ENF |
