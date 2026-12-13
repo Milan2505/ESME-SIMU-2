@@ -95,7 +95,11 @@ export function installSettingsUi(S) {
         if (S.TEST_MODE) return;
         const next = fpsGovernor.sample({ fps, target: S.graphics.targetFps, preset: S.settings.preset, auto: S.settings.auto,
             flying: !S.game.inMenu && !S.game.inHangar && !S.game.choosingSpawn && !S.replay, atFloor });
-        if (!next) return;
+        if (next) lowerPreset(next);
+    };
+    // Préréglage baissé par la qualité automatique (aussi par le mode test : window.__sim.lowerPresetAuto, sans attendre la
+    // décision de FpsGovernor, coupée en mode test)
+    function lowerPreset(next) {
         // (applyPreset prévient applySettings sans attendre : événement « change » de Settings)
         governorLowering = true;
         try {
@@ -104,7 +108,7 @@ export function installSettingsUi(S) {
             governorLowering = false;
         }
         S.showViewLabel(`Qualité ajustée à « ${PRESETS[next].label} » : images trop lentes (Paramètres pour la choisir)`);
-    };
+    }
     S.settings.buildForm(document.getElementById('reglages-liste'));
     S.settings.addEventListener('change', ({ detail }) => applySettings(detail));
     applySettings(S.settings.values);
@@ -122,5 +126,6 @@ export function installSettingsUi(S) {
         get rudderPads() { return rudderPads; }, set rudderPads(v) { rudderPads = v; },
         updateAutoRudder,
         openSettings,
+        lowerPreset,
     };
 }

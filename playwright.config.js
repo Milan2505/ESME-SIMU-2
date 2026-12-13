@@ -62,11 +62,12 @@ export default defineConfig({
     ...(GPU ? { snapshotPathTemplate: '{snapshotDir}/{testFileDir}/{testFileName}-snapshots/{arg}-gpu{-projectName}{-snapshotSuffix}{ext}' } : {}),
     // Chromium (ordinateur) : tous les scénarios sauf le parcours iPhone ; webkit-iphone : WebKit, profil iPhone 13
     // (tests/e2e/webkit-iphone.js), le parcours iPhone seulement (mémoire sous le budget, voir iphone.spec.js), la
-    // postcombustion du F-15 et l'entrée dans la carte Mer sur iPad (entree-carte.spec.js, aussi sous Chromium). Mêmes
+    // postcombustion du F-15, l'entrée dans la carte Mer sur iPad (entree-carte.spec.js, aussi sous Chromium) et la baisse
+    // de qualité automatique en vol sur iPad (qualite-vol-ipad.spec.js, aussi sous Chromium). Mêmes
     // workers pour les deux projets
     projects: [
         { name: 'chromium', use: { browserName: 'chromium' }, testIgnore: ['**/initiation.spec.js', '**/initiation-provence.spec.js', '**/initiation-nuit.spec.js', '**/iphone.spec.js', '**/parcours-iphone.spec.js', '**/chargement-robuste.spec.js', '**/anomalies-vol.spec.js', '**/images-vol.spec.js'] },
-        { name: 'webkit-iphone', use: { ...iphoneUse, launchOptions: {} }, testMatch: ['**/iphone.spec.js', '**/parcours-iphone.spec.js', '**/f15-postcombustion.spec.js', '**/entree-carte.spec.js'] },
+        { name: 'webkit-iphone', use: { ...iphoneUse, launchOptions: {} }, testMatch: ['**/iphone.spec.js', '**/parcours-iphone.spec.js', '**/f15-postcombustion.spec.js', '**/entree-carte.spec.js', '**/qualite-vol-ipad.spec.js'] },
     ],
     webServer: { command: 'node tests/e2e/server.js', env: { PORT: String(PORT) }, port: PORT, reuseExistingServer: false, timeout: 30_000 },
 });

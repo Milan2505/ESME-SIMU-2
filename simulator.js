@@ -347,6 +347,7 @@ const S = {
     get openMainMenu() { return spawnUi.openMainMenu; },
     get openMultiDialog() { return openMultiDialog; },
     get openSettings() { return settingsUi.openSettings; },
+    get lowerPresetAuto() { return settingsUi.lowerPreset; },
     get openTeamHangar() { return openTeamHangar; },
     get orbit() { return views.orbit; },
     get paintingDone() { return paintingDone; },

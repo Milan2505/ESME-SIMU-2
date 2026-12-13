@@ -22,6 +22,9 @@ export function installTestApi(S) {
         // Préréglage de qualité en cours (mode test : « Bas », ou celui de ?qualite=) ; visibilité de jeu entre deux points
         // (sightTransmittance) ; nuages de la partie (CloudField.js : graine, nuages) ; densité des nuages au point
         get preset() { return S.settings.preset; },
+        // Baisse du préréglage par la qualité automatique (FpsGovernor, coupée en mode test) faite tout de suite, par le même
+        // chemin que le jeu (js/sim/SettingsUi.js, lowerPreset) : tests/e2e/qualite-vol-ipad.spec.js
+        lowerPresetAuto: (name) => { if (S.TEST_MODE) S.lowerPresetAuto(name); },
         visibility: (from, to) => S.sightTransmittance(from, to),
         cloudField: () => ({ seed: S.clouds.field.seed, coverage: S.weather.clouds?.coverage ?? 0,
             clouds: S.clouds.field.clouds.map(({ x, y, z, rx, ry, rz, rank, opacity }) => ({ x, y, z, rx, ry, rz, rank, opacity })) }),
