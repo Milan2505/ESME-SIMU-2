@@ -103,8 +103,8 @@ paths:
   `Controls3D.js`, `ControlSurfaces.js`, `AircraftLights.js`, `LightFlare.js`, `Liveries.js` (Cessna) ; `F15Model.js`,
   `F15Cockpit.js`, `F15Displays.js` (F-15 ; écrans redessinés et renvoyés seulement si leur clé de contenu change,
   HUD sans courant effacé une fois : `tests/f15-ecrans.test.js`) ; `R44Model.js`, `FGAnimator.js` (R44, animations FlightGear ;
-  voyant FULL THROTTLE sur le premier voyant générique `m32__lampon`, badin de la texture sans arc jaune ni hachures du
-  POH p. 2-7 : chantier séparé, D40).
+  voyant FULL THROTTLE sur le premier voyant générique `m32__lampon`, badin de la texture : arc jaune 110-130 et hachures
+  rouges à 100 du POH p. 2-7 dessinés dans le GLB par `tools/badin-r44.mjs`, US-040, D40 ; `tests/badin-r44.test.js`).
   `Utils3d.js` (OBJ lus dans un worker : `ObjWorker.js`, `ObjData.js`), `MergeStatic.js`, `CanvasMemory.js`, `Normals.js` (normales nulles réparées au chargement des modèles : sinon points NaN) : chargement
   et optimisations.
 - Sons : `AudioUnlock.js` (contexte audio unique), `AudioTarget.js` (pur : setTargetAtTime / setValueAtTime envoyés seulement si la cible change, comparaison exacte, `forgetTarget` après toute autre automatisation du paramètre ; sons du F-15 et du R44 muets hors de leur appareil : appel muet identique au précédent sauté), `EngineSound.js`, `JetSound.js`, `R44Sound.js`, `SoundEffects.js`, `FlapMotion.js` (pur : mouvement des volets vu par les sons, jugé sur les images qui ont fait un pas de physique),

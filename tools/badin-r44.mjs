@@ -208,37 +208,49 @@ function morceau(type, donnees) {
     return Buffer.concat([tete, donnees, crc]);
 }
 
+/** Ligne `y` filtrée par le filtre `f` (0 à 4) dans `sortie`. */
+function filtrerLigne(pixels, ligne, canaux, y, f, sortie) {
+    const cur = y * ligne;
+    for (let x = 0; x < ligne; x++) {
+        const a = x >= canaux ? pixels[cur + x - canaux] : 0;
+        const b = y > 0 ? pixels[cur - ligne + x] : 0;
+        const c = x >= canaux && y > 0 ? pixels[cur - ligne + x - canaux] : 0;
+        const p = pixels[cur + x];
+        sortie[x] = (f === 0 ? p : f === 1 ? p - a : f === 2 ? p - b : f === 3 ? p - ((a + b) >> 1) : p - paeth(a, b, c)) & 0xff;
+    }
+}
+
 /**
- * Encode une image (même forme que `decoderPng`) : filtre choisi ligne par ligne (plus petite somme des écarts, règle
- * habituelle de libpng), deflate niveau 9 ; morceaux annexes recopiés après IHDR. Déterministe.
+ * Encode une image (même forme que `decoderPng`) ; morceaux annexes recopiés après IHDR. Six essais de filtrage (le
+ * même filtre 0 à 4 sur toutes les lignes, ou le filtre de plus petite somme des écarts ligne par ligne, règle
+ * habituelle de libpng), deflate niveau 9 : le plus court est gardé (le premier à égalité). Déterministe.
  */
 export function encoderPng({ largeur, hauteur, canaux, pixels, annexes = [] }) {
     const ligne = largeur * canaux;
-    const brut = Buffer.alloc(hauteur * (ligne + 1));
-    const essai = Buffer.alloc(ligne);
-    for (let y = 0; y < hauteur; y++) {
-        const dst = y * (ligne + 1), cur = y * ligne;
-        let meilleurCout = Infinity;
-        for (let f = 0; f < 5; f++) {
-            let cout = 0;
-            for (let x = 0; x < ligne; x++) {
-                const a = x >= canaux ? pixels[cur + x - canaux] : 0;
-                const b = y > 0 ? pixels[cur - ligne + x] : 0;
-                const c = x >= canaux && y > 0 ? pixels[cur - ligne + x - canaux] : 0;
-                const p = pixels[cur + x];
-                const v = (f === 0 ? p : f === 1 ? p - a : f === 2 ? p - b : f === 3 ? p - ((a + b) >> 1) : p - paeth(a, b, c)) & 0xff;
-                essai[x] = v;
-                cout += v < 128 ? v : 256 - v;
+    const essais = [];
+    for (const choix of [0, 1, 2, 3, 4, 'adaptatif']) {
+        const brut = Buffer.alloc(hauteur * (ligne + 1));
+        const essai = Buffer.alloc(ligne);
+        for (let y = 0; y < hauteur; y++) {
+            const dst = y * (ligne + 1);
+            if (choix !== 'adaptatif') { brut[dst] = choix; filtrerLigne(pixels, ligne, canaux, y, choix, brut.subarray(dst + 1)); continue; }
+            let meilleurCout = Infinity;
+            for (let f = 0; f < 5; f++) {
+                filtrerLigne(pixels, ligne, canaux, y, f, essai);
+                let cout = 0;
+                for (const v of essai) cout += v < 128 ? v : 256 - v;
+                if (cout < meilleurCout) { meilleurCout = cout; brut[dst] = f; essai.copy(brut, dst + 1); }
             }
-            if (cout < meilleurCout) { meilleurCout = cout; brut[dst] = f; essai.copy(brut, dst + 1); }
         }
+        essais.push(zlib.deflateSync(brut, { level: 9, memLevel: 9 }));
     }
+    const idat = essais.reduce((m, e) => (e.length < m.length ? e : m));
     const ihdr = Buffer.alloc(13);
     ihdr.writeUInt32BE(largeur, 0); ihdr.writeUInt32BE(hauteur, 4);
     ihdr[8] = 8; ihdr[9] = canaux === 4 ? 6 : 2; ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;
     return Buffer.concat([
         SIGNATURE, morceau('IHDR', ihdr), ...annexes.map(m => morceau(m.type, m.donnees)),
-        morceau('IDAT', zlib.deflateSync(brut, { level: 9 })), morceau('IEND', Buffer.alloc(0)),
+        morceau('IDAT', idat), morceau('IEND', Buffer.alloc(0)),
     ]);
 }
 

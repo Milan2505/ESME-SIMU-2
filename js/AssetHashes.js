@@ -105,7 +105,7 @@ export const ASSET_HASHES = {
     "asset/r44/liveries/orange.jpg": '06f98c960b',
     "asset/r44/liveries/policiapr.jpg": 'f0b6f4c829',
     "asset/r44/r44-anim.json": 'a8c949ce48',
-    "asset/r44/r44-cockpit.glb": 'c5658e334f',
+    "asset/r44/r44-cockpit.glb": '21b5506067',
     "asset/r44/r44-mobile.glb": '75ba91977e',
     "asset/r44/r44.glb": '0fc16e9d99',
     "asset/rock_largeA.mtl": 'f77af0793a',

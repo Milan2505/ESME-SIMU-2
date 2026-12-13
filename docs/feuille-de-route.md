@@ -919,7 +919,8 @@ Tests : `tests/perf-r44.test.js` (banc `tests/helpers/r44-perf.js` ; mesures : `
     même récit « Arrondi d'autorotation du R44 » (décision de Milan du 12/12/2026) ;
   - descente de l'autorotation à 930 kg : ~1 500-1 780 ft/min (banc r44-perf), au-dessus du « usually less than
     1 500 ft/min » de SN-38, non retenu en critère de la leçon (D51, décision de Milan du 12/12/2026 : descente stabilisée) ;
-  - badin de la cabine (texture FlightGear) : ni arc jaune 110-130 kt ni hachures à 100 kt (POH p. 2-7, D40) ;
+  - badin de la cabine (texture FlightGear) : ni arc jaune 110-130 kt ni hachures à 100 kt (POH p. 2-7, D40) : corrigé par
+    US-040 (branche `chantier/US-040-badin-r44`) ;
   - VH 106 KTAS contre 108 (D34 : la finesse du plané maxi borne la traînée) ; HOGE 4 805 ft contre ~4 400 (dans la
     tolérance) ;
   - régulateur lent en altitude (p. 7-6, sans chiffre) non modélisé ; rotor décroché : « nez qui pique » de SN-24 non
@@ -930,9 +931,10 @@ Tests : `tests/perf-r44.test.js` (banc `tests/helpers/r44-perf.js` ; mesures : `
   spécifique, inertie du rotor, butée du balancier (10°) et rotor déchargé (0,5 g), seuil de survitesse (106 %), formes
   de l'anneau, critères du posé (360 ft/min, 15 kt), délai de réaction de la leçon (2 s).
 - **Suite possible** :
-  - **badin de la cabine** (D40) : **chantier séparé, décidé par Milan le 11/12/2026**, après la fusion du lot 14, avec
-    son propre `npm run check:full` et `npm run test:images` (image PNG incluse dans `asset/r44/r44-cockpit.glb`,
-    condensés `tools/asset-hashes.mjs`) ; angles de l'aiguille relevés : 100 kt ≈ 229°, 110 kt ≈ 253°, 130 kt ≈ 297° ;
+  - **badin de la cabine** (D40, en cours : US-040, branche `chantier/US-040-badin-r44`) : **chantier séparé, décidé par
+    Milan le 11/12/2026**, après la fusion du lot 14, avec son propre `npm run check:full` et `npm run test:images`
+    (image PNG incluse dans `asset/r44/r44-cockpit.glb`, condensés `tools/asset-hashes.mjs`) ; angles de l'aiguille
+    relevés : 100 kt ≈ 229°, 110 kt ≈ 253°, 130 kt ≈ 297° ;
   - **récit « Arrondi du R44 au centrage avant : course du cyclique en plané »** (`docs/lot-14-r44.md` § 7 : à recopier
     dans le backlog unique avec son identifiant ; critères : 0 échec sur les 54 cas de `tools/arrondi-r44.mjs`, tests
     sourcés intacts) ;
