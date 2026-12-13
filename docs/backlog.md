@@ -67,7 +67,8 @@ Backlog unique du projet, tenu selon la méthode de travail du 11/12/2026 (`docs
   planification).
 - Rapport iPad v767 (13/12/2026) : US-134 (gel au changement de préréglage en vol) → US-036 (historique de la rafale,
   à rejuger) ; US-134 et US-135 (anomalie « gel ») → US-137 (rapport perdu pendant le gel) ; US-138 (mémoire de
-  l'iPad) mesure aussi les réallocations d'US-134.
+  l'iPad) mesure aussi les réallocations d'US-134 ; US-139 (gels des premières images hors vol, même session) reprend
+  la mesure d'US-134 et touche US-012.4 (départ du F-15).
 - Après un récit à risque (rendu, nuages, démarrage GPU : US-005.5, US-016.x), prévoir un récit « marge » explicite
   à la planification (règle portée par US-124).
 
@@ -93,7 +94,7 @@ Vélocité : inconnue (premier sprint mesuré). Le tableau donne l'ordre d'ouver
 | 9 | 2 (DevOps) | US-008 | Tableau des chantiers et train de fusion | 5 | À faire |
 | 10 | 2 (DevOps) | US-009 | Test de fumée en ligne | 3 | À faire |
 | 11 | 3 (bugs) | US-010 | Fiabiliser le détecteur pas-manques sous charge | 5 | Bug ouvert |
-| 12 | 3 (bugs) | US-134 | Gel de 13 s en vol à la baisse automatique Moyen → Bas (rapport iPad v767) | 5 | Bug ouvert (enquête en cours : `chantier/US-134-gel-qualite-vol`) |
+| 12 | 3 (bugs) | US-134 | Gel de 13 s en vol à la baisse automatique Moyen → Bas (rapport iPad v767) | 5 | Bug ouvert (cause établie ; correction sur la branche `chantier/gel-qualite-vol`, pas fusionnée : e2e et iPad réel à faire) |
 | | | | **Total engagement proposé** | **40** | |
 | R1 | 3 | US-006.2 | Lot 14 R44, E5 : low-G et roulis dynamique | 5 | Fait (v0.824, 13/12/2026) |
 | R2 | 1 | US-005.6 à .11 | Optimisation série 2 : lots 10, 3, 6, 7, 8, 11 | 8 | Lots 10, 3, 6, 7, 11 faits (v0.752 à v0.849, 13/12/2026) ; lot 8 en cours (chantier/opt-lot08) |
@@ -112,7 +113,8 @@ Créneaux (3 récits ouverts au plus) :
 3. **Bugs** (créneau de maintenance réservé, méthode § 7, US-119) : US-010 d'abord, car il rend les `check:full`
    rouges et bloque le créneau 1 ; puis la réserve R1 (US-006.2, faite par la fusion du lot 14, v0.824).
    US-134 (gel de 13 s du rapport iPad v767, niveau A) entre dans le sprint en cours (demande de Milan relayée le
-   13/12/2026) : enquête ouverte sur `chantier/US-134-gel-qualite-vol` ; ordre avec US-010 à fixer par Milan.
+   13/12/2026) : cause établie, correction sur la branche `chantier/gel-qualite-vol` (pas fusionnée) ; ordre avec
+   US-010 à fixer par Milan.
 
 En pause pendant le sprint 1 (branches gardées, aucune session dessus) : US-016 nuages (attend aussi le choix de Milan,
 US-016.3 : s'il tranche lundi, le chantier peut prendre le créneau 3 après US-010), US-012.4 (reste du hangar).
@@ -477,8 +479,9 @@ Moyenne · 5 pts · B · ENF : aucune
 
 - Récit : En tant que joueur sur iPad, je veux que la qualité automatique baisse sans figer le jeu, afin de ne jamais
   perdre la main sur mon avion en vol.
-- Statut : Bug ouvert, **entre dans le sprint en cours** (demande de Milan relayée le 13/12/2026 21:22) ; enquête en
-  cours sur la branche `chantier/US-134-gel-qualite-vol`
+- Statut : Bug ouvert, **entre dans le sprint en cours** (demande de Milan relayée le 13/12/2026 21:22) ; cause
+  établie (ci-dessous), correction sur la branche `chantier/gel-qualite-vol` (commits 060274b, 7c955b6, e3c69d5),
+  pas fusionnée : `tests/e2e/qualite-vol-ipad.spec.js` pas encore lancé, essai sur l'iPad réel à faire
 - Priorité : Haute (gel de 13,2 s en vol, vu par le joueur ; ENF-4 ; ENF-2 ; risque Rendu iPhone C = 12) · Points : 5 ·
   Niveau : A (rendu, préchauffage) · ENF : ENF-4, ENF-2, ENF-8
 - Constat (rapport v767, iPad, Safari 27, « Apple GPU », 4 cœurs, `maxSamples` 2 ; Provence, F-15, solo ; session de
@@ -504,6 +507,11 @@ Moyenne · 5 pts · B · ENF : aucune
     18:43:07-09, au choix de la carte (étape « carte » 18:43:03, chargement 18:43:12) ; t = 43, 439 ms
     (« rendu 431 ms ») à l'arrivée au hangar (« hangar (f15) » 18:43:32) ; t = 58, 2 234 ms (« rendu 2230 ms »),
     fini avec l'étape « depart (f15) » de 18:43:47 (voir US-012.4 : pire image au premier choix du F-15).
+    **Vérifiés le 13/12/2026 : aucun ne vient d'un changement de qualité** (la qualité automatique ne juge qu'en vol,
+    `js/sim/SettingsUi.js` `onSecond` → `FpsGovernor`, `flying` ; préréglage « moyen » dans le contexte des
+    anomalies de t = 24,5 et t = 64,2 ; `reglages.auto` encore vrai à la fin, donc aucun réglage de qualité choisi par
+    le joueur, `js/Settings.js:136`, `:174` ; seul changement « preset » de la session : t = 72,9). Ce sont les
+    premières images du choix de la carte, du hangar et du départ : récit séparé **US-139**.
 - Ce que dit le code : « chaque changement recompile des shaders et refait des textures » (`js/QualityAuto.js:63-64`,
   raison du `HOLD` de 60 s) ; couper les ombres change `renderer.shadowMap.enabled`, qui est dans la clé de tous les
   programmes éclairés (`js/Graphics.js:942-948` : « le changement de réglage recompile déjà les shaders (ombres dans la
@@ -515,6 +523,31 @@ Moyenne · 5 pts · B · ENF : aucune
   extérieure serait la suite (programmes de la vue extérieure à leur premier usage sous Bas) ; (2) cibles de rendu
   refaites (TAA et MSAA coupés) et réallocations près de la limite mémoire de l'iPad (486 Mo après le gel, US-138) ;
   (3) somme des deux.
+- **Cause établie** (13/12/2026, par le code de three.js 0.174 et un banc Node sur les vraies sections des réglages,
+  `js/sim/SettingsUi.js` et `js/Graphics.js` ; branche `chantier/gel-qualite-vol`) : hypothèse (1), plus les états
+  de dessin de Metal. Dans l'image où la qualité automatique baisse (`applyPreset` synchrone, puis `graphics.render()`
+  de la même image) :
+  - la clé du programme de chaque matière éclairée changeait : ombres coupées (`shadowMapEnabled`,
+    `numDirLightShadows`, `numDirLights` : carte fine cachée) et éclairage léger (cubemap du ciel de 128 à 32 px, carte
+    PMREM d'une autre hauteur : `envMapCubeUVHeight`) ; tout recompilé au premier usage, Safari une à une, et le
+    préchauffage n'avait préparé que la variante de Moyen ;
+  - la cible de la scène changeait : MSAA 2 → 0 (`maxSamples` 2 de l'iPad) et texture de profondeur détachée
+    (occlusion ambiante et nuages volumiques coupés, `Graphics._updateDepth`) ; sous Metal, l'état de dessin
+    (pipeline) de chaque programme dépend des échantillons et des attachements de la cible : refait au premier dessin
+    d'après, et le premier dessin fait d'avance (`WorldLoading.drawOnce`, cible de même format) ne valait plus.
+  - Correction (baisse automatique seulement ; un préréglage choisi par le joueur s'applique comme avant) : ombres
+    masquées (intensité 0, carte d'un texel, plus redessinées) au lieu de coupées ; cubemap du ciel gardée à sa
+    taille ; cible de la scène gardée (mêmes échantillons, même profondeur attachée) tant que le joueur ne choisit pas
+    sa qualité ; passe d'ombre des premiers dessins faits d'avance gardée pendant le masquage (programmes de profondeur
+    d'un nouvel appareil ou d'une nouvelle carte prêts pour le retour des ombres) ; carte d'un texel refaite au retour
+    du contexte WebGL. Coût par rapport à un Bas choisi au départ : MSAA 2 de Moyen gardé (iPad, 0,93 million de
+    pixels au plancher : ~22 Mo de tampons multi-échantillonnés, résolution de la couleur et de la profondeur à chaque
+    image, ~1 à 2 ms par image estimées, non mesurées) et ~3 Mo de cubemap ; ombres, occlusion ambiante, nuages
+    volumiques, halo, décor et distance de vue baissent comme avant.
+  - Preuves : `tests/qualite-vol-programmes.test.js` et `tests/qualite-vol-ombres-masquees.test.js` (Node, rouges
+    avant, verts après) ; `tests/e2e/qualite-vol-ipad.spec.js` (profil iPad : programmes créés, cible de la scène,
+    plus longue image) pas encore lancé ; les états de dessin de Metal ne se voient pas au banc sous Windows : essai sur
+    l'iPad réel (critère d'acceptation).
 - Mesure qui tranche (avant le code) : profil iPad du banc (`tests/e2e/entree-carte.spec.js:15` : user agent Safari
   iPadOS, écran tactile, `memoryLimited`), Provence, F-15 en vol en cabine, Moyen automatique, puis
   `window.__sim.settings.applyPreset('bas', { auto: true })` (ce que fait `FpsGovernor`) : programmes dessinés pour la
@@ -1332,6 +1365,47 @@ séparables, à découper) · A · ENF-1, ENF-5
 - Sources : rapport v767 relayé le 13/12/2026 21:22 (`journal` : sessions v767, v590, v473) ; résumés dans
   `test-results/rapports/rapports.json`.
 
+#### US-139 — Gels de 0,4 à 2,6 s aux premières images de la carte, du hangar et du départ sur iPad (v767)
+
+- Récit : En tant que joueur sur iPad, je veux que le choix de la carte, l'arrivée au hangar et le départ s'affichent
+  sans figer l'écran, afin de ne pas croire que le jeu est bloqué.
+- Statut : À faire (mesure d'abord) · Priorité : Moyenne (hors vol : pas de perte de l'avion, mais à chaque partie ;
+  ENF-4 ; risque Rendu iPhone C = 12) · Points : 3 · Niveau : A (rendu et préchauffage : programmes, textures et états
+  de dessin au premier usage ; même famille que US-003 et US-134, pas des instruments ni des leçons) · ENF : ENF-4,
+  ENF-8
+- Constat (rapport v767, même session qu'US-134 ; t = secondes depuis l'ouverture de la page, t = 0 vers 18:42:49,2 ;
+  `aCoups[].at` = fin de l'image arrondie ; étapes du `journal`) :
+  - t = 20 : image de **2 576 ms** (« rendu 2575 ms », hors image 31 ms), commencée vers t = 17,5 (18:43:07), pendant
+    l'étape « carte » (18:43:03 à 18:43:12) : écran du choix de la carte, avant le chargement de Provence ;
+  - t = 43 : **439 ms** (« rendu 431 ms »), finie vers 18:43:32 : arrivée au hangar (« hangar (f15) » 18:43:32), juste
+    après l'écran de chargement (« shaders » 18:43:20, « aerodrome » 18:43:30) ;
+  - t = 58 : **2 234 ms** (« rendu 2230 ms »), finie vers 18:43:47 : étape « depart (f15) » (18:43:47), premières
+    images du départ.
+  - Pas un changement de qualité (voir US-134, « Autres gels », vérifiés le 13/12/2026) ; la part « rendu » fait tout
+    le gel (`graphics.render()`), pas le chargement ni le réseau.
+- Hypothèses (aucune prouvée) : (1) programmes compilés ou dessinés pour la première fois dans l'image, que le
+  préchauffage de l'étape n'a pas couverts (cause C de `docs/images-premier-vol.md` ; départ du F-15 : 367 à 525 ms
+  au banc, US-012.4) ; (2) états de dessin de Metal faits au premier dessin (invisibles au banc sous Windows) ;
+  (3) textures envoyées à la carte graphique dans l'image (décor de Provence, F-15) ; (4) cibles de rendu refaites
+  (résolution automatique, pic de 572 Mo au hangar : US-138).
+- Mesure qui tranche : profil iPad du banc (`tests/e2e/qualite-vol-ipad.spec.js`, `tests/e2e/entree-carte.spec.js:15`),
+  Provence, F-15 : à chaque étape (choix de la carte, arrivée au hangar, départ), programmes créés pendant une image
+  (sonde de `tests/e2e/qualite-vol-ipad.spec.js`), premiers dessins (sonde de `tests/e2e/images-vol.spec.js`),
+  textures envoyées et changements de taille de la cible de la scène, plus longues images ; Chromium et WebKit. Sur
+  l'iPad réel : relevé F9 juste après chaque étape. Programmes ou textures créés dans l'image du gel : (1) ou (3) ;
+  rien de créé au banc mais gel sur l'iPad : (2) (essai Mac Safari ou iPad, premier dessin fait d'avance dans une
+  cible du même format, `WorldLoading.drawOnce`).
+- Critères d'acceptation (Gherkin, à relire par Milan) :
+  - Étant donné le profil iPad sur Provence avec le F-15, quand le joueur choisit la carte, arrive au hangar puis
+    choisit son départ, alors aucun programme n'est créé pendant une image de ces étapes et, sous Chromium, aucune
+    image ne dépasse le seuil fixé à la planification (test portant US-139, rouge avant, vert après).
+  - Étant donné l'iPad réel de Milan, quand il refait ce parcours, alors aucun gel de plus de 0,5 s (relevé F9 joint).
+  - `npm run check:full` et `npm run test:images` sans échec nouveau face à main.
+- Liens : US-134 (même session), US-012.4 (pire image au premier choix du F-15), US-138 (pic de mémoire au hangar),
+  US-014 (programmes compilés pour la première fois en vol), US-003 (gel à l'entrée sur la carte Mer, même méthode).
+- Sources : rapport v767 relayé le 13/12/2026 21:22 (`esme-rapport-767-2026-12-13-18-44-18.json` : `aCoups`,
+  `journal`, `anomalies`, `reglages`).
+
 ### Priorité basse
 
 | US | Titre | Récit (je veux … afin de …) | Statut | Pts | Niv | Critères d'acceptation | Sources | ENF |
@@ -1427,12 +1501,12 @@ séparables, à découper) · A · ENF-1, ENF-5
 | Engagement proposé du sprint 1 | 33 (dont US-134, 5) |
 | Réserve du sprint 1 | 15 |
 | Priorité haute (hors sprint 1) | 3 + 12 + 2 + 5 + 40 + 59 + 1 + 1 + 8 + 3 + 2 + 16 + 3 = 155 |
-| Priorité moyenne | 41 + 38 + 34 + 3 + 40 + 8 = 164 |
+| Priorité moyenne | 41 + 38 + 34 + 3 + 40 + 8 + 3 = 167 |
 | Priorité basse | 44 + 8 + 7 + 12 + 19 = 90 |
 
 (Détail : haute = US-011, US-012 (dont US-012.1 en réserve du sprint 1), US-013, US-014, US-015, US-016 restant, US-017,
 US-004.2, US-005.16, US-005.13, US-005.12, US-006.3 à .6, US-135 ; moyenne = US-018 à US-032, US-033, US-034, US-035,
-les suites US-004.3 à .6, US-005.14, .15, .17, .19, et US-136 à US-138 ; basse = tableau (dont US-005.18), US-036, US-045, US-055, US-056.)
+les suites US-004.3 à .6, US-005.14, .15, .17, .19, et US-136 à US-139 ; basse = tableau (dont US-005.18), US-036, US-045, US-055, US-056.)
 
 ---
 
