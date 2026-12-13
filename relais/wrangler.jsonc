@@ -6,6 +6,8 @@
   "main": "src/index.js",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
+  // Pas d'adresse de prévisualisation par version : une seule adresse publique
+  "preview_urls": false,
   "vars": {
     // Dépôt privé des issues
     "DEPOT": "Milan2505/ESME-SIMU-2-rapports",
