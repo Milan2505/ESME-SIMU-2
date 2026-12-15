@@ -16,7 +16,8 @@
     "test:anomalies": "playwright test -c playwright.anomalies.config.js",
     "test:images": "playwright test -c playwright.images.config.js",
     "check:full": "node tools/check-full.mjs",
-    "fusion": "node tools/fusion.mjs"
+    "fusion": "node tools/fusion.mjs",
+    "pousser": "node tools/pousser.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
