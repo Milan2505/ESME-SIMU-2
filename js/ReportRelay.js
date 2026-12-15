@@ -158,11 +158,12 @@ export class RelaySender {
 
     // Un essai : { etat: 'envoye', issue, regroupe } | { etat: 'hors-ligne' | 'verification' | 'trop' | 'indisponible' |
     // 'refuse', motif }
-    async post(body) {
+    // options.conteneur : élément où rendre la case de Turnstile (bouton du joueur) ; sans : en bas à droite (file)
+    async post(body, options = {}) {
         if (!this.online()) return { etat: 'hors-ligne' };
         let jeton;
         try {
-            jeton = await this.token();
+            jeton = await this.token(options);
         } catch (error) {
             const result = { etat: 'verification', motif: error?.code ?? 'verification',
                 detail: String(error?.detail ?? error?.message ?? 'inconnu').slice(0, 120) };
@@ -189,8 +190,8 @@ export class RelaySender {
     }
 
     // Envoi du bouton : passager -> gardé dans la file (résultat.garde)
-    async send(body) {
-        const result = await this.post(body);
+    async send(body, options = {}) {
+        const result = await this.post(body, options);
         if (TEMPORARY.has(result.etat)) result.garde = this.queue.add(body);
         this.log.push({ ...result });
         return result;

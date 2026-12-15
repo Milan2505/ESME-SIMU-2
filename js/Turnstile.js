@@ -7,6 +7,9 @@
 // Turnstile reçus (600xxx, 110xxx…) et cause (P0 du 15/12/2026, rapport iPhone v891 non envoyé sans aucun code relevé).
 // Erreur du widget : Turnstile réessaie seul (retry « auto », error-callback ne rend pas true) ; échec au 2e code
 // d'erreur ou au délai.
+// Emplacement (demande de Milan du 15/12/2026) : token({ conteneur }) rend le widget dans l'élément donné (panneau P, sous
+// « Envoyer le rapport » ; boîte d'erreur de l'écran de chargement), dans le flux, cliquable ; sans conteneur (renvoi de
+// la file en arrière-plan) : en bas à droite de l'écran, comme avant.
 // win et doc fournis : tests/rapport-envoi.test.js (navigateur factice).
 import { TURNSTILE_SCRIPT } from './ReportRelay.js';
 
@@ -40,12 +43,17 @@ export function createTurnstile({ win = globalThis.window, doc = globalThis.docu
         return loading;
     }
 
-    async function token() {
+    async function token({ conteneur = null } = {}) {
         const api = await load();
         const box = doc.createElement('div');
         box.className = 'turnstile-rapport';
-        Object.assign(box.style, { position: 'fixed', right: '8px', bottom: '8px', zIndex: '1000' });
-        doc.body.append(box);
+        if (conteneur) {
+            Object.assign(box.style, { display: 'block', margin: '6px 0 0', pointerEvents: 'auto' });
+            conteneur.append(box);
+        } else {
+            Object.assign(box.style, { position: 'fixed', right: '8px', bottom: '8px', zIndex: '1000' });
+            doc.body.append(box);
+        }
         return new Promise((resolve, reject) => {
             let id = null;
             let done = false;

@@ -339,6 +339,25 @@ test('Rapports vers issues (jeu), P0 du 15/12/2026 : code Turnstile gardé et mo
     assert.match(journal[0].detail, /600010/);
 });
 
+test('Rapports vers issues (jeu) : case Turnstile rendue dans le conteneur donné (panneau P, boîte d\'erreur), sinon en bas à droite', async () => {
+    const nav = navigateurFactice();
+    const turnstile = createTurnstile({ win: nav.win, doc: nav.doc, siteKey: 'k' });
+    const dedans = [];
+    const conteneur = { append: (el) => dedans.push(el) };
+    assert.equal(await turnstile.token({ conteneur }), 'jeton-ok');
+    assert.equal(nav.rendus[0].conteneur, dedans[0], 'widget rendu dans le conteneur donné');
+    assert.equal(dedans[0].style.position, undefined, 'dans le flux, pas en position fixe');
+    assert.equal(dedans[0].style.pointerEvents, 'auto', 'cliquable (le panneau P ignore la souris)');
+    assert.ok(dedans[0].retire, 'retiré après le jeton');
+    assert.equal(await turnstile.token(), 'jeton-ok');
+    assert.equal(nav.rendus[1].conteneur.style.position, 'fixed', 'sans conteneur : en bas à droite');
+    // RelaySender transmet le conteneur à token()
+    const vus = [];
+    const { sender } = envoyeur({ jeton: async (o) => { vus.push(o?.conteneur); return 'j'; } });
+    await sender.send('{"version":891}', { conteneur });
+    assert.equal(vus[0], conteneur);
+});
+
 // --- Service worker et chargeur : ni le script Turnstile ni l'appel au relais ne sont interceptés ni mis en cache ---
 test('Rapports vers issues (jeu) : sw.js laisse passer le script Turnstile et le POST au relais (pas de cache)', () => {
     const source = readFileSync(`${RACINE}/sw.js`, 'utf8');

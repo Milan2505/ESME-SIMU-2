@@ -20,10 +20,13 @@ function corsDe(request, origines) {
     return { 'Access-Control-Allow-Origin': origine, 'Vary': 'Origin', 'Access-Control-Allow-Headers': 'Content-Type, X-Turnstile-Jeton',
         'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 }
-// Turnstile simulé : chaque widget rendu donne aussitôt un jeton numéroté ; clés de site relevées
-const TURNSTILE = `window.__turnstile = { cles: [], retires: 0 };
+// Turnstile simulé : chaque widget rendu donne aussitôt un jeton numéroté ; clés de site et emplacement du widget relevés
+// (parent du conteneur, visible ou non dans la fenêtre : demande de Milan du 15/12/2026, case sous le bouton)
+const TURNSTILE = `window.__turnstile = { cles: [], retires: 0, places: [] };
 window.turnstile = {
-    render(el, o) { window.__turnstile.cles.push(o.sitekey); const n = window.__turnstile.cles.length; setTimeout(() => o.callback('jeton-simule-' + n)); return 'w' + n; },
+    render(el, o) { const r = el.getBoundingClientRect();
+        window.__turnstile.places.push({ parent: el.parentElement?.id || el.parentElement?.tagName, visible: r.width > 0 && r.top >= 0 && r.top < innerHeight && r.left >= 0 && r.left + 300 <= innerWidth + 1 });
+        window.__turnstile.cles.push(o.sitekey); const n = window.__turnstile.cles.length; setTimeout(() => o.callback('jeton-simule-' + n)); return 'w' + n; },
     remove() { window.__turnstile.retires++; },
 };`;
 
@@ -69,6 +72,7 @@ test('rapport du panneau P envoyé au relais (Turnstile et relais simulés) : en
     await expect(bouton).toHaveText('Rapport envoyé ✓ (#7)');
     expect(scripts).toEqual(['https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit']);
     expect(await page.evaluate(() => window.__turnstile.cles)).toEqual([CLE_TEST]);
+    expect(await page.evaluate(() => window.__turnstile.places)).toEqual([{ parent: 'perf-turnstile', visible: true }]);
     expect(envois).toHaveLength(1);
     expect(envois[0].jeton).toBe('jeton-simule-1');
     expect(envois[0].type).toBe('application/json');
@@ -173,6 +177,7 @@ test('message d\'erreur de l\'écran de chargement -> « Envoyer le rapport » -
     await envoyer.click();
     await expect(page.locator('#chargement-envoi-etat')).toHaveText('Rapport envoyé, merci (#9)');
     await expect(envoyer).toHaveText('Rapport envoyé ✓ (#9)');
+    expect(await page.evaluate(() => window.__turnstile.places)).toEqual([{ parent: 'chargement-turnstile', visible: true }]);
     expect(envois).toHaveLength(1);
     expect(envois[0].origine).toBe('erreur');
     expect(envois[0].message).toBe(affiche);

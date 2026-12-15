@@ -245,7 +245,7 @@ export function installDiagnostic(S) {
         envoiRapport: new URLSearchParams(location.search).get('envoiRapport') });
     const relayQueue = new ReportQueue((() => { try { return localStorage; } catch { return null; } })());
     const turnstile = createTurnstile({ siteKey: siteKeyFor(location.hostname, S.TEST_MODE) });
-    const relaySender = new RelaySender({ fetch: (...args) => fetch(...args), token: () => turnstile.token(), queue: relayQueue,
+    const relaySender = new RelaySender({ fetch: (...args) => fetch(...args), token: (options) => turnstile.token(options), queue: relayQueue,
         onVerification: (result) => S.journal.event('rapport-verification', `${result.motif} : ${result.detail}`),
         online: () => navigator.onLine !== false, onSent: (result) => S.weaponHud.message(`Rapport en attente envoyé, merci${result.issue ? ` (#${result.issue})` : ''}`) });
     let relaySending = false, relayRetry = 0, relayFlushAfter = false;
@@ -261,7 +261,9 @@ export function installDiagnostic(S) {
     if (relayEnabled && relayQueue.size) setTimeout(flushRelay, 20_000);   // (lancement : après le chargement du menu)
     // Envoi d'un rapport (message d'erreur affiché joint, s'il y en a un) ; show(résultat | null, texte) : affichage du
     // bouton qui l'a demandé. Deuxième demande pendant un envoi : rapport gardé dans la file, envoyé juste après.
-    async function sendToRelay(data, { origine, show }) {
+    // conteneur : où rendre la case de Turnstile ; panneau P : gardé ouvert pendant la vérification (classe
+    // « verification », voir SettingsUi.js), refermé ensuite si le joueur l'a fermé entre-temps
+    async function sendToRelay(data, { origine, show, conteneur = null }) {
         if (!relayEnabled) return null;
         let body;
         try {
@@ -279,7 +281,17 @@ export function installDiagnostic(S) {
         relaySending = true;
         try {
             show(null, 'Envoi du rapport…');
-            const result = await relaySender.send(body);
+            const tientPanneau = conteneur && S.perfPanel.contains(conteneur);
+            if (tientPanneau) S.perfPanel.classList.add('verification');
+            let result;
+            try {
+                result = await relaySender.send(body, { conteneur });
+            } finally {
+                if (tientPanneau) {
+                    S.perfPanel.classList.remove('verification');
+                    if (!S.settings.values.perf) { S.perfPanel.hidden = true; S.perfPanel.classList.remove('demande'); }
+                }
+            }
             show(result, relayMessage(result));
             retryRelayLater(result);
             return result;
@@ -301,7 +313,7 @@ export function installDiagnostic(S) {
         const name = downloadJson(reportFileName(), data);
         button.textContent = 'Rapport enregistré ✓';
         S.weaponHud.message(`Rapport enregistré : ${name} (dossier Téléchargements)${relayEnabled ? ', envoi en cours' : ''}`);
-        sendToRelay(data, { origine: 'panneau-p', show: (result, text) => {
+        sendToRelay(data, { origine: 'panneau-p', conteneur: document.getElementById('perf-turnstile'), show: (result, text) => {
             if (!result) { button.textContent = text; return; }
             button.textContent = result.etat === 'envoye' ? `Rapport envoyé ✓${result.issue ? ` (#${result.issue})` : ''}` : 'Rapport enregistré ✓ (envoi : voir le message)';
             button.title = text;
@@ -319,7 +331,7 @@ export function installDiagnostic(S) {
             return;
         }
         errorSend.disabled = true;
-        sendToRelay(data, { origine: 'erreur', show: (result, text) => {
+        sendToRelay(data, { origine: 'erreur', conteneur: document.getElementById('chargement-turnstile'), show: (result, text) => {
             errorStatus.textContent = text;
             if (!result) return;
             errorSend.disabled = false;

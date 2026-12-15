@@ -75,8 +75,10 @@ export function installSettingsUi(S) {
         S.decorDensity = values.decor;
         S.decorStyle = values.decorStyle ?? 'realiste';
         S.applyDecorDensity();
-        S.perfPanel.hidden = !values.perf;
-        if (!values.perf) S.perfPanel.classList.remove('demande');
+        // (vérification Turnstile en cours dans le panneau : il reste ouvert, refermé à la fin par Diagnostic.js)
+        const verification = S.perfPanel.classList.contains('verification');
+        S.perfPanel.hidden = !values.perf && !verification;
+        if (!values.perf && !verification) S.perfPanel.classList.remove('demande');
         S.remotePlayers.showLabels = values.labels;
         S.radio.setVolume(values.radioVolume);
         for (const model of [S.planeModel, S.realisticModel]) {
