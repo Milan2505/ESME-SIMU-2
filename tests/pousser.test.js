@@ -2,21 +2,25 @@
 // force, jamais main. Dépôt jetable (dossier système temporaire, effacé) avec un « origin » nu.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { refusPousser, argumentsPush, pousser } from '../tools/pousser.mjs';
+import { refusPousser, argumentsPush, pousser as pousserReel, environnementPropre } from '../tools/pousser.mjs';
 
 const ENV = { GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 'test@example.invalid', GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 'test@example.invalid' };
 const run = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, ...ENV }, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const quiet = { stdio: 'ignore', log: () => {} };
+// (dépôt de destination attendu : l'origin nu du dépôt jetable, adresse telle que git clone l'a écrite)
+let ORIGINE = null;
+const pousser = (o) => pousserReel({ depot: ORIGINE, ...o });
 
 function depot() {
     const root = mkdtempSync(join(tmpdir(), 'esme-pousser-'));
     const origin = join(root, 'origin.git'), copie = join(root, 'copie');
     execFileSync('git', [ 'init', '-q', '--bare', '-b', 'main', origin ]);
     execFileSync('git', [ 'clone', '-q', origin, copie ], { stdio: 'ignore' });
+    ORIGINE = run(copie, 'remote', 'get-url', '--push', 'origin');
     run(copie, 'config', 'core.hooksPath', '.no-hooks');
     run(copie, 'checkout', '-q', '-b', 'main');
     writeFileSync(join(copie, 'a.txt'), '1\n');
@@ -44,8 +48,10 @@ describe('npm run pousser (US-007) : branches chantier/* seulement', () => {
     });
 
     test('US-007 : git push origin HEAD:refs/heads/<branche>, sans --force', () => {
-        assert.deepEqual(argumentsPush('chantier/x'), [ 'push', 'origin', 'HEAD:refs/heads/chantier/x' ]);
-        assert.ok(!argumentsPush('chantier/x').some((a) => a.startsWith('-') || a.includes('+')));
+        const a = argumentsPush('chantier/x');
+        assert.deepEqual(a.slice(-2), [ 'origin', 'HEAD:refs/heads/chantier/x' ]);
+        assert.ok(a.includes('--no-follow-tags') && a.includes('--no-recurse-submodules'));
+        assert.ok(!a.some((x) => /^--force|^-f$|^--mirror|^--all|^--delete|^--tags/.test(x) || x.includes('+')));
     });
 
     test('US-007 : pousse la branche chantier courante vers origin, main d\'origin inchangée', () => {
@@ -86,6 +92,71 @@ describe('npm run pousser (US-007) : branches chantier/* seulement', () => {
             d.commit('6\n');
             assert.throws(() => pousser({ cwd: d.copie, ...quiet }));
             assert.equal(d.surOrigin('chantier/essai'), c1);
+        } finally { d.cleanup(); }
+    });
+
+
+    test('US-007 : jamais vers un autre dépôt (pushurl, insteadOf, pushInsteadOf refusés)', () => {
+        const d = depot();
+        try {
+            const autre = join(d.origin, '..', 'autre.git');
+            execFileSync('git', [ 'init', '-q', '--bare', '-b', 'main', autre ]);
+            run(d.copie, 'checkout', '-q', '-b', 'chantier/essai');
+            d.commit('7\n');
+            run(d.copie, 'config', 'remote.origin.pushurl', autre);
+            assert.match(pousser({ cwd: d.copie, ...quiet }).refus, /adresse de push/);
+            run(d.copie, 'config', '--unset', 'remote.origin.pushurl');
+            run(d.copie, 'config', `url.${autre}.pushInsteadOf`, ORIGINE);
+            assert.match(pousser({ cwd: d.copie, ...quiet }).refus, /réécriture/);
+            run(d.copie, 'config', '--remove-section', `url.${autre}`);
+            assert.equal(pousser({ cwd: d.copie, ...quiet }).ok, true);
+            assert.throws(() => run(autre, 'rev-parse', 'refs/heads/chantier/essai'));
+        } finally { d.cleanup(); }
+    });
+
+    test('US-007 : variables GIT_* retirées (configuration injectée sans effet)', () => {
+        assert.deepEqual(Object.keys(environnementPropre({ GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'x', git_dir: 'y', PATH: 'p' })), [ 'PATH' ]);
+        const d = depot();
+        const avant = { ...process.env };
+        try {
+            const autre = join(d.origin, '..', 'autre2.git');
+            execFileSync('git', [ 'init', '-q', '--bare', '-b', 'main', autre ]);
+            run(d.copie, 'checkout', '-q', '-b', 'chantier/essai');
+            d.commit('8\n');
+            Object.assign(process.env, { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'remote.origin.pushurl', GIT_CONFIG_VALUE_0: autre });
+            assert.equal(pousser({ cwd: d.copie, ...quiet }).ok, true);
+            assert.throws(() => run(autre, 'rev-parse', 'refs/heads/chantier/essai'));
+        } finally {
+            for (const k of [ 'GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0' ]) if (!(k in avant)) delete process.env[k];
+            d.cleanup();
+        }
+    });
+
+    test('US-007 : branche qui change .github/ refusée (workflow exécuté par GitHub)', () => {
+        const d = depot();
+        try {
+            run(d.copie, 'checkout', '-q', '-b', 'chantier/essai');
+            mkdirSync(join(d.copie, '.github', 'workflows'), { recursive: true });
+            writeFileSync(join(d.copie, '.github', 'workflows', 'x.yml'), 'on: push\n');
+            run(d.copie, 'add', '.');
+            run(d.copie, 'commit', '-q', '-m', 'workflow');
+            assert.match(pousser({ cwd: d.copie, ...quiet }).refus, /\.github/);
+            assert.equal(d.surOrigin('chantier/essai'), null);
+        } finally { d.cleanup(); }
+    });
+
+    test('US-007 : ni tags (push.followTags), ni hook pre-push', () => {
+        const d = depot();
+        try {
+            run(d.copie, 'checkout', '-q', '-b', 'chantier/essai');
+            d.commit('9\n');
+            run(d.copie, 'tag', '-a', '-m', 'v1', 'v1');
+            run(d.copie, 'config', 'push.followTags', 'true');
+            mkdirSync(join(d.copie, 'crochets'));
+            writeFileSync(join(d.copie, 'crochets', 'pre-push'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+            run(d.copie, 'config', 'core.hooksPath', 'crochets');
+            assert.equal(pousser({ cwd: d.copie, ...quiet }).ok, true);
+            assert.throws(() => run(d.origin, 'rev-parse', 'refs/tags/v1'));
         } finally { d.cleanup(); }
     });
 
