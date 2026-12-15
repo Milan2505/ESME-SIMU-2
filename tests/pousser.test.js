@@ -48,9 +48,10 @@ describe('npm run pousser (US-007) : branches chantier/* seulement', () => {
     });
 
     test('US-007 : git push origin HEAD:refs/heads/<branche>, sans --force', () => {
-        const a = argumentsPush('chantier/x');
-        assert.deepEqual(a.slice(-2), [ 'origin', 'HEAD:refs/heads/chantier/x' ]);
-        assert.ok(a.includes('--no-follow-tags') && a.includes('--no-recurse-submodules'));
+        const a = argumentsPush('chantier/x', 'abc', 'https://exemple/depot.git', 'C:/vide');
+        assert.deepEqual(a.slice(-2), [ 'https://exemple/depot.git', 'abc:refs/heads/chantier/x' ]);
+        assert.deepEqual(a.slice(0, 2), [ '-c', 'core.hooksPath=C:/vide' ]);
+        assert.ok(a.includes('--no-verify') && a.includes('--no-follow-tags') && a.includes('--no-recurse-submodules'));
         assert.ok(!a.some((x) => /^--force|^-f$|^--mirror|^--all|^--delete|^--tags/.test(x) || x.includes('+')));
     });
 
@@ -60,7 +61,7 @@ describe('npm run pousser (US-007) : branches chantier/* seulement', () => {
             const mainAvant = d.surOrigin('main');
             run(d.copie, 'checkout', '-q', '-b', 'chantier/essai');
             const c = d.commit('2\n');
-            assert.deepEqual(pousser({ cwd: d.copie, ...quiet }), { ok: true, branche: 'chantier/essai' });
+            assert.deepEqual(pousser({ cwd: d.copie, ...quiet }), { ok: true, branche: 'chantier/essai', sha: c });
             assert.equal(d.surOrigin('chantier/essai'), c);
             assert.equal(d.surOrigin('main'), mainAvant);
         } finally { d.cleanup(); }
@@ -157,6 +158,46 @@ describe('npm run pousser (US-007) : branches chantier/* seulement', () => {
             run(d.copie, 'config', 'core.hooksPath', 'crochets');
             assert.equal(pousser({ cwd: d.copie, ...quiet }).ok, true);
             assert.throws(() => run(d.origin, 'rev-parse', 'refs/tags/v1'));
+        } finally { d.cleanup(); }
+    });
+
+
+    test('US-007 : hook déposé dans la copie (.pousser-sans-hooks, .githooks) jamais exécuté', () => {
+        const d = depot();
+        try {
+            run(d.copie, 'checkout', '-q', '-b', 'chantier/essai');
+            d.commit('10\n');
+            for (const dossier of [ '.pousser-sans-hooks', '.githooks' ]) {
+                mkdirSync(join(d.copie, dossier), { recursive: true });
+                for (const h of [ 'pre-push', 'reference-transaction' ])
+                    writeFileSync(join(d.copie, dossier, h), `#!/bin/sh\necho x > "${join(d.copie, 'temoin-' + h).replace(/\\/g, '/')}"\nexit 1\n`, { mode: 0o755 });
+            }
+            run(d.copie, 'config', 'core.hooksPath', '.githooks');
+            assert.equal(pousser({ cwd: d.copie, ...quiet }).ok, true);
+            assert.throws(() => readFileSync(join(d.copie, 'temoin-pre-push')));
+            assert.throws(() => readFileSync(join(d.copie, 'temoin-reference-transaction')));
+        } finally { d.cleanup(); }
+    });
+
+    test('US-007 : main du serveur absente en local refusée ; insteadOf refusé ; remote.origin.* sans effet', () => {
+        const d = depot();
+        try {
+            const autre = join(d.origin, '..', 'autre3.git');
+            execFileSync('git', [ 'init', '-q', '--bare', '-b', 'main', autre ]);
+            run(d.copie, 'checkout', '-q', '-b', 'chantier/essai');
+            d.commit('11\n');
+            run(d.copie, 'config', `url.${autre}.insteadOf`, ORIGINE);
+            assert.match(pousser({ cwd: d.copie, ...quiet }).refus, /réécriture/);
+            run(d.copie, 'config', '--remove-section', `url.${autre}`);
+            // main du serveur avancée par un autre poste, pas encore lue ici
+            const autreCopie = join(d.origin, '..', 'autre-copie');
+            execFileSync('git', [ 'clone', '-q', d.origin, autreCopie ], { stdio: 'ignore' });
+            writeFileSync(join(autreCopie, 'b.txt'), 'b\n');
+            run(autreCopie, 'add', '.');
+            run(autreCopie, 'commit', '-q', '-m', 'ailleurs');
+            run(autreCopie, 'push', '-q', 'origin', 'main');
+            assert.match(pousser({ cwd: d.copie, ...quiet }).refus, /absente en local/);
+            assert.equal(d.surOrigin('chantier/essai'), null);
         } finally { d.cleanup(); }
     });
 

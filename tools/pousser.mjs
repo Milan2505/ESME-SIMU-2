@@ -3,10 +3,12 @@
 // dans .claude/settings.json ; main ne bouge que par npm run fusion.
 // Règles : aucun argument accepté (ni --force, ni branche, ni remote) ; branche courante seulement, dont le nom commence
 // par « chantier/ » (jamais main, jamais de « + », de « : », d'espace ni de « .. ») ; puis exactement
-// git push --no-follow-tags --no-recurse-submodules origin HEAD:refs/heads/<branche> (avance rapide seulement : pas de
-// --force). Garde-fous de la relecture de sécurité du 15/12/2026 :
+// git push --no-verify --no-follow-tags --no-recurse-submodules <adresse fixe du dépôt> <sha de HEAD>:refs/heads/<branche>
+// (avance rapide seulement : pas de --force ; adresse fixe, pas « origin » : aucun réglage remote.origin.* ne compte ;
+// sha lu une seule fois : rien ne change entre les contrôles et le push). Garde-fous de la relecture de sécurité du 15/12/2026 :
 //   - variables GIT_* retirées de l'environnement de git (configuration injectée par GIT_CONFIG_COUNT/KEY/VALUE,
-//     GIT_CONFIG_PARAMETERS…) ; hooks coupés pour ce push (core.hooksPath vers un dossier vide) ;
+//     GIT_CONFIG_PARAMETERS…) ; hooks coupés pour ce push (--no-verify et core.hooksPath vers un dossier vide absolu
+//     créé pour l'occasion : un chemin relatif se résoudrait dans la copie, où un hook pourrait être déposé) ;
 //   - adresse de push d'origin exigée (remote get-url --push --all, insteadOf et pushInsteadOf compris) et aucune
 //     réécriture url.<x>.insteadOf ou pushInsteadOf : jamais vers un autre dépôt ;
 //   - aucun fichier de .github/ changé par rapport au main du serveur (lu par ls-remote, pas par origin/main local) :
@@ -15,10 +17,12 @@
 // Testé par tests/pousser.test.js (dépôt jetable avec un origin nu).
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const BRANCHE = /^chantier\/[A-Za-z0-9._/-]+$/;
 export const DEPOT = 'https://github.com/Milan2505/ESME-SIMU-2.git';
-const SANS_HOOKS = 'core.hooksPath=.pousser-sans-hooks';   // (dossier absent : aucun hook pour ce push)
 
 // Raison du refus (texte), ou null si la branche peut être poussée
 export function refusPousser(args, branche) {
@@ -30,9 +34,10 @@ export function refusPousser(args, branche) {
     return null;
 }
 
-// Arguments de git push pour une branche acceptée
-export function argumentsPush(branche) {
-    return [ '-c', SANS_HOOKS, 'push', '--no-follow-tags', '--no-recurse-submodules', 'origin', `HEAD:refs/heads/${branche}` ];
+// Arguments de git push pour une branche acceptée (sansHooks : dossier vide absolu)
+export function argumentsPush(branche, sha, depot, sansHooks) {
+    return [ '-c', `core.hooksPath=${sansHooks}`, 'push', '--no-verify', '--no-follow-tags', '--no-recurse-submodules', depot,
+        `${sha}:refs/heads/${branche}` ];
 }
 
 // Environnement de git sans aucune variable GIT_* (configuration et chemins injectés)
@@ -61,12 +66,19 @@ export function pousser({ cwd = process.cwd(), args = [], stdio = 'inherit', log
     const mainServeur = ligne.split(/\s+/)[0];
     if (!/^[0-9a-f]{40}$/.test(mainServeur)) return refuser('main du serveur illisible (ls-remote)');
     try { git('cat-file', '-e', `${mainServeur}^{commit}`); } catch { return refuser(`main du serveur (${mainServeur.slice(0, 7)}) absente en local : git fetch puis rebase sur main`); }
-    const github = git('diff', '--name-only', `${mainServeur}...HEAD`, '--', '.github');
+    const sha = git('rev-parse', '--verify', 'HEAD^{commit}');
+    const github = git('diff', '--name-only', mainServeur, sha, '--', '.github');
     if (github) return refuser(`la branche change .github/ (${github.split('\n').join(', ')}) : ces fichiers n'arrivent sur le serveur que par npm run fusion`);
 
-    log(`npm run pousser : git ${argumentsPush(branche).join(' ')}`);
-    execFileSync('git', argumentsPush(branche), { cwd, stdio, env });
-    return { ok: true, branche };
+    const sansHooks = mkdtempSync(join(tmpdir(), 'esme-pousser-sans-hooks-'));
+    try {
+        const a = argumentsPush(branche, sha, depot, sansHooks);
+        log(`npm run pousser : git ${a.slice(2).join(' ')}`);
+        execFileSync('git', a, { cwd, stdio, env });
+    } finally {
+        rmSync(sansHooks, { recursive: true, force: true });
+    }
+    return { ok: true, branche, sha };
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
