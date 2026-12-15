@@ -24,7 +24,9 @@ export const THRESHOLDS = {
     // décision de Milan du 15/12/2026 : en vol, grave ; au hangar, au départ ou au choix de la carte (hors écran de
     // chargement), alerte ; plus de 5 s, grave partout. Étapes absentes de `phases` (chargement, menu, crash, rejeu) :
     // pas jugées, ni une image qui suit l'une d'elles. Gravité d'une image entre deux étapes : la plus douce des deux.
-    // Joint au gel : le dernier changement de réglage, de vue ou d'étape des 15 s d'avant son début
+    // Joint au gel : le dernier changement de réglage, de vue ou d'étape des 15 s d'avant son début.
+    // Décisions de Milan du 15/12/2026 (après la relecture indépendante) : au choix de l'aérodrome (aerodrome), alerte,
+    // comme au hangar et au départ ; la première image après le chargement, le menu, le crash ou un rejeu n'est pas jugée
     freeze: { ms: 1000, graveMs: 5000, changes: 15,
         phases: { vol: 'grave', hangar: 'alerte', depart: 'alerte', carte: 'alerte', aerodrome: 'alerte' } },
 

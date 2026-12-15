@@ -745,6 +745,15 @@ Ordre : priorité, puis valeur pour le joueur rapportée aux points.
 - Décision de Milan du 15/12/2026 (critères relus et acceptés, code autorisé) : en vol, un gel de plus de 1 s est
   grave ; au hangar, au départ ou au choix de la carte (hors écran de chargement), un gel de plus de 1 s est une alerte ;
   un gel de plus de 5 s est grave partout. Écrite dans `js/AnomalyThresholds.js` (`freeze`) seulement, avec cette source.
+- Décisions de Milan du 15/12/2026, après la relecture indépendante (code gardé tel quel) : un gel de plus de 1 s à
+  l'étape du choix de l'aérodrome est une alerte, comme au hangar et au départ ; la première image après un écran de
+  chargement, le menu, l'écran du crash ou un rejeu n'est pas jugée. Notées à côté de `freeze` dans
+  `js/AnomalyThresholds.js`.
+- Relecture indépendante (15/12/2026), corrections : réponse à une boîte `confirm()` jamais notée comme gel
+  (`freezes.confirmDialog`, `js/sim/FreezeRecorder.js` : mesure remise à zéro comme après une page cachée ;
+  `tests/gel-boite-dialogue.test.js`) ; bancs e2e sous charge : marque posée après la mise en vol et gels du banc
+  chargé (SwiftShader ou plusieurs simulateurs) laissés de côté (`tests/e2e/anomalies-commun.js`), jamais dans
+  `npm run test:anomalies`.
 - Critères d'acceptation (Gherkin, à relire par Milan) :
   - Étant donné un vol en temps réel, page visible, quand une image dure plus de 1 s (gel injecté par le mode test,
     boucle bloquante de 1,5 s puis de 13 s), alors une anomalie « gel » de gravité grave est notée avec sa durée, la
