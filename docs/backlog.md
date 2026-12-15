@@ -386,7 +386,7 @@ Moyenne · 5 pts · B · ENF : aucune
 
 - Récit : En tant que mainteneur, je veux que `npm run check` tourne sur GitHub Actions à chaque push de branche, afin
   qu'une branche rouge n'entre pas dans le train de fusion, même quand le portable est éteint.
-- Statut : À faire (récit neuf, objectif du sprint 1) · Priorité : Haute (risques Organisation C = 12 et Publication
+- Statut : Fait sur la branche chantier/US-007-ci (workflow `check.yml`, `tests/ci-workflow.test.js` ; le critère « branche rouge refusée par le train » reste à US-008) · Priorité : Haute (risques Organisation C = 12 et Publication
   C = 9) · Points : 2 · Niveau : E · ENF : aucune
 - Critères d'acceptation :
   - Un workflow de `.github/workflows/` se déclenche à chaque push de toute branche `chantier/*` et lance `npm ci`

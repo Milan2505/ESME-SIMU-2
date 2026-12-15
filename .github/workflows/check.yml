@@ -1,0 +1,30 @@
+# Intégration continue (US-007, 15/12/2026) : npm run check (lint + tests Node) à chaque push, sur toutes les branches
+# (chantier/* et main) et sur pull_request. Sans navigateur, sans secret, lecture seule, rien n'est publié
+# (publication.yml reste seul à publier). npm ci installe aussi ffmpeg-static (tests/sons.test.js).
+name: Vérification
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verification-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+      - run: npm ci
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      - run: npm run check
