@@ -6,12 +6,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { traiter } from '../relais/src/relais.js';
 import { nettoyerRapport, anomaliePrincipale, signature, blocDeCode, corpsIssue, corpsCommentaire, TAILLE_MAX, CORPS_ISSUE_MAX, AVERTISSEMENT,
     TYPES_CONNUS } from '../relais/src/rapport.js';
 import { isPublished } from '../tools/publication.mjs';
 
-const RELAIS = 'C:/Users/melia/Documents/IronCraft 25/ESME-SIMU-2-chantiers/rapports-issues/relais';
+// Dossier du relais, d'après l'emplacement de ce fichier (jamais un chemin en dur : CI et autres copies)
+const RELAIS = fileURLToPath(new URL('../relais', import.meta.url));
 const RACINE = resolve(RELAIS, '..');
 const ORIGINE = 'https://milan2505.github.io';
 const ADRESSE = 'https://esme-rapports.milan-eliayan.workers.dev/rapport';
