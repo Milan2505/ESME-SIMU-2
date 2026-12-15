@@ -13,7 +13,7 @@
 // lancement Playwright) ; « basse » : laissée sous la normale, comme les navigateurs.
 // Mesures du 15/12/2026 (RTX 5070 Ti Laptop, un simulateur, verrou GPU) : docs/backlog.md, US-010.
 import { test } from '@playwright/test';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { AnomalyMonitor } from '../../js/AnomalyMonitor.js';
 import { startFlight } from './anomalies-commun.js';
@@ -21,6 +21,19 @@ import { waitPhase, waitSimSeconds, waitStarted } from './sim-time.js';
 
 const SCENARIOS = (process.env.ESME_PM_SCENARIOS ?? 'pannes,anomalies').split(',');
 const LOAD = process.env.ESME_PM_CHARGE ?? '';
+
+// Charges extérieures en cours : arrêtées à la fin de chaque test, avec tous leurs processus (relecture du 15/12 :
+// une charge « normale » ou « basse » dure plus que le test et survivrait au verrou GPU)
+const loads = new Set();
+function stopLoads() {
+    for (const child of loads) {
+        if (child.exitCode !== null || child.signalCode !== null) continue;
+        if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+        else try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); }
+    }
+    loads.clear();
+}
+test.afterEach(stopLoads);
 
 // Charge extérieure lancée maintenant, marques charge-debut / charge-fin dans la page
 function startLoad(page) {
@@ -31,8 +44,9 @@ function startLoad(page) {
         : "require('node:child_process').spawnSync(process.execPath, ['--test', 'tests/*.test.js'], { stdio: 'ignore' });";
     const script = `${raise}${work}`;
     page.evaluate(() => window.__pm.mark('charge-debut')).catch(() => {});
-    const child = spawn(process.execPath, ['-e', script], { stdio: 'ignore', windowsHide: true });
-    child.on('exit', () => page.evaluate(() => window.__pm.mark('charge-fin')).catch(() => {}));
+    const child = spawn(process.execPath, ['-e', script], { stdio: 'ignore', windowsHide: true, detached: process.platform !== 'win32' });
+    loads.add(child);
+    child.on('exit', () => { loads.delete(child); page.evaluate(() => window.__pm.mark('charge-fin')).catch(() => {}); });
 }
 
 // Enveloppe de requestAnimationFrame : une image « dessinée » est un rappel après lequel le temps simulé a avancé

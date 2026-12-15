@@ -477,7 +477,7 @@ Moyenne · 5 pts · B · ENF : aucune
     de fusion, 12/12 15:40 → 15/12 20:43, `sorties/chaine/logs/check-full-*.log`) : 29 check:full, anomalies:130 et
     pannes:108 verts **58 fois sur 58**.
   - (1) anomalies:130, v644, 06/12 13:52:26 (`check-full-f15.log`) : 1,11 s perdue à t = 32 s, ×2 jusqu'à 41,3 s,
-    4 855 ft après placeInFlight. **Charge extérieure** : deux check:full en même temps, check:full ne prenant pas
+    4 855 ft après placeInFlight. **Charge extérieure probable** (déduite des journaux, moniteur non rejoué) : deux check:full en même temps, check:full ne prenant pas
     encore le verrou GPU (498b686, 06/12 14:25) : `volets-checkfull-2.log` (tests e2e 19,7 min, finis à 14:05:39, donc
     commencés vers 13:46) et `check-full-f15.log` (17,7 min, finis à 14:08:20, commencés vers 13:50) : 6 simulateurs ;
     les check:full seuls du même jour : 12,7 à 15,8 min. Chronologie des images perdue : moniteur non rejouable.
@@ -503,8 +503,9 @@ Moyenne · 5 pts · B · ENF : aucune
     première minute 50 ms.
   - Cause de (3) : **non tranchée**. Écartés : gel réel du jeu à l'entrée en vol (non reproduit : aucune image de plus
     de 113 ms à l'entrée sur 15 mesures, 12 rejeux à 3 simulateurs verts le 11/12, 29 check:full verts depuis) ;
-    défaut du détecteur (le compte rejoué demande de vraies images longues) ; charge processeur extérieure seule (les
-    20 cœurs pris à priorité normale ne donnent pas d'image de plus de 113 ms à un simulateur). Restent la carte
+    défaut du détecteur (le compte rejoué demande de vraies images longues) ; charge processeur extérieure seule, mais
+    seulement à un simulateur (les 20 cœurs pris à priorité normale ne donnent pas d'image de plus de 113 ms ; non
+    mesuré à 3 simulateurs comme lors de l'échec). Restent la carte
     graphique ou le disque partagés (extraction et npm install d'une copie neuve) sous les 3 simulateurs du check:full,
     non mesurés ici (un simulateur à la fois sur le poste pendant ce chantier).
   - Cause commune : de vraies longues images de la page sous une charge du poste que le banc ne tenait pas (navigateurs
