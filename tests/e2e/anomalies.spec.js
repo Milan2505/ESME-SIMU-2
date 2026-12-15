@@ -82,7 +82,11 @@ test('coût mesuré, anomalies provoquées relevées, journal, instantané, voya
     await expect(page.locator('#anomalies-voyant')).toHaveClass(/grave/);
     await page.click('#anomalies-voyant');
     await expect(page.locator('#perf')).toBeVisible();
-    await expect(page.locator('#perf-anomalies')).toContainText('scintillement');
+    // (le panneau montre les 8 dernières anomalies : la dernière provoquée, physique-nan, y est toujours ; depuis US-135, le
+    // contexte rendu après la perte provoquée fige une image de 1,4 à 2,7 s, notée « gel » : vrai gel, qui fait sortir les
+    // plus anciennes de la liste affichée ; toutes restent dans entries et le rapport, jugés plus haut et plus bas)
+    await expect(page.locator('#perf-anomalies')).toContainText(/Anomalies \(\d+\) :/);
+    await expect(page.locator('#perf-anomalies')).toContainText('physique-nan');
     const download = page.waitForEvent('download');
     await page.click('#perf-rapport');
     const file = await (await download).path();
