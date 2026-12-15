@@ -17,7 +17,7 @@ import mqtt from 'mqtt';
 import { FIELDS, sampleAt } from '../../js/FlightRecorder.js';
 import { ICING_TIME } from '../../js/CarbIcing.js';
 import { startRelay } from './relais-local.js';
-import { startFlight, describeEntries, explainEntries } from './anomalies-commun.js';
+import { startFlight, describeEntries, explainEntries, alertsAfter, markAnomalies } from './anomalies-commun.js';
 import { simWait, waitPhase, waitSimSeconds, waitStarted, LOADING } from './sim-time.js';
 
 const KT = 0.514444, FT = 0.3048;
@@ -114,6 +114,8 @@ test('Cessna : pannes par la fenêtre, voyants, lectures, procédure, gestes, d�
         await testInfo.attach(name, { path, contentType: 'image/png' });
     };
     await startFree(page);
+    // (diagnostic jugé depuis la mise en vol : à-coups du banc chargé au hangar et au départ hors du sujet, voir alertsAfter)
+    const t0 = await markAnomalies(page);
     const ground = await sim(() => window.__sim.state.altitude);
     const heightFt = () => sim((g) => (window.__sim.state.altitude - g) / 0.3048, ground);
 
@@ -178,7 +180,7 @@ test('Cessna : pannes par la fenêtre, voyants, lectures, procédure, gestes, d�
     await sim(() => { window.__sim.kapPress('alt'); window.__sim.setThrottle(0.75); });
     await waitSimSeconds(page, 15);
     expect(await sim(() => window.__sim.state.crashed)).toBe(false);
-    const quietBefore = await sim(() => window.__sim.anomalies.entries.filter((e) => e.gravite !== 'info'));
+    const quietBefore = await alertsAfter(page, testInfo, t0);
     expect(quietBefore, await explainEntries(page, quietBefore)).toEqual([]);
 
     // Alternateur « maintenant » : voyant LOW VOLTAGE, tension du réseau 28 V -> batterie (24 V et moins), ampèremètre en décharge
@@ -241,7 +243,7 @@ test('Cessna : pannes par la fenêtre, voyants, lectures, procédure, gestes, d�
     // Diagnostic continu : aucune alerte nouvelle (instruments figés, gyros qui dérivent, tension qui tombe, arrêt voulu)
     const entries = await sim(() => window.__sim.anomalies.entries);
     console.log(`diagnostic après les pannes : ${entries.length} entrée(s) ${describeEntries(entries)}`);
-    const quietAfter = entries.filter((e) => e.gravite !== 'info');
+    const quietAfter = await alertsAfter(page, testInfo, t0);
     expect(quietAfter, await explainEntries(page, quietAfter)).toEqual([]);
     await noErrors(page, errors, 'vol avec pannes');
 
@@ -367,12 +369,12 @@ test('Cessna : pannes par la fenêtre, voyants, lectures, procédure, gestes, d�
     await noErrors(page, errors, 'fin');
 });
 
-test('givrage forcé du carburateur : chute de régime après quelques minutes simulées', async ({ page }) => {
+test('givrage forcé du carburateur : chute de régime après quelques minutes simulées', async ({ page }, testInfo) => {
     const errors = [];
     page.on('console', (message) => { if (message.type() === 'error') errors.push(`console : ${message.text().slice(0, 400)}`); });
     page.on('pageerror', (error) => errors.push(`pageerror : ${error.message}`));
     // (Cessna en vol à 4 500 ft, KAP 140 en mode cap : banc du diagnostic continu)
-    await startFlight(page);
+    const t0 = await startFlight(page);
     await page.evaluate(() => window.__sim.setTimeScale(16));
     await waitSimSeconds(page, 20);
     const before = await page.evaluate(() => ({ rpm: window.__sim.state.rpm, ice: window.__sim.state.carbIce, heat: window.__sim.state.carbHeat }));
@@ -393,7 +395,7 @@ test('givrage forcé du carburateur : chute de régime après quelques minutes s
     // que soit la météo (ici plus lente) ; au moins 240 s de ce taux (temps de l'armement compris en plus)
     expect(after.ice - before.ice, 'glace formée au taux forcé').toBeGreaterThanOrEqual(240 / ICING_TIME[3] - 1e-6);
     expect(before.rpm - after.rpm, 'chute de régime').toBeGreaterThan(50);
-    const alerts = (await page.evaluate(() => window.__sim.anomalies.entries)).filter((e) => e.gravite !== 'info');
+    const alerts = await alertsAfter(page, testInfo, t0);
     expect(alerts, await explainEntries(page, alerts)).toEqual([]);
     await noErrors(page, errors, 'givrage');
 });

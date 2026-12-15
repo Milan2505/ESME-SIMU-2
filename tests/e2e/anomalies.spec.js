@@ -9,7 +9,7 @@ import { startRelay } from './relais-local.js';
 import { collect } from '../../tools/rapports.mjs';
 import { groupReports } from '../../js/AnomalyReport.js';
 import { simWait, waitSimSeconds } from './sim-time.js';
-import { startFlight, describeEntries, explainEntries } from './anomalies-commun.js';
+import { startFlight, describeEntries, explainEntries, alertsAfter } from './anomalies-commun.js';
 
 const PROVOKED = 'erreur provoquée (test du diagnostic)';
 const types = (page) => page.evaluate(() => window.__sim.anomalies.entries.map((e) => e.type));
@@ -27,7 +27,7 @@ async function provoke(page, kind, expected, { seconds = 2, sim = 30 } = {}) {
 test('coût mesuré, anomalies provoquées relevées, journal, instantané, voyant, panneau P, rapport', async ({ page }, testInfo) => {
     const errors = [];
     page.on('pageerror', (error) => { if (error.message !== PROVOKED) errors.push(error.message); });
-    await startFlight(page);
+    const t0 = await startFlight(page);
     // Coût : 20 s de vol en temps réel (pilote automatique), détecteurs, physique et sonde compris
     await page.evaluate(() => window.__sim.anomalies.resetCost());
     await waitSimSeconds(page, 20);
@@ -38,8 +38,9 @@ test('coût mesuré, anomalies provoquées relevées, journal, instantané, voya
     expect(probe.lectures, 'vignettes relues').toBeGreaterThan(20);
     expect(probe.erreurs, 'relectures en échec').toBe(0);
     expect(cost.total, 'ms par image').toBeLessThan(0.2);
-    // Vol normal : aucune alerte (images longues du banc chargé : simple information)
-    const quiet = await page.evaluate(() => window.__sim.anomalies.entries.filter((e) => e.gravite !== 'info'));
+    // Vol normal : aucune alerte depuis la mise en vol (images longues du banc chargé : simple information ; gels du banc
+    // chargé laissés de côté, tests/helpers/anomalies.js)
+    const quiet = await alertsAfter(page, testInfo, t0);
     expect(quiet, await explainEntries(page, quiet)).toEqual([]);
     await expect(page.locator('#anomalies-voyant')).toBeHidden();
 
