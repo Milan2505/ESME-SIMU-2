@@ -2,8 +2,9 @@
 // vrais menus, Cessna placé en vol (comme un départ en vol), pilote automatique KAP 140 engagé en mode cap.
 import { simWait, waitPhase, waitStarted } from './sim-time.js';
 
-// query : paramètres en plus de test=1 (qualite, relais, proposer…)
-export async function startFlight(page, { map = 'campagne', query = '', altitudeFt = 4500 } = {}) {
+// query : paramètres en plus de test=1 (qualite, relais, proposer…) ; inFlight faux : avion laissé au départ (au sol,
+// arrêté), sans placement en vol ni pilote automatique
+export async function startFlight(page, { map = 'campagne', query = '', altitudeFt = 4500, inFlight = true } = {}) {
     await page.route('**/*', (route) => (new URL(route.request().url()).hostname === 'localhost' ? route.continue() : route.abort()));
     await page.goto(`/?test=1${query}`);
     await waitStarted(page);
@@ -18,6 +19,7 @@ export async function startFlight(page, { map = 'campagne', query = '', altitude
     await waitPhase(page, 'depart');
     await page.click('#depart-liste button');
     await waitPhase(page, 'vol');
+    if (!inFlight) return;
     await page.evaluate((ft) => window.__sim.placeInFlight({ altitudeFt: ft, speedKt: 100, headingDeg: 90 }), altitudeFt);
     // Carte Mer : modèle simplifié, sans KAP 140 (modèle réaliste seulement) : pilote de test dans la page, à chaque pas de
     // physique (ailes à plat, altitude tenue)

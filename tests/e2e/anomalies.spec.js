@@ -160,6 +160,44 @@ test('pas-manques : réapparition après un crash et page cachée non comptées,
     expect(errors).toEqual([]);
 });
 
+// US-010 (15/12/2026) : un vrai gel du jeu (fil principal tenu 1,5 s par une boucle bloquante, page visible, temps réel)
+// est relevé à l'entrée en vol (au sol, arrêté, dans les 10 premières secondes du vol : là où tombaient les alertes de
+// pannes.spec.js:108 et des joueurs à 0-2 kt) comme en croisière. Garde-fou de toute correction du détecteur ou du banc
+// sur les fausses alertes sous charge : aucun délai de stabilisation ni aucune exclusion ne doit masquer un vrai gel.
+test('pas-manques (US-010) : vrai gel injecté à l\'entrée en vol, au sol, puis en croisière : alerte levée les deux fois', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await startFlight(page, { inFlight: false });
+    const start = await page.evaluate(() => performance.now() / 1000);
+    // (quelques images jugées d'abord : la première image jugée après le départ n'est pas comptée, voir AnomalyMonitor.missed)
+    await waitSimSeconds(page, 1);
+    const ground = await page.evaluate(() => ({ onGround: window.__sim.state.onGround, kt: window.__sim.state.speed * 1.94384, timeScale: window.__sim.timeScale }));
+    expect(ground, 'au départ : au sol, arrêté, temps réel').toEqual({ onGround: true, kt: expect.any(Number), timeScale: 1 });
+    expect(ground.kt).toBeLessThan(2);
+    await block(page, 1500);
+    await simWait(page, () => window.__sim.anomalies.entries.some((e) => e.type === 'pas-manques'), null, { sim: 5 });
+    let found = await missedEntries(page);
+    expect(found, describeEntries(found)).toHaveLength(1);
+    expect(found[0].t - start, 'alerte dans les 10 premières secondes du vol').toBeLessThan(10);
+    expect(found[0].t).toBeGreaterThan(start);
+    expect(found[0].contexte.kt, 'alerte au sol, arrêté').toBeLessThan(2);
+    expect(found[0].valeurs.perdues).toBeGreaterThan(1);
+    expect(found[0].valeurs.perdues).toBeLessThan(2.5);
+
+    // Croisière (4 500 ft, 100 kt) : même gel, alerte de nouveau levée (comptée dans fois : une entrée par type et par minute)
+    await page.evaluate(() => window.__sim.placeInFlight({ altitudeFt: 4500, speedKt: 100, headingDeg: 90 }));
+    await waitSimSeconds(page, 3);
+    const before = await page.evaluate(() => ({ fois: window.__sim.anomalies.entries.find((e) => e.type === 'pas-manques').fois, t: performance.now() / 1000, onGround: window.__sim.state.onGround }));
+    expect(before.onGround, 'en croisière').toBe(false);
+    await block(page, 1500);
+    await simWait(page, (n) => window.__sim.anomalies.entries.find((e) => e.type === 'pas-manques').fois > n, before.fois, { sim: 5 });
+    found = await missedEntries(page);
+    expect(found).toHaveLength(1);
+    expect(found[0].derniere, 'alerte levée après le gel en croisière').toBeGreaterThan(before.t);
+    expect(await page.evaluate(() => window.__sim.state.crashed)).toBe(false);
+    expect(errors).toEqual([]);
+});
+
 test('envoi automatique proposé une fois, accepté : rapport anonyme reçu par le relais et regroupé', async ({ page }) => {
     const relay = await startRelay();
     try {
