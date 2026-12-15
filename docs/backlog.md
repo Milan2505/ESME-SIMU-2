@@ -723,7 +723,7 @@ Ordre : priorité, puis valeur pour le joueur rapportée aux points.
 - Récit : En tant que mainteneur, je veux qu'une image figée de plus d'une seconde soit notée comme anomalie grave, avec
   sa durée et son contexte (vue, appareil, préréglage, dernier changement), afin que les gels vécus par les joueurs
   arrivent dans les rapports et que la DoD « journal sans anomalie nouvelle » ait un sens.
-- Statut : Bug ouvert · Priorité : Haute (le gel de 13,2 s d'US-134 n'a laissé qu'une `image-longue` de 59 ms ; DoD ;
+- Statut : En cours (branche chantier/US-135-gel-grave) · Priorité : Haute (le gel de 13,2 s d'US-134 n'a laissé qu'une `image-longue` de 59 ms ; DoD ;
   ENF-4) · Points : 3 · Niveau : A (diagnostic des gels, comme US-010) · ENF : ENF-4, ENF-8
 - Constat (rapport v767) : aucune anomalie grave (`resume.graves` = 0) ; seule trace côté anomalies : `image-longue`
   `{ ms: 59, seuil: 50 }`, `fois` 157, de t = 64,2 à 87,9. Le gel de 13 233 ms (t = 86, `aCoups`) est compté dans ces
@@ -742,6 +742,9 @@ Ordre : priorité, puis valeur pour le joueur rapportée aux points.
     ni sur les relais.
 - Seuil : 1 s, demande de Milan relayée le 13/12/2026 (« un gel > 1 s doit être une anomalie grave, avec le
   contexte ») ; à écrire dans `AnomalyThresholds.js` seulement, avec cette source.
+- Décision de Milan du 15/12/2026 (critères relus et acceptés, code autorisé) : en vol, un gel de plus de 1 s est
+  grave ; au hangar, au départ ou au choix de la carte (hors écran de chargement), un gel de plus de 1 s est une alerte ;
+  un gel de plus de 5 s est grave partout. Écrite dans `js/AnomalyThresholds.js` (`freeze`) seulement, avec cette source.
 - Critères d'acceptation (Gherkin, à relire par Milan) :
   - Étant donné un vol en temps réel, page visible, quand une image dure plus de 1 s (gel injecté par le mode test,
     boucle bloquante de 1,5 s puis de 13 s), alors une anomalie « gel » de gravité grave est notée avec sa durée, la
@@ -751,7 +754,7 @@ Ordre : priorité, puis valeur pour le joueur rapportée aux points.
   - Étant donné une `image-longue` déjà notée dans la minute, quand une image plus longue arrive, alors l'entrée garde
     la durée la plus longue (valeur maximale) en plus de la première.
   - Étant donné une image de plus de 1 s au hangar, au départ ou au choix de la carte (hors écran de chargement), quand
-    elle survient, alors elle est notée aussi (gravité à fixer par Milan à la relecture : alerte proposée).
+    elle survient, alors elle est notée aussi : alerte, grave au-delà de 5 s (gravité tranchée par Milan le 15/12/2026).
   - Étant donné la page cachée, l'écran du crash ou la fin d'un rejeu, quand la première image revient, alors aucun gel
     n'est noté (cas de `tests/anomalies.test.js` et `tests/e2e/anomalies.spec.js` gardés) ; `npm run test:anomalies`
     sans fausse alerte nouvelle (règle de `CLAUDE.md` : `AnomalyThresholds.js`, `AnomalyMonitor.js` touchés).

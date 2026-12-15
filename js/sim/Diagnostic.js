@@ -108,6 +108,23 @@ export function installDiagnostic(S) {
         anomalyCost.frames++;
     }
 
+    // Gel (US-135, AnomalyMonitor.freeze) : chaque image, appelée par l'enregistreur d'à-coups (FreezeRecorder.js) : image
+    // (ms passées dans l'image), gap (trou avant elle, ms ; 0 après une page cachée), parts() (parties les plus longues,
+    // calculées seulement s'il y a gel) ; loading : image de l'écran de chargement (rien de jugé, ni l'image qui le suit).
+    // Étape et vue suivies à chaque image : leur dernier changement est joint au gel. Page visible, temps réel seulement
+    let freezePhase = null, freezeView = null;
+    function anomalyFreezeFrame(image, gap, parts, loading = false) {
+        const phase = loading ? 'chargement' : S.gamePhase(), view = S.chaseView;
+        if (freezePhase !== null && phase !== freezePhase) S.anomalies.change('etape', `${freezePhase} -> ${phase}`);
+        if (freezeView !== null && view !== freezeView) S.anomalies.change('vue', view ? 'exterieure' : 'cabine');
+        const before = freezePhase ?? phase;
+        freezePhase = phase;
+        freezeView = view;
+        const ms = image + gap;
+        if (loading || ms <= S.anomalies.t.freeze.ms || document.hidden || S.simTimeScale !== 1) return;
+        S.anomalies.freeze(ms, phase, before, { image: Math.round(image), horsImage: Math.round(gap), parties: parts().slice(0, 3) });
+    }
+
     // Une fois par seconde (updatePerf) : i/s, messages refusés, débit des joueurs, erreurs WebGL
     function anomalySecond(fps, elapsed) {
         const start = performance.now();
@@ -167,7 +184,14 @@ export function installDiagnostic(S) {
         S.anomalies.churn('resolution');
         S.anomalies.settle();
     };
+    // (et dernier changement de réglage, joint à un gel qui le suit : préréglage, sinon les réglages changés)
+    let anomalySettingsSeen = { ...S.settings.values };
     S.settings.addEventListener('change', () => {
+        const text = (v) => JSON.stringify(v);
+        const changed = Object.keys(S.settings.values).filter((k) => text(S.settings.values[k]) !== text(anomalySettingsSeen[k]));
+        if (S.settings.preset !== anomalyPreset) S.anomalies.change('reglage', `preset ${anomalyPreset} -> ${S.settings.preset}${S.settings.auto ? ' (auto)' : ''}`);
+        else if (changed.length) S.anomalies.change('reglage', changed.slice(0, 3).map((k) => `${k} ${text(anomalySettingsSeen[k])} -> ${text(S.settings.values[k])}`).join(', '));
+        anomalySettingsSeen = { ...S.settings.values };
         if (S.settings.preset !== anomalyPreset) {
             anomalyPreset = S.settings.preset;
             S.anomalies.churn('preset');
@@ -441,6 +465,8 @@ export function installDiagnostic(S) {
             }
             case 'fichier': fetch('asset/__diagnostic-absent.png').catch(() => {}); break;
             case 'erreur': setTimeout(() => { throw new Error('erreur provoquée (test du diagnostic)'); }); break;
+            // (gel, US-135 : fil principal tenu seconds s par une boucle bloquante, entre deux images)
+            case 'gel': setTimeout(() => { const end = performance.now() + seconds * 1000; while (performance.now() < end) { /* gel */ } }); break;
             default: return false;
             }
             return true;
@@ -453,6 +479,7 @@ export function installDiagnostic(S) {
         anomalyBeforeTick,
         anomalyAfterTick,
         anomalyFrame,
+        anomalyFreezeFrame,
         anomalySecond,
         anomalyMemory,
         anomalyLongTask,

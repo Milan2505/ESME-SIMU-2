@@ -20,6 +20,13 @@ export const THRESHOLDS = {
                                    // plafond du premier quart de plus de 96 Mo (JS : tas utilisé ; GPU : inventaire WebGL)
     churn: { window: 30, count: 4 },
                                    // changements de résolution ou de préréglage en rafale : plus de 4 en 30 s
+    // Gel (US-135) : image figée (durée de l'image et trou avant elle, enregistreur d'à-coups) de plus de 1 s. Source :
+    // décision de Milan du 15/12/2026 : en vol, grave ; au hangar, au départ ou au choix de la carte (hors écran de
+    // chargement), alerte ; plus de 5 s, grave partout. Étapes absentes de `phases` (chargement, menu, crash, rejeu) :
+    // pas jugées, ni une image qui suit l'une d'elles. Gravité d'une image entre deux étapes : la plus douce des deux.
+    // Joint au gel : le dernier changement de réglage, de vue ou d'étape des 15 s d'avant son début
+    freeze: { ms: 1000, graveMs: 5000, changes: 15,
+        phases: { vol: 'grave', hangar: 'alerte', depart: 'alerte', carte: 'alerte', aerodrome: 'alerte' } },
 
     // --- Rendu ---
     output: { aberrant: 6e4, nanCells: 1 },
@@ -63,6 +70,7 @@ export const THRESHOLDS = {
 // Types d'anomalies, leur famille et leur gravité
 export const KINDS = {
     'image-longue': ['performance', 'info'],
+    'gel': ['performance', 'grave'],              // (gravité selon l'étape : AnomalyMonitor.freeze, THRESHOLDS.freeze)
     'chute-ifs': ['performance', 'alerte'],
     'tache-longue': ['performance', 'info'],
     'fuite-memoire-js': ['performance', 'grave'],

@@ -99,6 +99,96 @@ test('résolution ou préréglage changés en rafale', () => {
     assert.deepEqual(types(), ['resolution-rafale']);
 });
 
+// US-135 (rapport v767) : gel de 13 233 ms en vol compté dans une « image-longue » de 59 ms, aucune anomalie grave. Seuils
+// de la décision de Milan du 15/12/2026 (THRESHOLDS.freeze) : en vol, plus de 1 s = grave ; au hangar, au départ, au choix
+// de la carte : alerte ; plus de 5 s : grave partout
+const gelContext = () => ({ version: 767, appareil: 'tablette iOS', avion: 'f15', vue: 'cabine', phase: 'vol', reglages: { preset: 'bas', auto: true } });
+
+test('US-135 : gel de plus de 1 s en vol : grave, durée, vue, appareil, préréglage, dernier changement des 15 s d\'avant, instantané', () => {
+    const { m, clock, found, snaps } = monitor(gelContext);
+    m.change('reglage', 'preset moyen -> bas (auto)');
+    clock.t += 2000;
+    clock.t += 1500;                                 // gel de 1,5 s, 2 s après la baisse du préréglage
+    m.freeze(1500, 'vol', 'vol', { image: 10, horsImage: 1490, parties: ['rendu 9 ms'] });
+    assert.equal(found.length, 1);
+    const [gel] = found;
+    assert.equal(gel.type, 'gel');
+    assert.equal(gel.gravite, 'grave');
+    assert.equal(gel.famille, 'performance');
+    assert.equal(gel.valeurs.ms, 1500);
+    assert.equal(gel.valeurs.horsImage, 1490);
+    assert.equal(gel.valeurs.etape, 'vol');
+    assert.deepEqual(gel.valeurs.changement, { quoi: 'reglage', detail: 'preset moyen -> bas (auto)', secondesAvant: 2 });
+    assert.deepEqual([gel.contexte.vue, gel.contexte.appareil, gel.contexte.avion, gel.contexte.reglages.preset], ['cabine', 'tablette iOS', 'f15', 'bas']);
+    assert.equal(snaps.length, 1, 'instantané du gel');
+    // Gel de 13 s, 20 s plus tard : plus long que le premier, entrée à lui (journal, envoi) ; dernier changement à plus de
+    // 15 s de son début : pas joint
+    clock.t += 20_000 + 13_000;
+    m.freeze(13_000, 'vol');
+    assert.equal(found.length, 2);
+    assert.deepEqual([found[1].type, found[1].gravite, found[1].valeurs.ms, found[1].valeurs.changement], ['gel', 'grave', 13_000, null]);
+    // Plus court dans la minute : compté dans l'entrée du gel de 13 s
+    clock.t += 5000;
+    m.freeze(1200, 'vol');
+    assert.equal(found.length, 2);
+    assert.deepEqual([found[1].fois, found[1].valeurs.ms, found[1].valeurs.msMax], [2, 13_000, 13_000]);
+    // Changement de vue vu à l'image même du gel (fait pendant le gel) : joint, 0 s avant
+    clock.t += 120_000;
+    m.change('vue', 'cabine');
+    m.freeze(1300, 'vol');
+    assert.equal(found.length, 3);
+    assert.deepEqual(found[2].valeurs.changement, { quoi: 'vue', detail: 'cabine', secondesAvant: 0 });
+    // Gel de 1 s tout juste : pas un gel
+    clock.t += 120_000;
+    m.freeze(1000, 'vol');
+    assert.equal(found.length, 3);
+});
+
+test('US-135 : hors vol (hangar, départ, choix de la carte), gel de plus de 1 s : alerte ; plus de 5 s : grave', () => {
+    const t = monitor(gelContext);
+    t.m.freeze(1500, 'hangar');
+    t.m.freeze(1500, 'depart');
+    t.m.freeze(1500, 'carte');
+    t.m.freeze(1500, 'aerodrome');
+    assert.deepEqual(t.found.map((e) => [e.type, e.gravite, e.valeurs.etape]), [['gel', 'alerte', 'hangar']]);
+    assert.equal(t.found[0].fois, 4, 'même gravité dans la minute : comptés');
+    assert.equal(t.snaps.length, 0, 'alerte : pas d\'instantané');
+    t.m.freeze(6000, 'hangar');
+    assert.deepEqual(t.found.map((e) => e.gravite), ['alerte', 'grave']);
+    assert.equal(t.snaps.length, 1);
+    // Image entre deux étapes (départ -> vol) : la plus douce des deux ; plus de 5 s : grave
+    const u = monitor(gelContext);
+    u.m.freeze(1500, 'vol', 'depart');
+    assert.deepEqual(u.found.map((e) => [e.gravite, e.valeurs.etape]), [['alerte', 'depart -> vol']]);
+    u.m.freeze(5200, 'vol', 'depart');
+    assert.deepEqual(u.found.map((e) => e.gravite), ['alerte', 'grave']);
+});
+
+test('US-135 : aucun gel au chargement, au menu, à l\'écran du crash, au rejeu, ni à l\'image qui en sort', () => {
+    const t = monitor(gelContext);
+    for (const [phase, before] of [['chargement', 'chargement'], ['menu', 'menu'], ['crash', 'crash'], ['rejeu', 'rejeu'],
+        ['vol', 'crash'], ['vol', 'rejeu'], ['hangar', 'chargement'], ['vol', 'chargement'], ['hangar', 'menu'], ['crash', 'vol']]) {
+        t.m.freeze(13_000, phase, before);
+    }
+    assert.deepEqual(t.types(), []);
+    // Cas normal voisin : même gel en plein vol, noté
+    t.m.freeze(13_000, 'vol', 'vol');
+    assert.deepEqual(t.types(), ['gel']);
+});
+
+test('US-135 : image-longue déjà notée dans la minute, image plus longue ensuite : durée la plus longue gardée avec la première', () => {
+    const { m, clock, found } = monitor();
+    clock.t += THRESHOLDS.frame.settle * 1000 + 1;
+    m.frame(59, true);
+    clock.t += 20_000;
+    m.frame(13_233, true);
+    m.frame(80, true);
+    assert.equal(found.length, 1);
+    assert.deepEqual([found[0].valeurs.ms, found[0].valeurs.msMax, found[0].fois], [59, 13_233, 3]);
+    // (rapport réduit pour l'envoi : la durée la plus longue y reste)
+    assert.equal(anonymize(found[0]).valeurs.msMax, 13_233);
+});
+
 // Vignette : luminances par case
 const frame = (index, value, { turn = 0, nan = 0, aberrant = 0 } = {}) => ({ luma: new Float32Array(576).fill(value), nan, aberrant, index, turn });
 
@@ -302,6 +392,31 @@ test('envoi automatique (ReportSender) puis récupération groupée (tools/rappo
         assert.equal(messages.length, 2);
         assert.ok(messages.every((x) => x.session === sender.session));
         assert.deepEqual(groupReports(messages).map((g) => g.type).sort(), ['contexte-perdu', 'erreur-js']);
+    } finally {
+        await relay.close();
+    }
+});
+
+test('US-135 : gel envoyé par l\'envoi automatique ; un gel plus long que le dernier envoyé part aussi, pas un plus court', async () => {
+    const { startRelay } = await import('./e2e/relais-local.js');
+    const { ReportSender } = await import('../js/ReportSender.js');
+    const { collect } = await import('../tools/rapports.mjs');
+    const relay = await startRelay();
+    try {
+        const sender = new ReportSender({ brokers: [relay.url], version: 767 });
+        const { m, clock, found } = monitor(gelContext);
+        m.freeze(1500, 'vol');
+        clock.t += 20_000;
+        m.freeze(13_233, 'vol');
+        clock.t += 61_000;
+        m.freeze(1200, 'vol');
+        assert.deepEqual(found.map((e) => e.valeurs.ms), [1500, 13_233, 1200]);
+        assert.equal(await sender.send(found[0]), true);
+        assert.equal(await sender.send(found[1]), true, 'gel plus long que le premier : envoyé');
+        assert.equal(await sender.send(found[2]), false, 'gel plus court que le plus long envoyé : gardé');
+        const messages = await collect({ brokers: [relay.url], seconds: 1 });
+        assert.deepEqual(messages.map((x) => x.rapport.valeurs.ms).sort((a, b) => a - b), [1500, 13_233]);
+        assert.ok(messages.every((x) => x.rapport.type === 'gel' && x.rapport.gravite === 'grave' && x.rapport.contexte.vue === 'cabine'));
     } finally {
         await relay.close();
     }

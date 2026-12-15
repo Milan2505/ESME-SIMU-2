@@ -29,6 +29,7 @@ class AnomalyMonitor {
         this._fps = [];               // [t (s), i/s] des images jugées
         this._memory = [];            // [t (s), js (Mo), gpu (Mo)]
         this._churn = [];             // instants (s) des changements de résolution ou de préréglage
+        this._change = null;          // dernier changement de réglage, de vue ou d'étape { quoi, detail, t (s) } (gel)
         // rendu
         this._frames = [];            // vignettes des dernières images consécutives (3 au plus)
         this._flicker = [];           // dernières images jugées : scintillement vu (booléens)
@@ -56,6 +57,9 @@ class AnomalyMonitor {
         if (last && t - last.t < this.t.cooldown) {
             last.fois++;
             last.derniere = round(t, 1);
+            // (durée : la plus longue de la période gardée en plus de la première, US-135 : rapport v767, image de 13 233 ms
+            // comptée dans une entrée de 59 ms)
+            if (Number.isFinite(values?.ms) && Number.isFinite(last.valeurs?.ms)) last.valeurs.msMax = Math.max(last.valeurs.msMax ?? last.valeurs.ms, values.ms);
             return null;
         }
         const [famille, kindGravity] = KINDS[type] ?? ['autre', 'alerte'];
@@ -109,6 +113,28 @@ class AnomalyMonitor {
             this.report('chute-ifs', { ifs: round(mean, 1), avant: round(median, 1) });
             this._fps.length = 0;
         }
+    }
+
+    // Gel (US-135, seuils THRESHOLDS.freeze, décision de Milan du 15/12/2026) : image figée de ms (durée de l'image et trou
+    // avant elle : enregistreur d'à-coups, écran de chargement et page cachée exclus par l'appelant) ; phase : étape de
+    // l'image, before : celle de l'image d'avant. Étape non jugée (chargement, menu, crash, rejeu), ou image qui en sort
+    // (réapparition, fin du rejeu) : rien. Gravité : celle de l'étape (la plus douce des deux), grave au-delà de graveMs.
+    // Un gel plus long que le plus long de l'entrée en cours est une entrée à lui (journal, instantané, envoi) ; les
+    // autres sont comptés dans elle (fois, msMax). details : image, horsImage (ms), parties
+    freeze(ms, phase, before = phase, details = {}) {
+        const f = this.t.freeze;
+        if (!(ms > f.ms) || !f.phases[phase] || !f.phases[before]) return null;
+        const gravite = ms > f.graveMs || (f.phases[phase] === 'grave' && f.phases[before] === 'grave') ? 'grave' : 'alerte';
+        const t = this._seconds(), start = t - ms / 1000, c = this._change;
+        const changement = c && c.t >= start - f.changes ? { quoi: c.quoi, detail: c.detail, secondesAvant: round(Math.max(0, start - c.t), 1) } : null;
+        const key = `gel-${gravite}`, last = this._last.get(key);
+        if (last && t - last.t < this.t.cooldown && ms > (last.valeurs.msMax ?? last.valeurs.ms)) this._last.delete(key);
+        return this.report('gel', { ms: Math.round(ms), seuil: f.ms, ...details, etape: before === phase ? phase : `${before} -> ${phase}`, changement }, key, gravite);
+    }
+
+    // Changement de réglage, de vue ou d'étape (quoi : 'reglage' | 'vue' | 'etape') : joint au gel qui le suit (freeze)
+    change(quoi, detail = '') {
+        this._change = { quoi, detail: String(detail).slice(0, 80), t: this._seconds() };
     }
 
     longTask(ms, judged = true) {

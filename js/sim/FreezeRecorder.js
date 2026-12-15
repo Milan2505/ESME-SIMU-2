@@ -32,11 +32,13 @@ export function installFreezeRecorder(S) {
         const frame = Object.values(frameSections).reduce((a, b) => a + b, 0);
         const gap = freezeFrameStart.gap;
         lastFrameEnd = now;
+        // (gel de plus de 1 s, US-135 : chaque image au diagnostic, qui juge)
+        S.diagnostic.anomalyFreezeFrame(frame, gap, freezeParts);
         if (frame < FREEZE_MS && gap < FREEZE_MS) return;
-        const parts = Object.entries(frameSections).filter(([, ms]) => ms >= 5).sort((a, b) => b[1] - a[1])
-            .map(([name, ms]) => `${name} ${Math.round(ms)} ms`);
-        recordFreeze(now, frame, gap, parts);
+        recordFreeze(now, frame, gap, freezeParts());
     }
+    const freezeParts = () => Object.entries(frameSections).filter(([, ms]) => ms >= 5).sort((a, b) => b[1] - a[1])
+        .map(([name, ms]) => `${name} ${Math.round(ms)} ms`);
     // Écran de chargement (préchauffage du monde à l'entrée dans la partie, voir warmUpWorld) : drawFrame ne dessine rien
     // et rendait la main avant freezeFrameStart ; toute la durée de l'écran était alors notée comme un seul trou « hors
     // image » à la première image de la partie (rapport v725, iPad, carte Mer : 1 332 ms ; relevé F9 v653 : 3,0 s à
@@ -47,6 +49,7 @@ export function installFreezeRecorder(S) {
         const now = performance.now();
         const gap = lastFrameEnd ? now - lastFrameEnd : 0;
         lastFrameEnd = now;
+        S.diagnostic.anomalyFreezeFrame(0, gap, null, true);   // (écran de chargement : pas de gel, US-135)
         if (gap >= FREEZE_MS) recordFreeze(now, 0, gap, ['écran de chargement']);
     }
     function recordFreeze(now, frame, gap, parts) {

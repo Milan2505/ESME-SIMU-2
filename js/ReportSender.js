@@ -1,7 +1,7 @@
 // Envoi automatique et anonyme des anomalies (réglage « Rapports d'anomalies automatiques », désactivé par défaut ;
 // voir AnomalyReport.js pour le contenu). Une connexion courte aux relais MQTT publics du multijoueur (ou au relais
 // local des tests), une publication retenue (QoS 1) par rapport, puis déconnexion. Au plus MAX_SENT rapports par
-// session et un par type d'anomalie ; jamais en mode test sans relais local.
+// session et un par type d'anomalie (sauf un gel plus long que le dernier envoyé) ; jamais en mode test sans relais local.
 import mqtt from 'mqtt';
 import { MAX_SENT, randomId, reportPayload, reportTopic } from './AnomalyReport.js';
 
@@ -13,16 +13,21 @@ class ReportSender {
         this.version = version;
         this.session = randomId(Math.random);
         this.sentTypes = new Set();
+        this.longestFreeze = 0;      // ms du plus long gel envoyé
         this.sent = 0;
         this.failed = 0;
         this.log = [];               // [{ type, ok, relais }] (panneau P, tests)
     }
 
     // Rend vrai si le rapport part (au moins un relais l'a accepté)
+    // (gel, US-135 : un gel plus long que le plus long déjà envoyé part aussi ; rapport v767 : seul le premier, de 59 ms,
+    // était parti, pas le gel de 13 s qui a suivi)
     async send(entry) {
-        if (!this.brokers.length || this.sent >= MAX_SENT || this.sentTypes.has(entry.type)) return false;
+        const longerFreeze = entry.type === 'gel' && entry.valeurs?.ms > this.longestFreeze;
+        if (!this.brokers.length || this.sent >= MAX_SENT || (this.sentTypes.has(entry.type) && !longerFreeze)) return false;
         const payload = reportPayload(entry, this.session);
         if (!payload) return false;
+        if (entry.type === 'gel') this.longestFreeze = Math.max(this.longestFreeze, entry.valeurs.ms);
         this.sentTypes.add(entry.type);
         this.sent++;
         const topic = reportTopic(this.version, randomId(Math.random, 10));
