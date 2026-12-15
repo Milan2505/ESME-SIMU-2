@@ -205,7 +205,7 @@ export function installLessons(S) {
         const button = event.target.closest?.('[data-niveau]');
         if (!button || !initiationDialog.contains(button)) return;
         {   // (bloc d'origine : une leçon choisie)
-            if (S.multiplayer.code && !confirm(`Quitter la partie ${S.multiplayer.code} pour l'initiation ?`)) return;
+            if (S.multiplayer.code && !S.freezes.confirmDialog(`Quitter la partie ${S.multiplayer.code} pour l'initiation ?`)) return;
             initiationDialog.close();
             S.sounds.unlock();
             S.radioVoices.preload();

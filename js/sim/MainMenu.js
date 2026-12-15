@@ -102,7 +102,7 @@ export function installMainMenu(S) {
     }
     document.getElementById('mp-vol-libre').addEventListener('click', () => {
         if (S.multiplayer.code) {
-            if (!confirm(`Quitter la partie ${S.multiplayer.code} et voler en solo ?`)) return;
+            if (!S.freezes.confirmDialog(`Quitter la partie ${S.multiplayer.code} et voler en solo ?`)) return;
             S.multiplayer.leave();
             updateModes();
         }
@@ -353,7 +353,7 @@ export function installMainMenu(S) {
         const question = S.multiplayer.code
             ? `Quitter la partie ${S.multiplayer.code} et revenir au menu principal ?`
             : 'Quitter le vol et revenir au menu principal ?';
-        if (!confirm(question)) return;
+        if (!S.freezes.confirmDialog(question)) return;
         if (S.multiplayer.code) {
             S.multiplayer.leave();
             updateModes();
@@ -395,8 +395,8 @@ export function installMainMenu(S) {
         soloResume.textContent = multi ? 'Quitter la partie' : lesson ? 'Quitter l\'initiation' : 'Mode actuel';
     }
     function playSolo() {
-        if (S.multiplayer.code && !confirm(`Quitter la partie ${S.multiplayer.code} et voler en solo ?`)) return;
-        if (S.initiation?.active && !confirm('Quitter l\'initiation et voler en solo ?')) return;
+        if (S.multiplayer.code && !S.freezes.confirmDialog(`Quitter la partie ${S.multiplayer.code} et voler en solo ?`)) return;
+        if (S.initiation?.active && !S.freezes.confirmDialog('Quitter l\'initiation et voler en solo ?')) return;
         S.initiation?.stop();
         S.multiplayer.leave();
         S.multiDialog.close();

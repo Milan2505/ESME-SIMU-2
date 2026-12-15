@@ -3347,7 +3347,7 @@ multiplayer.addEventListener('status', ({ detail }) => {
 const closeGameButton = document.getElementById('multi-fermer-partie');
 closeGameButton.addEventListener('click', () => {
     const others = multiplayer.players.size;
-    if (others && !confirm(`Fermer la partie ${multiplayer.code} ? ${others} autre${others > 1 ? 's' : ''} joueur${others > 1 ? 's' : ''} ${others > 1 ? 'seront renvoyés' : 'sera renvoyé'} en solo.`)) return;
+    if (others && !freezes.confirmDialog(`Fermer la partie ${multiplayer.code} ? ${others} autre${others > 1 ? 's' : ''} joueur${others > 1 ? 's' : ''} ${others > 1 ? 'seront renvoyés' : 'sera renvoyé'} en solo.`)) return;
     multiplayer.close();
     mainMenuUi.updateModes();
 });
@@ -3527,7 +3527,7 @@ $('moniteur-montrer').addEventListener('click', keepFocus(() => initiation.show(
 $('moniteur-couper').addEventListener('click', keepFocus(() => initiation.skipSpeech()));
 $('moniteur-quitter').addEventListener('click', keepFocus(() => {
     const message = initiation.lang === 'en' ? 'Quit the lesson? The aeroplane stays where it is, in solo mode.' : 'Quitter l\'initiation ? L\'avion reste où il est, en solo.';
-    if (confirm(message)) initiation.stop();
+    if (freezes.confirmDialog(message)) initiation.stop();   // (boîte : voir FreezeRecorder.confirmDialog)
 }));
 mainMenuUi.updateModes();
 

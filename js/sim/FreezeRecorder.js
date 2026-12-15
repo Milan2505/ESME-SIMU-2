@@ -62,6 +62,24 @@ export function installFreezeRecorder(S) {
     }
     // Onglet caché : le navigateur suspend les images ; au retour, ce trou n'est pas un à-coup
     document.addEventListener('visibilitychange', () => { lastFrameEnd = 0; });
+    // Boîte bloquante du navigateur (confirm) : le fil principal attend la réponse du joueur, aucune image pendant ce temps.
+    // Au retour, comme après une page cachée : ce trou n'est ni un à-coup, ni un gel, ni des pas manqués, et les images
+    // suivantes ne sont pas jugées quelques secondes (THRESHOLDS.frame.settle). Relecture d'US-135 (15/12/2026) : le temps
+    // de la réponse devenait un gel grave en vol (« Quitter l'initiation ? », « Quitter la partie » annulé, « Fermer la
+    // partie »), avec instantané et envoi automatique. Seule porte du jeu vers confirm() (pas d'alert ni de prompt) :
+    // tests/gel-boite-dialogue.test.js
+    function ignoreNextFrame() {
+        lastFrameEnd = 0;
+        S.anomalies.settle();
+        S.anomalies.transition();
+    }
+    function confirmDialog(message) {
+        try {
+            return window.confirm(message);
+        } finally {
+            ignoreNextFrame();
+        }
+    }
     try {
         new PerformanceObserver((list) => {
             for (const entry of list.getEntries()) {
@@ -196,6 +214,8 @@ export function installFreezeRecorder(S) {
         lap,
         freezeFrameEnd,
         freezeLoadingFrame,
+        ignoreNextFrame,
+        confirmDialog,
         loopErrors,
         recordError,
         guard,
