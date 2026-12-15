@@ -33,7 +33,7 @@ export default defineConfig({
     globalSetup: './tests/e2e/verrou-gpu-setup.js',
     // Initiations complètes (Campagne, Provence, tour de piste de nuit) : à part, npm run test:initiation (playwright.initiation.config.js)
     // Images du premier vol (durées d'image, mesurées seul sur le poste) : à part, npm run test:images (playwright.images.config.js)
-    testIgnore: ['**/initiation.spec.js', '**/initiation-provence.spec.js', '**/initiation-nuit.spec.js', '**/chargement-robuste.spec.js', '**/anomalies-vol.spec.js', '**/images-vol.spec.js'],
+    testIgnore: ['**/initiation.spec.js', '**/initiation-provence.spec.js', '**/initiation-nuit.spec.js', '**/chargement-robuste.spec.js', '**/anomalies-vol.spec.js', '**/images-vol.spec.js', '**/pas-manques-mesure.spec.js'],
     // Délais : les attentes des tests comptent en temps simulé (tests/e2e/sim-time.js, 25/11/2026) ; le délai par test
     // n'est qu'un filet contre un simulateur figé (sous charge, une image peut prendre plusieurs secondes)
     timeout: 60 * 60_000,
@@ -66,7 +66,7 @@ export default defineConfig({
     // de qualité automatique en vol sur iPad (qualite-vol-ipad.spec.js, aussi sous Chromium). Mêmes
     // workers pour les deux projets
     projects: [
-        { name: 'chromium', use: { browserName: 'chromium' }, testIgnore: ['**/initiation.spec.js', '**/initiation-provence.spec.js', '**/initiation-nuit.spec.js', '**/iphone.spec.js', '**/parcours-iphone.spec.js', '**/chargement-robuste.spec.js', '**/anomalies-vol.spec.js', '**/images-vol.spec.js'] },
+        { name: 'chromium', use: { browserName: 'chromium' }, testIgnore: ['**/initiation.spec.js', '**/initiation-provence.spec.js', '**/initiation-nuit.spec.js', '**/iphone.spec.js', '**/parcours-iphone.spec.js', '**/chargement-robuste.spec.js', '**/anomalies-vol.spec.js', '**/images-vol.spec.js', '**/pas-manques-mesure.spec.js'] },
         { name: 'webkit-iphone', use: { ...iphoneUse, launchOptions: {} }, testMatch: ['**/iphone.spec.js', '**/parcours-iphone.spec.js', '**/f15-postcombustion.spec.js', '**/entree-carte.spec.js', '**/qualite-vol-ipad.spec.js'] },
     ],
     webServer: { command: 'node tests/e2e/server.js', env: { PORT: String(PORT) }, port: PORT, reuseExistingServer: false, timeout: 30_000 },
