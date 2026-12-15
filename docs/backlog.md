@@ -93,7 +93,7 @@ Vélocité : inconnue (premier sprint mesuré). Le tableau donne l'ordre d'ouver
 | 8 | 2 (DevOps) | US-007 | Intégration continue : `npm run check` à chaque push | 2 | À faire |
 | 9 | 2 (DevOps) | US-008 | Tableau des chantiers et train de fusion | 5 | À faire |
 | 10 | 2 (DevOps) | US-009 | Test de fumée en ligne | 3 | À faire |
-| 11 | 3 (bugs) | US-010 | Fiabiliser le détecteur pas-manques sous charge | 5 | Bug ouvert |
+| 11 | 3 (bugs) | US-010 | Fiabiliser le détecteur pas-manques sous charge | 5 | En cours (chantier/US-010-pas-manques) |
 | 12 | 3 (bugs) | US-134 | Gel de 13 s en vol à la baisse automatique Moyen → Bas (rapport iPad v767) | 5 | Bug ouvert (cause établie ; correction sur la branche `chantier/gel-qualite-vol`, pas fusionnée : e2e et iPad réel à faire) |
 | | | | **Total engagement proposé** | **40** | |
 | R1 | 3 | US-006.2 | Lot 14 R44, E5 : low-G et roulis dynamique | 5 | Fait (v0.824, 13/12/2026) |
@@ -444,8 +444,8 @@ Moyenne · 5 pts · B · ENF : aucune
 - Décision de Milan (11/12) : **un seul récit** couvre les deux tests instables `tests/e2e/anomalies.spec.js:130` et
   `tests/e2e/pannes.spec.js:108` (il reprend l'ancien US-010 « Alertes pas-manques à l'entrée en vol ») ; chercher la
   cause commune avant d'élargir un seuil.
-- Statut : Bug ouvert (créneau de bugs du sprint 1) · Priorité : Haute (bloque toutes les fusions ;
-  risque Machine C = 6 ; un gel réel masqué toucherait ENF-4) · Points : 5 · Niveau : A (diagnostic temps réel et
+- Statut : En cours (branche chantier/US-010-pas-manques ; créneau de bugs du sprint 1) · Priorité : Haute (bloque
+  toutes les fusions ; risque Machine C = 6 ; un gel réel masqué toucherait ENF-4) · Points : 5 · Niveau : A (diagnostic temps réel et
   entrée en vol ; une correction limitée au banc d'essai reste dans `tests/helpers/`) · ENF : ENF-4, ENF-8
 - Acquis de l'enquête du 11/12 :
   - `anomalies.spec.js:130` : **charge extérieure prouvée** (rejeux manuels lancés sans verrou GPU pendant un
@@ -472,8 +472,52 @@ Moyenne · 5 pts · B · ENF : aucune
   - Étant donné une modification de `AnomalyThresholds.js` ou de `AnomalyMonitor.js`, quand elle est relue, alors
     chaque seuil changé cite la mesure qui prouve sa cause ; `npm run test:anomalies` sans fausse alerte nouvelle et
     sans alerte vraie perdue.
+- Enquête du 15/12/2026 (cause de chaque alerte, avant toute modification de seuil ; aucun seuil changé) :
+  - Échecs relevés : trois, tous **avant** le verrou GPU de tout lancement Playwright (e406ba5, 11/12) ; depuis (chaîne
+    de fusion, 12/12 15:40 → 15/12 20:43, `sorties/chaine/logs/check-full-*.log`) : 29 check:full, anomalies:130 et
+    pannes:108 verts **58 fois sur 58**.
+  - (1) anomalies:130, v644, 06/12 13:52:26 (`check-full-f15.log`) : 1,11 s perdue à t = 32 s, ×2 jusqu'à 41,3 s,
+    4 855 ft après placeInFlight. **Charge extérieure** : deux check:full en même temps, check:full ne prenant pas
+    encore le verrou GPU (498b686, 06/12 14:25) : `volets-checkfull-2.log` (tests e2e 19,7 min, finis à 14:05:39, donc
+    commencés vers 13:46) et `check-full-f15.log` (17,7 min, finis à 14:08:20, commencés vers 13:50) : 6 simulateurs ;
+    les check:full seuls du même jour : 12,7 à 15,8 min. Chronologie des images perdue : moniteur non rejouable.
+  - (2) anomalies:130, lot 1 de l'optimisation, 11/12 : **charge extérieure prouvée** le 11/12 (moniteur rejoué sur
+    la trace : image du retour de la page cachée bien exclue ; vrai gel de 3,5 s page visible, 3,7 s après, pendant que
+    3 rejeux manuels de pannes:108 lancés sans verrou chargeaient leur carte : 6 navigateurs). Corrigé à la source du
+    banc par e406ba5.
+  - (3) pannes:108, v730, 11/12 13:36:21 (`sorties/check-full-diagnostic-2026-12-11.log`) : 1,34 s perdue à
+    t = 10,1 s, ×2 à 10,5 s, au sol, 0 kt. Rejeu du moniteur sur l'entrée : la seconde alerte, 0,4 s après la
+    première, demande plus de 1 s perdue de nouveau, donc une image dont l'exécution (de `clock.getDelta` à
+    `anomalyFrame`) a duré au moins 0,7 s, après 1,34 s déjà perdue : de vraies images longues, **pas un défaut de
+    calcul du détecteur**. Trace perdue (écrasée par les rejeux). Poste à cet instant : copie verrou-gpu-tous créée
+    (150 Mo d'assets extraits à 13:33:00, npm install 13:35:28, empreintes des assets et commit 13:36:10-11, lint
+    13:36:17,8) ; aucun autre navigateur relevé. Durées des tests voisins du même check:full normales (panneau-p 14,6
+    et 8,8 s, comme dans la chaîne).
+  - Mesures du 15/12 (banc `tests/e2e/pas-manques-mesure.spec.js`, `playwright.pas-manques.config.js` : chaque image
+    relevée par une enveloppe de requestAnimationFrame, vrai AnomalyMonitor rejoué dessus ; un simulateur, verrou GPU,
+    RTX 5070 Ti Laptop, main a6da0ce) : début de pannes:108 (capture comprise) : pire image des 10 premières secondes
+    du vol 62, 81, 64 ms ; début d'anomalies:130 : 48, 35, 50 ms ; tests Node lancés à l'entrée en vol (83 s, tous les
+    cœurs, priorité normale) : 94, 62, 86 ms ; calcul pur sur les 20 cœurs logiques pendant 4 s (75 % d'occupation),
+    priorité normale : 70, 59 ms ; priorité basse : 113, 58 ms. Moniteur rejoué : aucune alerte sur les 15 essais.
+    test:images du 15/12 (`images-gel-qualite-vol.log`) : C172 Campagne, entrée en vol 16,6 ms, pire image de la
+    première minute 50 ms.
+  - Cause de (3) : **non tranchée**. Écartés : gel réel du jeu à l'entrée en vol (non reproduit : aucune image de plus
+    de 113 ms à l'entrée sur 15 mesures, 12 rejeux à 3 simulateurs verts le 11/12, 29 check:full verts depuis) ;
+    défaut du détecteur (le compte rejoué demande de vraies images longues) ; charge processeur extérieure seule (les
+    20 cœurs pris à priorité normale ne donnent pas d'image de plus de 113 ms à un simulateur). Restent la carte
+    graphique ou le disque partagés (extraction et npm install d'une copie neuve) sous les 3 simulateurs du check:full,
+    non mesurés ici (un simulateur à la fois sur le poste pendant ce chantier).
+  - Cause commune : de vraies longues images de la page sous une charge du poste que le banc ne tenait pas (navigateurs
+    d'autres lancements sans verrou pour (1) et (2)) ; le détecteur compte juste, aucun seuil n'est en cause. Le point
+    « Ouvert » du 10/12 (délai de stabilisation de `missed`) **n'est pas appliqué** : il masquerait un vrai gel
+    (mutation essayée : le test US-010 devient rouge).
+  - Ce qui change sur la branche : test US-010 (`tests/e2e/anomalies.spec.js`, « vrai gel injecté à l'entrée en vol,
+    au sol, puis en croisière ») ; message d'échec des tests du diagnostic (`explainEntries`,
+    `tests/e2e/anomalies-commun.js`) : à-coups et tâches longues relevés par le jeu autour de chaque pas-manques
+    (« image » par partie = gel du jeu ; « hors image » sans tâche longue = page arrêtée par le poste), pour trancher
+    la prochaine occurrence sans trace ; banc de mesure. Reste : 3 check:full de suite (critère 5).
 - Sources : feuille-de-route:753-755 ; relais/diagnostic-2026-12-11:39-44 ; relais/lot-08-poids:39-40 ; enquête du
-  11/12/2026 (rejeu du moniteur) ; règle « test instable » de `CLAUDE.md`.
+  11/12/2026 (rejeu du moniteur) ; règle « test instable » de `CLAUDE.md` ; enquête du 15/12/2026 (ci-dessus).
 
 ### US-134 — Gel de 13 s en vol à la baisse automatique de la qualité Moyen → Bas (rapport iPad v767)
 

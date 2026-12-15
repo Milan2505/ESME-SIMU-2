@@ -17,7 +17,7 @@ import mqtt from 'mqtt';
 import { FIELDS, sampleAt } from '../../js/FlightRecorder.js';
 import { ICING_TIME } from '../../js/CarbIcing.js';
 import { startRelay } from './relais-local.js';
-import { startFlight, describeEntries } from './anomalies-commun.js';
+import { startFlight, describeEntries, explainEntries } from './anomalies-commun.js';
 import { simWait, waitPhase, waitSimSeconds, waitStarted, LOADING } from './sim-time.js';
 
 const KT = 0.514444, FT = 0.3048;
@@ -179,7 +179,7 @@ test('Cessna : pannes par la fenêtre, voyants, lectures, procédure, gestes, d�
     await waitSimSeconds(page, 15);
     expect(await sim(() => window.__sim.state.crashed)).toBe(false);
     const quietBefore = await sim(() => window.__sim.anomalies.entries.filter((e) => e.gravite !== 'info'));
-    expect(quietBefore, describeEntries(quietBefore)).toEqual([]);
+    expect(quietBefore, await explainEntries(page, quietBefore)).toEqual([]);
 
     // Alternateur « maintenant » : voyant LOW VOLTAGE, tension du réseau 28 V -> batterie (24 V et moins), ampèremètre en décharge
     const electric = () => sim(() => { const y = window.__sim.systems; return { volts: y.volts, amps: y.amps, light: y.warnings.volts, alternator: y.alternatorOn }; });
@@ -242,7 +242,7 @@ test('Cessna : pannes par la fenêtre, voyants, lectures, procédure, gestes, d�
     const entries = await sim(() => window.__sim.anomalies.entries);
     console.log(`diagnostic après les pannes : ${entries.length} entrée(s) ${describeEntries(entries)}`);
     const quietAfter = entries.filter((e) => e.gravite !== 'info');
-    expect(quietAfter, describeEntries(quietAfter)).toEqual([]);
+    expect(quietAfter, await explainEntries(page, quietAfter)).toEqual([]);
     await noErrors(page, errors, 'vol avec pannes');
 
     // Fin du vol, puis nouveau départ (touche R : avion remis sur la piste, nouveau vol sans panne)
@@ -394,7 +394,7 @@ test('givrage forcé du carburateur : chute de régime après quelques minutes s
     expect(after.ice - before.ice, 'glace formée au taux forcé').toBeGreaterThanOrEqual(240 / ICING_TIME[3] - 1e-6);
     expect(before.rpm - after.rpm, 'chute de régime').toBeGreaterThan(50);
     const alerts = (await page.evaluate(() => window.__sim.anomalies.entries)).filter((e) => e.gravite !== 'info');
-    expect(alerts, describeEntries(alerts)).toEqual([]);
+    expect(alerts, await explainEntries(page, alerts)).toEqual([]);
     await noErrors(page, errors, 'givrage');
 });
 

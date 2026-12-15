@@ -9,7 +9,7 @@ import { startRelay } from './relais-local.js';
 import { collect } from '../../tools/rapports.mjs';
 import { groupReports } from '../../js/AnomalyReport.js';
 import { simWait, waitSimSeconds } from './sim-time.js';
-import { startFlight, describeEntries } from './anomalies-commun.js';
+import { startFlight, describeEntries, explainEntries } from './anomalies-commun.js';
 
 const PROVOKED = 'erreur provoquée (test du diagnostic)';
 const types = (page) => page.evaluate(() => window.__sim.anomalies.entries.map((e) => e.type));
@@ -40,7 +40,7 @@ test('coût mesuré, anomalies provoquées relevées, journal, instantané, voya
     expect(cost.total, 'ms par image').toBeLessThan(0.2);
     // Vol normal : aucune alerte (images longues du banc chargé : simple information)
     const quiet = await page.evaluate(() => window.__sim.anomalies.entries.filter((e) => e.gravite !== 'info'));
-    expect(quiet, describeEntries(quiet)).toEqual([]);
+    expect(quiet, await explainEntries(page, quiet)).toEqual([]);
     await expect(page.locator('#anomalies-voyant')).toBeHidden();
 
     await page.evaluate(() => window.__sim.setTimeScale(4));
@@ -141,12 +141,12 @@ test('pas-manques : réapparition après un crash et page cachée non comptées,
     await simWait(page, () => window.__sim.phase === 'vol', null, { sim: 5 });
     await waitSimSeconds(page, 5);
     let found = await missedEntries(page);
-    expect(found, `réapparition, page cachée : ${describeEntries(found)}`).toEqual([]);
+    expect(found, `réapparition, page cachée : ${await explainEntries(page, found)}`).toEqual([]);
     // Page cachée 3 s en plein vol
     await hidePage(page, 3000);
     await waitSimSeconds(page, 5);
     found = await missedEntries(page);
-    expect(found, `page cachée en vol : ${describeEntries(found)}`).toEqual([]);
+    expect(found, `page cachée en vol : ${await explainEntries(page, found)}`).toEqual([]);
     // Vraies longues images en vol (3 de 0,6 s : 1,5 s perdue) : toujours relevées
     for (let k = 0; k < 3; k++) {
         await block(page, 600);
@@ -183,6 +183,11 @@ test('pas-manques (US-010) : vrai gel injecté à l\'entrée en vol, au sol, pui
     expect(found[0].contexte.kt, 'alerte au sol, arrêté').toBeLessThan(2);
     expect(found[0].valeurs.perdues).toBeGreaterThan(1);
     expect(found[0].valeurs.perdues).toBeLessThan(2.5);
+    // (message d'échec des tests du diagnostic : le gel y est montré par l'enregistreur d'à-coups, hors image, tâche longue)
+    const why = await explainEntries(page, found);
+    expect(Math.max(...[...why.matchAll(/hors image (\d+) ms/g)].map((m) => Number(m[1]))), why).toBeGreaterThanOrEqual(1400);
+    const longTasks = why.split('tâches longues : ')[1] ?? '';
+    expect(Math.max(0, ...[...longTasks.matchAll(/: (\d+) ms/g)].map((m) => Number(m[1]))), why).toBeGreaterThanOrEqual(1400);
 
     // Croisière (4 500 ft, 100 kt) : même gel, alerte de nouveau levée (comptée dans fois : une entrée par type et par minute)
     await page.evaluate(() => window.__sim.placeInFlight({ altitudeFt: 4500, speedKt: 100, headingDeg: 90 }));

@@ -47,3 +47,22 @@ export async function startFlight(page, { map = 'campagne', query = '', altitude
 
 // Anomalies notées, en texte court (messages d'échec)
 export const describeEntries = (entries) => entries.map((e) => `${e.type} (${e.gravite}, ×${e.fois}) ${JSON.stringify(e.valeurs)}`).join(' ; ');
+
+// Message d'échec d'une alerte inattendue (US-010, 15/12/2026) : les entrées, puis, s'il y a un « pas-manques », ce que
+// le jeu a relevé lui-même autour (esmeFreezes, js/sim/FreezeRecorder.js : à-coups de plus de 100 ms et tâches longues,
+// secondes depuis l'ouverture de la page comme t). Départage la cause sans rejouer : « image » (temps passé dans la boucle
+// du jeu, par partie : rendu, vol…) = gel du jeu ; « horsImage » sans tâche longue = la page n'a pas tourné entre deux
+// images (navigateur ou poste tenus ailleurs : charge extérieure). Les relevés des échecs de 2026 étaient perdus
+// (traces écrasées par les rejeux), d'où ce message
+export async function explainEntries(page, entries) {
+    const text = describeEntries(entries);
+    const missed = entries.filter((e) => e.type === 'pas-manques');
+    if (!missed.length) return text;
+    const from = Math.min(...missed.map((e) => e.t)) - 60, to = Math.max(...missed.map((e) => e.derniere)) + 1;
+    const freezes = await page.evaluate(() => window.esmeFreezes?.() ?? null).catch(() => null);
+    if (!freezes) return `${text} ; à-coups illisibles`;
+    const near = (list) => list.filter((a) => a.at >= Math.floor(from) && a.at <= Math.ceil(to));
+    const coups = near(freezes.aCoups).map((a) => `${a.at} s : image ${a.image} ms, hors image ${a.horsImage} ms${a.parts.length ? ` (${a.parts.join(', ')})` : ''}`);
+    const longues = near(freezes.tachesLongues).map((a) => `${a.at} s : ${a.ms} ms`);
+    return `${text} ; pas-manques à t = ${missed.map((e) => `${e.t}-${e.derniere} s`).join(', ')} ; à-coups : ${coups.join(' ; ') || 'aucun'} ; tâches longues : ${longues.join(' ; ') || 'aucune'}`;
+}
