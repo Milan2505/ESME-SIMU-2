@@ -718,6 +718,46 @@ Ordre : priorité, puis valeur pour le joueur rapportée aux points.
   - 5 check:full d'affilée sans échec de ce test.
 - Sources : chaîne de fusion des 12 et 13/12/2026 (`sorties/chaine/chaine.log`).
 
+#### US-141 — Gel de 1,4 à 2,7 s en vol au retour du contexte WebGL
+
+- Récit : En tant que joueur sur iPad ou iPhone, je veux que le retour de l'affichage après une perte du contexte
+  graphique ne fige pas l'image plus d'une seconde, afin de garder la main sur l'avion.
+- Statut : Bug ouvert (créneau de bugs) · Priorité : Moyenne (gel grave en vol, mais seulement après une perte de
+  contexte, surtout sur iPad et iPhone ; ENF-4) · Points : 3 · Niveau : A (rendu, préchauffage)
+- Constat (check:full n°1 d'US-135, 15/12/2026, `sorties/chaine/logs/check-full-US-135-gel-grave-1.log:1592-1640` et
+  rejeu seul) : dans `tests/e2e/anomalies.spec.js:27`, la perte de contexte provoquée puis rendue est suivie d'une image
+  de **2 707 ms** sous la charge du check:full (« rendu 1470 ms », hors image 1 222 ms) et de **1 460 ms** rejouée seule
+  sur carte graphique (« rendu 1427 ms »), notées « gel » (grave, en vol) depuis US-135. Défaut d'avant US-135 : sans
+  le type « gel », cette image n'était qu'une « image-longue » (information).
+- Hypothèse (non prouvée) : programmes et textures refaits au premier dessin après le retour du contexte, sans
+  préchauffage (même famille que US-014 et US-139).
+- Mesure qui tranche : sonde des programmes et des textures créés pendant l'image qui suit `contextrestored`
+  (`tests/e2e/contexte-perdu.spec.js:37`, sondes de `tests/e2e/qualite-vol-ipad.spec.js`), Chromium et WebKit.
+- Critères d'acceptation (Gherkin, à relire par Milan) :
+  - Étant donné un vol en cours, quand le contexte WebGL est perdu puis rendu, alors aucune image ne dépasse 1 s et
+    aucun « gel » n'est noté (test portant US-141, rouge avant, vert après).
+  - `npm run check:full` sans échec nouveau face à main.
+- Liens : US-132 (restauration ratée sous charge, même test), US-135 (type « gel »), US-139.
+- Sources : `sorties/chaine/logs/check-full-US-135-gel-grave-1.log`, `sorties/chaine/logs/US-135-gel-grave.log`.
+
+#### US-142 — Test instable `lecon-autorotation.spec.js:15` (vitesse de départ lue à 0)
+
+- Récit : En tant que mainteneur, je veux que `tests/e2e/lecon-autorotation.spec.js:15` reste vert dans un check:full,
+  afin que le train de fusion ne s'arrête plus sur ce test.
+- Statut : Bug ouvert (créneau de bugs ; candidat test instable : échec sur main pas encore vérifié) · Priorité :
+  Basse (un check:full arrêté) · Points : 2 · Niveau : E si c'est le banc, C si c'est la leçon
+- Constat (règle des tests instables de `CLAUDE.md`) : check:full n°1 de `rapport-v767-recits` (15/12/2026 19:57,
+  documentation seule, `sorties/chaine/logs/check-full-rapport-v767-recits-1.log:1492-1506`) : « vitesse de départ
+  (m/s) » attendue à 36 ± 3, lue à **0** (écart 36) à la ligne 34 ; vert rejoué seul, puis check:full n°2 vert. Vert
+  dans tous les check:full suivants (dont US-135, 15/12).
+- Hypothèse (non prouvée) : état de départ lu avant que la leçon ait placé l'appareil à 70 KIAS (attente sur la
+  hauteur seule, la vitesse posée une image plus tard sous charge).
+- Mesure qui tranche : rejouer le test en boucle à 3 simulateurs (comme check:full) en relevant l'ordre de la mise en
+  place (hauteur, vitesse) et l'image où l'état est lu ; puis vérifier l'échec sur main.
+- Critères d'acceptation : 20 rejeux à 3 simulateurs verts ; la correction, si c'est le banc, dans
+  `tests/helpers/` ou l'attente du test, jamais en élargissant la tolérance.
+- Sources : `sorties/chaine/chaine.log:302-303`.
+
 #### US-135 — Un gel de plus d'une seconde est une anomalie grave (diagnostic muet sur le gel de 13 s du rapport v767)
 
 - Récit : En tant que mainteneur, je veux qu'une image figée de plus d'une seconde soit notée comme anomalie grave, avec
