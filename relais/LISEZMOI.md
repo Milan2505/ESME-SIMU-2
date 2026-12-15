@@ -26,7 +26,7 @@ wrangler, sous le nom `esme-rapports` (le Worker existe déjà avec ses deux sec
 POST /rapport
 Origin: https://milan2505.github.io
 Content-Type: application/json
-X-Turnstile-Jeton: <jeton du widget Turnstile invisible, clé de site 0x4AAAAAAGt-23DlEfd0wpyY>
+X-Turnstile-Jeton: <jeton du widget Turnstile (mode Managed), clé de site 0x4AAAAAAGt-23DlEfd0wpyY>
 
 <rapport JSON : forme de « Envoyer le rapport » (js/sim/Diagnostic.js, anomalyReportData) SANS « instantanes »>
 ```
@@ -105,7 +105,7 @@ créés depuis 0 h UTC (deux listes triées du plus récent, une page de 100). C
 même si GitHub les laisse tomber. Aucune ressource nouvelle ; deux lectures GitHub par rapport (la limite de l'API,
 5 000 par heure, est loin).
 
-Le site appelle le relais ; Turnstile invisible arrête les robots, la limite par IP une boucle d'un joueur, le plafond
+Le site appelle le relais ; Turnstile (mode Managed depuis le 15/12/2026 : le mode Invisible échouait sur iPhone) arrête les robots, la limite par IP une boucle d'un joueur, le plafond
 une attaque répartie (au pire 50 issues ou commentaires par jour dans un dépôt privé).
 
 ## Limites connues (relecture du 13/12/2026, acceptées pour le prototype)

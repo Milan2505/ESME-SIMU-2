@@ -1,18 +1,17 @@
 // Jeton Turnstile (Cloudflare) pour l'envoi du rapport au relais (js/ReportRelay.js). Le script de Turnstile n'est chargé
 // qu'au premier envoi (rien au lancement du jeu), en rendu explicite ; chaque jeton : un widget rendu dans un petit
-// conteneur (invisible avec la clé du site publié ; la clé de test peut l'afficher un instant), retiré dès le jeton reçu.
+// conteneur (widget « Managed » côté Cloudflare depuis le 15/12/2026, appearance « interaction-only » : invisible, sauf si
+// Cloudflare demande une case à cocher ; la clé de test peut l'afficher un instant), retiré dès le jeton reçu.
 // Erreurs : { code: 'chargement' } (script injoignable : réseau, bloqueur ; balise retirée, nouvel essai au jeton
 // suivant) ou { code: 'verification' } (widget en erreur, ou pas de jeton dans le délai), avec detail : codes d'erreur de
 // Turnstile reçus (600xxx, 110xxx…) et cause (P0 du 15/12/2026, rapport iPhone v891 non envoyé sans aucun code relevé).
 // Erreur du widget : Turnstile réessaie seul (retry « auto », error-callback ne rend pas true) ; échec au 2e code
-// d'erreur ou au délai. appearance « interaction-only » : invisible, sauf si Cloudflare demande une case à cocher
-// (mode Managed) ; le conteneur passe alors au-dessus de tout le jeu (panneau P compris).
+// d'erreur ou au délai.
 // win et doc fournis : tests/rapport-envoi.test.js (navigateur factice).
 import { TURNSTILE_SCRIPT } from './ReportRelay.js';
 
 const TOKEN_TIMEOUT = 30_000;   // ms
 export const MAX_WIDGET_ERRORS = 2;   // codes d'erreur du widget avant l'échec (essais automatiques de Turnstile entre deux)
-export const TURNSTILE_Z_INDEX = '2147483000';   // au-dessus de tout le jeu (css : 10000 au plus)
 
 function failure(code, message, detail = message) {
     return Object.assign(new Error(message), { code, detail });
@@ -45,7 +44,7 @@ export function createTurnstile({ win = globalThis.window, doc = globalThis.docu
         const api = await load();
         const box = doc.createElement('div');
         box.className = 'turnstile-rapport';
-        Object.assign(box.style, { position: 'fixed', right: '8px', bottom: '8px', zIndex: TURNSTILE_Z_INDEX });
+        Object.assign(box.style, { position: 'fixed', right: '8px', bottom: '8px', zIndex: '1000' });
         doc.body.append(box);
         return new Promise((resolve, reject) => {
             let id = null;

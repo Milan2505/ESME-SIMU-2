@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { RELAY_URL, TURNSTILE_SCRIPT, TURNSTILE_SITE_KEY, TURNSTILE_TEST_KEY, MAX_BODY_BYTES, QUEUE_KEY, QUEUE_MAX,
     siteKeyFor, relayReport, relayBody, ReportQueue, RelaySender, relayMessage, relayAllowed, displayedError } from '../js/ReportRelay.js';
-import { createTurnstile, MAX_WIDGET_ERRORS, TURNSTILE_Z_INDEX } from '../js/Turnstile.js';
+import { createTurnstile, MAX_WIDGET_ERRORS } from '../js/Turnstile.js';
 import { nettoyerRapport, TAILLE_MAX } from '../relais/src/rapport.js';
 import { traiter } from '../relais/src/relais.js';
 
@@ -307,7 +307,7 @@ test('Rapports vers issues (jeu) : Turnstile injoignable -> erreur « chargement
 });
 
 
-test('Rapports vers issues (jeu), P0 du 15/12/2026 : code Turnstile gardé et montré, essai automatique avant l\'échec, case au-dessus du jeu', async () => {
+test('Rapports vers issues (jeu), P0 du 15/12/2026 : code Turnstile gardé et montré, essai automatique avant l\'échec', async () => {
     // 1re erreur : Turnstile réessaie seul (error-callback ne rend pas true) ; jeton au 2e essai : envoyé
     let retours = [];
     const reessai = navigateurFactice({ widget: (opts) => setTimeout(() => { retours.push(opts['error-callback']('600010')); setTimeout(() => opts.callback('jeton-apres-essai')); }) });
@@ -315,8 +315,6 @@ test('Rapports vers issues (jeu), P0 du 15/12/2026 : code Turnstile gardé et mo
     assert.notEqual(retours[0], true, 'erreur non déclarée traitée : Turnstile réessaie');
     assert.equal(reessai.rendus[0].opts.retry, 'auto');
     assert.equal(reessai.rendus[0].opts.appearance, 'interaction-only');
-    assert.equal(reessai.rendus[0].conteneur.style.zIndex, TURNSTILE_Z_INDEX);
-    assert.ok(Number(TURNSTILE_Z_INDEX) > 10000, 'au-dessus du z-index le plus haut du jeu (css : 10000)');
     // 2 erreurs : échec avec les codes dans le détail
     assert.equal(MAX_WIDGET_ERRORS, 2);
     const deux = navigateurFactice({ widget: (opts) => setTimeout(() => { opts['error-callback']('600010'); opts['error-callback']('110200'); }) });

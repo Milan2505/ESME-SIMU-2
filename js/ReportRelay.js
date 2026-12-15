@@ -12,7 +12,7 @@
 
 export const RELAY_URL = 'https://esme-rapports.milan-eliayan.workers.dev/rapport';
 export const TURNSTILE_SCRIPT = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-export const TURNSTILE_SITE_KEY = '0x4AAAAAAGt-23DlEfd0wpyY';   // widget « ESME-SIMU-2 rapports » (Invisible), domaine milan2505.github.io
+export const TURNSTILE_SITE_KEY = '0x4AAAAAAGt-23DlEfd0wpyY';   // widget « ESME-SIMU-2 rapports » (Managed depuis le 15/12/2026), domaine milan2505.github.io
 export const TURNSTILE_TEST_KEY = '1x00000000000000000000AA';   // clé de test officielle de Turnstile : toujours acceptée
 export const PUBLIC_HOST = 'milan2505.github.io';
 export const MAX_BODY_BYTES = 60_000;        // le relais refuse au-delà de 64 Ko (relais/src/rapport.js TAILLE_MAX)
