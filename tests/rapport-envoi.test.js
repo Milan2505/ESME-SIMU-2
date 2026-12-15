@@ -6,14 +6,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { RELAY_URL, TURNSTILE_SCRIPT, TURNSTILE_SITE_KEY, TURNSTILE_TEST_KEY, MAX_BODY_BYTES, QUEUE_KEY, QUEUE_MAX,
-    siteKeyFor, relayReport, relayBody, ReportQueue, RelaySender, relayMessage, relayAllowed, displayedError } from '../js/ReportRelay.js';
+    siteKeyFor, relayReport, relayBody, ReportQueue, RelaySender, relayMessage, relayQueueSentMessage, relayPendingText, relayAllowed, displayedError }
+    from '../js/ReportRelay.js';
 import { createTurnstile, MAX_WIDGET_ERRORS } from '../js/Turnstile.js';
 import { nettoyerRapport, TAILLE_MAX } from '../relais/src/rapport.js';
 import { traiter } from '../relais/src/relais.js';
 
-const RACINE = 'C:/Users/melia/Documents/IronCraft 25/ESME-SIMU-2-chantiers/rapports-issues';
+// Racine du dépôt, d'après l'emplacement de ce fichier (jamais un chemin en dur : CI et autres copies)
+const RACINE = fileURLToPath(new URL('..', import.meta.url)).replace(/[\\/]$/, '');
 const JOUR = 24 * 3600 * 1000;
 const octets = (texte) => new TextEncoder().encode(texte).length;
 
@@ -128,13 +131,13 @@ test('Rapports vers issues (jeu) : rapport énorme réduit sous la limite du rel
     assert.ok(octets(accents) <= MAX_BODY_BYTES);
 });
 
-test('Rapports vers issues (jeu) : envoi accepté (202) -> POST au relais, jeton Turnstile neuf en en-tête, « Rapport envoyé, merci (#N) »', async () => {
+test('Rapports vers issues (jeu) : envoi accepté (202) -> POST au relais, jeton Turnstile neuf en en-tête, « Rapport envoyé, merci ! (n° N) »', async () => {
     const { sender, relais, queue } = envoyeur({ reponses: [ 202, 202 ] });
     const corps = relayBody(rapportComplet(), { origine: 'panneau-p' });
     const r = await sender.send(corps);
     assert.equal(r.etat, 'envoye');
     assert.equal(r.issue, 42);
-    assert.equal(relayMessage(r), 'Rapport envoyé, merci (#42)');
+    assert.equal(relayMessage(r), 'Rapport envoyé, merci ! (n° 42)');
     assert.equal(relais.appels.length, 1);
     const { url, init } = relais.appels[0];
     assert.equal(url, RELAY_URL);
@@ -159,7 +162,7 @@ test('Rapports vers issues (jeu) : hors ligne, réseau coupé ou relais indispon
     assert.equal(jetons, 0);
     assert.equal(horsLigne.relais.appels.length, 0);
     assert.equal(horsLigne.queue.size, 1);
-    assert.match(relayMessage(r1), /Hors ligne.*gardé/);
+    assert.match(relayMessage(r1), /^Pas de connexion internet\. Votre rapport est gardé sur cet appareil et partira tout seul .*Rien à faire\.$/);
     // Réseau coupé pendant l'envoi
     const coupe = envoyeur({ reponses: [ 'reseau' ] });
     const r2 = await coupe.sender.send('{"version":870}');
@@ -171,14 +174,14 @@ test('Rapports vers issues (jeu) : hors ligne, réseau coupé ou relais indispon
     assert.equal(r3.etat, 'verification');
     assert.equal(sansTurnstile.relais.appels.length, 0);
     assert.equal(sansTurnstile.queue.size, 1);
-    assert.match(relayMessage(r3), /anti-robot/);
+    assert.match(relayMessage(r3), /anti-robot.*gardé.*prochain lancement du jeu\. Rien à faire\.$/);
     // Relais ou GitHub indisponibles (5xx) : gardé
     for (const statut of [ 502, 503 ]) {
         const panne = envoyeur({ reponses: [ statut ] });
         const r = await panne.sender.send('{"version":870}');
         assert.equal(r.etat, 'indisponible', String(statut));
         assert.equal(panne.queue.size, 1);
-        assert.match(relayMessage(r), /indisponible.*gardé/);
+        assert.match(relayMessage(r), /ne répond pas.*gardé.*Rien à faire\.$/);
     }
 });
 
@@ -188,13 +191,14 @@ test('Rapports vers issues (jeu) : trop de rapports (429) -> gardé, message ; r
     assert.equal(r.etat, 'trop');
     assert.equal(r.motif, 'trop-de-rapports');
     assert.equal(trop.queue.size, 1);
-    assert.match(relayMessage(r), /Trop de rapports/);
+    assert.match(relayMessage(r), /Trop de rapports.*gardé.*Rien à faire\.$/);
     for (const statut of [ 403, 400, 413 ]) {
         const refus = envoyeur({ reponses: [ statut ] });
         const rr = await refus.sender.send('{"version":870}');
         assert.equal(rr.etat, 'refuse', String(statut));
         assert.equal(refus.queue.size, 0);
-        assert.match(relayMessage(rr), /refusé.*fichier/);
+        assert.match(relayMessage(rr, { fichier: true }), /refusé.*ne sera pas renvoyé.*Téléchargements/);
+        assert.match(relayMessage(rr), /refusé.*ne sera pas renvoyé.*réessayer/);
     }
 });
 
@@ -334,7 +338,7 @@ test('Rapports vers issues (jeu), P0 du 15/12/2026 : code Turnstile gardé et mo
     const r = await sender.send('{"version":891}');
     assert.equal(r.etat, 'verification');
     assert.match(r.detail, /600010/);
-    assert.match(relayMessage(r), /anti-robot impossible \(Turnstile en erreur ; codes 600010, 600010\)/);
+    assert.match(relayMessage(r), /anti-robot de Cloudflare n'a pas abouti \(Turnstile en erreur ; codes 600010, 600010\)/);
     assert.equal(journal.length, 1);
     assert.match(journal[0].detail, /600010/);
 });
@@ -452,7 +456,7 @@ test('Rapports vers issues (jeu) : message d\'erreur -> « Envoyer le rapport »
     const r = await sender.send(corps);
     assert.equal(r.etat, 'envoye');
     assert.equal(r.issue, 1);
-    assert.equal(relayMessage(r), 'Rapport envoyé, merci (#1)');
+    assert.equal(relayMessage(r), 'Rapport envoyé, merci ! (n° 1)');
     const [ issue ] = relais.issues;
     assert.equal(issue.title, '[rapport] erreur-affichee · tablette iOS · v870');
     assert.ok(issue.labels.includes('grave') && issue.labels.includes('sig:erreur-affichee/tablette-ios/v870'), issue.labels.join(', '));
@@ -465,8 +469,8 @@ test('Rapports vers issues (jeu) : rapport refusé par GitHub (400 « rapport-re
     queue.add('{"version":870}');
     assert.equal(await sender.flush(), 0);
     assert.equal(queue.size, 0, 'refusé : retiré, jamais renvoyé');
-    assert.match(relayMessage({ etat: 'en-file', garde: true }), /déjà en cours : rapport gardé, il partira juste après/);
-    assert.match(relayMessage({ etat: 'en-file', garde: false }), /impossible de garder ce rapport, le fichier enregistré reste à transmettre/);
+    assert.match(relayMessage({ etat: 'en-file', garde: true }), /Le vôtre attend son tour et partira tout seul.*Rien à faire\.$/);
+    assert.match(relayMessage({ etat: 'en-file', garde: false }, { fichier: true }), /n'a pas pu être gardé.*ne partira donc pas tout seul.*Téléchargements/);
 });
 
 test('Rapports vers issues (jeu) : bouton « Envoyer le rapport » dans la boîte d\'erreur de l\'écran de chargement (index.html, Diagnostic.js)', () => {
@@ -478,4 +482,31 @@ test('Rapports vers issues (jeu) : bouton « Envoyer le rapport » dans la boît
     assert.match(source, /getElementById\('chargement-envoyer'\)/);
     assert.match(source, /origine: 'erreur'/);
     assert.match(source, /displayedError\(document\)/);
+});
+
+test('Rapports vers issues (jeu) : messages au joueur en phrases simples (ce qui s\'est passé, rapport perdu ou non, quoi faire), demande de Milan du 15/12/2026', () => {
+    const passagers = [ { etat: 'hors-ligne' }, { etat: 'verification', detail: 'code 600010' }, { etat: 'trop', motif: 'trop-de-rapports' },
+        { etat: 'trop', motif: 'plafond-du-jour' }, { etat: 'indisponible', motif: 'http-503' }, { etat: 'en-file', garde: true } ];
+    for (const r of passagers) {
+        const gardé = relayMessage({ ...r, garde: true });
+        assert.match(gardé, /(gardé sur cet appareil|attend son tour).*partira tout seul.*Rien à faire\.$/, gardé);
+        assert.doesNotMatch(gardé, /relais|http-|HTTP|#\d/, `pas de mot technique : ${gardé}`);
+        const perdu = relayMessage({ ...r, garde: false }, { fichier: true });
+        assert.match(perdu, /n'a pas pu être gardé.*ne partira donc pas tout seul.*Téléchargements/, perdu);
+        assert.doesNotMatch(perdu, /Rien à faire/, perdu);
+    }
+    assert.match(relayMessage({ etat: 'trop', motif: 'trop-de-rapports', garde: true }), /dans une minute/);
+    assert.match(relayMessage({ etat: 'trop', motif: 'plafond-du-jour', garde: true }), /prochain lancement du jeu/);
+    // Boîte d'erreur du chargement (pas de fichier) : réessayer avec le bouton, jamais « Téléchargements »
+    for (const r of [ { etat: 'refuse', motif: 'jeton-refuse' }, { etat: 'echec', detail: 'x' }, { etat: 'hors-ligne', garde: false } ])
+        assert.match(relayMessage(r), /réessayer avec le bouton « Envoyer le rapport »\.$/);
+    assert.equal(relayMessage({ etat: 'envoye', issue: 3 }), 'Rapport envoyé, merci ! (n° 3)');
+    assert.equal(relayQueueSentMessage({ etat: 'envoye', issue: 4 }),
+        'Un rapport qui n\'avait pas pu partir plus tôt vient d\'être envoyé (n° 4). Rien à faire.');
+    assert.equal(relayPendingText(0), '');
+    assert.equal(relayPendingText(1), '1 rapport en attente d\'envoi');
+    assert.equal(relayPendingText(3), '3 rapports en attente d\'envoi');
+    const source = readFileSync(`${RACINE}/js/sim/Diagnostic.js`, 'utf8');
+    assert.match(source, /onSent: \(result\) => \{ S\.weaponHud\.message\(relayQueueSentMessage\(result\)\)/);
+    assert.match(readFileSync(`${RACINE}/index.html`, 'utf8'), /id="perf-rapport"[^>]*>Envoyer le rapport<\/button><span id="perf-attente"/);
 });

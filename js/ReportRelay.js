@@ -223,22 +223,46 @@ export class RelaySender {
     }
 }
 
-// Message au joueur
-export function relayMessage(result) {
-    const kept = result.garde === false ? ' (impossible de le garder : le fichier enregistré reste à transmettre)' : '';
+// Messages au joueur (demande de Milan du 15/12/2026) : en phrases simples, sans technique, chacun dit ce qui s'est
+// passé, si le rapport est perdu ou non, et ce que le joueur doit faire (souvent : rien).
+// fichier : vrai si le rapport a aussi été enregistré dans un fichier (panneau P), faux sinon (boîte d'erreur du
+// chargement : envoi seul). Numéro : celui de l'issue créée chez les développeurs.
+const numero = (result) => (result.issue ? ` (n° ${result.issue})` : '');
+function sansEnvoi(fichier) {
+    return fichier
+        ? 'Le rapport est enregistré dans votre dossier Téléchargements : vous pouvez l\'envoyer vous-même aux développeurs.'
+        : 'Vous pouvez réessayer avec le bouton « Envoyer le rapport ».';
+}
+export function relayMessage(result, { fichier = false } = {}) {
+    // Rapport à garder mais impossible à mettre de côté (stockage du navigateur absent ou plein) : il ne partira pas
+    // tout seul, il faut le dire
+    const pasGarde = `Il n'a pas pu être gardé sur cet appareil et ne partira donc pas tout seul. ${sansEnvoi(fichier)}`;
+    // cause, puis la suite si le rapport est bien gardé
+    const garde = (cause, suite) => (result.garde === false ? `${cause} ${pasGarde}` : `${cause} ${suite}`);
     switch (result.etat) {
-    case 'envoye': return `Rapport envoyé, merci${result.issue ? ` (#${result.issue})` : ''}`;
-    case 'hors-ligne': return `Hors ligne : rapport gardé, il partira au retour du réseau${kept}`;
-    case 'verification': return `Vérification anti-robot impossible (${result.detail ?? 'réseau ou bloqueur'}) : rapport gardé, nouvel essai au prochain lancement${kept}`;
-    case 'trop': return result.motif === 'plafond-du-jour'
-        ? `Trop de rapports reçus aujourd'hui : rapport gardé, nouvel essai plus tard${kept}`
-        : `Trop de rapports envoyés d'affilée : rapport gardé, nouvel essai dans une minute${kept}`;
-    case 'indisponible': return `Relais des rapports indisponible : rapport gardé, nouvel essai plus tard${kept}`;
-    case 'refuse': return `Rapport refusé par le relais (${result.motif}) : le fichier enregistré reste à transmettre`;
+    case 'envoye': return `Rapport envoyé, merci !${numero(result)}`;
+    case 'hors-ligne': return garde('Pas de connexion internet.', 'Votre rapport est gardé sur cet appareil et partira tout seul quand la connexion reviendra. Rien à faire.');
+    case 'verification': return garde(`La vérification anti-robot de Cloudflare n'a pas abouti (${result.detail ?? 'réseau ou bloqueur de publicités'}).`, 'Votre rapport est gardé sur cet appareil et repartira tout seul au prochain lancement du jeu. Rien à faire.');
+    case 'trop': return result.motif === 'trop-de-rapports'
+        ? garde('Trop de rapports envoyés d\'affilée.', 'Votre rapport est gardé sur cet appareil et repartira tout seul dans une minute. Rien à faire.')
+        : garde('Les développeurs ont reçu trop de rapports aujourd\'hui.', 'Votre rapport est gardé sur cet appareil et repartira tout seul au prochain lancement du jeu. Rien à faire.');
+    case 'indisponible': return garde('Le service des rapports ne répond pas pour le moment.', 'Votre rapport est gardé sur cet appareil et repartira tout seul au prochain lancement du jeu. Rien à faire.');
+    case 'refuse': return `Le service des rapports a refusé ce rapport (${result.motif}) : il ne sera pas renvoyé. ${sansEnvoi(fichier)}`;
     case 'en-file': return result.garde
-        ? 'Un envoi est déjà en cours : rapport gardé, il partira juste après'
-        : 'Un envoi est déjà en cours : impossible de garder ce rapport, le fichier enregistré reste à transmettre';
-    case 'desactive': return 'Envoi coupé (navigateur piloté) : fichier enregistré seulement';
-    default: return 'Envoi du rapport impossible : le fichier enregistré reste à transmettre';
+        ? 'Un autre rapport est en train de partir. Le vôtre attend son tour et partira tout seul dans quelques secondes. Rien à faire.'
+        : `Un autre rapport est en train de partir. ${pasGarde}`;
+    case 'desactive': return 'Envoi coupé dans ce navigateur piloté par un programme : le rapport est seulement enregistré dans un fichier.';
+    default: return `L'envoi du rapport a échoué${result.detail ? ` (${result.detail})` : ''}. ${sansEnvoi(fichier)}`;
     }
+}
+
+// Rapport gardé plus tôt, parti tout seul (renvoi de la file)
+export function relayQueueSentMessage(result) {
+    return `Un rapport qui n'avait pas pu partir plus tôt vient d'être envoyé${numero(result)}. Rien à faire.`;
+}
+
+// À côté du bouton du panneau P : rapports gardés qui attendent de partir ('' : aucun)
+export function relayPendingText(count) {
+    if (!count) return '';
+    return count === 1 ? '1 rapport en attente d\'envoi' : `${count} rapports en attente d'envoi`;
 }

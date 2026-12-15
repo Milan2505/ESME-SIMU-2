@@ -2,7 +2,7 @@
 // une session, il a un message d'erreur, il met envoyer, et voir si tout se déroule correctement » (Milan). Dans la vraie
 // page (?test=1&envoiRapport=1), au menu principal : panneau P, « Envoyer le rapport » -> fichier téléchargé comme avant,
 // script Turnstile chargé à ce moment-là seulement (clé de test), POST au relais avec le jeton en en-tête, sans les images,
-// « Rapport envoyé ✓ (#N) ». Hors ligne : gardé, renvoyé au retour du réseau ; refusé : pas gardé ; « trop de rapports » :
+// « Rapport envoyé ✓ (n° N) ». Hors ligne : gardé, renvoyé au retour du réseau ; refusé : pas gardé ; « trop de rapports » :
 // gardé ; au lancement suivant, la file est renvoyée seule. Relais et Turnstile simulés (page.route) : aucun appel réel,
 // tout autre hôte que localhost coupé. Partie pure : tests/rapport-envoi.test.js.
 // Relecture du 13/12/2026 : le relais simulé répond comme le vrai (Access-Control-Allow-Origin = origine exacte de la
@@ -69,7 +69,7 @@ test('rapport du panneau P envoyé au relais (Turnstile et relais simulés) : en
     await bouton.click();
     const fichier = JSON.parse(readFileSync(await (await telechargement).path(), 'utf8'));
     expect(Array.isArray(fichier.instantanes)).toBe(true);
-    await expect(bouton).toHaveText('Rapport envoyé ✓ (#7)');
+    await expect(bouton).toHaveText('Rapport envoyé ✓ (n° 7)');
     expect(scripts).toEqual(['https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit']);
     expect(await page.evaluate(() => window.__turnstile.cles)).toEqual([CLE_TEST]);
     expect(await page.evaluate(() => window.__turnstile.places)).toEqual([{ parent: 'perf-turnstile', visible: true }]);
@@ -89,7 +89,9 @@ test('rapport du panneau P envoyé au relais (Turnstile et relais simulés) : en
     // 2. Hors ligne : gardé, message clair ; au retour du réseau : renvoyé seul, avec un jeton neuf
     await context.setOffline(true);
     await bouton.click();
-    await expect(bouton).toHaveAttribute('title', /Hors ligne : rapport gardé/);
+    await expect(bouton).toHaveAttribute('title', /^Pas de connexion internet\. Votre rapport est gardé/);
+    await expect(bouton).toHaveText('Rapport gardé ✓ (partira tout seul)');
+    await expect(page.locator('#perf-attente')).toHaveText(' 1 rapport en attente d\'envoi');
     expect(envois).toHaveLength(1);
     expect((await page.evaluate(() => window.__sim.anomalies.relay())).attente).toHaveLength(1);
     reponse = { status: 202, corps: { issue: 7, regroupe: true } };
@@ -97,18 +99,19 @@ test('rapport du panneau P envoyé au relais (Turnstile et relais simulés) : en
     await expect.poll(() => envois.length, { timeout: 30_000 }).toBe(2);
     expect(envois[1].jeton).toBe('jeton-simule-2');
     await expect.poll(async () => (await page.evaluate(() => window.__sim.anomalies.relay())).attente.length).toBe(0);
+    await expect(page.locator('#perf-attente')).toHaveText('');
     expect(scripts, 'script chargé une seule fois').toHaveLength(1);
 
     // 3. Refusé (403) : pas gardé, le fichier reste à transmettre
     reponse = { status: 403, corps: { erreur: 'jeton-refuse' } };
     await bouton.click();
-    await expect(bouton).toHaveAttribute('title', /Rapport refusé par le relais \(jeton-refuse\) : le fichier enregistré reste à transmettre/);
+    await expect(bouton).toHaveAttribute('title', /a refusé ce rapport \(jeton-refuse\) : il ne sera pas renvoyé\. Le rapport est enregistré dans votre dossier Téléchargements/);
     expect((await page.evaluate(() => window.__sim.anomalies.relay())).attente).toHaveLength(0);
 
     // 4. Trop de rapports (429) : gardé, message (renvoi prévu une minute plus tard : la page est rechargée avant)
     reponse = { status: 429, corps: { erreur: 'trop-de-rapports' } };
     await bouton.click();
-    await expect(bouton).toHaveAttribute('title', /Trop de rapports envoyés d'affilée : rapport gardé/);
+    await expect(bouton).toHaveAttribute('title', /Trop de rapports envoyés d'affilée\. Votre rapport est gardé .* dans une minute/);
     expect((await page.evaluate(() => window.__sim.anomalies.relay())).attente).toHaveLength(1);
 
     // 5. Lancement suivant : le rapport gardé en 4 part seul (sans clic), puis la file est vide
@@ -175,8 +178,8 @@ test('message d\'erreur de l\'écran de chargement -> « Envoyer le rapport » -
     const affiche = (await page.locator('#chargement-erreur-texte').textContent()).trim();
     expect(affiche).toMatch(/truman/);
     await envoyer.click();
-    await expect(page.locator('#chargement-envoi-etat')).toHaveText('Rapport envoyé, merci (#9)');
-    await expect(envoyer).toHaveText('Rapport envoyé ✓ (#9)');
+    await expect(page.locator('#chargement-envoi-etat')).toHaveText('Rapport envoyé, merci ! (n° 9)');
+    await expect(envoyer).toHaveText('Rapport envoyé ✓ (n° 9)');
     expect(await page.evaluate(() => window.__turnstile.places)).toEqual([{ parent: 'chargement-turnstile', visible: true }]);
     expect(envois).toHaveLength(1);
     expect(envois[0].origine).toBe('erreur');

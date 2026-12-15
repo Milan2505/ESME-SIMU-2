@@ -8,7 +8,8 @@ import { instantSnapshot, downloadJson, posteInfo } from '../Diagnostic.js';
 import { THRESHOLDS } from '../AnomalyThresholds.js';
 import { browserName } from '../AnomalyReport.js';
 import { ReportSender } from '../ReportSender.js';
-import { ReportQueue, RelaySender, relayBody, relayMessage, siteKeyFor, relayAllowed, displayedError } from '../ReportRelay.js';
+import { ReportQueue, RelaySender, relayBody, relayMessage, relayQueueSentMessage, relayPendingText, siteKeyFor, relayAllowed,
+    displayedError } from '../ReportRelay.js';
 import { createTurnstile } from '../Turnstile.js';
 
 export function installDiagnostic(S) {
@@ -247,11 +248,20 @@ export function installDiagnostic(S) {
     const turnstile = createTurnstile({ siteKey: siteKeyFor(location.hostname, S.TEST_MODE) });
     const relaySender = new RelaySender({ fetch: (...args) => fetch(...args), token: (options) => turnstile.token(options), queue: relayQueue,
         onVerification: (result) => S.journal.event('rapport-verification', `${result.motif} : ${result.detail}`),
-        online: () => navigator.onLine !== false, onSent: (result) => S.weaponHud.message(`Rapport en attente envoyé, merci${result.issue ? ` (#${result.issue})` : ''}`) });
+        online: () => navigator.onLine !== false, onSent: (result) => { S.weaponHud.message(relayQueueSentMessage(result)); showPending(); } });
+    // Panneau P, à côté du bouton : nombre de rapports gardés qui attendent de partir (mis à jour à chaque envoi)
+    const pendingLabel = document.getElementById('perf-attente');
+    function showPending() {
+        if (!pendingLabel) return;
+        const text = relayEnabled ? relayPendingText(relayQueue.size) : '';
+        pendingLabel.textContent = text ? ` ${text}` : '';
+        pendingLabel.title = text ? 'Ces rapports partiront tout seuls dès que possible : rien à faire' : '';
+    }
+    showPending();
     let relaySending = false, relayRetry = 0, relayFlushAfter = false;
     function flushRelay() {
         if (!relayEnabled || relaySending || !relayQueue.size) return Promise.resolve(0);
-        return relaySender.flush().catch(() => 0);
+        return relaySender.flush().catch(() => 0).finally(showPending);
     }
     function retryRelayLater(result) {
         if (result.etat !== 'trop' || result.motif !== 'trop-de-rapports' || relayRetry) return;
@@ -265,17 +275,20 @@ export function installDiagnostic(S) {
     // « verification », voir SettingsUi.js), refermé ensuite si le joueur l'a fermé entre-temps
     async function sendToRelay(data, { origine, show, conteneur = null }) {
         if (!relayEnabled) return null;
+        const fichier = origine === 'panneau-p';   // (panneau P : rapport aussi enregistré dans un fichier)
+        const echec = (error) => relayMessage({ etat: 'echec', detail: String(error?.message ?? error).slice(0, 80) }, { fichier });
         let body;
         try {
             body = relayBody(data, { origine, appareil: deviceClass(), message: displayedError(document) });
         } catch (error) {
-            show({ etat: 'echec' }, `Envoi du rapport impossible (${error?.message ?? error}) : le fichier enregistré reste à transmettre`);
+            show({ etat: 'echec' }, echec(error));
             return null;
         }
         if (relaySending) {
             const result = { etat: 'en-file', garde: relayQueue.add(body) };
             relayFlushAfter ||= result.garde;
-            show(result, relayMessage(result));
+            showPending();
+            show(result, relayMessage(result, { fichier }));
             return result;
         }
         relaySending = true;
@@ -292,11 +305,12 @@ export function installDiagnostic(S) {
                     if (!S.settings.values.perf) { S.perfPanel.hidden = true; S.perfPanel.classList.remove('demande'); }
                 }
             }
-            show(result, relayMessage(result));
+            showPending();
+            show(result, relayMessage(result, { fichier }));
             retryRelayLater(result);
             return result;
         } catch (error) {
-            show({ etat: 'echec' }, `Envoi du rapport impossible (${error?.message ?? error}) : le fichier enregistré reste à transmettre`);
+            show({ etat: 'echec' }, echec(error));
             return null;
         } finally {
             relaySending = false;
@@ -315,7 +329,8 @@ export function installDiagnostic(S) {
         S.weaponHud.message(`Rapport enregistré : ${name} (dossier Téléchargements)${relayEnabled ? ', envoi en cours' : ''}`);
         sendToRelay(data, { origine: 'panneau-p', conteneur: document.getElementById('perf-turnstile'), show: (result, text) => {
             if (!result) { button.textContent = text; return; }
-            button.textContent = result.etat === 'envoye' ? `Rapport envoyé ✓${result.issue ? ` (#${result.issue})` : ''}` : 'Rapport enregistré ✓ (envoi : voir le message)';
+            button.textContent = result.etat === 'envoye' ? `Rapport envoyé ✓${result.issue ? ` (n° ${result.issue})` : ''}`
+                : result.garde ? 'Rapport gardé ✓ (partira tout seul)' : 'Rapport enregistré ✓ (non envoyé)';
             button.title = text;
             S.weaponHud.message(text, result.etat !== 'envoye');
         } });
@@ -335,7 +350,7 @@ export function installDiagnostic(S) {
             errorStatus.textContent = text;
             if (!result) return;
             errorSend.disabled = false;
-            if (result.etat === 'envoye') errorSend.textContent = `Rapport envoyé ✓${result.issue ? ` (#${result.issue})` : ''}`;
+            if (result.etat === 'envoye') errorSend.textContent = `Rapport envoyé ✓${result.issue ? ` (n° ${result.issue})` : ''}`;
         } });
     });
 
