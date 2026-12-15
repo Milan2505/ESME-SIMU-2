@@ -1,8 +1,8 @@
 // Banc commun des tests du diagnostic en temps réel (anomalies.spec.js, anomalies-vol.spec.js) : partie lancée par les
 // vrais menus, Cessna placé en vol (comme un départ en vol), pilote automatique KAP 140 engagé en mode cap.
-// Rend la marque t0 posée après la mise en vol (voir alertsAfter).
+// Rend la marque t0 posée après la mise en vol (gels provoqués de anomalies-gel.spec.js ; « aucune alerte » : toute la session, voir alertsAfter).
 import { simWait, waitPhase, waitStarted } from './sim-time.js';
-import { alertsSince, loadedBench } from '../helpers/anomalies.js';
+import { alertsOf, loadedBench } from '../helpers/anomalies.js';
 
 // query : paramètres en plus de test=1 (qualite, relais, proposer…) ; inFlight faux : avion laissé au départ (au sol,
 // arrêté), sans placement en vol ni pilote automatique
@@ -54,14 +54,14 @@ export const markAnomalies = (page) => page.evaluate(() => performance.now() / 1
 // Banc chargé (tests/helpers/anomalies.js : SwiftShader ou plusieurs simulateurs à la fois)
 export const loaded = (testInfo) => loadedBench({ workers: testInfo.config.workers });
 
-// Alertes et graves du diagnostic notées ou répétées depuis t0 (tests/helpers/anomalies.js) ; gels du banc chargé laissés
-// de côté (écrits dans la sortie), sauf judgeFreezes (npm run test:anomalies : temps réel, seul sur la carte graphique)
-export async function alertsAfter(page, testInfo, t0, { judgeFreezes = false } = {}) {
+// Alertes et graves du diagnostic sur toute la session (tests/helpers/anomalies.js) ; gels du banc chargé laissés de côté
+// (écrits dans la sortie), sauf judgeFreezes (npm run test:anomalies : temps réel, tous les gels jugés)
+export async function alertsAfter(page, testInfo, { judgeFreezes = false } = {}) {
     const entries = await page.evaluate(() => window.__sim.anomalies.entries);
     const gel = judgeFreezes || !loaded(testInfo);
-    const set = alertsSince(entries, { t0 }).filter((e) => !gel && e.type === 'gel');
+    const set = alertsOf(entries).filter((e) => !gel && e.type === 'gel');
     if (set.length) console.log(`gels du banc chargé, laissés de côté : ${describeEntries(set)}`);
-    return alertsSince(entries, { t0, gel });
+    return alertsOf(entries, { gel });
 }
 
 // Anomalies notées, en texte court (messages d'échec)

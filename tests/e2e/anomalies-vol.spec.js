@@ -17,7 +17,7 @@ for (const [map, altitudeFt] of Object.entries(MAPS)) {
         test(`${map}, ${preset} : ${MINUTES} min de vol sans fausse alerte`, async ({ page }, testInfo) => {
             const errors = [];
             page.on('pageerror', (error) => errors.push(error.message));
-            const t0 = await startFlight(page, { map, query: `&qualite=${preset}`, altitudeFt });
+            await startFlight(page, { map, query: `&qualite=${preset}`, altitudeFt });
             let heading = 90;
             for (let minute = 0; minute < MINUTES; minute++) {
                 await waitSimSeconds(page, 60);
@@ -34,7 +34,7 @@ for (const [map, altitudeFt] of Object.entries(MAPS)) {
             const info = entries.filter((e) => e.gravite === 'info');
             console.log(`${map} ${preset} : ${entries.length} anomalie(s), dont ${info.length} information(s) ${describeEntries(info)} ; coût ${cost.total.toFixed(3)} ms/image`);
             // (depuis la mise en vol ; gels toujours jugés ici : temps réel, carte graphique, US-135)
-            const alerts = await alertsAfter(page, testInfo, t0, { judgeFreezes: true });
+            const alerts = await alertsAfter(page, testInfo, { judgeFreezes: true });
             expect(alerts, describeEntries(alerts)).toEqual([]);
             expect(errors).toEqual([]);
         });

@@ -1,8 +1,8 @@
-// Banc des anomalies des tests de bout en bout (tests/helpers/anomalies.js, US-135, relecture du 15/12/2026) : marque
-// t0 après la mise en vol, gels du banc chargé laissés de côté, jamais dans npm run test:anomalies (gel : true).
+// Banc des anomalies des tests de bout en bout (tests/helpers/anomalies.js, US-135, relectures du 15/12/2026) : toute la
+// session jugée, gels du banc chargé laissés de côté, jamais dans npm run test:anomalies (gel : true).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { alertsSince, loadedBench } from './helpers/anomalies.js';
+import { alertsOf, loadedBench } from './helpers/anomalies.js';
 
 const entry = (type, gravite, t, derniere = t) => ({ type, gravite, t, derniere, valeurs: {} });
 
@@ -13,16 +13,17 @@ test('banc chargé : SwiftShader (ESME_E2E_GPU=0) ou plus d\'un simulateur ; car
     assert.equal(loadedBench({ env: {}, workers: 1 }), false);
 });
 
-test('alertes depuis t0 : notées ou répétées après la mise en vol ; informations jamais ; gels laissés de côté sur demande', () => {
+test('alertes de toute la session, avant la mise en vol comprise ; informations jamais ; seuls les gels laissés de côté sur demande', () => {
     const entries = [
-        entry('gel', 'alerte', 50),                 // hangar, avant t0
-        entry('gel', 'alerte', 60, 105),            // départ, répété après t0
+        entry('gel', 'alerte', 50),                 // hangar (vrai gel sur poste libre : alerte, décision de Milan)
+        entry('gel', 'alerte', 60, 105),            // départ, répété en vol
         entry('image-longue', 'info', 110),
         entry('pas-manques', 'alerte', 120),
         entry('gel', 'grave', 130),
-        entry('fichier-echec', 'alerte', 90),       // avant t0
+        entry('fichier-echec', 'alerte', 90),       // avant la mise en vol : jugé comme sur main
     ];
-    assert.deepEqual(alertsSince(entries, { t0: 100 }).map((e) => [e.type, e.t]), [['gel', 60], ['pas-manques', 120], ['gel', 130]]);
-    assert.deepEqual(alertsSince(entries, { t0: 100, gel: false }).map((e) => e.type), ['pas-manques']);
-    assert.equal(alertsSince(entries).length, 5, 'sans marque : toute la session');
+    assert.deepEqual(alertsOf(entries).map((e) => [e.type, e.t]),
+        [['gel', 50], ['gel', 60], ['pas-manques', 120], ['gel', 130], ['fichier-echec', 90]]);
+    assert.deepEqual(alertsOf(entries, { gel: false }).map((e) => e.type), ['pas-manques', 'fichier-echec'],
+        'banc chargé : seuls les gels écartés, les autres types d\'avant la mise en vol restent jugés');
 });

@@ -1,7 +1,8 @@
 // US-135, relecture indépendante (15/12/2026) : une boîte confirm() du navigateur bloque le fil principal ; le temps que
 // le joueur met à répondre devenait un « trou avant l'image » à l'image suivante, donc un gel grave en vol (instantané,
 // envoi automatique) : « Quitter l'initiation ? », « Quitter la partie » annulé, « Fermer la partie »… Toute boîte passe
-// par freezes.confirmDialog (js/sim/FreezeRecorder.js) : au retour, mesure remise à zéro comme après une page cachée.
+// par freezes.confirmDialog (js/sim/FreezeRecorder.js) : au retour, horloge du trou remise à la réponse (seconde relecture :
+// le travail fait après la réponse reste mesuré).
 // Banc : vrai enregistreur d'à-coups (installFreezeRecorder) et vrai AnomalyMonitor, horloge pilotée, navigateur factice.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -72,6 +73,17 @@ test('US-135 : réponse à confirm() après 2 s en vol : ni gel, ni pas manqués
         b.frame(1500);
         assert.deepEqual(b.types(), ['gel', 'pas-manques']);
     }
+});
+
+test('US-135 : travail de plus de 1 s fait après la réponse, dans le même gestionnaire : gel noté (seconde relecture)', () => {
+    const b = bench();
+    b.frame();
+    b.frame();
+    window.confirm = () => { b.clock.t += 2000; return true; };
+    b.recorder.confirmDialog('Fermer la partie ?');
+    b.frame(1500);   // (fermeture de la partie après la réponse : 1,5 s sans image)
+    assert.equal(b.types()[0], 'gel');
+    assert.equal(b.found[0].valeurs.ms, 1516, 'seul le travail d\'après la réponse, pas le temps de lecture');
 });
 
 test('US-135 : boîte du navigateur qui lève une erreur : mesure remise à zéro quand même', () => {

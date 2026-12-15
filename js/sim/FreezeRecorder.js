@@ -68,8 +68,10 @@ export function installFreezeRecorder(S) {
     // de la réponse devenait un gel grave en vol (« Quitter l'initiation ? », « Quitter la partie » annulé, « Fermer la
     // partie »), avec instantané et envoi automatique. Seule porte du jeu vers confirm() (pas d'alert ni de prompt) :
     // tests/gel-boite-dialogue.test.js
+    // (horloge du trou remise à la réponse, pas à zéro : le travail fait après la réponse dans le même gestionnaire,
+    // fermeture de la partie par exemple, reste mesuré ; seconde relecture du 15/12/2026)
     function ignoreNextFrame() {
-        lastFrameEnd = 0;
+        if (lastFrameEnd) lastFrameEnd = performance.now();
         S.anomalies.settle();
         S.anomalies.transition();
     }
