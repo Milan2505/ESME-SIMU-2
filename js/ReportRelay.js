@@ -149,8 +149,9 @@ const TEMPORARY = new Set(['hors-ligne', 'verification', 'trop', 'indisponible']
 export class RelaySender {
     // fetch, token() (jeton Turnstile neuf, erreur { code: 'chargement' | 'verification' }), queue (ReportQueue),
     // online() (navigator.onLine), onSent(résultat) : rapport de la file parti
-    constructor({ fetch, token, queue, online = () => true, url = RELAY_URL, timeoutMs = SEND_TIMEOUT, onSent = null }) {
-        Object.assign(this, { fetch, token, queue, online, url, timeoutMs, onSent });
+    // onVerification(résultat) : vérification anti-robot ratée (détail : codes Turnstile) -> journal
+    constructor({ fetch, token, queue, online = () => true, url = RELAY_URL, timeoutMs = SEND_TIMEOUT, onSent = null, onVerification = null }) {
+        Object.assign(this, { fetch, token, queue, online, url, timeoutMs, onSent, onVerification });
         this.flushing = false;
         this.log = [];               // [{ etat, issue?, motif?, file? }] (tests)
     }
@@ -163,7 +164,10 @@ export class RelaySender {
         try {
             jeton = await this.token();
         } catch (error) {
-            return { etat: 'verification', motif: error?.code ?? 'verification' };
+            const result = { etat: 'verification', motif: error?.code ?? 'verification',
+                detail: String(error?.detail ?? error?.message ?? 'inconnu').slice(0, 120) };
+            try { this.onVerification?.(result); } catch { /* (journal : jamais bloquant) */ }
+            return result;
         }
         const controller = typeof AbortController === 'function' ? new AbortController() : null;
         const timer = controller ? setTimeout(() => controller.abort(), this.timeoutMs) : null;
@@ -224,7 +228,7 @@ export function relayMessage(result) {
     switch (result.etat) {
     case 'envoye': return `Rapport envoyé, merci${result.issue ? ` (#${result.issue})` : ''}`;
     case 'hors-ligne': return `Hors ligne : rapport gardé, il partira au retour du réseau${kept}`;
-    case 'verification': return `Vérification anti-robot impossible (réseau ou bloqueur) : rapport gardé, nouvel essai au prochain lancement${kept}`;
+    case 'verification': return `Vérification anti-robot impossible (${result.detail ?? 'réseau ou bloqueur'}) : rapport gardé, nouvel essai au prochain lancement${kept}`;
     case 'trop': return result.motif === 'plafond-du-jour'
         ? `Trop de rapports reçus aujourd'hui : rapport gardé, nouvel essai plus tard${kept}`
         : `Trop de rapports envoyés d'affilée : rapport gardé, nouvel essai dans une minute${kept}`;

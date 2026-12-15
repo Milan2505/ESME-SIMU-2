@@ -246,6 +246,7 @@ export function installDiagnostic(S) {
     const relayQueue = new ReportQueue((() => { try { return localStorage; } catch { return null; } })());
     const turnstile = createTurnstile({ siteKey: siteKeyFor(location.hostname, S.TEST_MODE) });
     const relaySender = new RelaySender({ fetch: (...args) => fetch(...args), token: () => turnstile.token(), queue: relayQueue,
+        onVerification: (result) => S.journal.event('rapport-verification', `${result.motif} : ${result.detail}`),
         online: () => navigator.onLine !== false, onSent: (result) => S.weaponHud.message(`Rapport en attente envoyé, merci${result.issue ? ` (#${result.issue})` : ''}`) });
     let relaySending = false, relayRetry = 0, relayFlushAfter = false;
     function flushRelay() {

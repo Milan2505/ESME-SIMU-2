@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { RELAY_URL, TURNSTILE_SCRIPT, TURNSTILE_SITE_KEY, TURNSTILE_TEST_KEY, MAX_BODY_BYTES, QUEUE_KEY, QUEUE_MAX,
     siteKeyFor, relayReport, relayBody, ReportQueue, RelaySender, relayMessage, relayAllowed, displayedError } from '../js/ReportRelay.js';
-import { createTurnstile } from '../js/Turnstile.js';
+import { createTurnstile, MAX_WIDGET_ERRORS, TURNSTILE_Z_INDEX } from '../js/Turnstile.js';
 import { nettoyerRapport, TAILLE_MAX } from '../relais/src/rapport.js';
 import { traiter } from '../relais/src/relais.js';
 
@@ -298,12 +298,47 @@ test('Rapports vers issues (jeu) : Turnstile injoignable -> erreur « chargement
     await assert.rejects(turnstile.token(), (e) => e.code === 'chargement');
     assert.equal(nav.scripts.length, 2, 'nouvel essai de chargement');
     assert.ok(nav.scripts[0].retire, 'balise ratée retirée');
-    const enErreur = navigateurFactice({ widget: (opts) => setTimeout(() => opts['error-callback']('300030')) });
+    const enErreur = navigateurFactice({ widget: (opts) => setTimeout(() => { opts['error-callback']('300030'); opts['error-callback']('300030'); }) });
     await assert.rejects(createTurnstile({ win: enErreur.win, doc: enErreur.doc, siteKey: 'k' }).token(), (e) => e.code === 'verification');
     assert.deepEqual(enErreur.retires, [ 'w1' ]);
     const muet = navigateurFactice({ widget: () => {} });
     await assert.rejects(createTurnstile({ win: muet.win, doc: muet.doc, siteKey: 'k', timeoutMs: 30 }).token(), (e) => e.code === 'verification');
     assert.deepEqual(muet.retires, [ 'w1' ]);
+});
+
+
+test('Rapports vers issues (jeu), P0 du 15/12/2026 : code Turnstile gardé et montré, essai automatique avant l\'échec, case au-dessus du jeu', async () => {
+    // 1re erreur : Turnstile réessaie seul (error-callback ne rend pas true) ; jeton au 2e essai : envoyé
+    let retours = [];
+    const reessai = navigateurFactice({ widget: (opts) => setTimeout(() => { retours.push(opts['error-callback']('600010')); setTimeout(() => opts.callback('jeton-apres-essai')); }) });
+    assert.equal(await createTurnstile({ win: reessai.win, doc: reessai.doc, siteKey: 'k' }).token(), 'jeton-apres-essai');
+    assert.notEqual(retours[0], true, 'erreur non déclarée traitée : Turnstile réessaie');
+    assert.equal(reessai.rendus[0].opts.retry, 'auto');
+    assert.equal(reessai.rendus[0].opts.appearance, 'interaction-only');
+    assert.equal(reessai.rendus[0].conteneur.style.zIndex, TURNSTILE_Z_INDEX);
+    assert.ok(Number(TURNSTILE_Z_INDEX) > 10000, 'au-dessus du z-index le plus haut du jeu (css : 10000)');
+    // 2 erreurs : échec avec les codes dans le détail
+    assert.equal(MAX_WIDGET_ERRORS, 2);
+    const deux = navigateurFactice({ widget: (opts) => setTimeout(() => { opts['error-callback']('600010'); opts['error-callback']('110200'); }) });
+    await assert.rejects(createTurnstile({ win: deux.win, doc: deux.doc, siteKey: 'k' }).token(),
+        (e) => e.code === 'verification' && /600010, 110200/.test(e.detail));
+    // Délai après une erreur : le code reçu reste dans le détail
+    const muet = navigateurFactice({ widget: (opts) => setTimeout(() => opts['error-callback']('600010')) });
+    await assert.rejects(createTurnstile({ win: muet.win, doc: muet.doc, siteKey: 'k', timeoutMs: 40 }).token(),
+        (e) => e.code === 'verification' && /600010/.test(e.detail) && /0 s|délai|pas de jeton/.test(e.detail));
+    // Script injoignable : cause écrite
+    const sansScript = navigateurFactice({ scriptCharge: false });
+    await assert.rejects(createTurnstile({ win: sansScript.win, doc: sansScript.doc, siteKey: 'k' }).token(), (e) => /injoignable/.test(e.detail));
+    // Envoi : détail dans le résultat, le message au joueur et le journal (onVerification)
+    const journal = [];
+    const { sender } = envoyeur({ jeton: async () => { throw Object.assign(new Error('x'), { code: 'verification', detail: 'Turnstile en erreur ; codes 600010, 600010' }); } });
+    sender.onVerification = (r) => journal.push(r);
+    const r = await sender.send('{"version":891}');
+    assert.equal(r.etat, 'verification');
+    assert.match(r.detail, /600010/);
+    assert.match(relayMessage(r), /anti-robot impossible \(Turnstile en erreur ; codes 600010, 600010\)/);
+    assert.equal(journal.length, 1);
+    assert.match(journal[0].detail, /600010/);
 });
 
 // --- Service worker et chargeur : ni le script Turnstile ni l'appel au relais ne sont interceptés ni mis en cache ---
