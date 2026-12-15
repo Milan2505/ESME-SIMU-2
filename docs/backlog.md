@@ -960,6 +960,39 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
   check:full verts ; `npm run fusion -- chantier/lot-14-r44` ; compte rendu de 4 lignes avec les « non relu ».
 - Sources : consigne 02:17-19 ; relais/lot-14-r44:29-31.
 
+#### US-140 — Épique : refonte de l'affichage en partie sur téléphone, de A à Z (chevauchements, style unique)
+
+- Récit : En tant que joueur sur téléphone, je veux un écran de partie où rien ne se chevauche et où tout a le même
+  style, afin de lire et toucher chaque élément sans gêne.
+- Statut : À faire (inventaire d'abord), planifié au sprint suivant, après la file P1 en cours (demande de Milan du
+  15/12/2026 21:45, sans interrompre l'ordre en cours) · Priorité : Haute (chaque partie sur téléphone, et Milan comme
+  ses amis jouent sur téléphone ; ENF-4) · Points : épique (plus de 8), à découper en récits enfants US-140.y après
+  l'inventaire · Niveau : C (affichage dégradé, pas de perte de l'avion), mais touche à `index.html` et `css/` :
+  check:full et test:images à chaque fusion · ENF : ENF-4
+- Constat (Milan, iPhone 402 × 812 et téléphones de ses amis) : trop d'éléments se chevauchent en partie (panneaux,
+  boutons, HUD, messages, case Turnstile…) ; peu lisible.
+- Exigences :
+  1. Plus aucun chevauchement en partie sur téléphone, en portrait et en paysage, pour tous les appareils (C172, F-15,
+     R44) et toutes les vues.
+  2. Style unique : celui de la barre du haut (boutons SOL / SYSTÈMES / RADIO / AFFICHAGE : fond, bordure, police,
+     tailles, espacements) devient le seul style de la partie, réutilisé partout (panneaux, boutons de commande,
+     journal P, messages, menus) : un seul jeu de styles partagés (variables CSS ou composant), aucun style local.
+- Méthode :
+  1. Inventaire avec captures (test:images, profils iPhone et Android) de chaque chevauchement et de chaque style
+     différent.
+  2. Critères d'acceptation montrés à Milan avant le code.
+  3. Puis les récits enfants, un à la fois.
+- Critères d'acceptation (à préciser après l'inventaire, à relire par Milan) :
+  - Étant donné chaque taille d'écran de référence (iPhone portrait et paysage, Android portrait et paysage), chaque
+    appareil et chaque vue, quand la partie est affichée avec ses panneaux ouverts un à un, alors aucun élément visible
+    du HUD n'en recouvre un autre (test e2e portant US-140 : boîtes des éléments visibles comparées deux à deux ;
+    rouge avant, vert après).
+  - Les éléments de la partie ne tirent leur fond, bordure, police, tailles et espacements que des styles partagés
+    (test Node sur `css/` : aucune valeur locale pour ces propriétés hors des variables partagées).
+  - `npm run check:full` et `npm run test:images` sans échec nouveau face à main.
+- Liens : US-134 et US-139 (iPad), case Turnstile placée dans le panneau P (chantier turnstile-diagnostic, 15/12/2026).
+- Sources : demande de Milan relayée le 15/12/2026 21:45.
+
 ### Priorité moyenne
 
 #### US-018 — Erreur WebGL 1281 (INVALID_VALUE) en Ultra après changements de hauteur du soleil
