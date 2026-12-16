@@ -90,11 +90,11 @@ Vélocité : inconnue (premier sprint mesuré). Le tableau donne l'ordre d'ouver
 | 5 | 1 (train) | US-003 | Gel à l'entrée sur la carte Mer | 2 | Fait (v0.845, 13/12/2026) |
 | 6 | 1 (train) | US-004.1 | Lot 8 : fin et fusion du poids du site | 3 | Fait (v0.735, 12/12/2026) |
 | 7 | 1 (train) | US-005.1 à .5 | Optimisation série 1 : lots 1, 2, 13a, 12, 4 | 7 | Fait (v0.737 à v0.756, 12 et 13/12/2026) |
-| 8 | 2 (DevOps) | US-007 | Intégration continue : `npm run check` à chaque push | 2 | À faire |
+| 8 | 2 (DevOps) | US-007 | Intégration continue : `npm run check` à chaque push | 2 | Fait (v0.896 ; verte sous Linux depuis v0.938, 16/12/2026) |
 | 9 | 2 (DevOps) | US-008 | Tableau des chantiers et train de fusion | 5 | Fait (v0.923, 16/12/2026) |
-| 10 | 2 (DevOps) | US-009 | Test de fumée en ligne | 3 | Fait sur la branche (chantier/US-009-fumee, pas fusionné) |
-| 11 | 3 (bugs) | US-010 | Fiabiliser le détecteur pas-manques sous charge | 5 | En cours (chantier/US-010-pas-manques) |
-| 12 | 3 (bugs) | US-134 | Gel de 13 s en vol à la baisse automatique Moyen → Bas (rapport iPad v767) | 5 | Bug ouvert (cause établie ; correction sur la branche `chantier/gel-qualite-vol`, pas fusionnée : e2e et iPad réel à faire) |
+| 10 | 2 (DevOps) | US-009 | Test de fumée en ligne | 3 | Fait (v0.931, 16/12/2026) |
+| 11 | 3 (bugs) | US-010 | Fiabiliser le détecteur pas-manques sous charge | 5 | Fait (v0.908, 15/12/2026) |
+| 12 | 3 (bugs) | US-134 | Gel de 13 s en vol à la baisse automatique Moyen → Bas (rapport iPad v767) | 5 | Corrigé (v0.880, 15/12/2026 ; reste l'essai sur le vrai iPad de Milan) |
 | | | | **Total engagement proposé** | **40** | |
 | R1 | 3 | US-006.2 | Lot 14 R44, E5 : low-G et roulis dynamique | 5 | Fait (v0.824, 13/12/2026) |
 | R2 | 1 | US-005.6 à .11 | Optimisation série 2 : lots 10, 3, 6, 7, 8, 11 | 8 | Lots 10, 3, 6, 7, 11 faits (v0.752 à v0.849, 13/12/2026) ; lot 8 en cours (chantier/opt-lot08) |
@@ -386,7 +386,9 @@ Moyenne · 5 pts · B · ENF : aucune
 
 - Récit : En tant que mainteneur, je veux que `npm run check` tourne sur GitHub Actions à chaque push de branche, afin
   qu'une branche rouge n'entre pas dans le train de fusion, même quand le portable est éteint.
-- Statut : Fait sur la branche chantier/US-007-ci (workflow `check.yml`, `tests/ci-workflow.test.js` ; le critère « branche rouge refusée par le train » reste à US-008) · Priorité : Haute (risques Organisation C = 12 et Publication
+- Statut : Fait (v0.896, 15/12/2026 ; « Vérification » verte sur GitHub depuis v0.938, 16/12/2026 : historique complet
+  v0.934, tests en échec relevés en annotations lisibles sans connexion v0.936, tests rendus indépendants du système
+  v0.938) ; workflow `check.yml`, `tests/ci-workflow.test.js` ; le critère « branche rouge refusée par le train » reste à US-008) · Priorité : Haute (risques Organisation C = 12 et Publication
   C = 9) · Points : 2 · Niveau : E · ENF : aucune
 - Critères d'acceptation :
   - Un workflow de `.github/workflows/` se déclenche à chaque push de toute branche `chantier/*` et lance `npm ci`
@@ -427,7 +429,8 @@ Moyenne · 5 pts · B · ENF : aucune
 
 - Récit : En tant qu'ami qui lance le jeu, je veux que chaque mise en ligne soit vérifiée automatiquement, afin de ne
   jamais tomber sur un site cassé ou un écran noir.
-- Statut : Fait sur la branche (chantier/US-009-fumee, 16/12/2026 ; pas fusionné, workflow actif une fois sur main)
+- Statut : Fait (v0.931, 16/12/2026 ; fumée verte en ligne après chaque publication depuis 2eeb88f ; lancée deux fois
+  par publication, après « Publication » et après « pages build and deployment » : à régler)
   · Priorité : Haute (risque Publication « régression mise en
   ligne », C = 9 ; DoD « test de fumée vert ») · Points : 3 · Niveau : E (protège le niveau A) · ENF : ENF-6, ENF-8
 - Critères d'acceptation :
@@ -448,7 +451,7 @@ Moyenne · 5 pts · B · ENF : aucune
 - Décision de Milan (11/12) : **un seul récit** couvre les deux tests instables `tests/e2e/anomalies.spec.js:130` et
   `tests/e2e/pannes.spec.js:108` (il reprend l'ancien US-010 « Alertes pas-manques à l'entrée en vol ») ; chercher la
   cause commune avant d'élargir un seuil.
-- Statut : En cours (branche chantier/US-010-pas-manques ; créneau de bugs du sprint 1) · Priorité : Haute (bloque
+- Statut : Fait (v0.908, 15/12/2026 ; critère 5 : trois check:full verts de suite ; créneau de bugs du sprint 1) · Priorité : Haute (bloque
   toutes les fusions ; risque Machine C = 6 ; un gel réel masqué toucherait ENF-4) · Points : 5 · Niveau : A (diagnostic temps réel et
   entrée en vol ; une correction limitée au banc d'essai reste dans `tests/helpers/`) · ENF : ENF-4, ENF-8
 - Acquis de l'enquête du 11/12 :
@@ -528,7 +531,7 @@ Moyenne · 5 pts · B · ENF : aucune
 
 - Récit : En tant que joueur sur iPad, je veux que la qualité automatique baisse sans figer le jeu, afin de ne jamais
   perdre la main sur mon avion en vol.
-- Statut : Bug ouvert, **entre dans le sprint en cours** (demande de Milan relayée le 13/12/2026 21:22) ; cause
+- Statut : Corrigé (v0.880, 15/12/2026 ; reste l'essai sur le vrai iPad de Milan) ; entré dans le sprint 1 (demande de Milan relayée le 13/12/2026 21:22) ; cause
   établie (ci-dessous), correction sur la branche `chantier/gel-qualite-vol` (commits 060274b, 7c955b6, e3c69d5),
   pas fusionnée : `tests/e2e/qualite-vol-ipad.spec.js` pas encore lancé, essai sur l'iPad réel à faire
 - Priorité : Haute (gel de 13,2 s en vol, vu par le joueur ; ENF-4 ; ENF-2 ; risque Rendu iPhone C = 12) · Points : 5 ·
@@ -663,6 +666,10 @@ Ordre : priorité, puis valeur pour le joueur rapportée aux points.
   Condition (2) de la règle (même échec sur main) à vérifier en premier.
   Quatrième échec, même symptôme : lot 8 (`check-full-lot08-1.log:1184, 1447`). Taux : 4 sur 22 check:full du 12 au
   13/12 ; le même commit échoue puis passe (lot 12, lot 7, lot 8) : banc instable, pas de régression.
+  - 16/12/2026, `ci-historique` (`.github/workflows/check.yml` et un test Node, aucun fichier du jeu) : rouge aux
+    deux check:full de l'essai 2 (05:07 et 05:39, « rebonds du train » 0, `sorties/chaine/logs/check-full-ci-historique-1.log:1617`
+    et `-2.log`), vert rejoué seul chaque fois, vert au 3e essai : trois check:full sur les quatre de la nuit, environ
+    1 h 30 de carte graphique.
 - Enquête du 13/12/2026 (lecture seule, enquêteur puis vérificateur indépendant, workflow wf_2f7358d7-e0b) :
   - Faits du code : le test tourne à l'échelle 1 (pas de `setTimeScale`) ; `onGround` ne passe à faux qu'après 0,3 s
     sans roue au sol **et** 0,1 m de dégagement (`js/RigidBodyModel.js:25-26, 687-696`) ; le pilote agit à chaque pas
