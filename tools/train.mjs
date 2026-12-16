@@ -34,7 +34,7 @@ import { mainWorktree } from './fusion.mjs';
 import { e2eFiles, specsTouchees } from './test-touches.mjs';
 import { PLAFOND, echecsNode, echecsPlaywright, insertionPure, jugerRouge, plafondAtteint, prochaineEtape, rapportPlafond,
     recitDe, rougesComptes, titresEchecs, titreVersion, criteresRecit, enteteFusionsSprint, idRecitBranche, ligneFusionSprint,
-    numeroSprint, reporterFusions } from './train-decisions.mjs';
+    numeroSprint, reporterFusions, numeroARefaire } from './train-decisions.mjs';
 
 const COAUTEUR = 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>';
 
@@ -152,7 +152,9 @@ export function actionsReelles({ dossier, rejeuxMain = Number(process.env.ESME_T
         // Numéro de version : après un rebase, un cherry-pick, ou des commits venus après le dernier numéro
         version: (copie, { forcer = false, rebase = false, titre, ver = null, sortie }) => {
             const dernier = git(copie, 'log', '-1', '--format=%H', '--', 'js/Version.js');
-            if (!forcer && !rebase && git(copie, 'rev-parse', 'HEAD') === dernier) return { ok: true, numero: numero(copie) };
+            const aRefaire = numeroARefaire({ forcer, rebase, tete: git(copie, 'rev-parse', 'HEAD'), dernierNumero: dernier,
+                numero: numero(copie), commits: Number(git(copie, 'rev-list', '--count', 'HEAD')) });
+            if (!aRefaire) return { ok: true, numero: numero(copie) };
             const ancien = numero(copie);
             if (lancer(copie, 'sh', ['tools/version.sh'], sortie) !== 0) return { ok: false };
             const n = numero(copie);

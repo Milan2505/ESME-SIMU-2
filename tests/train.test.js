@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { lireLigne, prochaineEtape, recitDe, echecsPlaywright, echecsNode, titresEchecs, jugerRouge, rougesComptes,
     plafondAtteint, insertionPure, titreVersion, PLAFOND, numeroSprint, ligneFusionSprint, reporterFusions, enteteFusionsSprint,
-    MARQUE_FUSIONS_DEBUT, MARQUE_FUSIONS_FIN } from '../tools/train-decisions.mjs';
+    MARQUE_FUSIONS_DEBUT, MARQUE_FUSIONS_FIN, numeroARefaire } from '../tools/train-decisions.mjs';
 import { lancerTrain, actionsReelles, dossiersParDefaut, chaineShEnMarche, reporterSprint } from '../tools/train.mjs';
 import { readRecord } from '../tools/verrou.mjs';
 import { runCheckFull } from '../tools/check-full.mjs';
@@ -61,6 +61,15 @@ describe('train de fusion (US-008) : décisions pures', () => {
         const t = titreVersion('échec Turnstile détaillé, case dans le panneau, messages en phrases simples et encore bien plus long que prévu');
         assert.ok(t.length <= 100, t);
         assert.match(t, /^chore\(tooling\): numéro de version de échec Turnstile/);
+    });
+
+    test('US-109 : numéro de version refait quand il ne correspond plus au nombre de commits (essai sorti après le rebase)', () => {
+        const base = { tete: 'f4a4788', dernierNumero: 'f4a4788', numero: 952, commits: 952 };
+        assert.equal(numeroARefaire(base), false, 'dernier commit de numéro, numéro juste : rien à refaire');
+        assert.equal(numeroARefaire({ ...base, numero: 948 }), true, 'rebasé au premier essai, sorti avant le numéro : 0.948 après la 0.949');
+        assert.equal(numeroARefaire({ ...base, tete: 'abc1234' }), true, 'commits venus après le dernier numéro');
+        assert.equal(numeroARefaire({ ...base, rebase: true }), true);
+        assert.equal(numeroARefaire({ ...base, forcer: true }), true);
     });
 
     test('US-008 : échecs relevés dans la sortie de Playwright et des tests Node', () => {

@@ -141,6 +141,14 @@ export function titreVersion(titre, max = 100) {
     return t.length <= max ? t : `${t.slice(0, max - 1)}…`;
 }
 
+// Numéro de version à refaire ? tools/version.sh écrit (commits de HEAD + 1) avant le commit qu'il prépare : un dernier
+// commit de numéro juste porte donc exactement le nombre de commits de HEAD. Refait après un rebase, pour un lot, quand
+// des commits sont venus après le dernier numéro, ou quand le numéro ne correspond plus (rebase d'un essai précédent
+// sorti avant le numéro : le 16/12/2026, US-109 serait entré dans main en 0.948 après la 0.949).
+export function numeroARefaire({ forcer = false, rebase = false, tete, dernierNumero, numero, commits }) {
+    return forcer || rebase || tete !== dernierNumero || numero !== commits;
+}
+
 // Conflit de rebase : quand la branche (theirs, commit rejoué) n'a fait qu'insérer du texte par rapport à la base,
 // l'insertion est reportée dans le texte de main (ours) au même contexte (120, 60 puis 30 caractères avant). Rend le
 // texte résolu, ou null (pas une insertion pure, ou contexte introuvable une seule fois).
