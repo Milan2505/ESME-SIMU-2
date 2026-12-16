@@ -2,14 +2,15 @@
 // de tests/e2e/alarmes.spec.js:117. Mêmes pièces que dans la page : PlaneControls (pas fixe de 1/120 s, InputRamp à
 // l'échelle du mode test), RigidBodyModel du C172, le pilote du test (sink 2,5 m/s gain doux, manche au neutre roues au
 // sol, deux coups de manche de 0,6 s à 0,35 au contact), et son compteur (bascules d'onGround lues une fois par image).
-// Sol plat, piste cap nord, vent de face réglable. Ce qui varie :
+// Sol plat en herbe, piste cap nord, volets 10°, vent de face réglable. Ce qui varie :
 //  - retard de l'armement des rebonds après le toucher (latence de Playwright : sondage de 250 ms, aller-retour) ;
 //  - état au toucher : vitesse et vitesse verticale, réglées par la vitesse au début de la descente (à 8 m) et la
 //    vitesse verticale tenue par le pilote ;
 //  - durée d'image du compteur (60 i/s, ou 10 i/s sous charge).
 // Rend, pour chaque cas : état au toucher, passages en l'air (durée, dégagement maximal), bascules d'onGround au pas et
 // retours au sol dans la fenêtre de 8 s, contacts vus par le compteur par image.
-// Usage : node tools/rebonds-c172-balayage.mjs [--json]
+// Usage : node tools/rebonds-c172-balayage.mjs [--json]            (balayage synthétique : départ en palier à 8 m)
+//        node tools/rebonds-c172-balayage.mjs --rejeu <relevé>   (rejeu d'un relevé de la page, puis balayage sur ce rejeu)
 import { Object3D, Vector3 } from 'three';
 import { RigidBodyModel } from '../js/RigidBodyModel.js';
 import { CESSNA_172 } from '../js/Cessna172.js';
@@ -22,8 +23,10 @@ const KT = 0.514444;
 const TICK = 1 / 120;
 const R = 180 / Math.PI;
 
-// Réglages relevés dans la page (tools/rebonds-c172-mesure.spec.js, config) : hauteur des roues, échelle d'InputRamp
-export const PAGE = { minAltitude: 1.06, ramp: 0.5, throttle: 0.5 };
+// Réglages relevés dans la page (tools/rebonds-c172-mesure.spec.js, config, 16/12/2026) : hauteur des roues, échelle
+// d'InputRamp (controlRamp 0,5), volets 10° (départ « Piste »), masse, piste en herbe (Campagne : seul ce sol redonne la
+// décélération relevée au roulage ; ESME_REBONDS_SOL pour un autre)
+export const PAGE = { minAltitude: 0.81302, ramp: 0.5, throttle: 0.5, flapLevel: 1, mass: 864.43, surface: process.env.ESME_REBONDS_SOL ?? 'grass' };
 
 function aircraft({ headwind = 0, minAltitude = PAGE.minAltitude, ramp = PAGE.ramp } = {}) {
     const object = new Object3D();
@@ -31,12 +34,15 @@ function aircraft({ headwind = 0, minAltitude = PAGE.minAltitude, ramp = PAGE.ra
     const model = new RigidBodyModel(object, { ...CESSNA_172 });
     controls.useModel(model);
     model.groundHeight = () => 0;
-    model.surfaceAt = () => 'asphalt';
+    model.surfaceAt = () => PAGE.surface;
     model.minAltitude = minAltitude;
     model.random = seededRandom(1);
     controls.inputRamp.setScale(ramp);
     model.placeOnGround();
     model.restart(true);
+    model.setFlapLevel(PAGE.flapLevel);
+    model.flaps = PAGE.flapLevel / 3;
+    model.mass = PAGE.mass;
     model.wind.set(0, 0, headwind * KT);   // (cap nord, -z : vent de face = vers +z)
     return { object, controls, model };
 }
@@ -70,11 +76,14 @@ export function touchdown({ v0 = 60, sink = 2.5, armDelay = 0.25, frame = 1 / 60
     let lastWheel = false, seg = null, lastGround = model.onGround;
     const air = [], toggles = [], flares = [];
     let lastFlare = 0;
+    let impact = null;
+    controls.addEventListener('touchdown', (e) => { if (impact === null) impact = +e.impact.toFixed(3); });
     controls.afterTick = (dt) => {
         t += dt;
         const wheel = Boolean(model._anyWheel), clr = object.position.y - model.minAltitude;
         const snap = { t: +t.toFixed(4), kias: +(model.indicatedSpeed / KT).toFixed(2), pitch: +(model.pitchAttitude * R).toFixed(2), vy: +model.velocity.y.toFixed(3), clr: +clr.toFixed(3) };
-        if (wheel && !first) first = { ...snap, impact: +model._impact.toFixed(3) };
+        if (wheel && !first) first = { ...snap, impact: null };
+        if (first && first.impact === null && impact !== null) first.impact = impact;
         if (first) {
             if (!wheel && lastWheel) seg = { t0: snap.t, kias: snap.kias, maxClr: clr };
             if (!wheel && seg) seg.maxClr = Math.max(seg.maxClr, clr);
@@ -126,7 +135,7 @@ function load(target, dump) {
         else if (v && typeof v === 'object' && cur && typeof cur === 'object') load(cur, v);
     }
 }
-export function replay(rec, { armDelay = null, frame = 1 / 60, speedScale = 1 } = {}) {
+export function replay(rec, { armDelay = null, frame = 1 / 60, speedScale = 1, sink = null } = {}) {
     const snap = rec.snapStart;
     const { object, controls, model } = aircraft({ minAltitude: rec.config.minAltitude });
     controls.inputRamp.rise = { ...rec.config.rampRise };
@@ -142,7 +151,7 @@ export function replay(rec, { armDelay = null, frame = 1 / 60, speedScale = 1 } 
     const ground = snap.ground ?? snap.position[1] - rec.config.minAltitude - rec.commands.at(-1).clr;
     model.groundHeight = () => ground;
     const p = pilot(controls);
-    Object.assign(p, { pitch: snap.pilot.pitch, sink: snap.pilot.sink, bounces: 0, flare: 0 });
+    Object.assign(p, { pitch: snap.pilot.pitch, sink: sink ?? snap.pilot.sink, bounces: 0, flare: 0 });
     const winds = rec.winds;
     let k = 0;
     const before = controls.beforeTick;
@@ -154,11 +163,12 @@ export function replay(rec, { armDelay = null, frame = 1 / 60, speedScale = 1 } 
     };
     const delay = armDelay ?? rec.armDelay;
     let t = snap.t, tdAt = null, armedAt = null, counterEnd = null, lastGround = model.onGround, lastWheel = Boolean(model._anyWheel), seg = null, first = null;
-    const toggles = [], air = [];
+    const toggles = [], air = [], rows = [];
     controls.addEventListener('touchdown', (e) => { if (!first) first = { t: +(t + TICK).toFixed(4), impact: +e.impact.toFixed(3), kias: +(model.indicatedSpeed / KT).toFixed(2), vy: +model.velocity.y.toFixed(3), pitch: +(model.pitchAttitude * R).toFixed(2) }; });
     controls.afterTick = (dt) => {
         t += dt;
         const wheel = Boolean(model._anyWheel), clr = object.position.y - ground - model.minAltitude;
+        rows.push([+t.toFixed(4), +(model.indicatedSpeed / KT).toFixed(2), +(model.pitchAttitude * R).toFixed(2), +model.velocity.y.toFixed(3), +clr.toFixed(3), +model.controls.pitch.toFixed(3)]);
         if (model.onGround !== lastGround) { toggles.push({ t: +t.toFixed(4), onGround: model.onGround, kias: +(model.indicatedSpeed / KT).toFixed(2), clr: +clr.toFixed(3) }); lastGround = model.onGround; }
         if (first) {
             if (!wheel && lastWheel) seg = { t0: +t.toFixed(4), maxClr: clr };
@@ -180,7 +190,7 @@ export function replay(rec, { armDelay = null, frame = 1 / 60, speedScale = 1 } 
     }
     if (seg) { seg.dur = +(t - seg.t0).toFixed(4); seg.maxClr = +seg.maxClr.toFixed(3); seg.open = true; air.push(seg); }
     const inWindow = toggles.filter((g) => armedAt !== null && g.t > armedAt && g.t <= counterEnd);
-    return { armDelay: delay, speedScale, first, toggles, air, counted, tickReturns: inWindow.filter((g) => g.onGround).length,
+    return { armDelay: delay, speedScale, first, toggles, air, rows, counted, tickReturns: inWindow.filter((g) => g.onGround).length,
         firstReturn: inWindow.find((g) => g.onGround) ? +(inWindow.find((g) => g.onGround).t - armedAt).toFixed(3) : null, crashed: model.crashed };
 }
 
@@ -206,6 +216,20 @@ if (import.meta.url === `file:///${process.argv[1].replace(/\\/g, '/')}` || proc
             const r = replay(rec, { armDelay });
             const big = r.air.reduce((a, s) => (s.dur > a.dur ? s : a), { dur: 0, maxClr: 0 });
             console.log(`  retard ${armDelay.toFixed(2)} s : compteur ${r.counted}, retours au pas ${r.tickReturns}, 1er à ${r.firstReturn} s, plus long en l'air ${big.dur} s / ${big.maxClr} m${big.open ? ' (pas revenu)' : ''}${r.counted < 1 ? '  <-- ROUGE' : ''}`);
+        }
+        // Balayage sur le rejeu : vitesse au début de la descente (vitesse au toucher ~55 à 75 kt) et vitesse verticale
+        // tenue par le pilote (vitesse verticale au toucher), retard d'armement ; issue du compteur : 1 = contact compté,
+        // P = saut trop petit (onGround reste vrai : jamais 0,3 s et 0,1 m en l'air), T = avion reparti en l'air et pas
+        // revenu avant la fin des 8 s, X = crash, - = pas de toucher en 60 s
+        const delays = [0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 0.75];
+        console.log(`# Balayage (rejeu) : retards ${delays.join(' ')} s`);
+        for (const sink of [1, 2.5, 4]) {
+            for (const speedScale of [0.8, 0.85, 0.9, 0.95, 1, 1.05, 1.1, 1.15]) {
+                const runs = delays.map((armDelay) => replay(rec, { armDelay, speedScale, sink }));
+                const code = (r) => (r.crashed ? 'X' : !r.first ? '-' : r.counted >= 1 ? '1' : r.toggles.some((g) => !g.onGround && g.t > r.first.t) ? 'T' : 'P');
+                const f0 = runs[0].first;
+                console.log(`  sink ${sink} m/s, vitesse x${speedScale} : toucher ${f0?.kias} kt, ${f0?.vy} m/s, impact ${f0?.impact} | ${runs.map(code).join(' ')}`);
+            }
         }
         process.exit(0);
     }

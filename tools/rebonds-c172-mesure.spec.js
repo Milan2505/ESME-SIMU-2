@@ -8,7 +8,8 @@
 // Lancement (verrou GPU pris par le globalSetup) :
 //   npx playwright test --config playwright.rebonds.config.js --repeat-each=4 --workers=1   (seul)
 //   npx playwright test --config playwright.rebonds.config.js --repeat-each=6 --workers=3   (sous charge, comme check:full)
-// Relevés : test-results/rebonds-mesure/*.json ; résumé : node tools/rebonds-c172-resume.mjs
+// Armement imposé (preuve de la cause) : ESME_REBONDS_RETARD=<s> (secondes simulées après le toucher, au pas, dans la page)
+// Relevés : test-results/rebonds-mesure/*.json ; rejeu hors navigateur : node tools/rebonds-c172-balayage.mjs --rejeu <relevé>
 import { test, expect } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -73,6 +74,12 @@ async function installRecorder(page) {
             if (cmd !== lastCmd) { r.commands.push({ ...snap(m, obj), cmd, onGround: m.onGround }); lastCmd = cmd; }
             if (m.onGround !== lastGround) { r.toggles.push({ ...snap(m, obj), onGround: m.onGround, armed: r.armed !== null }); lastGround = m.onGround; }
             if (!r.on) return;
+            // (ESME_REBONDS_RETARD : armement imposé dans la page, au pas, tant de secondes simulées après le toucher)
+            if (r.tdT === undefined && m.onGround) r.tdT = r.t;
+            if (r.forceDelay != null && r.tdT !== undefined && !r.armed && r.t - r.tdT >= r.forceDelay - 1e-9) {
+                p.bounces = 2;
+                r.armed = { t: +r.t.toFixed(4), onGround: m.onGround, kias: +(m.indicatedSpeed / 0.514444).toFixed(2), simTime: sim.simTime, forced: r.forceDelay };
+            }
             if (!r.snapStart) r.snapStart = fullState(m, obj, p);
             if (r.winds.length < 4000) r.winds.push([+r.t.toFixed(4), m.wind.x, m.wind.y, m.wind.z, m.turbulence]);
             const wheel = Boolean(m._anyWheel);
@@ -117,14 +124,21 @@ test('US-131 : relevé au pas du toucher ferme et des rebonds (C172, scénario d
     await simWait(page, (g) => window.__sim.state.altitude - g > 8, ground, { sim: 60, polling: 16 });
     await j.sim(() => window.__sim.setThrottle(0.5));
     // (sink(page, 2.5) du test, plus le relevé mis en marche dans le même appel)
+    const forced = process.env.ESME_REBONDS_RETARD ? Number(process.env.ESME_REBONDS_RETARD) : null;
+    if (forced !== null) await page.evaluate((d) => { window.__rec.forceDelay = d; }, forced);
     await page.evaluate((v) => { window.__pilot.sink = v; window.__rec.on = true; }, 2.5);
-    await simWait(page, () => window.__sim.state.onGround || window.__sim.state.crashed, null, { sim: 60 });
-    // (armement du test, plus l'instant relevé dans le même appel)
-    await page.evaluate(() => {
-        window.__pilot.bounces = 2;
-        const m = window.__sim.controls.model;
-        window.__rec.armed = { t: +window.__rec.t.toFixed(4), onGround: m.onGround, kias: +(m.indicatedSpeed / 0.514444).toFixed(2), simTime: window.__sim.simTime };
-    });
+    if (forced !== null) {
+        // (armement imposé : fait dans la page au pas voulu ; le compteur démarre comme dans le test, à l'appel suivant)
+        await simWait(page, () => window.__rec.armed !== null || window.__sim.state.crashed, null, { sim: 60, polling: 16 });
+    } else {
+        await simWait(page, () => window.__sim.state.onGround || window.__sim.state.crashed, null, { sim: 60 });
+        // (armement du test, plus l'instant relevé dans le même appel)
+        await page.evaluate(() => {
+            window.__pilot.bounces = 2;
+            const m = window.__sim.controls.model;
+            window.__rec.armed = { t: +window.__rec.t.toFixed(4), onGround: m.onGround, kias: +(m.indicatedSpeed / 0.514444).toFixed(2), simTime: window.__sim.simTime };
+        });
+    }
     // Compteur du test (par image), plus ce qu'il a vu à chaque image
     const contacts = await page.evaluate(() => new Promise((resolve) => {
         const sim = window.__sim, end = sim.simTime + 8, r = window.__rec;

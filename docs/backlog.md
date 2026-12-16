@@ -728,6 +728,41 @@ Ordre : priorité, puis valeur pour le joueur rapportée aux points.
     au pas de la physique (rotation, envol, descente à 8 m, tirée au contact), sans commande qui dépende de la latence
     de Playwright ; contacts comptés au pas ; second coup armé seulement après un envol reconnu ; DÉCROCHAGE ou SINK
     RATE légitimes vérifiés avant de valider ; commentaire de la ligne 53 corrigé.
+- Mesure du 16/12/2026 (symptôme « rebonds du train », 0 contact ; chantier `chantier/US-131-rebonds`, mesure seule,
+  ni simulateur ni test modifiés) :
+  - Bancs : `tools/rebonds-c172-mesure.spec.js` (`playwright.rebonds.config.js`, verrou GPU) rejoue le scénario du test
+    commande pour commande, avec un relevé au pas (`afterTick`) ; `tools/rebonds-c172-balayage.mjs` rejoue en Node l'état
+    complet relevé au début de la descente, avec le vent de chaque pas (`--rejeu`), puis balaie retard d'armement,
+    vitesse et vitesse verticale au toucher. Rejeu fidèle : même toucher au pas près (31,45 s, 67,95 kt, -0,702 m/s,
+    impact 0,85 m/s), bascules d'`onGround` à 0,01-0,13 s de celles de la page (piste de Campagne en herbe : sur
+    asphalte, le roulage divergeait).
+  - Relevé dans la page, 10 passages (1 seul, 9 à 3 simulateurs en parallèle), tous verts : toucher reproductible
+    (67,4 à 68,0 kt, -0,69 à -0,73 m/s, assiette -0,9°, impact 0,84 à 0,88 m/s : toucher doux, pas « ferme » ; le
+    pilote `sink` ne tient jamais 2,5 m/s, la descente part en montée à +6 m/s et 15° d'assiette) ; retard de
+    l'armement 0,025 à 0,158 s ; le premier coup de manche fait **redécoller** l'avion (4,6 à 5,4 m, 6,9 à 7,9 s en
+    l'air) ; retour au sol 7,07 à 7,93 s après l'armement, pour une fenêtre de 8,0 s : marge 0,09 à 0,94 s (0,09 s au
+    passage dont l'armement a le plus tardé, 0,158 s) ; le compteur par image n'a manqué aucun retour (16 sur 16).
+  - Rejeu en Node : le retour au sol recule d'environ 4 s par seconde de retard d'armement (relevé 4-4 : 7,10 s à
+    0,02 s de retard, 7,58 s à 0,15 s, 7,97 s à 0,25 s, rouge de 0,30 à 0,40 s ; relevé 6-6 : rouge dès 0,20 s).
+    Balayage sur le rejeu (toucher de 54 à 74 kt, -0,2 à -2,9 m/s, retards 0 à 0,75 s) : jamais de saut trop petit ;
+    les rouges sont tous « avion reparti et pas revenu avant 8 s » (touchers vers 61-62 kt et au-dessus de 70 kt, ou
+    68 kt à partir de 0,3 s de retard). Balayage synthétique (palier à 8 m) : saut trop petit seulement pour un toucher
+    à 58 kt ; avion pas revenu dès 73 kt.
+  - Preuve dans la page, armement imposé au pas (`ESME_REBONDS_RETARD`, seul paramètre changé) : 0,35 s après le
+    toucher : **2 rouges sur 3** (0 contact, sans crash : avion encore à 0,26 et 0,44 m du sol, descendant à 0,85 m/s,
+    à la fin des 8 s ; le troisième revient à 7,87 s) ; 0,10 s : 3 verts sur 3 (retour à 7,39-7,73 s).
+  - Cause **PROUVÉE** : le « rebond » est un redécollage de 7 à 8 s, presque toute la fenêtre de 8 s du compteur, et sa
+    durée croît avec le retard de l'armement, qui est la latence de Playwright (sondage de `simWait` toutes les
+    250 ms réelles, puis un aller-retour vers la page : 0 à ~0,3 s selon la charge). Au-delà d'environ 0,2 à 0,3 s,
+    l'avion touche après la fin de la fenêtre : 0 contact. Faute du banc, pas du simulateur.
+  - Hypothèses **REJETÉES** : saut trop petit pour le seuil d'`onGround` (0,3 s ET 0,1 m) : jamais dans les conditions
+    de la page (16 passages, rejeu et balayage) ; compteur par image qui manque un passage : aucun manqué (16 sur 16),
+    et impossible ici (une phase au sol dure au moins 0,3 s, une image au plus 0,1 s de temps simulé).
+  - Correction proposée (banc seulement, `expect` gardés, seuils inchangés) : armement des rebonds dans le pilote de la
+    page, au pas du premier toucher (plus de latence de Playwright) ; contacts comptés au pas, fenêtre ouverte au
+    toucher ; et un vrai rebond plutôt qu'un redécollage (coup de manche plus court, ou second coup armé seulement
+    après un envol reconnu), pour que le retour au sol tombe loin de la fin de la fenêtre. À mesurer avec le même banc
+    (`ESME_REBONDS_RETARD` 0 à 0,5 s : vert partout). Symptôme `methode` (page fermée au chargement) : pas mesuré ici.
 - Critères d'acceptation :
   - cause de chaque symptôme écrite avec la mesure qui la prouve (rejeu du toucher sur le relevé, journal de la page
     fermée) avant toute modification ;
