@@ -128,13 +128,28 @@ ceilingTest('HIGE', 2, -20, 10000, 800, 'POH p. 5-4, abaque');
 ceilingTest('HOGE', 400, undefined, 4400, 700, 'POH p. 5-5, abaque ±300 ft');
 ceilingTest('HOGE', 400, 30, 1800, 800, 'POH p. 5-5, abaque');
 ceilingTest('HOGE', 400, -20, 6600, 800, 'POH p. 5-5, abaque');
+// US-151 (décisions de Milan du 16/12/2026 : tests de constat, modèle inchangé ; docs/recherches/US-151-vh-hoge.md).
+// Abaque p. 5-5 relu le 16/12/2026 sur l'image numérisée : à 2 300 lb, la courbe « standard day » (tirets) se confond
+// avec la courbe 0 °C vers 7 450 ft (±150 ; atmosphère type à 7 450 ft : 0,2 °C) ; éditeur, non approuvé : 7 500 ft. À
+// 2 500 lb, +40 °C : ~950 ft (lecture du lot 14, docs/lot-14-sources.md § 5). Tolérances de D4 (±700 au jour standard,
+// ±800 aux températures extrêmes). Mesuré le 16/12/2026 : 7 794 ft (+344) et 450 ft (-500). À +40 °C, rouge avant la
+// correction du banc (hoverCeiling partait de -1 000 ft et rendait -1 000).
+test('US-151 : HOGE à 2 300 lb, jour standard : 7 450 ft ±700 (POH p. 5-5, abaque relu le 16/12/2026 ; éditeur 7 500 ft, non approuvé)', () => {
+    within(hoverCeiling(2300 * LB, 400, undefined), 6750, 8150, 'HOGE à 2 300 lb (ft)');
+});
+test('US-151 : HOGE à 2 500 lb, +40 °C : 950 ft ±800 (POH p. 5-5, abaque), plafond cherché à partir du niveau de la mer', () => {
+    within(hoverCeiling(2500 * LB, 400, 40), 150, 1750, 'HOGE à +40 °C (ft)');
+});
 
-// --- VH (lot 14, E2) --------------------------------------------------------------------------------------------------
-// POH p. 5-7 (relu) : VH 108 KTAS à 2 500 lb, stabilisateur récent (D1) ; conditions de la mesure de bruit non dites
-// (D5 : niveau de la mer, atmosphère type, puissance maxi continue = MAP de la plaque p. 2-9). Tolérance ±6 kt (marge de
-// modèle : traînée du fuselage non relue, gardée par le plané maxi à 1 134 kg, voir plus bas). Avant l'étape : ~102 KTAS.
-test('VH à 2 500 lb, puissance maxi continue, niveau de la mer : 108 KTAS ±6 (POH p. 5-7, relu)', () => {
-    const vh = vhAt(2500 * LB, 0);
+// --- VH (lot 14, E2 ; US-151) ------------------------------------------------------------------------------------------
+// POH p. 5-7 (relu) : VH 108 KTAS à 2 500 lb, stabilisateur récent (D1) ; page du bruit, « 14 CFR Part 36, Appendix J ».
+// 14 CFR 36 app. J, § J36.3 (relu, US-151) : VH à la puissance maxi continue, pression du niveau de la mer, 25 °C, masse
+// maxi certifiée. Banc : niveau de la mer, 25 °C (ISA + 10), puissance maxi continue = MAP de la plaque p. 2-9 (D5,
+// décision de Milan du 16/12/2026 ; avant : atmosphère type, 106,2 KTAS). Tolérance ±6 kt, inchangée (marge de modèle :
+// traînée du fuselage non relue, gardée par le plané maxi à 1 134 kg, voir plus bas). Mesuré le 16/12/2026 : 107,7 KTAS.
+// Avant le lot 14, E2 : ~102 KTAS (15 °C).
+test('US-151 : VH à 2 500 lb, puissance maxi continue, niveau de la mer, 25 °C : 108 KTAS ±6 (POH p. 5-7 ; 14 CFR 36 app. J, § J36.3 ; relus)', () => {
+    const vh = vhAt(2500 * LB, 0, { oatC: 25 });
     within(vh.ktas, 102, 114, `VH (KTAS ; ${vh.why ?? `${vh.kias?.toFixed(1)} KIAS`})`);
 });
 

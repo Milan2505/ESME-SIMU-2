@@ -158,7 +158,8 @@ Signalé en passant : `hoverCeiling` rend -1 000 ft à +40 °C (défaut du banc 
 
 ## 6. Critères d'acceptation (Gherkin)
 
-Source chiffrée applicable trouvée : critères écrits pour la décision de Milan ; aucun n'est encore un test.
+Source chiffrée applicable trouvée : critères écrits pour la décision de Milan ; tests qui les portent depuis ses
+décisions : § 7.
 
 ```gherkin
 Fonctionnalité: VH du R44 II aux conditions de la page de bruit du POH
@@ -199,3 +200,32 @@ Fonctionnalité: plafond en stationnaire hors effet de sol du R44 II
 
 Mesuré aujourd'hui : tous verts au modèle actuel (VH 107,7 ; finesse 4,45 / 5,05 ; HOGE 4 805, 6 855, 1 605, ~450
 une fois le banc corrigé, 7 799). Avec `inducedFactor` 1,595, le scénario +40 °C serait rouge (-891 ft).
+
+## 7. Décisions de Milan du 16/12/2026
+
+Prises sur la proposition de cette note ; **modèle inchangé** (`js/HeliModel.js` non touché, empreinte du R44 intacte).
+
+1. **VH : test à 25 °C**, aux conditions de la source (POH p. 5-7 ; 14 CFR 36 app. J, § J36.3 : niveau de la mer,
+   25 °C, 2 500 lb, puissance maxi continue), tolérance ±6 inchangée. Banc : `vhAt(massKg, altFt, { oatC })` et
+   `maxPowerClimb(…, { deltaT })` dans `tests/helpers/r44-perf.js`. D5 et D34 de `docs/lot-14-r44.md` mis à jour (D5
+   remplacé, D34 sans objet). La feuille de route n'est pas touchée (déplacée dans `docs/archive/` par US-001).
+2. **HOGE : tests de constat sourcés** (POH p. 5-5), modèle inchangé ; le test du jour standard à 2 500 lb (4 400 ±700)
+   reste tel quel. Ajoutés : 2 300 lb jour standard 7 450 ±700 ; 2 500 lb +40 °C 950 ±800. Les points -20 °C (6 600 ±800)
+   et +30 °C (1 800 ±800) à 2 500 lb existaient déjà dans `perf-r44` (lot 14, E2), mêmes valeurs et tolérances : gardés
+   tels quels, sans doublon.
+3. **Banc corrigé d'abord** : `hoverCeiling` cherche le plafond à partir du niveau de la mer (et non plus de -1 000 ft) ;
+   à +40 °C il rend 450 ft au lieu de -1 000.
+
+Valeurs mesurées après la correction du banc (avant -> après ; marge = distance à la borne la plus proche) :
+
+| Test (`tests/perf-r44.test.js`) | Attendu | Avant | Après | Marge |
+|---|---|---|---|---|
+| US-151 : VH, 2 500 lb, niveau de la mer, 25 °C | 108 ±6 KTAS | (106,2 à 15 °C) | 107,7 KTAS (104,6 KIAS) | 5,7 kt |
+| US-151 : HOGE 2 300 lb, jour standard | 7 450 ±700 | 7 799 | 7 794 | 356 ft |
+| US-151 : HOGE 2 500 lb, +40 °C | 950 ±800 | **-1 000 (rouge)** | 450 | 300 ft |
+| HOGE 2 500 lb, jour standard (inchangé) | 4 400 ±700 | 4 805 | 4 825 | 275 ft |
+| HOGE 2 500 lb, -20 °C (existant) | 6 600 ±800 | 6 855 | 6 856 | 544 ft |
+| HOGE 2 500 lb, +30 °C (existant) | 1 800 ±800 | 1 605 | 1 583 | 583 ft |
+| HIGE 2 500 lb, jour standard / +30 / -20 °C | 8 800 ±700 / 7 000 ±800 / 10 000 ±800 | 8 783 / 7 102 / 9 809 | 8 810 / 7 091 / 9 786 | 690 / 709 / 586 ft |
+
+Les plafonds bougent de 27 ft au plus par le seul changement du point de départ de la dichotomie (pas de 50 ft).

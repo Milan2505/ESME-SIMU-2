@@ -548,10 +548,14 @@ export function availablePower(altFt, oatC) {
     const r = engineFor('map', plateMap(altFt, oat, { takeoff: true }), { altitudeFt: altFt, oatC: oat });
     return { hp: r.rotorHp, full: r.full };
 }
-// Plafond (ft) : altitude où la puissance demandée rejoint la puissance disponible (dichotomie à 50 ft près)
+// Plafond (ft) : altitude où la puissance demandée rejoint la puissance disponible (dichotomie à 50 ft près), cherché
+// du niveau de la mer (bas des abaques p. 5-4 et 5-5) à 20 000 ft ; 0 si le stationnaire n'est pas tenu au niveau de la
+// mer. (US-151 : la recherche partait de -1 000 ft, où le banc donne moins de puissance qu'au niveau de la mer, plaque
+// p. 2-9 définie à partir de 0 ft ; à +40 °C et 2 500 lb, la marge y était négative et le plafond rendu -1 000 ft, pour
+// ~450 ft en partant du niveau de la mer)
 export function hoverCeiling(massKg, skidFt, oatC) {
     const margin = (ft) => availablePower(ft, oatC).hp - hoverPower(massKg, ft, skidFt, oatC).hp;
-    let lo = -1000, hi = 20000;
+    let lo = 0, hi = 20000;
     if (margin(lo) < 0) return lo;
     if (margin(hi) > 0) return hi;
     while (hi - lo > 50) { const mid = Math.round((lo + hi) / 2); if (margin(mid) > 0) lo = mid; else hi = mid; }
@@ -574,9 +578,9 @@ export function levelAt(massKg, target, altFt = 1000) {
 }
 // Vario (ft/min) à la puissance maxi continue (ou de décollage), vitesse indiquée tenue au cyclique, 90 s ; why : raison
 // du crash éventuel
-// (altFt : hauteur au-dessus du sol plat, à groundFt d'altitude)
-export function maxPowerClimb(massKg, target, altFt = 3000, { takeoff = false, groundFt = 0 } = {}) {
-    const b = bench({ massKg, heightFt: altFt, ktas: target, groundFt });
+// (altFt : hauteur au-dessus du sol plat, à groundFt d'altitude ; deltaT : écart à l'atmosphère type, °C)
+export function maxPowerClimb(massKg, target, altFt = 3000, { takeoff = false, groundFt = 0, deltaT = 0 } = {}) {
+    const b = bench({ massKg, heightFt: altFt, ktas: target, groundFt, deltaT });
     const st = {}, vys = [], tas = [];
     let why = null;
     b.model.addEventListener('crash', (ev) => { why = ev.reason; });
@@ -585,12 +589,15 @@ export function maxPowerClimb(massKg, target, altFt = 3000, { takeoff = false, g
 }
 // VH (POH p. 1-6 : vitesse en palier stabilisé à la puissance maxi continue) : vitesse vraie (KTAS) où le vario à la
 // puissance maxi continue passe par zéro, interpolée entre des vitesses indiquées tenues de 5 en 5 kt (sans vent) ;
-// altFt : altitude de l'appareil au départ de chaque mesure (sol plat 1 000 ft plus bas)
-export function vhAt(massKg, altFt = 0) {
-    return once(`vh-${massKg}-${altFt}`, () => {
+// altFt : altitude de l'appareil au départ de chaque mesure (sol plat 1 000 ft plus bas) ; oatC : température extérieure
+// à cette altitude (°C ; omise : atmosphère type). La VH de la p. 5-7 se mesure à 25 °C au niveau de la mer (14 CFR 36
+// app. J, § J36.3 ; US-151)
+export function vhAt(massKg, altFt = 0, { oatC } = {}) {
+    const deltaT = oatC === undefined ? 0 : deltaTFor(altFt, oatC);
+    return once(`vh-${massKg}-${altFt}-${deltaT}`, () => {
         let prev = null;
         for (let v = 80; v <= 140; v += 5) {
-            const c = maxPowerClimb(massKg, v, 1000, { groundFt: altFt - 1000 });
+            const c = maxPowerClimb(massKg, v, 1000, { groundFt: altFt - 1000, deltaT });
             if (c.why) return { ktas: NaN, why: c.why };
             if (prev && prev.fpm > 0 && c.fpm <= 0) return { ktas: prev.ktas + (c.ktas - prev.ktas) * prev.fpm / (prev.fpm - c.fpm), kias: prev.v + 5 * prev.fpm / (prev.fpm - c.fpm) };
             prev = { ...c, v };
