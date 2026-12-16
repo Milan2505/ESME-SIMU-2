@@ -17,6 +17,7 @@
     "test:images": "playwright test -c playwright.images.config.js",
     "check:full": "node tools/check-full.mjs",
     "fusion": "node tools/fusion.mjs",
+    "chantiers": "node tools/chantiers.mjs",
     "pousser": "node tools/pousser.mjs"
   },
   "devDependencies": {
