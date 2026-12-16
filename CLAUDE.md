@@ -50,7 +50,7 @@ Règles :
 - Variante de référence : Cessna 172P (1981, Lycoming O-320-D2J de 160 ch, 2 400 lb) partout : modèle 3D, sons, moteur,
   masse et centrage (`WeightBalance.js`), performances. Ce qui n'a pas été relu dans une source primaire est marqué
   « non relu » dans le code.
-- Aucun test en `todo` aujourd'hui. Un todo
+- Tests en `todo` aujourd'hui : critères A à D d'US-148 (`tests/decrochage-realiste.test.js`), reportés à US-156. Un todo
   ne se pose que pour un récit du backlog (`docs/backlog.md`), jamais pour faire passer une vérification.
 - Un test qui échoue à cause du banc d'essai (automatisme de test, tolérance numérique de l'intégration) se corrige dans
   `tests/helpers/` ; un test qui échoue parce que le simulateur est faux reste rouge.

@@ -1,6 +1,6 @@
 // Mesure (US-148) : critères A à D relus par Milan le 16/12/2026 (docs/recherches/US-148-decrochage-ailerons.md), tirés
-// des essais en vol du Cessna 172 de la NASA (NASA TP-1927, 1982), sur le modèle réaliste du 172P. Les critères ne sont pas
-// encore des tests : le modèle actuel en manque trois (A, B, D) et la tentative de correction du 16/12/2026 a buté sur un
+// des essais en vol du Cessna 172 de la NASA (NASA TP-1927, 1982), sur le modèle réaliste du 172P. Les critères sont aussi
+// des tests en todo (US-156) : le modèle actuel en manque trois (A, B, D) et la tentative de correction du 16/12/2026 a buté sur un
 // conflit décrit dans la note. Ce script garde le banc des critères (repris de tests/decrochage-realiste.test.js : même
 // entrée au décrochage) pour la suite.
 // Lancement : node tools/mesure-us148-criteres.mjs ['{"ClrStall": …}']

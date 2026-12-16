@@ -1149,18 +1149,38 @@ Inventaire : `docs/archive/feuille-de-route-inventaire.md` (points 7, 69, 79, 81
 
 - Récit : En tant que joueur en C172, je veux qu'un décrochage avec les ailerons braqués fasse partir l'inclinaison
   comme sur le vrai avion, afin d'apprendre pourquoi on ne relève pas une aile décrochée aux ailerons.
-- Statut : À faire : recherche de sources d'abord (décision de Milan du 16/12/2026) · Priorité : Haute (P1) ·
-  Points : 2 (à réestimer après la recherche) · Niveau : B (modèle de vol) · ENF : aucune
+- Statut : Fait (recherche) : écart mesuré, correction reportée à US-156 (décision de Milan du 16/12/2026) · Priorité :
+  Haute (P1) · Points : 2 · Niveau : B (modèle de vol) · ENF : aucune
 - Critères d'acceptation :
   - recherche de sources la plus poussée possible (POH 172P, AFH FAA-H-8083-3, essais en vol et études du décrochage
     du C172, NASA), chaque source notée avec titre, page et ce qu'elle chiffre ou non ;
   - si une source chiffre l'amplitude ou la vitesse de roulis, le modèle réaliste la suit, test Node portant US-148 qui
     cite la source (Gherkin relu par Milan avant le code) ; perf-c172, flight-regression et
     `tests/decrochage-realiste.test.js` verts sans tolérance assouplie ;
-  - sinon, compte rendu à Milan de ce qui a été cherché, avant toute décision.
-- État actuel : inclinaison de 65 à 180° ailerons braqués aile décrochée ; sens confirmé par l'AFH p. 5-14, amplitude
-  non sourcée.
-- Sources : feuille-de-route:188-189 ; décision de Milan du 16/12/2026.
+  - sinon, compte rendu à Milan de ce qui a été cherché, avant toute décision ;
+  - critères A à D relus par Milan le 16/12/2026, tirés des essais en vol du Cessna 172 de la NASA (NASA TP-1927,
+    1982), reportés à US-156 (tests écrits en todo dans `tests/decrochage-realiste.test.js`) :
+    - critère A (NASA TP-1927 fig. 7 p. 34-35, texte p. 7-8) : Étant donné le C172P du modèle réaliste à 905 kg, centrage 39,5 in, lisse, à 1 000 m en air calme, aides coupées, décroché ailes à plat à 1 kt/s, à pleine puissance, quand le pilote tient le
+      manche en butée arrière 9 s, ailerons à 2° vers la gauche et direction à 3° vers la droite, fixes, alors
+      l'inclinaison ne dépasse pas 60° (avion : 40°), le roulis 45°/s (avion : ~30°/s), le cap ne tourne pas de plus
+      de 90° (avion : ~70°) et l'inclinaison repasse sous 15° avant la fin des 9 s (pas de vrille) ;
+    - critère B (fig. 16 p. 55-56, texte p. 11) : Étant donné le C172P du modèle réaliste à 905 kg, centrage 39,5 in, lisse, à 1 000 m en air calme, aides coupées, décroché ailes à plat à 1 kt/s, à la puissance du palier, quand le pilote met le palonnier
+      à gauche à fond et le manche en butée arrière, puis les ailerons à fond à droite (contre la vrille) 1 s plus
+      tard, le tout tenu 5 s, alors la vitesse angulaire totale ne dépasse pas 100°/s (avion : 75°/s) et
+      l'inclinaison ne dépasse pas 45° 3,8 s après le palonnier (avion : ~30°) ;
+    - critère C (fig. 17 p. 57-58 et 18 p. 59-60) : Étant donné le C172P du modèle réaliste à 905 kg, centrage 39,5 in, lisse, à 1 000 m en air calme, aides coupées, décroché ailes à plat à 1 kt/s, quand la même entrée en vrille est faite ailerons à fond
+      à gauche (avec la vrille) 0 s ou 1 s après le palonnier, alors l'inclinaison à gauche atteint au moins 120° dans
+      les 3,5 s (avion : ~150 à 160°) et le roulis au moins 80°/s vers la gauche 2 s après le palonnier (avion :
+      ~100°/s) ;
+    - critère D (texte p. 11 : 75, 200, plus de 250°/s) : Étant donné le C172P du modèle réaliste à 905 kg, centrage 39,5 in, lisse, à 1 000 m en air calme, aides coupées, décroché ailes à plat à 1 kt/s, quand la même entrée en vrille est faite ailerons
+      contre, au neutre puis avec la vrille, alors la vitesse angulaire totale la plus forte des 5 premières secondes
+      croît dans cet ordre ;
+- État actuel : recherche faite (`docs/recherches/US-148-decrochage-ailerons.md`). Modèle inchangé : A manqué (179,6°,
+  258,7°/s, cap 179,2°), B manqué (Ω 426°/s), C tenu, D manqué (426 / 352 / 244°/s). Correction tentée sur les constantes
+  de décrochage (~1 600 combinaisons) : conflit avec les vrilles du POH et avec l'absence des effets de l'hélice, détaillé
+  dans la note ; reprise par US-156.
+- Sources : feuille-de-route:188-189 ; `docs/recherches/US-148-decrochage-ailerons.md` ; NASA TP-1927 ; décisions de
+  Milan du 16/12/2026 (recherche d'abord ; critères A à D ; récit de fond US-156).
 
 #### US-149 — À-coups de 220 et 189 ms et rendu de 144 ms au chargement de la page (iPad v725)
 
@@ -1284,6 +1304,46 @@ Inventaire : `docs/archive/feuille-de-route-inventaire.md` (points 7, 69, 79, 81
 - État actuel : décrochage loin au-delà de la Vne sous 2 000 ft ; la plaque basse de la Vne est bornée par autre chose
   que le décrochage de pale (D37).
 - Sources : feuille-de-route:927-928 ; `docs/lot-14-r44.md` (D37, l. 716-720) ; décision de Milan du 16/12/2026.
+
+#### US-156 — C172 : autorotation au décrochage par la portance des demi-ailes
+
+- Récit : En tant que joueur en C172, je veux qu'un décrochage manche tenu, ailerons ou palonnier un peu braqués, se
+  comporte comme le Cessna 172 des essais en vol de la NASA, et que les ailerons freinent ou accélèrent la vrille comme
+  sur l'avion, afin d'apprendre le vrai comportement du 172 décroché. Refaire l'autorotation à partir de la différence de
+  portance des demi-ailes décrochées (`clL` et `clR`, déjà calculées dans `js/RigidBodyModel.js`) au lieu du
+  multiplicateur de lacet de JSBSim (ClrStall), revoir le tangage à pleine puissance manche tenu, puis recaler toutes
+  les vrilles.
+- Statut : À faire (récit de fond, décision de Milan du 16/12/2026) · Priorité : Moyenne (P2) · Points : 8 ·
+  Niveau : B (modèle de vol) · ENF : aucune
+- Critères d'acceptation :
+  - critères A à D relus par Milan le 16/12/2026 (repris d'US-148 ; tests en todo « US-156 » dans
+    `tests/decrochage-realiste.test.js`, à passer au vert) :
+    - critère A (NASA TP-1927 fig. 7 p. 34-35, texte p. 7-8) : Étant donné le C172P du modèle réaliste à 905 kg, centrage 39,5 in, lisse, à 1 000 m en air calme, aides coupées, décroché ailes à plat à 1 kt/s, à pleine puissance, quand le pilote tient le
+      manche en butée arrière 9 s, ailerons à 2° vers la gauche et direction à 3° vers la droite, fixes, alors
+      l'inclinaison ne dépasse pas 60° (avion : 40°), le roulis 45°/s (avion : ~30°/s), le cap ne tourne pas de plus
+      de 90° (avion : ~70°) et l'inclinaison repasse sous 15° avant la fin des 9 s (pas de vrille) ;
+    - critère B (fig. 16 p. 55-56, texte p. 11) : Étant donné le C172P du modèle réaliste à 905 kg, centrage 39,5 in, lisse, à 1 000 m en air calme, aides coupées, décroché ailes à plat à 1 kt/s, à la puissance du palier, quand le pilote met le palonnier
+      à gauche à fond et le manche en butée arrière, puis les ailerons à fond à droite (contre la vrille) 1 s plus
+      tard, le tout tenu 5 s, alors la vitesse angulaire totale ne dépasse pas 100°/s (avion : 75°/s) et
+      l'inclinaison ne dépasse pas 45° 3,8 s après le palonnier (avion : ~30°) ;
+    - critère C (fig. 17 p. 57-58 et 18 p. 59-60) : Étant donné le C172P du modèle réaliste à 905 kg, centrage 39,5 in, lisse, à 1 000 m en air calme, aides coupées, décroché ailes à plat à 1 kt/s, quand la même entrée en vrille est faite ailerons à fond
+      à gauche (avec la vrille) 0 s ou 1 s après le palonnier, alors l'inclinaison à gauche atteint au moins 120° dans
+      les 3,5 s (avion : ~150 à 160°) et le roulis au moins 80°/s vers la gauche 2 s après le palonnier (avion :
+      ~100°/s) ;
+    - critère D (texte p. 11 : 75, 200, plus de 250°/s) : Étant donné le C172P du modèle réaliste à 905 kg, centrage 39,5 in, lisse, à 1 000 m en air calme, aides coupées, décroché ailes à plat à 1 kt/s, quand la même entrée en vrille est faite ailerons
+      contre, au neutre puis avec la vrille, alors la vitesse angulaire totale la plus forte des 5 premières secondes
+      croît dans cet ordre ;
+  - vrilles du POH (`tests/flying-qualities.test.js` : 1 tour en ~1 000 ft, 6 tours, sortie en moins d'1/4 de tour),
+    `tests/perf-c172.test.js` et `tests/flight-regression.test.js` verts, sans tolérance assouplie ;
+  - `npm run test:initiation` vert.
+- État actuel : mesures d'US-148 (`tools/mesure-us148-criteres.mjs`) : A manqué (179,6°, 258,7°/s, cap 179,2°), B
+  manqué (Ω 426°/s, 42,5° à 3,8 s), C tenu, D manqué (426 / 352 / 244°/s). Le roulis dû au lacet (Clr × ClrStall, ×8 à
+  ×33) l'emporte ; la vrille se passe à 13,5-14° d'incidence, là où ClrStall saute de 1 à 35. Sans autorotation, A reste
+  manqué (direction de 3° non compensée : effets de l'hélice absents ; décrochage profond tenu à pleine puissance) ; B et
+  D ne tiennent avec la vrille d'un tour du POH (1 163 ft, 1 250 au plus) qu'avec un lacet des ailerons sans source.
+- Sources : `docs/recherches/US-148-decrochage-ailerons.md` (section « Tentative de correction ») ; NASA TP-1927 fig. 7,
+  16, 17, 18 et p. 11 ; décision du 22/11/2026 (couple, facteur P et souffle hélicoïdal retirés du modèle réaliste,
+  `js/RigidBodyModel.js`) ; décision de Milan du 16/12/2026 (récit de fond).
 
 #### Suite des épiques déjà ouvertes (priorité haute)
 
@@ -1993,13 +2053,13 @@ revoir à la planification.
 | --- | --- |
 | Engagement proposé du sprint 1 | 33 (dont US-134, 5) |
 | Réserve du sprint 1 | 15 |
-| Priorité haute (hors sprint 1) | 3 + 12 + 2 + 5 + 40 + 59 + 1 + 1 + 8 + 3 + 2 + 16 + 3 + 17 = 172 |
-| Priorité moyenne | 41 + 38 + 34 + 3 + 40 + 8 + 3 = 167 |
+| Priorité haute (hors sprint 1) | 3 + 12 + 2 + 5 + 40 + 59 + 1 + 1 + 8 + 3 + 2 + 16 + 3 + 15 = 170 |
+| Priorité moyenne | 41 + 38 + 34 + 3 + 40 + 8 + 3 + 8 = 175 |
 | Priorité basse | 44 + 8 + 7 + 12 + 19 + 17 = 107 |
 
 (Détail : haute = US-011, US-012 (dont US-012.1 en réserve du sprint 1), US-013, US-014, US-015, US-016 restant, US-017,
-US-004.2, US-005.16, US-005.13, US-005.12, US-006.3 à .6, US-135, US-148 à US-154 ; moyenne = US-018 à US-032, US-033, US-034, US-035,
-les suites US-004.3 à .6, US-005.14, .15, .17, .19, et US-136 à US-139 ; basse = tableau (dont US-005.18), US-036, US-045, US-055, US-056, US-144 à US-147.)
+US-004.2, US-005.16, US-005.13, US-005.12, US-006.3 à .6, US-135, US-149 à US-154 (US-148 fait) ; moyenne = US-018 à US-032, US-033, US-034, US-035,
+les suites US-004.3 à .6, US-005.14, .15, .17, .19, US-136 à US-139 et US-156 ; basse = tableau (dont US-005.18), US-036, US-045, US-055, US-056, US-144 à US-147.)
 
 ---
 

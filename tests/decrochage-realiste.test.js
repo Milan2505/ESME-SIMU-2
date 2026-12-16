@@ -41,11 +41,12 @@ function trimFor(model, speedKt) {
     }
 }
 
-// Avion en palier à `speedKt` (KCAS ; par défaut Vs + 12 kt), trimé, 2 400 lb, au centrage et aux volets demandés
-function setup({ flapLevel = 0, cg = 'arriere', throttle = 0, speedKt = null, seed = 1 } = {}) {
+// Avion en palier à `speedKt` (KCAS ; par défaut Vs + 12 kt), trimé, 2 400 lb (ou `mass`, en kg), au centrage et aux
+// volets demandés
+function setup({ flapLevel = 0, cg = 'arriere', throttle = 0, speedKt = null, seed = 1, mass = MASS } = {}) {
     const f = airborne(makeAircraft({ model: 'realiste', seed }), { altitude: ALTITUDE, speed: 40, throttle });
     const { model } = f;
-    model.mass = MASS;
+    model.mass = mass;
     model.cgOffset = CG[cg] - 1.0;
     model.setFlapLevel(flapLevel);
     model.flaps = model.aircraft.flapLevels[flapLevel] / model.aircraft.flapLevels.at(-1);
@@ -397,4 +398,99 @@ test('joueur au clavier (douceur « Vive », palonnier automatique) : décrochag
     assert.ok(maxBank <= 15, `inclinaison ${maxBank.toFixed(1)}°`);
     assert.ok(maxLoad <= 2.5, `facteur de charge ${maxLoad.toFixed(2)} g`);
     assert.ok(lost <= 400, `${lost.toFixed(0)} ft (joueur : pas la borne du POH, qui vaut pour un pilote d'essai ; 400 ft au plus, choix du banc)`);
+});
+
+// --- 4. US-148 / US-156 : essais en vol du Cessna 172 de la NASA (critères relus par Milan le 16/12/2026) -----------
+// Source : NASA TP-1927 (Stewart, Suit, Moul, Brown, « Spin Tests of a Single-Engine, High-Wing Light Airplane », 1982 ;
+// scan NTRS relu le 16/12/2026) : Cessna 172 de 150 ch, perches d'essai en bout d'aile (inertie en roulis +23,5 %),
+// ~905 kg, centrage ~23 % de la corde moyenne (fig. 5 p. 31). Banc : 905 kg, centrage 39,5 in (≈ 23 % de la corde :
+// conversion non relue), lisse, 1 000 m (NASA : ~2 400 m), air calme, aides coupées, entrée ailes à plat à 1 kt/s.
+// Marges des critères relues par Milan (avion mesuré entre parenthèses). Débattements de l'avion de la NASA : ailerons
+// ±20°, direction ±17,7°. A, B et D sont manqués par le modèle actuel : correction reportée à US-156 (décision de Milan du
+// 16/12/2026, conflit avec les vrilles du POH : docs/recherches/US-148-decrochage-ailerons.md), d'où leur todo.
+const US156 = 'US-156 : autorotation au décrochage à refaire (critères relus par Milan le 16/12/2026, US-148)';
+const NASA = { mass: 905, cg: 'avant', aileron: 20, rudder: 17.7 };
+
+// Décrochage ailes à plat, manche amené en butée (1 course/s) et tenu `hold` s, ailerons et palonnier fixes (commandes
+// -1..1 : roll + = aile gauche basse, yaw + = pied gauche). Mesures sur toute la tenue
+function nasaHold({ throttle, roll, yaw, hold }) {
+    const f = setup({ throttle, cg: NASA.cg, mass: NASA.mass }), { model } = f;
+    const entry = enter(f);
+    const start = attitude(f);
+    const r = { entered: entry.stalled, maxBank: 0, maxRollRate: 0, maxHeading: 0, peakAt: 0, backUnder15: false, endBank: 0 };
+    let stop = null;
+    run(f, hold + 3, { pilot: (t) => {
+        Object.assign(model.controls, { pitch: Math.min(1, model.controls.pitch + DT), roll, yaw });
+        if (model.controls.pitch >= 1) stop ??= t;
+        const a = attitude(f), bank = Math.abs(a.bank * RAD);
+        if (bank > r.maxBank) { r.maxBank = bank; r.peakAt = t; r.backUnder15 = false; }
+        if (r.maxBank > 15 && bank < 15) r.backUnder15 = true;
+        r.maxRollRate = Math.max(r.maxRollRate, Math.abs(model._angularVelocity.z) * RAD);
+        r.maxHeading = Math.max(r.maxHeading, Math.abs(((a.heading - start.heading + 540) % 360) - 180));
+        r.endBank = bank;
+    }, until: (t) => stop !== null && t - stop >= hold });
+    if (r.maxBank <= 15) r.backUnder15 = true;
+    r.crashed = model.crashed;
+    return r;
+}
+
+
+// Entrée en vrille à gauche (fig. 16 à 18) : décrochage ailes à plat à la puissance du palier (gaz 0,5), puis palonnier à
+// gauche à fond et manche en butée (2 courses/s), ailerons à fond `aileron` (+1 : à gauche, avec la vrille ; -1 : à
+// droite, contre) `delay` s après le palonnier, tenus 5 s. Mesures : vitesse angulaire totale Ω max, inclinaison à 3,8 s,
+// plus forte inclinaison à gauche jusqu'à 3,5 s, vitesse de roulis à 2 s (p + = à droite)
+function nasaSpinEntry({ aileron, delay }) {
+    const f = setup({ throttle: 0.5, cg: NASA.cg, mass: NASA.mass }), { model } = f;
+    const entry = enter(f);
+    const r = { entered: entry.stalled, maxOmega: 0, bank38: null, maxLeft: -Infinity, p2: null };
+    let wrapped = false, previous = 0;
+    run(f, 5, { pilot: (t) => {
+        Object.assign(model.controls, { yaw: 1, pitch: Math.min(1, model.controls.pitch + 2 * DT), roll: t >= delay ? aileron : 0 });
+        const w = model._angularVelocity, bank = attitude(f).bank * RAD;
+        r.maxOmega = Math.max(r.maxOmega, Math.hypot(w.x, w.y, w.z) * RAD);
+        // (passage par ±180° : l'inclinaison à gauche n'est plus suivie ensuite)
+        if (previous > 90 && bank < -90) wrapped = true;
+        if (t <= 3.5 && !wrapped) r.maxLeft = Math.max(r.maxLeft, bank);
+        previous = bank;
+        if (r.bank38 === null && t >= 3.8) r.bank38 = bank;
+        if (r.p2 === null && t >= 2) r.p2 = -w.z * RAD;
+    } });
+    r.crashed = model.crashed;
+    return r;
+}
+
+
+
+test('US-148 : décrochage à pleine puissance, manche tenu 9 s, ailerons 2° à gauche et direction 3° à droite fixes : inclinaison 60° au plus, roulis 45°/s au plus, cap 90° au plus, retour sous 15° (NASA TP-1927 fig. 7 p. 34-35, texte p. 7-8)', { todo: US156 }, (t) => {
+    const r = nasaHold({ throttle: 1, roll: 2 / NASA.aileron, yaw: -3 / NASA.rudder, hold: 9 });
+    t.diagnostic(`inclinaison max ${fmt(r.maxBank)}° (à ${fmt(r.peakAt)} s), roulis max ${fmt(r.maxRollRate)}°/s, cap ${fmt(r.maxHeading)}°, fin ${fmt(r.endBank)}°, retour sous 15° ${r.backUnder15} (avion : 40°, ~30°/s, ~70°, retour vers 0°)`);
+    assert.ok(r.entered && !r.crashed, 'décroché, sans crash');
+    assert.ok(r.maxBank <= 60, `inclinaison ${r.maxBank.toFixed(1)}° (avion : 40°)`);
+    assert.ok(r.maxRollRate <= 45, `roulis ${r.maxRollRate.toFixed(1)}°/s (avion : ~30°/s)`);
+    assert.ok(r.maxHeading <= 90, `cap ${r.maxHeading.toFixed(1)}° (avion : ~70°)`);
+    assert.ok(r.backUnder15, 'pas de vrille : l\'inclinaison repasse sous 15° avant la fin des 9 s');
+});
+
+test('US-148 : entrée en vrille à gauche, ailerons à fond contre la vrille 1 s après le palonnier : Ω 100°/s au plus, inclinaison 45° au plus à 3,8 s (NASA TP-1927 fig. 16 p. 55-56, texte p. 11)', { todo: US156 }, (t) => {
+    const r = nasaSpinEntry({ aileron: -1, delay: 1 });
+    t.diagnostic(`Ω max ${fmt(r.maxOmega)}°/s, inclinaison à 3,8 s ${fmt(r.bank38)}° (+ = gauche) (avion : 75°/s, ~30° à gauche)`);
+    assert.ok(r.entered && !r.crashed, 'décroché, sans crash');
+    assert.ok(r.maxOmega <= 100, `Ω ${r.maxOmega.toFixed(0)}°/s (avion : 75°/s)`);
+    assert.ok(Math.abs(r.bank38) <= 45, `inclinaison ${r.bank38.toFixed(0)}° à 3,8 s (avion : ~30°)`);
+});
+
+for (const delay of [0, 1]) {
+    test(`US-148 : entrée en vrille à gauche, ailerons à fond avec la vrille ${delay} s après le palonnier : 120° d'inclinaison au moins en 3,5 s, roulis 80°/s au moins à 2 s (NASA TP-1927 fig. ${delay ? '17 p. 57-58' : '18 p. 59-60'})`, { todo: US156 }, (t) => {
+        const r = nasaSpinEntry({ aileron: 1, delay });
+        t.diagnostic(`inclinaison à gauche max ${fmt(r.maxLeft)}° en 3,5 s, roulis à 2 s ${fmt(r.p2)}°/s (avion : ~150 à 160°, ~-100°/s)`);
+        assert.ok(r.entered && !r.crashed, 'décroché, sans crash');
+        assert.ok(r.maxLeft >= 120, `inclinaison à gauche ${r.maxLeft.toFixed(0)}° (avion : ~150 à 160°)`);
+        assert.ok(r.p2 <= -80, `roulis ${r.p2.toFixed(0)}°/s à 2 s (avion : ~-100°/s)`);
+    });
+}
+
+test('US-148 : entrée en vrille, la vitesse angulaire croît dans l\'ordre ailerons contre, au neutre, avec la vrille (NASA TP-1927 texte p. 11 : 75, 200, plus de 250°/s)', { todo: US156 }, (t) => {
+    const [against, neutral, pro] = [-1, 0, 1].map((aileron) => nasaSpinEntry({ aileron, delay: 1 }).maxOmega);
+    t.diagnostic(`Ω max en 5 s : contre ${fmt(against)}, neutre ${fmt(neutral)}, avec ${fmt(pro)}°/s (avion : 75, 200, plus de 250°/s)`);
+    assert.ok(against < neutral && neutral < pro, `contre ${against.toFixed(0)} < neutre ${neutral.toFixed(0)} < avec ${pro.toFixed(0)}°/s`);
 });

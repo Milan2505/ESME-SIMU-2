@@ -336,8 +336,8 @@ effet des ailerons en vrille), sans casser les vrilles du banc (`tests/vrille*.j
 Banc : `tools/mesure-us148-criteres.mjs`. Il mesure les critères A à D sur le banc de `tests/decrochage-realiste.test.js`,
 avec la même entrée au décrochage. Un argument facultatif remplace, le temps de l'essai, des tables de
 `js/data/C172pAero.js`. Les tests A à D ont été écrits dans `tests/decrochage-realiste.test.js`, titres « US-148 : … »
-citant la figure et la page. Avant toute correction, A, B et D étaient rouges, C vert. Ils ne sont pas commités, pour que
-`npm run check` reste vert ; leur banc est dans l'outil.
+citant la figure et la page. Avant toute correction, A, B et D étaient rouges, C vert. Décision de Milan du 16/12/2026
+(« récit de fond ») : modèle inchangé dans US-148, tests commités en `todo` « US-156 », correction reprise par US-156.
 
 Mesures du modèle actuel :
 
