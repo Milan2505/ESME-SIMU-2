@@ -84,8 +84,8 @@ Vélocité : inconnue (premier sprint mesuré). Le tableau donne l'ordre d'ouver
 | Ordre | Créneau | US | Titre | Pts | Statut |
 | --- | --- | --- | --- | --- | --- |
 | 1 | 1 (train) | US-001 | Méthode de travail en place | 2 | En cours (fusionné v0.838 ; reste l'archive de la feuille de route) |
-| 2 | 1 (train) | US-107 | Critères d'acceptation écrits avant le code et relus par Milan | 2 | À faire (branche à créer) |
-| 3 | 1 (train) | US-109 | Note de sprint : budget temps et tokens, TCO, burn down | 3 | À faire (branche à créer) |
+| 2 | 1 (train) | US-107 | Critères d'acceptation écrits avant le code et relus par Milan | 2 | À faire (critères relus par Milan le 16/12/2026) |
+| 3 | 1 (train) | US-109 | Note de sprint : budget temps et tokens, TCO, burn down | 3 | À faire (critères relus par Milan le 16/12/2026) |
 | 4 | 1 (train) | US-002 | Verrou GPU sur tout lancement de navigateur | 1 | Fait (v0.727, 12/12/2026) |
 | 5 | 1 (train) | US-003 | Gel à l'entrée sur la carte Mer | 2 | Fait (v0.845, 13/12/2026) |
 | 6 | 1 (train) | US-004.1 | Lot 8 : fin et fusion du poids du site | 3 | Fait (v0.735, 12/12/2026) |
@@ -138,7 +138,41 @@ reste en cours (causes S1 à S4, S7 à S9 à confirmer ou infirmer, contre-exame
     PC/tablette/iPhone, solo et multijoueur, budgets tenus, diagnostic sans anomalie nouvelle, compte rendu court.
   - `npm run check` vert, fusion par `npm run fusion -- chantier/methode`.
   - Fin du sprint 0 : `docs/feuille-de-route.md` déplacé dans `docs/archive/` une fois les chantiers ouverts fusionnés.
+- Critères du reste (archive), relus par Milan le 16/12/2026 :
+  - `docs/feuille-de-route.md` déplacé dans `docs/archive/`, contenu inchangé ;
+  - tout ce qui y reste ouvert a un récit US-xxx dans le backlog, ou est noté « abandonné » avec l'accord de Milan
+    (inventaire des vieux chantiers du 16/12/2026 : voir US-143) ;
+  - `CLAUDE.md` et `.claude/rules/` renvoient au backlog, plus à la feuille de route ;
+  - `npm run check` vert.
 - Sources : `docs/methode.md` § 4 et § 6 ; feuille-de-route:36-42 et 648-653 ; consigne 02:11-19.
+
+### US-107 — Critères d'acceptation écrits avant le code et relus par Milan
+
+- Récit : En tant que Milan, je veux que chaque récit ait ses critères écrits avant le code, et relus par moi pour les
+  récits à risque, afin que les agents construisent ce que j'ai demandé (dissonance du besoin).
+- Statut : À faire · Priorité : Haute (sprint 1) · Points : 2 · Niveau : E · ENF : aucune
+- Critères d'acceptation, relus par Milan le 16/12/2026 :
+  - tout récit a une rubrique « Critères d'acceptation » écrite avant l'ouverture de sa branche de code ;
+  - niveaux A et B : critères en « Étant donné / Quand / Alors » ;
+  - niveaux A, B et récits de sécurité : le récit porte « relu par Milan le JJ/MM », et le train refuse une branche
+    US-xxx de ces niveaux sans cette mention ; niveaux C, D et E : les critères écrits avant la branche suffisent, sans
+    attendre Milan (décision du 16/12/2026) ;
+  - un test Node le vérifie (branche refusée sans mention en A, B ou sécurité ; acceptée en C, D, E avec critères).
+- Sources : `docs/methode.md` § 7 (l. 84) ; décision de Milan du 16/12/2026.
+
+### US-109 — Note de sprint : budget temps et tokens, TCO, burn down
+
+- Récit : En tant que Milan, je veux une note par sprint, afin de comparer l'estimé au réel et de voir l'avancement
+  jour par jour.
+- Statut : À faire · Priorité : Haute (sprint 1) · Points : 3 · Niveau : E · ENF : aucune
+- Critères d'acceptation, relus par Milan le 16/12/2026 :
+  - un fichier `docs/sprints/sprint-N.md` par sprint : objectif, fait, décisions, risques ;
+  - pour chaque récit : points estimés contre temps réel (heures de travail, durée des check:full) et jauge de budget
+    donnée par Milan au point quotidien ;
+  - burn down : tableau des points restants jour par jour ;
+  - le train y ajoute seul chaque fusion (récit, version, durée du check:full), testé par un test Node ;
+  - note du sprint 1 écrite à la fin du sprint.
+- Sources : `docs/methode.md` § 7 (l. 53, 94, 100-101).
 
 ### US-002 — Verrou GPU sur tout lancement de navigateur
 
@@ -928,8 +962,9 @@ S8, S9 et la pire image au premier choix du F-15, 367 à 525 ms : « Reste » de
 - Récit : En tant que joueur, je veux des nuages sans scintillement, grain, bandes, sautes, traînées, clignotement ni
   pixellisation, sur PC, tablette et iPhone, en solo et en multijoueur, afin de voler dans un ciel crédible sans perdre
   d'images par seconde.
-- Statut : En cours (chantier/nuages-zero-defaut, 136 commits de retard sur main, check rouge, check:full jamais lancé ;
-  en pause au sprint 1) · Priorité : Haute pour US-016.2 à .4 (branche ouverte depuis longtemps : risque Organisation
+- Statut : En cours (variante vs2 retenue par Milan le 13/12/2026, portée sur `chantier/nuages-vs2`, en pause jusqu'au
+  17/12/2026 (budget) ; les essais v1 à v28 de `chantier/nuages-zero-defaut` sont abandonnés, gardés par l'étiquette
+  `archive/nuages-zero-defaut`, notes et tableaux dans `docs/archive/nuages/`, US-143) · Priorité : Haute pour US-016.2 à .4 (branche ouverte depuis longtemps : risque Organisation
   C = 12 ; bloque US-005.14), Moyenne pour les causes · Points : 63 restants · Niveau : D · ENF : ENF-2, ENF-3, ENF-4
 - Contraintes de Milan : cible = état après la cause 13 (b882a1d) ; coût GPU des nuages ≤ actuel + 10 % ; un commit par
   cause avec mesure avant/après ; pas de causes 3, 5, 6 tant que la cause 2 n'est pas revenue à la cible ; mesures GPU
@@ -959,7 +994,8 @@ S8, S9 et la pire image au premier choix du F-15, 367 à 525 ms : « Reste » de
   verts ; `npm run check` vert ; chaînes `.nzd/correctif/chaine-r6a..e.sh` relancées sous le verrou GPU.
 - Sources : consigne 01:46-47 ; relais/nuages-zero-defaut:20-26, 30-33, 42-45.
 
-**US-016.3 — Choix entre le meilleur correctif et la variante vs2** · En attente de Milan · Haute · 1 pt · D
+**US-016.3 — Choix entre le meilleur correctif et la variante vs2** · Fait (Milan a retenu vs2 le 13/12/2026 ;
+tableaux dans `docs/archive/nuages/tableaux-2026-12-13.md`) · Haute · 1 pt · D
 
 - En tant que Milan, je veux deux tableaux côte à côte (meilleur correctif, variante vs2), afin de choisir ce qui est
   gardé si la cible n'est pas atteinte.
@@ -967,7 +1003,9 @@ S8, S9 et la pire image au premier choix du F-15, 367 à 525 ms : « Reste » de
   choix écrit de Milan avant tout commit gardé.
 - Sources : relais/nuages-zero-defaut:27-28, 34-35, 55 ; consigne 01:47.
 
-**US-016.4 — Historique de la branche réécrit (un commit par cause)** · À faire · Haute · 1 pt · E
+**US-016.4 — Historique de la branche réécrit (un commit par cause)** · Abandonné le 16/12/2026 (la branche
+`chantier/nuages-zero-defaut` n'est plus portée : vs2 est reprise sur `chantier/nuages-vs2`, dont l'historique suivra la
+règle d'un commit par cause) · Haute · 1 pt · E
 
 - En tant que mainteneur, je veux un commit par cause, afin que chaque correction porte sa mesure avant/après.
 - Critères : commits « travail en cours » (ff1c767, 7369016, d39fdbc) fondus en fixups de fcaca60 et 8b16d7d par
@@ -998,7 +1036,34 @@ S8, S9 et la pire image au premier choix du F-15, 367 à 525 ms : « Reste » de
 - Critères : `verif-2026-12-11-1`, `verif2-2026-12-11-1`, `verif-2026-12-11-2` retirées par `git worktree remove`
   (jonction retirée d'abord), jamais par `rm -rf` ; `npm run check` vert dans la copie liée ; branche
   `chantier/nuages-hud-f15` et copie `nzd-hud-f15` retirées ou marquées abandonnées (US-105) ; `c93df02` jamais fusionné.
+- Avancement du 16/12/2026 (inventaire, US-143) : branche `chantier/diagnostic-2026-12-11-2` (`c93df02`) supprimée avec
+  sa copie ; `chantier/nuages-hud-f15` gardée par l'étiquette `archive/nuages-hud-f15`, ses deux outils du HUD portés sur
+  main (US-143). Restent les copies de vérification `verif-*`.
 - Sources : relais/diagnostic-2026-12-11:55-58 ; relais/nuages-zero-defaut:7-9, 52-54.
+
+#### US-143 — Inventaire des vieux chantiers : ménage et archive des nuages
+
+- Récit : En tant que Milan, je veux que les vieux chantiers sans récit soient fusionnés, repris en récit ou
+  abandonnés, afin de ne garder que des chantiers vivants (plafond de 3).
+- Statut : En cours (16/12/2026) · Priorité : Haute (P1, demande de Milan) · Points : 2 · Niveau : E · ENF : aucune
+- Inventaire du 16/12/2026 (agent en lecture seule, revérifié commit par commit) : 14 branches sans récit.
+  - Dix n'ont plus rien en propre (tout est dans main sous d'autres hachages, ou rejeté) ; elles sont supprimées avec
+    leurs copies, accord de Milan du 16/12/2026 : `net-prechauffage`, `voix-cdn`, `v590-distant`,
+    `diagnostic-2026-12-10-1`, `-2`, `-3`, `diagnostic-2026-12-11-1`, `-2` (`c93df02`, rejeté), `optimisation`,
+    `optimisation-2`. Leur dernier commit est noté dans `sorties/relais/session-unique.md`.
+  - Trois branches nuages (`nuages-zero-defaut`, `nuages-variante-sans-c1`, `nuages-hud-f15`) : essais v1 à v28
+    abandonnés pour vs2 ; gardées par des étiquettes `archive/<branche>` (historique et captures complets, sans
+    alourdir main ni le site) ; notes `.nzd/*.md` et tableaux du 13/12 copiés dans `docs/archive/nuages/`.
+  - `nuages-vs2` : gardée, chantier vivant d'US-016.
+- Critères d'acceptation (niveau E, écrits avant la branche) :
+  - notes et tableaux des nuages dans `docs/archive/nuages/`, sans secret ni donnée personnelle ;
+  - `tools/hud-f15-serie.mjs` et le masquage du panneau P de `tools/hud-f15.mjs` portés sur main (outils de mesure,
+    lint) ;
+  - US-016, US-016.3, US-016.4 et US-017 à jour ;
+  - `npm run check` vert ;
+  - après la fusion : branches nuages et copies retirées par `git worktree remove` (jonction `node_modules` retirée
+    d'abord), étiquettes `archive/*` gardées.
+- Sources : demande de Milan du 16/12/2026 ; `node tools/chantiers.mjs`.
 
 #### Suite des épiques déjà ouvertes (priorité haute)
 

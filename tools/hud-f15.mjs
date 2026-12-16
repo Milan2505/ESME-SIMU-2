@@ -84,6 +84,9 @@ try {
     // --oeil=dx : œil du pilote décalé de dx m sur le côté (+ : à droite) : un montant de la cabine passe devant le HUD
     // (occlusion du HUD par la profondeur de la scène, Overlay.js markHud)
     if (option('oeil')) await page.evaluate((dx) => { window.esmeDebug.jetCockpit.eye.x += dx; }, Number(option('oeil')));
+    // (panneau P des performances et voyant des anomalies masqués : affichés par le profil du navigateur de mesure ou par
+    // une anomalie, ils couvraient le verre du HUD, 11/12/2026)
+    await page.addStyleTag({ content: '#perf { display: none !important; }' });
     // --f1 : touche F1 (ligne d'aide des armes masquée ou remise, WeaponHelp.js) avant les captures
     if (args.includes('--f1')) {
         await page.keyboard.press('F1');
