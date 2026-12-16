@@ -748,11 +748,14 @@ Ordre : priorité, puis valeur pour le joueur rapportée aux points.
 - Récit : En tant que mainteneur, je veux que `tests/e2e/lecon-autorotation.spec.js:15` reste vert dans un check:full,
   afin que le train de fusion ne s'arrête plus sur ce test.
 - Statut : Bug ouvert (créneau de bugs ; candidat test instable : échec sur main pas encore vérifié) · Priorité :
-  Basse (un check:full arrêté) · Points : 2 · Niveau : E si c'est le banc, C si c'est la leçon
+  Moyenne (deux check:full arrêtés en deux jours, relevée le 16/12/2026) · Points : 2 · Niveau : E si c'est le banc, C si c'est la leçon
 - Constat (règle des tests instables de `CLAUDE.md`) : check:full n°1 de `rapport-v767-recits` (15/12/2026 19:57,
   documentation seule, `sorties/chaine/logs/check-full-rapport-v767-recits-1.log:1492-1506`) : « vitesse de départ
   (m/s) » attendue à 36 ± 3, lue à **0** (écart 36) à la ligne 34 ; vert rejoué seul, puis check:full n°2 vert. Vert
-  dans tous les check:full suivants (dont US-135, 15/12).
+  dans tous les check:full suivants (dont US-135, 15/12). **2e occurrence** : check:full n°1 de `ci-historique`
+  (16/12/2026 03:27, `.github/workflows/check.yml` et un test Node seulement,
+  `sorties/chaine/logs/check-full-ci-historique-1.log:1618-1626`) : même signature (lue à 0, écart 36) ; vert rejoué
+  seul, check:full relancé.
 - Hypothèse (non prouvée) : état de départ lu avant que la leçon ait placé l'appareil à 70 KIAS (attente sur la
   hauteur seule, la vitesse posée une image plus tard sous charge).
 - Mesure qui tranche : rejouer le test en boucle à 3 simulateurs (comme check:full) en relevant l'ordre de la mise en
