@@ -689,8 +689,9 @@ Ordre : priorité, puis valeur pour le joueur rapportée aux points.
 - Récit : En tant que mainteneur, je veux que `tests/e2e/alarmes.spec.js:117` (décollage et rebonds au toucher du C172,
   décrochage réel) reste vert dans un check:full, afin que le train de fusion ne s'arrête plus sur un test sans lien avec
   le chantier.
-- Statut : Bug ouvert (créneau de bugs) · Priorité : Haute (a arrêté quatre check:full le 13/12/2026) · Points : 3 ·
-  Niveau : C (alarmes) ; B si la cause est dans le modèle de vol · ENF : aucune
+- Statut : Corrigé (en attente de 5 check:full verts) pour « rebonds du train » ; symptôme `methode` (page fermée au
+  chargement) toujours ouvert, non traité · Priorité : Haute (a arrêté quatre check:full le 13/12/2026) · Points : 3 ·
+  Niveau : C (alarmes ; cause prouvée dans le banc le 16/12/2026) · ENF : aucune
 - Constat (règle des tests instables de `CLAUDE.md`) : rouge dans trois check:full de chantiers sans lien avec le vol
   ni les alarmes (le lot 7 touche au relief, mais à constructions égales), vert rejoué seul chaque fois :
   - lot 12 de l'optimisation (13/12, `sorties/chaine/logs/check-full-opt-lot12-1.log:1206`) : « rebonds du train »,
@@ -763,6 +764,26 @@ Ordre : priorité, puis valeur pour le joueur rapportée aux points.
     toucher ; et un vrai rebond plutôt qu'un redécollage (coup de manche plus court, ou second coup armé seulement
     après un envol reconnu), pour que le retour au sol tombe loin de la fin de la fenêtre. À mesurer avec le même banc
     (`ESME_REBONDS_RETARD` 0 à 0,5 s : vert partout). Symptôme `methode` (page fermée au chargement) : pas mesuré ici.
+- Correction du 16/12/2026 (banc seulement, `tests/e2e/alarmes.spec.js`, test « décollage et rebonds au toucher (C172)
+  (US-131) ») : rebonds armés avant la descente et joués par le pilote de la page au pas du premier toucher (plus
+  d'armement par Playwright) ; à ce toucher, gaz réduits et coup de manche de 0,6 s à 0,35 (inchangé) : l'avion
+  ballonne et retombe au lieu de redécoller gaz à 0,5 ; fenêtre de 8 s (inchangée) ouverte au toucher, retours des roues
+  au sol comptés au pas ; second coup seulement après un envol reconnu (`onGround` faux). Les deux `expect` gardés ;
+  simulateur et modèle de vol inchangés ; commentaires « toucher ferme » corrigés (toucher trop rapide, ~68 kt,
+  ~0,7 m/s). Banc : `tools/rebonds-c172-mesure.spec.js` joue le test corrigé par défaut (`ESME_REBONDS_RETARD` retarde
+  le premier coup, banc seulement ; `ESME_REBONDS_ANCIEN=1` : scénario d'avant) ; `tools/rebonds-c172-balayage.mjs
+  --corrige` rejoue le pilote corrigé sur les relevés de la page.
+- Validation du 16/12/2026 :
+  - Rejeu Node du pilote corrigé sur les 15 relevés de la mesure : toucher à 67,75 kt, retour au sol 4,1 à 4,6 s après
+    le toucher (premier coup sans retard) et 4,8 à 5,2 s (0,5 s de retard) ; de 61,6 à 72,6 kt au toucher, retour à 2,3
+    à 7,0 s ; jamais d'avertisseur de décrochage (incidence au plus 4,9°) ni de crash ; pas d'envol seulement sous 58 kt
+    au toucher (et à 61,6 kt avec 0,4 à 0,5 s de retard), loin des 67,4 à 68,0 kt relevés dans la page.
+  - Dans la page (banc, retard du premier coup 0 / 0,1 / 0,2 / 0,3 / 0,4 / 0,5 s, 3 passages chacun à 3 simulateurs en
+    parallèle, plus 3 passages seuls sans retard) : 21 sur 21 verts, ≥ 1 contact sans crash ; toucher 67,4 à 68,0 kt ;
+    retour au sol 4,12 à 4,66 s après le toucher jusqu'à 0,2 s de retard, 4,61 à 5,21 s de 0,3 à 0,5 s : marge de
+    2,8 s au moins sur la fenêtre de 8 s (0,09 s au pire avant la correction) ; hauteur du ballon 3,0 à 4,6 m.
+  - `npx playwright test tests/e2e/alarmes.spec.js` 5 fois de suite, deux séries : 10 sur 10 verts (les deux tests).
+  - Reste : 5 check:full d'affilée sans échec de ce test (critère ci-dessous).
 - Critères d'acceptation :
   - cause de chaque symptôme écrite avec la mesure qui la prouve (rejeu du toucher sur le relevé, journal de la page
     fermée) avant toute modification ;
