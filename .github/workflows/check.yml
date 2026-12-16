@@ -34,3 +34,10 @@ jobs:
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
       - run: npm run check
+      # Le journal d'une exécution ne se lit qu'une fois connecté ; les annotations se lisent sans connexion (onglet
+      # Actions, API publique check-runs/<id>/annotations) : tests Node rejoués en TAP, une annotation par test en échec
+      - name: Tests Node en échec (annotations)
+        if: failure()
+        run: |
+          node --test --test-reporter=tap tests/*.test.js > tests-node.tap || true
+          node tools/ci-annotations.mjs tests-node.tap
