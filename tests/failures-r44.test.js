@@ -52,7 +52,8 @@ const KT = 0.5144;
 // 0,8 % de rotor ; pas de crash, rotor mini 98,7 %), commit parent 72b7b8d : 8697d40c…0466 ; US-152, poignée tournée par le
 // régulateur au plus de 1/8 de course par seconde (ATSB AO-2018-006 ; avant : sans limite, jusqu'à ~1 course par seconde ;
 // le régulateur du vol de l'empreinte atteint la limite par moments : vol identique tant qu'il reste dessous,
-// pas de crash, rotor mini 98,7 %), commit parent bcade24 (note seule ; code de e7835a4) :
+// pas de crash, rotor mini 98,7 %), commit parent 02fbcdf (note seule, rebasée sur main d0418cd ; empreinte relevée de
+// nouveau après le rebase : inchangée) :
 // (Linux : relevée par la CI, voir tests/helpers/empreintes-systeme.js ; celle d'avant US-152, à relever de nouveau par la CI)
 const BEFORE = empreinteSysteme({
     win32: 'a7139459dee6ede68b4022d89672936bfa27c222ff34875ee14138c7165798d0',
