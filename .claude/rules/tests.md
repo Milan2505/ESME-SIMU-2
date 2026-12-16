@@ -5,6 +5,9 @@ paths:
   - "eslint.config.js"
   - "tools/check-full.mjs"
   - "tools/fusion.mjs"
+  - "tools/chantiers.mjs"
+  - "tools/train.mjs"
+  - "tools/train-decisions.mjs"
 ---
 
 # Carte : mode test, règles des tests e2e, liste des tests
@@ -31,6 +34,25 @@ paths:
   e2e touchées depuis origin/main, sous le verrou GPU (`-- --list` : la liste, sans lancer ni verrou). Module du jeu
   modifié : specs dont le texte nomme le module (nom ou premier mot, mot entier), sinon `vol.spec.js` ; aide de
   `tests/e2e/` modifiée : specs qui l'importent. Ne remplace pas check:full (verrou de fusion inchangé).
+- `npm run chantiers` (16/12/2026, US-008, `tools/chantiers.mjs`, `tests/chantiers.test.js`) : tableau des chantiers
+  ouverts (branches `chantier/*` non fusionnées ni reprises par cherry-pick), depuis `git worktree list` : récit, copie,
+  dernier commit, avance et retard sur main, intégration continue (tâche `check`, API publique de GitHub sans jeton :
+  « inconnu » sans réponse, « non poussé »), dernier relevé check:full du commit de tête, fichiers touchés depuis la
+  base commune ; alertes : même fichier dans deux chantiers (sauf `js/Version.js`, `js/AssetHashes.js`), plus de 3
+  ouverts. `--sans-ci`, `--json`, `--tous`, `--tous-fichiers`. Test : dépôt jetable (chevauchement, 4e chantier).
+- `npm run train` (16/12/2026, US-008, `tools/train.mjs`, décisions pures `tools/train-decisions.mjs`,
+  `tests/train.test.js`) : train de fusion, reprise dans le dépôt de l'ancienne `chaine.sh` (même file `file.txt`,
+  mêmes lignes `branche` / `lot` / `reference-images` / `FIN`). Dossier hors du dépôt : `../ESME-SIMU-2-chantiers/sorties/chaine`
+  (`ESME_TRAIN_DOSSIER`, copies : `ESME_CHANTIERS_DOSSIER`). Par étape : fetch, intégration continue de la tête (rouge :
+  sortie), rebase sur origin/main (conflits résolus seuls : `js/Version.js`, `js/AssetHashes.js`, insertion pure d'un
+  `.md`), `npm ci` si le verrou a changé, `npm run check`, `tools/version.sh`, check:full (verrou GPU), extras, puis
+  `npm run fusion` (verrou de fusion inchangé). Check:full rouge : tests rejoués seuls, puis, tous verts, rejoués sur la
+  copie de main (`ESME_TRAIN_REJEUX_MAIN`, 3) et relance unique ; branche rouge : sortie avec ses échecs (`chaine.log`,
+  `saute.txt`). Plafond de 3 rouges comptés par récit (`rouges.json`) : rapport `rapports/<US>.txt`, lignes suivantes
+  refusées jusqu'à `npm run train -- --remettre <US>` ; tests instables (règle de CLAUDE.md) : ne comptent pas, écrits
+  dans `instables.txt` avec le récit de backlog à écrire. `--une-fois`, `--etat` ; un train à la fois (`train.verrou`).
+  Tests sans navigateur : décisions pures, déroulé sur actions factices (plafond, instable, CI rouge), dépôt jetable
+  (branche rouge refusée, main et origin inchangées ; branche verte rebasée avec conflits résolus, fusionnée, poussée).
 - Attentes des tests e2e en temps SIMULÉ (25/11/2026 : `check:full` passé 5 fois de suite sans relance) : toute attente
   d'un état du vol passe par `simWait` / `waitSimSeconds` (`tests/e2e/sim-time.js`, horloge `window.__sim.simTime`), jamais
   par un délai en temps réel ; chargement et menus : `waitStarted` / `waitPhase` (délai de chargement). Un pilote de test

@@ -91,7 +91,7 @@ Vélocité : inconnue (premier sprint mesuré). Le tableau donne l'ordre d'ouver
 | 6 | 1 (train) | US-004.1 | Lot 8 : fin et fusion du poids du site | 3 | Fait (v0.735, 12/12/2026) |
 | 7 | 1 (train) | US-005.1 à .5 | Optimisation série 1 : lots 1, 2, 13a, 12, 4 | 7 | Fait (v0.737 à v0.756, 12 et 13/12/2026) |
 | 8 | 2 (DevOps) | US-007 | Intégration continue : `npm run check` à chaque push | 2 | À faire |
-| 9 | 2 (DevOps) | US-008 | Tableau des chantiers et train de fusion | 5 | À faire |
+| 9 | 2 (DevOps) | US-008 | Tableau des chantiers et train de fusion | 5 | Fait sur la branche (chantier/US-008-chantiers) |
 | 10 | 2 (DevOps) | US-009 | Test de fumée en ligne | 3 | À faire |
 | 11 | 3 (bugs) | US-010 | Fiabiliser le détecteur pas-manques sous charge | 5 | En cours (chantier/US-010-pas-manques) |
 | 12 | 3 (bugs) | US-134 | Gel de 13 s en vol à la baisse automatique Moyen → Bas (rapport iPad v767) | 5 | Bug ouvert (cause établie ; correction sur la branche `chantier/gel-qualite-vol`, pas fusionnée : e2e et iPad réel à faire) |
@@ -404,7 +404,10 @@ Moyenne · 5 pts · B · ENF : aucune
 - Récit : En tant que Milan, Product Owner, je veux voir d'un coup d'œil les chantiers ouverts et fusionner leurs
   branches dans un ordre fixé, afin de ne jamais avoir plus de 3 chantiers ouverts ni deux chantiers sur les mêmes
   fichiers.
-- Statut : À faire (récit neuf, objectif du sprint 1) · Priorité : Haute (risque Organisation « chantiers parallèles
+- Statut : Fait sur la branche chantier/US-008-chantiers (`npm run chantiers` : `tools/chantiers.mjs` ; `npm run train` :
+  `tools/train.mjs` et `tools/train-decisions.mjs`, reprise de `chaine.sh` dans le dépôt, même file ; tests
+  `tests/chantiers.test.js` et `tests/train.test.js`, rouges avant, verts après ; reste à remplacer la chaîne en marche
+  par le train du dépôt) · Priorité : Haute (risque Organisation « chantiers parallèles
   sur les mêmes fichiers », C = 12) · Points : 5 · Niveau : E · ENF : aucune
 - Critères d'acceptation :
   - Une commande (par exemple `npm run chantiers`) produit le tableau des chantiers depuis git : branche, US, dernier
