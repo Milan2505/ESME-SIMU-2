@@ -44,22 +44,35 @@ async function installPilot(page) {
         const controls = window.__sim.controls, before = controls.beforeTick;
         // (sink : vitesse verticale tenue, m/s, au lieu d'un manche fixe, gain doux : un gain fort tirait jusqu'à 10°
         // d'incidence à 58 kt, alarme de décrochage légitime ; roues au sol : manche au neutre)
-        window.__pilot = { pitch: 0, sink: null, bounces: 0, flare: 0 };
+        window.__pilot = { pitch: 0, sink: null, bounce: null };
         controls.beforeTick = (dt) => {
             before?.(dt);
-            const p = window.__pilot;
+            const p = window.__pilot, b = p.bounce, ground = controls.isOnGround();
             let pitch = p.pitch;
-            if (p.sink !== null) pitch = controls.isOnGround() ? 0 : Math.max(-0.15, Math.min(0.15, 0.02 + 0.05 * (-p.sink - controls.getVerticalSpeed())));
-            // Rebonds : à chaque contact des roues (bounces fois au plus), coup de manche de 0,6 s, l'avion repart en l'air
-            // (rebond classique d'un toucher trop rapide où l'élève tire)
-            if (p.bounces > 0 && controls.isOnGround() && p.flare <= 0) { p.bounces--; p.flare = 0.6; }
-            if (p.flare > 0) { p.flare -= dt; pitch = 0.35; }
+            if (p.sink !== null) pitch = ground ? 0 : Math.max(-0.15, Math.min(0.15, 0.02 + 0.05 * (-p.sink - controls.getVerticalSpeed())));
+            // Rebonds (US-131), tout au pas, sans attendre Playwright : au premier toucher, gaz réduits et coup de manche de
+            // 0,6 s, l'avion ballonne et retombe (rebond d'un toucher trop rapide où l'élève tire) ; fenêtre de `window` s
+            // ouverte à ce toucher, retours des roues au sol comptés au pas ; second coup au contact suivant, seulement
+            // après un envol reconnu (onGround faux). Mesure du 16/12/2026 (docs/backlog.md, US-131) : armé par Playwright
+            // 0 à 0,3 s après le toucher, gaz à 0,5, le coup faisait redécoller l'avion 7 à 8 s, presque toute la fenêtre
+            // de 8 s, d'autant plus longtemps que l'armement tardait : 0 contact compté dans ~1 check:full sur 5
+            if (b) {
+                if (b.t === null) {
+                    if (ground) { Object.assign(b, { t: 0, pulls: 1, left: 0.6, air: false, last: true }); controls.throttle = 0; }
+                } else {
+                    b.t += dt;
+                    if (!ground) b.air = true;
+                    if (ground && !b.last && b.t <= b.window) b.contacts++;
+                    if (ground && b.air && b.pulls < 2 && b.left <= 0) { b.pulls++; b.left = 0.6; b.air = false; }
+                    b.last = ground;
+                }
+                if (b.left > 0) { b.left -= dt; pitch = 0.35; }
+            }
             controls.setTouchInput({ pitch, roll: 0, yaw: 0 });
         };
     });
 }
-const stick = (page, pitch) => page.evaluate((p) => { window.__pilot.pitch = p; window.__pilot.sink = null; }, pitch);
-const sink = (page, ms) => page.evaluate((v) => { window.__pilot.sink = v; }, ms);
+const stick = (page, pitch) => page.evaluate((p) => { window.__pilot.pitch = p; window.__pilot.sink = null; window.__pilot.bounce = null; }, pitch);
 const alarmLog = (page) => page.evaluate(() => window.__alarmLog);
 // n images (relevé hors du vol : au menu et au hangar, le temps simulé n'avance pas forcément)
 const frames = (page, n) => page.evaluate((count) => new Promise((resolve) => {
@@ -114,7 +127,7 @@ test('aucune alarme à l\'accueil, au hangar, au choix du départ, au roulage : 
     await j.noErrors('alarmes au sol');
 });
 
-test('décollage et rebonds au toucher (C172) : aucune alarme ; décrochage réel en vol : DÉCROCHAGE une fois, sans scintillement', async ({ page }) => {
+test('décollage et rebonds au toucher (C172) (US-131) : aucune alarme ; décrochage réel en vol : DÉCROCHAGE une fois, sans scintillement', async ({ page }) => {
     const j = journey(page);
     await j.open();
     await j.toHangar('campagne');
@@ -127,8 +140,9 @@ test('décollage et rebonds au toucher (C172) : aucune alarme ; décrochage rée
     expect(await j.sim(() => window.__sim.state.flightModel)).toBe('realiste');
     await installPilot(page);
 
-    // Décollage (rotation), puis toucher ferme à 8 m : descente tenue sans arrondi, rebonds sur le train (un piqué plus
-    // bas serait une vraie descente vers le sol : SINK RATE y est légitime)
+    // Décollage (rotation), puis descente depuis 8 m sans arrondi jusqu'au toucher, trop rapide (~68 kt, ~0,7 m/s de
+    // descente : relevé du 16/12/2026), et rebonds sur le train (un piqué plus bas serait une vraie descente vers le sol :
+    // SINK RATE y est légitime)
     await j.sim(() => window.__sim.setThrottle(1));
     await simWait(page, (kt) => window.__sim.state.indicatedSpeed > kt, 55 * KT, { sim: 120 });
     await stick(page, 0.3);
@@ -136,28 +150,18 @@ test('décollage et rebonds au toucher (C172) : aucune alarme ; décrochage rée
     await stick(page, 0);   // (montée à vitesse sûre, trim de décollage : nez tenu haut, l'avion approchait du décrochage)
     const ground = await j.sim(() => window.__sim.heightAt(window.__sim.state.position.x, window.__sim.state.position.z));
     await simWait(page, (g) => window.__sim.state.altitude - g > 8, ground, { sim: 60, polling: 16 });
-    // (gaz coupés en montée : l'avion décroche et tombe, toucher à plus de 1 500 ft/min = crash ; pilote qui tient 2,5 m/s
-    // de descente, environ 500 ft/min, jusqu'aux roues, sans arrondi : toucher ferme)
+    // (gaz coupés en montée : l'avion décroche et tombe, toucher à plus de 1 500 ft/min = crash ; pilote qui vise 2,5 m/s
+    // de descente, gaz à 0,5, jusqu'aux roues, sans arrondi ; parti en montée, il touche à ~0,7 m/s mais à ~68 kt)
     await j.sim(() => window.__sim.setThrottle(0.5));
-    await sink(page, 2.5);
-    await simWait(page, () => window.__sim.state.onGround || window.__sim.state.crashed, null, { sim: 60 });
-    // Rebonds : deux coups de manche au contact, puis contacts du train comptés pendant 8 s
-    await page.evaluate(() => { window.__pilot.bounces = 2; });
-    const contacts = await page.evaluate(() => new Promise((resolve) => {
-        const sim = window.__sim, end = sim.simTime + 8;
-        let air = 0, last = sim.state.onGround;
-        const step = () => {
-            const g = sim.state.onGround;
-            if (g && !last) air++;
-            last = g;
-            if (sim.simTime >= end || sim.state.crashed) resolve(air);
-            else requestAnimationFrame(step);
-        };
-        step();
-    }));
+    // Rebonds armés avant la descente, joués par le pilote dans la page (voir installPilot) ; contacts du train comptés au
+    // pas pendant 8 s depuis le toucher
+    await page.evaluate(() => { window.__pilot.sink = 2.5; window.__pilot.bounce = { t: null, left: 0, contacts: 0, window: 8 }; });
+    await simWait(page, () => window.__pilot.bounce.t !== null || window.__sim.state.crashed, null, { sim: 60 });
+    await simWait(page, () => window.__pilot.bounce.t > window.__pilot.bounce.window || window.__sim.state.crashed, null, { sim: 30 });
+    const contacts = await page.evaluate(() => window.__pilot.bounce.contacts);
     const landed = await j.sim(() => window.__sim.state);
     test.info().annotations.push({ type: 'toucher', description: `rebonds : ${contacts}, crash : ${landed.crashed}` });
-    expect(landed.crashed, 'toucher dur, pas un crash').toBe(false);
+    expect(landed.crashed, 'toucher trop rapide et rebond, pas un crash').toBe(false);
     expect(contacts, 'rebonds du train').toBeGreaterThanOrEqual(1);
     await expectNoBanner(page, 'décollage et toucher');
 

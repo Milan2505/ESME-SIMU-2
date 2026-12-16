@@ -1,24 +1,59 @@
-// US-131 : relevé au pas de la physique du toucher ferme et des rebonds du C172 de tests/e2e/alarmes.spec.js:117
-// (« rebonds du train » : 0 contact compté en 8 s, rouge dans ~4 check:full sur 20, vert rejoué seul).
-// Le scénario est celui du test, commande pour commande et avec les mêmes attentes Playwright (mêmes sondages de 250 ms
-// et 16 ms, mêmes allers-retours vers la page) ; seul s'y ajoute un relevé posé sur controls.afterTick, qui ne change
-// aucune commande. Relevé : état au premier contact des roues (vitesse, assiette, vitesse verticale, impact), retard de
+// US-131 : relevé au pas de la physique du toucher et des rebonds du C172 de tests/e2e/alarmes.spec.js (« rebonds du
+// train » : 0 contact compté en 8 s, rouge dans ~4 check:full sur 20, vert rejoué seul).
+// Deux scénarios, chacun celui du test commande pour commande et avec les mêmes attentes Playwright :
+//  - par défaut, le test corrigé (16/12/2026) : rebonds joués et comptés au pas par le pilote de la page ;
+//    ESME_REBONDS_RETARD=<s> retarde le premier coup de manche de tant de secondes simulées après le toucher (banc
+//    seulement : le test n'a pas de retard) ;
+//  - ESME_REBONDS_ANCIEN=1 : le test d'avant (rebonds armés par Playwright après le toucher, compteur par image) ;
+//    ESME_REBONDS_RETARD=<s> y impose l'armement, au pas, tant de secondes après le toucher (preuve de la cause).
+// Seul s'y ajoute un relevé posé sur controls.afterTick, qui ne change aucune commande. Relevé : état au premier contact des roues (vitesse, assiette, vitesse verticale, impact), retard de
 // l'armement des rebonds après le toucher, chaque passage en l'air (durée, dégagement maximal), chaque bascule
 // d'onGround, chaque coup de manche, et ce que le compteur par image du test a vu (images, bascules manquées).
 // Lancement (verrou GPU pris par le globalSetup) :
 //   npx playwright test --config playwright.rebonds.config.js --repeat-each=4 --workers=1   (seul)
 //   npx playwright test --config playwright.rebonds.config.js --repeat-each=6 --workers=3   (sous charge, comme check:full)
-// Armement imposé (preuve de la cause) : ESME_REBONDS_RETARD=<s> (secondes simulées après le toucher, au pas, dans la page)
-// Relevés : test-results/rebonds-mesure/*.json ; rejeu hors navigateur : node tools/rebonds-c172-balayage.mjs --rejeu <relevé>
+// Relevés : mesures/rebonds/*.json ; rejeu hors navigateur : node tools/rebonds-c172-balayage.mjs --rejeu <relevé>
 import { test, expect } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { journey, simWait, waitPhase } from '../tests/e2e/parcours-commun.js';
 
 const KT = 0.514444;
-const OUT = join(import.meta.dirname, '..', 'test-results', 'rebonds-mesure');
+// (mesures/, ignoré par git : tout lancement de la configuration de base vide test-results/)
+const OUT = join(import.meta.dirname, '..', 'mesures', 'rebonds');
 
-// Pilote du test (copie de alarmes.spec.js, installPilot)
+const ANCIEN = process.env.ESME_REBONDS_ANCIEN === '1';
+const RETARD = process.env.ESME_REBONDS_RETARD ? Number(process.env.ESME_REBONDS_RETARD) : null;
+
+// Pilote du test corrigé (copie de alarmes.spec.js, installPilot ; plus b.delay, banc seulement)
+async function installPilotCorrige(page) {
+    await page.evaluate(() => {
+        const controls = window.__sim.controls, before = controls.beforeTick;
+        window.__pilot = { pitch: 0, sink: null, bounce: null };
+        controls.beforeTick = (dt) => {
+            before?.(dt);
+            const p = window.__pilot, b = p.bounce, ground = controls.isOnGround();
+            let pitch = p.pitch;
+            if (p.sink !== null) pitch = ground ? 0 : Math.max(-0.15, Math.min(0.15, 0.02 + 0.05 * (-p.sink - controls.getVerticalSpeed())));
+            if (b) {
+                if (b.t === null) {
+                    if (ground) { Object.assign(b, { t: 0, pulls: 1, left: 0.6, air: false, last: true, wait: b.delay ?? 0 }); controls.throttle = 0; }
+                } else {
+                    b.t += dt;
+                    if (!ground) b.air = true;
+                    if (ground && !b.last && b.t <= b.window) b.contacts++;
+                    if (ground && b.air && b.pulls < 2 && b.left <= 0) { b.pulls++; b.left = 0.6; b.air = false; }
+                    b.last = ground;
+                }
+                if (b.wait > 0) b.wait -= dt;
+                else if (b.left > 0) { b.left -= dt; pitch = 0.35; }
+            }
+            controls.setTouchInput({ pitch, roll: 0, yaw: 0 });
+        };
+    });
+}
+
+// Pilote du test d'avant (copie de alarmes.spec.js avant le 16/12/2026, installPilot)
 async function installPilot(page) {
     await page.evaluate(() => {
         const controls = window.__sim.controls, before = controls.beforeTick;
@@ -95,14 +130,63 @@ async function installRecorder(page) {
                 if (wheel && !lastWheel && seg) { seg.dur = +(s.t - seg.t0).toFixed(4); r.air.push(seg); seg = null; }
             }
             lastWheel = wheel;
-            if (p && p.flare > lastFlare + 0.3) r.flares.push({ ...s, onGround: m.onGround, bouncesLeft: p.bounces });
-            lastFlare = p?.flare ?? 0;
+            const flare = p?.bounce ? p.bounce.left ?? 0 : p?.flare ?? 0;
+            if (flare > lastFlare + 0.3) r.flares.push({ ...s, onGround: m.onGround, bouncesLeft: p.bounces ?? (2 - (p.bounce?.pulls ?? 0)) });
+            lastFlare = flare;
             if (r.firstContact && r.rows.length < 2400) r.rows.push([s.t, s.kias, s.pitch, s.alpha, s.vy, s.clr, wheel ? 1 : 0, m.onGround ? 1 : 0, +controls._controls.x.toFixed(3)]);
         };
     });
 }
 
-test('US-131 : relevé au pas du toucher ferme et des rebonds (C172, scénario de alarmes.spec.js:117)', async ({ page }, info) => {
+test('US-131 : relevé au pas du toucher et des rebonds (C172, scénario du test corrigé de alarmes.spec.js)', async ({ page }, info) => {
+    test.skip(ANCIEN, 'ESME_REBONDS_ANCIEN=1 : scénario d\'avant');
+    const j = journey(page);
+    await j.open();
+    await j.toHangar('campagne');
+    await j.chooseAircraft('c172');
+    await j.click('#hangar-partir');
+    await waitPhase(page, 'depart');
+    await page.locator('#depart-liste button', { hasText: 'Piste' }).first().click();
+    await waitPhase(page, 'vol');
+    expect(await j.sim(() => window.__sim.state.flightModel)).toBe('realiste');
+    await installPilotCorrige(page);
+    await installRecorder(page);
+
+    await j.sim(() => window.__sim.setThrottle(1));
+    await simWait(page, (kt) => window.__sim.state.indicatedSpeed > kt, 55 * KT, { sim: 120 });
+    await page.evaluate((p) => { window.__pilot.pitch = p; window.__pilot.sink = null; window.__pilot.bounce = null; }, 0.3);
+    await simWait(page, () => !window.__sim.state.onGround, null, { sim: 60 });
+    await page.evaluate((p) => { window.__pilot.pitch = p; window.__pilot.sink = null; window.__pilot.bounce = null; }, 0);
+    const ground = await j.sim(() => window.__sim.heightAt(window.__sim.state.position.x, window.__sim.state.position.z));
+    await simWait(page, (g) => window.__sim.state.altitude - g > 8, ground, { sim: 60, polling: 16 });
+    await j.sim(() => window.__sim.setThrottle(0.5));
+    // (appel du test, plus le retard du banc et le relevé mis en marche dans le même appel)
+    await page.evaluate((delay) => {
+        window.__pilot.sink = 2.5; window.__pilot.bounce = { t: null, left: 0, contacts: 0, window: 8, delay };
+        window.__rec.on = true;
+    }, RETARD ?? 0);
+    await simWait(page, () => window.__pilot.bounce.t !== null || window.__sim.state.crashed, null, { sim: 60 });
+    await simWait(page, () => window.__pilot.bounce.t > window.__pilot.bounce.window || window.__sim.state.crashed, null, { sim: 30 });
+    const contacts = await page.evaluate(() => window.__pilot.bounce.contacts);
+    const landed = await j.sim(() => window.__sim.state);
+    const rec = await page.evaluate(() => window.__rec);
+    const touchdown = rec.toggles.find((g) => g.onGround && g.t >= (rec.firstContact?.t ?? Infinity) - 1e-6);
+    const back = rec.toggles.find((g) => g.onGround && touchdown && g.t > touchdown.t);
+    const maxClr = Math.max(0, ...rec.rows.map((x) => x[5]));
+    const summary = {
+        scenario: 'corrige', run: `${info.workerIndex}-${info.repeatEachIndex}`, workers: info.config.workers, delay: RETARD ?? 0, contacts, crashed: landed.crashed,
+        firstContact: rec.firstContact, touchdowns: rec.touchdowns, returnAfter: back ? +(back.t - touchdown.t).toFixed(3) : null, maxClr,
+        toggles: rec.toggles, flares: rec.flares, commands: rec.commands, config: rec.config,
+    };
+    mkdirSync(OUT, { recursive: true });
+    writeFileSync(join(OUT, `corrige-${Date.now()}-${summary.run}.json`), JSON.stringify({ ...summary, rows: rec.rows, winds: rec.winds, snapStart: rec.snapStart }));
+    console.log(`[rebonds corrigé] ${summary.run} retard ${summary.delay} s contacts=${contacts} crash=${landed.crashed} toucher=${JSON.stringify(rec.firstContact && { kias: rec.firstContact.kias, vy: rec.firstContact.vy })} impact=${rec.touchdowns?.[0]?.impact} retour au sol ${summary.returnAfter} s après le toucher, hauteur max ${maxClr.toFixed(2)} m, coups=${rec.flares.length}`);
+    expect(landed.crashed).toBe(false);
+    expect(contacts).toBeGreaterThanOrEqual(1);
+});
+
+test('US-131 : relevé au pas du toucher et des rebonds (C172, scénario d\'avant le 16/12/2026)', async ({ page }, info) => {
+    test.skip(!ANCIEN, 'scénario d\'avant : ESME_REBONDS_ANCIEN=1');
     const j = journey(page);
     await j.open();
     await j.toHangar('campagne');
@@ -124,7 +208,7 @@ test('US-131 : relevé au pas du toucher ferme et des rebonds (C172, scénario d
     await simWait(page, (g) => window.__sim.state.altitude - g > 8, ground, { sim: 60, polling: 16 });
     await j.sim(() => window.__sim.setThrottle(0.5));
     // (sink(page, 2.5) du test, plus le relevé mis en marche dans le même appel)
-    const forced = process.env.ESME_REBONDS_RETARD ? Number(process.env.ESME_REBONDS_RETARD) : null;
+    const forced = RETARD;
     if (forced !== null) await page.evaluate((d) => { window.__rec.forceDelay = d; }, forced);
     await page.evaluate((v) => { window.__pilot.sink = v; window.__rec.on = true; }, 2.5);
     if (forced !== null) {
