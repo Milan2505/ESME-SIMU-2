@@ -1264,7 +1264,7 @@ Inventaire : `docs/archive/feuille-de-route-inventaire.md` (points 7, 69, 79, 81
 
 - Récit : En tant que joueur en R44, je veux que le décrochage de la pale reculante arrive à basse altitude à la vitesse
   que donnent les documents Robinson, afin de sentir la limite de vitesse comme en vrai.
-- Statut : À faire : recherche de sources d'abord (décision de Milan du 16/12/2026) · Priorité : Haute (P1) ·
+- Statut : Fait sur la branche (`chantier/US-154-pale-reculante` : aucune source ne chiffre le début du décrochage de pale ; écart expliqué par le plafond de 130 KIAS de la plaque, D37 confirmée ; tests de constat, modèle inchangé) · Priorité : Haute (P1) ·
   Points : 2 (à réestimer après la recherche) · Niveau : B (modèle de vol) · ENF : aucune
 - Critères d'acceptation :
   - recherche la plus poussée possible (POH R44 II p. 2-9 et section 4, Safety Notices, FAA-H-8083-21, études du
@@ -1272,6 +1272,15 @@ Inventaire : `docs/archive/feuille-de-route-inventaire.md` (points 7, 69, 79, 81
   - si une source chiffre le début du décrochage sous 2 000 ft, le modèle la suit, test Node portant US-154 qui cite la
     source (Gherkin relu par Milan avant le code) ; `perf-r44` et `r44-limits` verts sans tolérance assouplie ;
   - sinon, compte rendu à Milan de ce qui a été cherché, avant toute décision.
+  - décision et critères relus par Milan le 16/12/2026 (option B, tests de constat ; note `docs/recherches/US-154-pale-reculante.md`) :
+    - Étant donné le R44 à 2 200 ou 2 500 lb, à 0 ou 2 000 ft ;
+    - Quand il est tenu à Vne / 0,9 ;
+    - Alors le décrochage de pale reculante n'est pas à moitié installé (14 CFR 27.1505(a)(2) ; « vibration
+      excessive » lue comme décrochage à moitié installé : choix du jeu, non relu).
+    - Étant donné le R44 à 2 200 ou 2 500 lb, de 0 à 10 000 ft d'altitude-densité ;
+    - Quand la vitesse monte jusqu'au début du décrochage de pale reculante ;
+    - Alors ce début est entre la droite de Vne prolongée + 5 et + 15 KIAS (POH R44 II p. 2-9, droite
+      146,1 - 4,33 KIAS par 1 000 ft déduite de la plaque) : +8,0 à +12,9 mesurés.
 - État actuel : décrochage loin au-delà de la Vne sous 2 000 ft ; la plaque basse de la Vne est bornée par autre chose
   que le décrochage de pale (D37).
 - Sources : feuille-de-route:927-928 ; `docs/lot-14-r44.md` (D37, l. 716-720) ; décision de Milan du 16/12/2026.
