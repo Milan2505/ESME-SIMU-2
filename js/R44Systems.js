@@ -77,6 +77,14 @@ const IDLE_OPEN = IDLE_TORQUE / engineAir(SEA_LEVEL).fullTorque;
 // 101,0-101,3 % aux mêmes bancs (docs/lot-14-r44.md, E6)
 const GOV_P = 0.03;                   // part de la course de la poignée par % d'écart (proportionnel)
 const GOV_I = 0.06;                   // … par % d'écart et par seconde (intégral : vitesse d'avant le lot 14 pour un écart)
+// Vitesse maxi de la poignée tournée par le régulateur (US-152, docs/recherches/US-152-regulateur-altitude.md) : son moteur
+// tourne la poignée de fermée à pleine ouverture en « environ 8 secondes » (ATSB, rapport AO-2018-006, R44 VH-HGX,
+// « Post-accident tests and inspections », mesuré sur l'ensemble régulateur de l'épave ; plus l'écart au régime visé est
+// grand, plus le régulateur tourne vite la poignée, sortie maximale dès ~97 % : même rapport, d'après Robinson). Course
+// du jeu 0 -> 1 prise pour la course réelle (non relu). Avant : sans limite, jusqu'à ~1 course par seconde (collectif levé
+// à fond). En altitude, un même tour de poignée donne moins de couple (plaque p. 2-9 : 79 % du couple du niveau de la mer
+// à 8 000 ft) : le régulateur rattrape plus lentement (POH p. 7-4, 7-6, 10-3, relus : sans chiffre)
+const GOV_RATE = 1 / 8;               // part de la course de la poignée par seconde, au plus
 const CLUTCH_TIME = 20;               // s : tension des courroies
 const CLUTCH_CAPACITY = 5000;         // N·m au rotor, courroies tendues (× tension³ : elles patinent au début)
 const BELT_STIFFNESS = 12000;         // N·m par rad/s de glissement
@@ -500,7 +508,8 @@ class R44Systems extends EventTarget {
             const error = 102 - this.enginePercent;
             const de = this._governorError === null ? 0 : error - this._governorError;
             this._governorError = error;
-            this.grip = Math.max(0, Math.min(1, this.grip + GOV_P * de + GOV_I * error * delta));
+            const move = Math.max(-GOV_RATE * delta, Math.min(GOV_RATE * delta, GOV_P * de + GOV_I * error * delta));
+            this.grip = Math.max(0, Math.min(1, this.grip + move));
         } else this._governorError = null;
         // Carburant : réservoir principal, puis auxiliaire (ils communiquent)
         const burn = this.fuelFlow * delta / 3600;

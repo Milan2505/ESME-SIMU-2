@@ -75,7 +75,7 @@ paths:
 - Systèmes : `Systems.js` (C172 : électricité, moteur, carburant par gravité et amorceur PRIMER, pas de pompe électrique, dépression, feux ; réchauffe et givrage du carburateur,
   `CarbIcing.js` pur : abaque CAA SSL 14, chute de régime du POH), `JetSystems.js` (F-15 : JFS,
   réacteurs, postcombustion), `R44Systems.js` (R44 : embrayage, régulateur ; lot 14 : puissance selon la pression d'admission et la température,
-  calée sur la plaque p. 2-9, régulateur PI 101-102 %, alarmes LOW RPM / survitesse / FULL THROTTLE / LOW FUEL, débit selon
+  calée sur la plaque p. 2-9, régulateur PI 101-102 %, poignée tournée au plus de 1/8 de course par seconde (US-152, ATSB AO-2018-006), alarmes LOW RPM / survitesse / FULL THROTTLE / LOW FUEL, débit selon
   la puissance).
 - R44, limites et chargement (lot 14) : `R44Limits.js` (pur : Vne du jour, plaque POH p. 2-9, -10 KIAS au-delà de
   2 200 lb, -30 KIAS moteur coupé, `null` = vol interdit ; lue par `heliSpeedLimits` de simulator.js pour le HUD, le

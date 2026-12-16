@@ -49,10 +49,13 @@ const KT = 0.5144;
 // centre de gravité du modèle aligné sur celui du POH au chargement par défaut, station 96,72 in au lieu de ~98,7 ; mât
 // incliné de 1,46° au lieu de 3°, même marge du cyclique ; assiette de référence de l'aide -2,5°, celle du stationnaire :
 // le vol de l'empreinte change dès le premier pas, écarts maxi 3,6 m de hauteur, 3,4° d'inclinaison, 3,3° d'assiette,
-// 0,8 % de rotor ; pas de crash, rotor mini 98,7 %), commit parent 72b7b8d :
-// (Linux : relevée par la CI, voir tests/helpers/empreintes-systeme.js)
+// 0,8 % de rotor ; pas de crash, rotor mini 98,7 %), commit parent 72b7b8d : 8697d40c…0466 ; US-152, poignée tournée par le
+// régulateur au plus de 1/8 de course par seconde (ATSB AO-2018-006 ; avant : sans limite, jusqu'à ~1 course par seconde ;
+// le régulateur du vol de l'empreinte atteint la limite par moments : vol identique tant qu'il reste dessous,
+// pas de crash, rotor mini 98,7 %), commit parent bcade24 (note seule ; code de e7835a4) :
+// (Linux : relevée par la CI, voir tests/helpers/empreintes-systeme.js ; celle d'avant US-152, à relever de nouveau par la CI)
 const BEFORE = empreinteSysteme({
-    win32: '8697d40c8a5b8cbb39661320dad58852d130a07ca0a6d1c7eb9a5d1f04ac0466',
+    win32: 'a7139459dee6ede68b4022d89672936bfa27c222ff34875ee14138c7165798d0',
     linux: '7ecbbcc80d7432b615828ac4d9c5b49ed6e6ce414239a00f7d85ccc0067d2ff1',
 });
 
@@ -86,9 +89,9 @@ const heading = (model) => model._currentHeading() * 180 / Math.PI;   // (° ; +
 const rollDeg = ({ object }) => Math.asin(new Vector3(1, 0, 0).applyQuaternion(object.quaternion).y) * 180 / Math.PI;
 const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
 
-test('R44 sans panne : vol au banc identique au bit près à celui de D46 du lot 14, centrage du POH (pannes branchées, autorité écrite)', () => {
+test('R44 sans panne : vol au banc identique au bit près à celui de US-152 (vitesse maxi de la poignée du régulateur), centrage du POH (pannes branchées, autorité écrite)', () => {
     const plain = heliFingerprint();
-    assert.equal(plain.digest, BEFORE, 'empreinte du vol de D46 du lot 14 (centrage du POH)');
+    assert.equal(plain.digest, BEFORE, 'empreinte du vol de US-152 (centrage du POH)');
     assert.equal(heliFingerprint({ touch: true }).digest, BEFORE, 'module de pannes branché, controlAuthority = 1 à chaque pas');
     assert.ok(!plain.crashed && plain.minRotor > 80, JSON.stringify(plain));
     // Sans panne : autorité intacte, hydraulique, aucune vibration, aiguille d'huile d'avant le lot 11

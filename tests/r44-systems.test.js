@@ -99,6 +99,32 @@ test('LOW FUEL : 2 s après que le réservoir principal passe sous ~3 gal, pas a
     assert.equal(sys.warnings.lowFuel, false, 'au-dessus du seuil : éteint');
 });
 
+// US-152 (docs/recherches/US-152-regulateur-altitude.md) : le moteur du régulateur tourne la poignée de fermée à pleine
+// ouverture en « environ 8 secondes » (ATSB, rapport AO-2018-006, R44 VH-HGX, « Post-accident tests and inspections »,
+// relu sur la page du rapport) ; sortie maximale dès ~97 % moteur (même rapport, « Engine throttle control and governor
+// system », d'après Robinson). Essai du manuel d'entretien (R44 MM § 2.210, étape 10, relu) : moteur à 85 %, poignée
+// lâchée, le régulateur ramène 101-102 %. Systèmes seuls, rotor qui suit le moteur (courroies sans glissement).
+// Avant US-152 : poignée tournée jusqu'à ~1 course par seconde (écart de 17 points × GOV_I 0,06).
+test('régulateur : poignée tournée au plus de 1/8 de course par seconde, à fond dès un grand écart, 101-102 % retrouvés depuis 85 % (ATSB AO-2018-006, MM § 2.210)', () => {
+    const sys = new R44Systems();
+    sys.setGrip(0.15);
+    sys.engineSpeed = 2665 * 0.85 * Math.PI / 30;
+    const dt = 1 / 120;
+    let fastest = 0, reached = null;
+    for (let i = 0; i < 120 * 30; i++) {
+        const before = sys.grip;
+        sys.drive(sys.engineSpeed / 6.6625, dt);
+        sys.update(dt, 0);
+        fastest = Math.max(fastest, Math.abs(sys.grip - before) / dt);
+        if (reached === null && sys.enginePercent >= 101 && sys.enginePercent <= 102) reached = i * dt;
+    }
+    assert.ok(fastest <= 1 / 8 + 1e-9, `poignée tournée à ${fastest.toFixed(3)} course/s (maxi 0,125 : ~8 s de bout en bout)`);
+    assert.ok(fastest >= 0.12, `grand écart : poignée tournée à fond (${fastest.toFixed(3)} course/s)`);
+    assert.ok(reached !== null, 'régime ramené dans 101-102 %');
+    // (le jeu vise 102 % du moteur : 102 à la précision de l'intégration)
+    assert.ok(sys.enginePercent >= 101 && sys.enginePercent <= 102.01, `régime final ${sys.enginePercent.toFixed(3)} %`);
+});
+
 test('régulateur inactif moteur arrêté et sous 80 % moteur : la poignée ne bouge plus (POH p. 4-11, 7-6, relus)', () => {
     const sys = new R44Systems();
     sys.setGrip(0.3);
