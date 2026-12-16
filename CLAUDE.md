@@ -3,7 +3,8 @@
 Simulateur de vol dans le navigateur (three.js, modules ES, aucun outil de construction) : site 100 % statique publié
 par GitHub Pages depuis la branche `main`. Trois appareils (Cessna 172P, F-15C Eagle, Robinson R44), trois cartes
 (Campagne, Ville, Mer avec porte-avions), multijoueur sans serveur (relais MQTT publics). Code et commentaires en
-français. Feuille de route des chantiers : `docs/feuille-de-route.md`.
+français. Chantiers : backlog unique `docs/backlog.md` (récits US-xxx) ; l'ancienne feuille de route est archivée
+(`docs/archive/feuille-de-route.md`, historique seulement).
 
 ## Vérifier son travail (obligatoire)
 
@@ -50,7 +51,7 @@ Règles :
   masse et centrage (`WeightBalance.js`), performances. Ce qui n'a pas été relu dans une source primaire est marqué
   « non relu » dans le code.
 - Aucun test en `todo` aujourd'hui. Un todo
-  ne se pose que pour un chantier identifié de la feuille de route, jamais pour faire passer une vérification.
+  ne se pose que pour un récit du backlog (`docs/backlog.md`), jamais pour faire passer une vérification.
 - Un test qui échoue à cause du banc d'essai (automatisme de test, tolérance numérique de l'intégration) se corrige dans
   `tests/helpers/` ; un test qui échoue parce que le simulateur est faux reste rouge.
 - Mode test du simulateur (`?test=1`, `window.__sim`), règles des tests e2e et liste des tests : `.claude/rules/tests.md`.

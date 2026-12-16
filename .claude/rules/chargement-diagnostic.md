@@ -59,8 +59,8 @@ paths:
   Erreurs WebGL relevées par le diagnostic continu (gl.getError toutes les 5 s) même quand le soleil change souvent en
   Ultra : `tests/e2e/webgl-soleil.spec.js` (mer et campagne, INVALID_VALUE provoquée relevée, aucune due au jeu).
 - Équipe `/diagnostic` (03/12/2026, `.claude/skills/diagnostic/SKILL.md`, agents `.claude/agents/diagnostic-enqueteur.md`
-  et `diagnostic-verificateur.md`) : relevés (rapports des joueurs, `test:anomalies`, relevé F9, points ouverts de la
-  feuille de route), au plus 4 anomalies enquêtées en parallèle dans des worktrees, chaque correction relue par un
+  et `diagnostic-verificateur.md`) : relevés (rapports des joueurs, `test:anomalies`, relevé F9, récits ouverts du
+  backlog `docs/backlog.md`), au plus 4 anomalies enquêtées en parallèle dans des worktrees, chaque correction relue par un
   vérificateur indépendant, compte rendu dans `docs/diagnostics/<date>.md`, fusion par `npm run fusion` seulement.
   De nuit (03/12/2026) : `tools/diagnostic-nuit.ps1` -> `tools/diagnostic-nuit.mjs` : rien sur batterie ; copie
   `../ESME-SIMU-2-chantiers/diagnostic-<date>` depuis origin/main ; relevé (rapports des joueurs, campagne

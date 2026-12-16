@@ -307,7 +307,7 @@ function inventory({ gl = {}, drawingBuffer = 0, canvas2d = 0, audio = 0, voices
 }
 
 // Budget iPhone (octets), à chaque étape du jeu. Apple ne publie aucune limite ; celle de WebKit dépend de l'appareil et
-// de la pression mémoire (« non relu » : ordres de grandeur rapportés, voir docs/feuille-de-route.md) : onglets tués
+// de la pression mémoire (« non relu » : ordres de grandeur rapportés, voir docs/archive/feuille-de-route.md) : onglets tués
 // vers 1,4 à 2 Go sur iPhone de 3-4 Go (WebKit 291677, three.js « Memory limit crash on iOS 26 »), ~430 à 500 Mo
 // atteints sans mal sur les plus petits. Le budget vise le bas de cette fourchette : 400 Mo pour l'inventaire ci-dessus,
 // plus ~150 Mo de tas JavaScript et les copies côté processeur de three.js, hors inventaire

@@ -1109,7 +1109,7 @@ const heliModel = new HeliModel(aircraft);
 heliModel.engine = heliSystems;
 // Cessna, modèle de vol « réaliste » (6 axes par forces et moments, RigidBodyModel.js) : au choix dans les Paramètres
 // (réaliste par défaut, simplifié au choix). Pas sur la carte Mer : la catapulte et les brins pilotent des champs internes du modèle
-// simplifié (feuille de route, lot 1, reste à faire)
+// simplifié (récit US-030 de docs/backlog.md)
 const realisticModel = new RigidBodyModel(aircraft);
 if (TEST_MODE) {   // (mode test : rafales et aile qui tombe reproductibles, voir Random.js)
     planeModel.random = seededRandom(1);
@@ -1502,7 +1502,7 @@ function setupAircraft() {
         // Avions garés : fusionnés (mergeStatic) aussitôt clonés, avec les matériaux d'origine du modèle ; leur peinture
         // (immatriculation, livrée), faite aux images suivantes, n'arrive jamais à l'écran : 9 textures peintes pour rien.
         // iPhone / iPad : plus peintes (mémoire rendue, même image). Ailleurs, gardée : sans elle, l'ordre de dessin de deux
-        // objets à égalité changeait 1 pixel (identifiants des matériaux). Leur vraie livrée : docs/feuille-de-route.md, lot 8
+        // objets à égalité changeait 1 pixel (identifiants des matériaux). Leur vraie livrée : récit US-050 de docs/backlog.md
         await airport.addParkedPlanes(template, WHEEL_HEIGHT, memoryLimited() ? () => { /* voir plus haut */ } : (plane, livery, registration) => {
             setRegistration(plane, registration);
             paintAircraft(plane, livery);

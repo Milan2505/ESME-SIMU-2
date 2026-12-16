@@ -1,4 +1,4 @@
-// Données réelles de l'aérodrome d'Aix-les-Milles (LFMA) pour la carte « Provence » (lot 7, docs/feuille-de-route.md).
+// Données réelles de l'aérodrome d'Aix-les-Milles (LFMA) pour la carte « Provence » (lot 7, docs/archive/feuille-de-route.md).
 // Rien de ce script n'est publié (outillage, comme package.json) ; il produit data/provence/lfma.json (section « sol »)
 // et garde la trace exacte des téléchargements. Sources et licences : docs/provence-sources.md.
 //

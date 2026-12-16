@@ -7,8 +7,9 @@ Backlog unique du projet, tenu selon la méthode de travail du 11/12/2026 (`docs
   Milan du 11/12/2026 : **ENF-3 = 60 images/s tenues en Ultra** (PC à carte dédiée) ; **ENF-5 = premier vol en 4G en
   45 s au plus**. Les récits qui touchent ces exigences les mesurent contre ces cibles.
 - Registre des risques (AMDEC) : [docs/risques.md](risques.md)
-- Historique : `docs/feuille-de-route.md` reste la source historique (lots 0 à 19, constats, « Ouvert »). Il passera
-  en archive (`docs/archive/`) à la fin du sprint 0, quand les chantiers ouverts seront fusionnés. Les consignes
+- Historique : l'ancienne feuille de route (lots 0 à 19, constats, « Ouvert ») est archivée dans
+  `docs/archive/feuille-de-route.md` (16/12/2026, US-001, contenu inchangé) ; chacun de ses points encore ouverts est
+  rapproché d'un récit dans `docs/archive/feuille-de-route-inventaire.md`. Ce backlog la remplace. Les consignes
   (`docs/consignes/01` à `03`) et les fiches de relais (`sorties/relais/`) sont reprises ici et ne servent plus
   à piloter le travail.
 
@@ -29,7 +30,7 @@ Backlog unique du projet, tenu selon la méthode de travail du 11/12/2026 (`docs
 - **Critères d'acceptation** : vérifiables, tirés des sources. Pour les récits de niveau A et B, ils sont mis au
   format Gherkin (Étant donné / Quand / Alors) et relus par Milan avant le code (fait ici pour le sprint 1, à faire
   à la planification pour les autres).
-- **Sources** : `fichier:lignes`. `feuille-de-route` = `docs/feuille-de-route.md` ; `consigne 01/02/03` =
+- **Sources** : `fichier:lignes`. `feuille-de-route` = `docs/archive/feuille-de-route.md` ; `consigne 01/02/03` =
   `docs/consignes/0N-*.md` ; `relais/<nom>` = `sorties/relais/chantier-<nom>.md` ; `synthese` =
   `optimisation-notes/synthese.md`.
 - **Definition of Done** : celle de `CLAUDE.md` (critères vérifiés, test portant l'identifiant rouge avant et vert
@@ -83,9 +84,9 @@ Vélocité : inconnue (premier sprint mesuré). Le tableau donne l'ordre d'ouver
 
 | Ordre | Créneau | US | Titre | Pts | Statut |
 | --- | --- | --- | --- | --- | --- |
-| 1 | 1 (train) | US-001 | Méthode de travail en place | 2 | En cours (fusionné v0.838 ; reste l'archive de la feuille de route) |
+| 1 | 1 (train) | US-001 | Méthode de travail en place | 2 | Fait sur la branche (`chantier/US-001-archive` ; méthode fusionnée v0.838 ; 7 points « à abandonner ? » à trancher par Milan) |
 | 2 | 1 (train) | US-107 | Critères d'acceptation écrits avant le code et relus par Milan | 2 | Fait (v0.945, 16/12/2026) |
-| 3 | 1 (train) | US-109 | Note de sprint : budget temps et tokens, TCO, burn down | 3 | Fait sur la branche (`chantier/US-109-note-sprint` ; note `docs/sprints/sprint-1.md`) |
+| 3 | 1 (train) | US-109 | Note de sprint : budget temps et tokens, TCO, burn down | 3 | Fait (v0.954, 16/12/2026) |
 | 4 | 1 (train) | US-002 | Verrou GPU sur tout lancement de navigateur | 1 | Fait (v0.727, 12/12/2026) |
 | 5 | 1 (train) | US-003 | Gel à l'entrée sur la carte Mer | 2 | Fait (v0.845, 13/12/2026) |
 | 6 | 1 (train) | US-004.1 | Lot 8 : fin et fusion du poids du site | 3 | Fait (v0.735, 12/12/2026) |
@@ -125,10 +126,13 @@ reste en cours (causes S1 à S4, S7 à S9 à confirmer ou infirmer, contre-exame
 
 - Récit : En tant que Milan, Product Owner, je veux un backlog unique, un cahier des charges, un registre des risques
   et une Definition of Done dans le dépôt, afin de piloter les sprints sans relire le code des agents.
-- Statut : En cours (chantier/methode fusionné le 13/12/2026, v0.838 : DoD et niveaux A à E dans `CLAUDE.md`,
-  `docs/methode.md`, backlog, cahier des charges, risques ; reste le dernier critère, `docs/feuille-de-route.md` en
-  archive à la fin du sprint 0, les chantiers ouverts (lot 8 de l'optimisation, US-005.10 ; nuages, US-016…)
-  n'étant pas encore fusionnés)
+- Statut : Fait sur la branche (chantier/US-001-archive) : chantier/methode fusionné le 13/12/2026, v0.838 (DoD et
+  niveaux A à E dans `CLAUDE.md`, `docs/methode.md`, backlog, cahier des charges, risques) ; le 16/12/2026, feuille de
+  route déplacée dans `docs/archive/feuille-de-route.md` (`git mv`, contenu inchangé), inventaire de ses 90 points
+  encore ouverts dans `docs/archive/feuille-de-route-inventaire.md` (78 couverts par un récit existant, 5 par les
+  nouveaux récits US-144 à US-147, 7 proposés « à abandonner ? » : rien n'est marqué abandonné, décision de Milan
+  attendue), renvois de `CLAUDE.md`, `.claude/rules/`, du skill `/diagnostic`, du code, des tests et des outils
+  tournés vers le backlog ou l'archive
 - Priorité : Haute (risque Organisation « chantiers parallèles », C = 12) · Points : 2 · Niveau : E · ENF : aucune
 - Critères d'acceptation :
   - `docs/backlog.md`, `docs/cahier-des-charges.md` et `docs/risques.md` présents, avec le contenu initial de la
@@ -1718,7 +1722,7 @@ séparables, à découper) · A · ENF-1, ENF-5
   de l'iPad, US-005.3) à t = 64,2 ; ils tombent donc entre t = 42,9 et 64,2, en partie au hangar et au départ
   (étapes de 18:43:32 à 18:43:47), où le changement est compté (`churn`, `js/sim/Diagnostic.js:159-168`) sans que
   le vol soit jugé. Même schéma que l'iPad v725 (« cinq crans de 1,5 à 1,0 », puis Moyen → Bas,
-  `docs/feuille-de-route.md:811-813`, US-103).
+  `docs/archive/feuille-de-route.md:811-813`, US-103).
 - Ordre des faits, contraire à l'hypothèse relayée « rafale déclenchée par les gels » : images de 59 ms et plus en
   Moyen dès t = 64,2 (157 fois), baisse Moyen → Bas à t = 72,9, gel de 13,2 s ensuite (US-134). Les gels de 2,2 s
   (départ, t = 58) et 0,4 s (hangar, t = 43) ont pu faire baisser la résolution avant le vol : hypothèse, à trancher
@@ -1767,6 +1771,70 @@ séparables, à découper) · A · ENF-1, ENF-5
 | US-056.2 | Confort en VR | une vignette en virage et la téléportation au sol, afin de ne pas être malade | À faire | 3 | vignette active en virage ; téléportation au sol | consigne 02:97 |
 | US-056.3 | Budget Quest 3, multijoueur et tests | 72 i/s sur Quest 3 et le multijoueur en VR | À faire | 8 | 72 i/s tenus (préréglage dédié) ; partie multijoueur en VR ; e2e avec l'émulateur WebXR | consigne 02:98 |
 
+Récits US-144 à US-147 : points encore ouverts de la feuille de route archivée sans récit, relevés à l'archive
+(US-001, 16/12/2026 ; inventaire : `docs/archive/feuille-de-route-inventaire.md`). Priorité et niveau prudents, à
+revoir à la planification.
+
+#### US-144 — R44 : rotor décroché et anneau tourbillonnaire à pleine charge (écarts restants du lot 14)
+
+- Récit : En tant que joueur en R44, je veux qu'un rotor décroché fasse piquer le nez et que l'anneau tourbillonnaire à
+  pleine charge se comporte comme le décrivent les Safety Notices, afin de reconnaître les vrais signes de ces dangers.
+- Statut : À faire · Priorité : Basse (P3 ; écarts hors des critères sourcés du lot 14) · Points : 5 · Niveau : B
+  (modèle de vol) · ENF : aucune
+- Critères d'acceptation (Gherkin, à relire par Milan) :
+  - Étant donné le R44 en vol en avant, quand le régime rotor tombe assez bas pour que le rotor décroche, alors le nez
+    pique comme le décrit SN-24 (sens relu, `docs/lot-14-r44.md` l. 171), mesuré par un test Node portant US-144 ;
+    toute valeur sans chiffre de source reste marquée « non relu ».
+  - Étant donné 1 134 kg dans l'anneau tourbillonnaire établi, quand le collectif est levé, alors la descente
+    s'aggrave (SN-22) et le régime ne s'effondre pas à ~59 % sans source qui le justifie ; mesure avant/après
+    (`tools/mesure-r44.mjs`).
+  - `perf-r44`, `r44-limits`, `failures-r44` et `lessons-autorotation` verts sans tolérance assouplie (empreinte du R44
+    refaite selon le § 2 de `docs/lot-14-r44.md`, raison dans le commit) ; perf-c172 et flight-regression verts.
+- Sources : feuille-de-route:926-929, 943 ; `docs/lot-14-r44.md` (SN-24 l. 171, anneau l. 233, `stallBlowback`
+  l. 714).
+
+#### US-145 — Leçons R44 de plus : stationnaire, anneau tourbillonnaire, faible G
+
+- Récit : En tant que joueur débutant en R44, je veux des leçons du stationnaire, de l'anneau tourbillonnaire et du
+  faible facteur de charge, afin d'apprendre les gestes et les dangers propres à l'hélicoptère.
+- Statut : À faire · Priorité : Basse (P3 idée) · Points : 8 (à découper à la planification : une leçon par récit) ·
+  Niveau : C · ENF : aucune
+- Critères d'acceptation :
+  - chaque leçon jouée par le moteur d'`Initiation.js`, sur le modèle de la leçon « Autorotation »
+    (`js/lessons/autorotation.js`, démonstration par `js/HeliInstructorPilot.js`) ;
+  - critères chiffrés tirés d'une source primaire (POH R44 II, SN-9, SN-11, SN-22, FAA-H-8083-21, FAA-S-ACS-15), le
+    reste marqué « non relu » ;
+  - test Node au banc (`tests/helpers/heli-lesson-bench.js`) et e2e de la leçon jouée de bout en bout, titres portant
+    US-145 ; `npm run test:initiation` vert.
+- Sources : feuille-de-route:943 ; `docs/lot-14-r44.md`.
+
+#### US-146 — Programme d'ombre `depth` compilé pendant le préchauffage sous WebKit
+
+- Récit : En tant que joueur sur iPhone ou iPad, je veux que l'entrée dans la carte ne compile aucun programme pendant
+  un rendu, afin de ne pas subir d'à-coup à l'arrivée.
+- Statut : À faire · Priorité : Basse (55 ms, 1 lancement sur 8 au banc sous WebKit) · Points : 2 · Niveau : A (rendu,
+  préchauffage) · ENF : ENF-4
+- Critères d'acceptation (Gherkin, à relire par Milan) :
+  - Étant donné le profil iPhone sous WebKit, quand `tests/e2e/entree-carte.spec.js` est joué 8 fois, alors aucun
+    programme `depth` n'est compilé pendant un rendu du préchauffage (test portant US-146, rouge avant si la cause est
+    reproduite, vert après) ;
+  - Étant donné la cause prouvée (variante d'ombre absente du préchauffage, ou autre), quand la correction est faite,
+    alors elle porte sur cette cause seule ; `npm run test:images` sans échec nouveau face à main.
+- Sources : feuille-de-route:817-818 ; `docs/diagnostics/2026-12-11.md` l. 75, 113.
+
+#### US-147 — Liste des à-coups du rapport : les plus anciens gardés sur un appareil lent
+
+- Récit : En tant que mainteneur, je veux que la liste des à-coups d'un rapport garde ceux du début de la session même
+  sur un appareil lent, afin de ne pas perdre les à-coups de l'entrée dans la carte.
+- Statut : À faire · Priorité : Basse · Points : 2 · Niveau : C (rapports) · ENF : aucune
+- Critères d'acceptation :
+  - aujourd'hui, 40 derniers à-coups seulement (`js/sim/FreezeRecorder.js:17, 61`) : un appareil lent en note 37 à 40
+    pendant l'entrée dans la carte ;
+  - règle de conservation choisie (par exemple les premiers de la session et les plus longs, en plus des derniers),
+    taille du rapport toujours bornée ;
+  - test Node portant US-147 : 100 à-coups notés, les plus anciens et les plus longs encore dans le rapport.
+- Sources : feuille-de-route:819-820 ; `docs/diagnostics/2026-12-11.md` l. 113-114.
+
 ### Récapitulatif des points (hors Fait)
 
 | Bloc | Points |
@@ -1775,11 +1843,11 @@ séparables, à découper) · A · ENF-1, ENF-5
 | Réserve du sprint 1 | 15 |
 | Priorité haute (hors sprint 1) | 3 + 12 + 2 + 5 + 40 + 59 + 1 + 1 + 8 + 3 + 2 + 16 + 3 = 155 |
 | Priorité moyenne | 41 + 38 + 34 + 3 + 40 + 8 + 3 = 167 |
-| Priorité basse | 44 + 8 + 7 + 12 + 19 = 90 |
+| Priorité basse | 44 + 8 + 7 + 12 + 19 + 17 = 107 |
 
 (Détail : haute = US-011, US-012 (dont US-012.1 en réserve du sprint 1), US-013, US-014, US-015, US-016 restant, US-017,
 US-004.2, US-005.16, US-005.13, US-005.12, US-006.3 à .6, US-135 ; moyenne = US-018 à US-032, US-033, US-034, US-035,
-les suites US-004.3 à .6, US-005.14, .15, .17, .19, et US-136 à US-139 ; basse = tableau (dont US-005.18), US-036, US-045, US-055, US-056.)
+les suites US-004.3 à .6, US-005.14, .15, .17, .19, et US-136 à US-139 ; basse = tableau (dont US-005.18), US-036, US-045, US-055, US-056, US-144 à US-147.)
 
 ---
 

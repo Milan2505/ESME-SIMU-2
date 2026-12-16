@@ -80,7 +80,7 @@ test('spirale : depuis 20° d\'inclinaison, manche lâché, pente de la spirale 
     // λ est une petite différence (Clβ·Cnr - Clr·Cnβ) : tolérance absolue de 0,01 /s, et moyenne des deux côtés (le couple
     // de l'hélice et le calage des ailes ajoutent un roulis qui n'existe pas dans le modèle linéaire). La feuille de route
     // demandait « neutre à légèrement instable, ne se redresse plus seule depuis 45° » : les données UIUC (Roskam) donnent
-    // une spirale stable, à peine ; le modèle suit les données (voir docs/feuille-de-route.md, lot 1)
+    // une spirale stable, à peine ; le modèle suit les données (voir docs/archive/feuille-de-route.md, lot 1)
     const lin = linearModes({ mass: MASS, ...cruise });
     const flight = trimmedFlight(realistic, cruise);
     const lambdas = [];

@@ -50,7 +50,7 @@ export const THRESHOLDS = {
     // source)
     final: { maxHeight: 1000, maxDistance: 9260, track: 30, cone: 10, corridor: 100, minDescent: -100, trackWindow: 1,
         minMove: 5, minDuration: 3 },
-    // Inclinaison au-delà de 30° sous 500 ft : feuille de route (docs/feuille-de-route.md, lot 5), non relu : ni l'ACS
+    // Inclinaison au-delà de 30° sous 500 ft : feuille de route (docs/archive/feuille-de-route.md, lot 5 ; récit US-034.7), non relu : ni l'ACS
     // ni l'EASA ne chiffrent l'inclinaison en tour de piste ; au-dessus de 30 ft seulement, comme l'alarme
     // d'inclinaison (js/BankAngleWarning.js MIN_HEIGHT)
     bankLow: { bank: 30, below: 500, above: 30, minDuration: 1 },

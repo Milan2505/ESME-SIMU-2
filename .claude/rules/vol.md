@@ -96,7 +96,7 @@ paths:
   (procédures abrégées sourcées), `FailureReactions.js` (premier geste relevé et son délai, sans note). Pannes dans
   `Systems.js`, `JetSystems.js`, `R44Systems.js`, volets bloqués / dissymétriques (`Systems.js` `flapJammedSide`, braquage par demi-aile `flapsSide` de `FlightModel.js` et
   `RigidBodyModel.js`). Non modélisé :
-  F-15 piloté aux moteurs et lacet dissymétrique, volets 3D au braquage moyen ; écarts R44 notés à la feuille de route.
+  F-15 piloté aux moteurs et lacet dissymétrique, volets 3D au braquage moyen (récits US-033.8 et US-044 du backlog) ; écarts R44 : récits US-129 et US-144.
 - `Damage.js`, `Shield.js`, `Weapons.js`,
   `WeaponHud.js` (calque d'écran des armes en vue extérieure ; en cabine du F-15, symboles des armes et état de l'arme choisie dessinés sur le verre du HUD par F15Cockpit, `hudSymbols` ; ligne d'aide masquable par F1, masquée après 5 vols : `WeaponHelp.js`, localStorage `esme-aide-armes`), `F15Stores.js`, `F15Warnings.js` : combat (F-15, multijoueur).
 - Modèles 3D et cabines : `C172Model.js`, `Cockpit.js`, `Panel172.js`, `InstrumentArt.js`, `PanelControls.js`,

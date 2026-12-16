@@ -410,7 +410,7 @@ But : leçon notée de l'initiation sur trois pannes, documentation à jour. Com
 (départ et fin ; dépendance nouvelle `setSwitch` donnée à l'initiation), `simulator.js` (si `setSwitch` doit passer
 par la cabine : interrupteur 3D et son), `tests/helpers/flight.js` ou un banc à part `tests/helpers/systems-bench.js`
 (**à écrire** : `helpers/flight.js` ne branche aucun `Systems` aujourd'hui), `index.html` (bouton de la leçon dans
-le dialogue d'initiation, si la liste n'est pas générée), `manuel.html`, `docs/feuille-de-route.md`,
+le dialogue d'initiation, si la liste n'est pas générée), `manuel.html`, `docs/archive/feuille-de-route.md`,
 `.claude/rules/vol.md`, `nav-multi.md`, `simulateur.md`, `tests.md`, `CLAUDE.md` (table `npm test` : pannes), ce
 fichier (compte rendu final).
 
@@ -451,7 +451,7 @@ note, progression, carnet) ; `tests/e2e/initiation*.spec.js` à faire tourner pa
 (`npm run test:initiation`, `Initiation.js` touché).
 
 Documentation : `manuel.html` : section « Pannes » (fenêtre, déclencheurs, liste par appareil, procédures abrégées et
-sources, effet sur les instruments, carnet) et leçon ; `docs/feuille-de-route.md` : section 3, après le lot 10,
+sources, effet sur les instruments, carnet) et leçon ; `docs/archive/feuille-de-route.md` : section 3, après le lot 10,
 inscrire le programme des lots 11 à 19 de `docs/consignes/02-programme-des-lots.md` s'il n'y est pas (il n'y est pas au
 06/12/2026), avec l'état du lot 11 ; cartes `.claude/rules/*.md` (modules nouveaux, `__sim.failures`, tests) et
 `CLAUDE.md` (une ligne : où sont les pannes) ; compte rendu final (5 à 8 lignes) en tête de ce fichier, avec ce qui

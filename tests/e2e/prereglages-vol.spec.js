@@ -11,7 +11,7 @@
 //    l'occlusion ambiante gardées quand leur effet était coupé (94 Mo après Haut, 318 Mo après Ultra : Graphics,
 //    releaseTargets, setShadows).
 // Le détecteur de fuite n'est pas jugé ici : sa fausse alerte au changement de préréglage (écart légitime entre deux
-// préréglages pris pour une fuite) reste ouverte, voir docs/feuille-de-route.md (« Diagnostic en temps réel »).
+// préréglages pris pour une fuite) reste ouverte, voir le récit US-020 de docs/backlog.md.
 import { test, expect } from '@playwright/test';
 import { LOADING, waitPhase, waitSimSeconds, waitStarted } from './sim-time.js';
 
