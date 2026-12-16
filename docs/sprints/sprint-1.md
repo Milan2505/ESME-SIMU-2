@@ -43,8 +43,8 @@ rouges sont comptés à part, voir « TCO »).
 | US-134 | Gel de 13 s en vol (rapport iPad v767) | 5 | Corrigé (15/12 19:33) ; reste l'essai de Milan sur le vrai iPad : non compté fait | 0.880 | 20 min (1241 s) + test:images 90 min | non mesuré |
 
 Réserve (hors des 40 points) : R1 US-006.2 (5) fait au sprint 0 (v0.824, 13/12) ; R2 US-005.6 à .11 (8) : lots 10, 3,
-6, 7, 11 faits (v0.752 à v0.849, 13/12), lot 8 marqué « en cours » dans le backlog alors que chaine.log porte
-« FUSIONNÉ lot08 : version 0.862 » le 13/12 20:16 (à trancher à la revue) ; R3 US-012.1 (2) en cours.
+6, 7, 11 faits (v0.752 à v0.849, 13/12) et lot 8 fait (« FUSIONNÉ lot08 : version 0.862 », 13/12 20:16 ; le backlog
+le disait encore « en cours », corrigé le 16/12) ; R3 US-012.1 (2) en cours.
 
 Hors engagement, fusionné pendant le sprint (P0 et P1 entrés en cours de sprint, demandes de Milan) : US-135 gel de
 plus d'une seconde (3 pts, v0.916), US-143 inventaire des vieux chantiers (2 pts, v0.944), prototype des rapports vers

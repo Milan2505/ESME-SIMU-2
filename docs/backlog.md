@@ -84,7 +84,7 @@ Vélocité : inconnue (premier sprint mesuré). Le tableau donne l'ordre d'ouver
 | Ordre | Créneau | US | Titre | Pts | Statut |
 | --- | --- | --- | --- | --- | --- |
 | 1 | 1 (train) | US-001 | Méthode de travail en place | 2 | En cours (fusionné v0.838 ; reste l'archive de la feuille de route) |
-| 2 | 1 (train) | US-107 | Critères d'acceptation écrits avant le code et relus par Milan | 2 | Fait sur la branche (`chantier/US-107-criteres`) |
+| 2 | 1 (train) | US-107 | Critères d'acceptation écrits avant le code et relus par Milan | 2 | Fait (v0.945, 16/12/2026) |
 | 3 | 1 (train) | US-109 | Note de sprint : budget temps et tokens, TCO, burn down | 3 | Fait sur la branche (`chantier/US-109-note-sprint` ; note `docs/sprints/sprint-1.md`) |
 | 4 | 1 (train) | US-002 | Verrou GPU sur tout lancement de navigateur | 1 | Fait (v0.727, 12/12/2026) |
 | 5 | 1 (train) | US-003 | Gel à l'entrée sur la carte Mer | 2 | Fait (v0.845, 13/12/2026) |
@@ -97,7 +97,7 @@ Vélocité : inconnue (premier sprint mesuré). Le tableau donne l'ordre d'ouver
 | 12 | 3 (bugs) | US-134 | Gel de 13 s en vol à la baisse automatique Moyen → Bas (rapport iPad v767) | 5 | Corrigé (v0.880, 15/12/2026 ; reste l'essai sur le vrai iPad de Milan) |
 | | | | **Total engagement proposé** | **40** | |
 | R1 | 3 | US-006.2 | Lot 14 R44, E5 : low-G et roulis dynamique | 5 | Fait (v0.824, 13/12/2026) |
-| R2 | 1 | US-005.6 à .11 | Optimisation série 2 : lots 10, 3, 6, 7, 8, 11 | 8 | Lots 10, 3, 6, 7, 11 faits (v0.752 à v0.849, 13/12/2026) ; lot 8 en cours (chantier/opt-lot08) |
+| R2 | 1 | US-005.6 à .11 | Optimisation série 2 : lots 10, 3, 6, 7, 8, 11 | 8 | Faits : lots 10, 3, 6, 7, 11 (v0.752 à v0.849) et lot 8 (v0.862), 13/12/2026 |
 | R3 | 3 | US-012.1 | Hangar : banc de mesure lancé, enquête contre-examinée | 2 | En cours (fusionné, main 3e4f187 ; S1 à S4, S7 à S9 à confirmer ou infirmer ; contre-examen à faire) |
 | | | | **Réserve si un créneau se libère** | **15** | |
 
