@@ -20,10 +20,10 @@ function trimFor(model, speedKt) {
         if (model.trimSpeed() > target) low = model.trim; else high = model.trim;
     }
 }
-function setup({ cg = 'arriere', throttle = 0 } = {}) {
+function setup({ cg = 'arriere', throttle = 0, mass = MASS } = {}) {
     const f = airborne(makeAircraft({ model: 'realiste', seed: 1 }), { altitude: ALTITUDE, speed: 40, throttle });
     const { model } = f;
-    model.mass = MASS;
+    model.mass = mass;
     model.cgOffset = CG[cg] - 1.0;
     model.setFlapLevel(0);
     model.flaps = 0;
@@ -87,16 +87,19 @@ function holdThenRecover(f, { hold = 2, roll = 0, rudder = 'bille', maxSeconds =
     const { model, object } = f;
     const alpha = alphaLoop(f), wings = bankHold(f, 0), ball = coordinate(f);
     const start = attitude(f), y0 = object.position.y;
-    const r = { at: [], maxLeft: -Infinity, maxRight: -Infinity, maxHold: 0, yMin: y0, level: false, spin: 0, startBank: start.bank * RAD };
+    const r = { at: [], maxLeft: -Infinity, maxRight: -Infinity, maxHold: 0, yMin: y0, level: false, spin: 0, startBank: start.bank * RAD, maxHeading: 0, maxRollRate: 0 };
     let phase = hold > 0 ? 'hold' : 'lower', stop = null, nextMark = 1;
     run(f, maxSeconds, { pilot: (t) => {
         const a = attitude(f), bank = a.bank * RAD;
         if (phase === 'hold') {
             model.controls.pitch = Math.min(1, model.controls.pitch + DT);
             model.controls.roll = typeof roll === 'function' ? roll(t, a) : roll;
-            if (rudder === 'bille') ball(); else model.controls.yaw = 0;
+            if (rudder === 'bille') ball(); else model.controls.yaw = typeof rudder === 'number' ? rudder : 0;
             if (model.controls.pitch >= 1) stop ??= t;
             r.maxHold = Math.max(r.maxHold, Math.abs(bank));
+            r.holdHeading = Math.max(r.holdHeading ?? 0, Math.abs(((a.heading - start.heading + 540) % 360) - 180));
+            r.holdRollRate = Math.max(r.holdRollRate ?? 0, Math.abs(model._angularVelocity.z) * RAD);
+            r.holdBankEnd = bank;
             if (t >= nextMark) { r.at.push(bank); nextMark++; }
             if (stop !== null && t - stop >= hold) { phase = 'lower'; r.bankEndHold = bank; }
         } else if (phase === 'lower') {
@@ -110,6 +113,8 @@ function holdThenRecover(f, { hold = 2, roll = 0, rudder = 'bille', maxSeconds =
             wings(); ball();
             if (model.velocity.y >= 0) { phase = 'done'; r.level = true; }
         }
+        r.maxHeading = Math.max(r.maxHeading, Math.abs(((a.heading - start.heading + 540) % 360) - 180));
+        r.maxRollRate = Math.max(r.maxRollRate, Math.abs(model._angularVelocity.z) * RAD);
         r.maxLeft = Math.max(r.maxLeft, bank);
         r.maxRight = Math.max(r.maxRight, -bank);
         r.spin = Math.max(r.spin, Math.abs(model._angularVelocity.y) * RAD);
@@ -221,4 +226,66 @@ for (const throttle of [0, 0.75]) for (const roll of [1, 0.5, 0.25]) for (const 
         + `repart dans l'autre sens à ${rel(o.reversed ?? null)} s ; décroché à ${rel(o.stalledAt)} s, manche en butée à `
         + `${rel(o.stop ?? null)} s, nez qui tombe à ${rel(o.noseDown)} s (après la mise des ailerons) ; inclinaison `
         + `${fmt(o.bank05, 1)}° à 0,5 s, ${fmt(o.bank1, 1)}° à 1 s, ${fmt(o.bankNose ?? null, 1)}° au tangage à piquer`);
+}
+
+// E. NASA TP-1927 fig. 7 (p. 34-35) : décrochage ailes à plat à pleine puissance, manche tenu en butée ~9 s (de 16 à 25 s),
+// ailerons presque au neutre (+1 à +3°, vers la gauche, sur ±20°), palonnier presque au neutre (-3° : un peu à droite, sur
+// ±17,7°). Mesuré en vol : aile droite tombée de 40° au plus vers 20 s, revenue vers 0° à 23 s manche toujours en butée,
+// roulis ±30°/s au plus, cap -70°. Ici : ailerons et palonnier fixes pendant 9 s de manche en butée, puis sortie standard
+const AIL = 20, RUD = 17.7;
+console.log('\nE. NASA TP-1927 fig. 7 : pleine puissance, manche tenu 9 s, ailerons et palonnier fixes presque au neutre');
+for (const cg of ['avant', 'arriere']) for (const [ail, rud] of [[0, 0], [2, -3], [0, -3], [2, 0]]) {
+    const f = setup({ throttle: 1, cg });
+    enter(f);
+    const r = holdThenRecover(f, { hold: 9, roll: ail / AIL, rudder: rud / RUD });
+    console.log(`centrage ${cg}, ailerons ${ail}° à gauche, palonnier ${-rud}° à droite : manche tenu 9 s, inclinaison max ${fmt(r.maxHold)}° `
+        + `(fin du maintien ${fmt(r.holdBankEnd)}°), roulis max ${fmt(r.holdRollRate)}°/s, cap ${fmt(r.holdHeading)}° ; avec la sortie : `
+        + `${fmt(r.lostFt)} ft`);
+}
+// Durée du maintien, et palonnier qui garde la bille au milieu
+for (const cg of ['avant', 'arriere']) for (const [ail, rud] of [[2, -3], [2, 'bille'], [0.5, 0]]) for (const hold of [2, 5]) {
+    const f = setup({ throttle: 1, cg });
+    enter(f);
+    const r = holdThenRecover(f, { hold, roll: ail / AIL, rudder: typeof rud === 'number' ? rud / RUD : rud });
+    console.log(`centrage ${cg}, ailerons ${ail}° à gauche, palonnier ${typeof rud === 'number' ? `${-rud}° à droite` : 'bille au milieu'}, `
+        + `manche tenu ${hold} s : inclinaison max ${fmt(r.maxHold)}°, roulis max ${fmt(r.holdRollRate)}°/s, cap ${fmt(r.holdHeading)}° ; `
+        + `inclinaison max avec la sortie ${fmt(Math.max(r.maxLeft, r.maxRight))}°, ${fmt(r.lostFt)} ft`);
+}
+// Chargement de l'avion de la NASA (fig. 5 p. 31) : ~905 kg, centrage ~23 % de la corde moyenne, soit ~39,5 in si le bord
+// d'attaque de la corde moyenne est à ~26 in (valeur non relue) : le centrage « avant » du banc
+console.log('\nE bis. Même essai au chargement de la NASA (905 kg, centrage ~39,5 in)');
+for (const [ail, rud] of [[2, -3], [0, -3], [2, 0], [2, 'bille']]) for (const hold of [2, 5, 9]) {
+    const f = setup({ throttle: 1, cg: 'avant', mass: 905 });
+    enter(f);
+    const r = holdThenRecover(f, { hold, roll: ail / AIL, rudder: typeof rud === 'number' ? rud / RUD : rud });
+    console.log(`ailerons ${ail}° à gauche, palonnier ${typeof rud === 'number' ? `${-rud}° à droite` : 'bille au milieu'}, `
+        + `manche tenu ${hold} s : inclinaison max ${fmt(r.maxHold)}° (fin ${fmt(r.holdBankEnd)}°), roulis max ${fmt(r.holdRollRate)}°/s, `
+        + `cap ${fmt(r.holdHeading)}° ; avec la sortie ${fmt(Math.max(r.maxLeft, r.maxRight))}°, ${fmt(r.lostFt)} ft`);
+}
+
+// F. NASA TP-1927 fig. 16, 17, 18 (p. 55-60) : entrée en vrille à gauche depuis le palier à 29 m/s (56 KIAS), puissance
+// du palier ; palonnier à gauche à fond et manche en butée arrière, ailerons à fond 1 s plus tard (fig. 16 : à droite,
+// contre la vrille ; fig. 17 : à gauche, avec) ou en même temps (fig. 18 : à gauche). Mesuré en vol : fig. 16, inclinaison
+// ~30° à gauche 3,8 s après le palonnier, p ~-60°/s, Ω 75°/s au plus ; fig. 17 et 18, ~150° à gauche ~3 s après le
+// palonnier, p ~-100°/s à 2 s, ~-200°/s aux 2e et 3e tours, Ω ~200 à 250°/s. (Attitudes du gyroscope faussées dès que
+// l'assiette passe -85° : comparer seulement avant.) Ici : 905 kg, centrage ~39,5 in, gaz 0,5 (palier approché), entrée
+// à 1 kt/s jusqu'au décrochage (comme la NASA : vitesse qui baisse jusqu'à ~27 m/s), puis les commandes de vrille
+console.log('\nF. NASA TP-1927 fig. 16-18 : entrée en vrille à gauche, ailerons contre ou avec la vrille');
+for (const [aileron, delay, label] of [[-1, 1, 'fig. 16, ailerons à droite (contre), 1 s après'], [1, 1, 'fig. 17, ailerons à gauche (avec), 1 s après'],
+    [1, 0, 'fig. 18, ailerons à gauche (avec), sans délai'], [0, 0, 'ailerons au neutre']]) {
+    const f = setup({ throttle: 0.5, cg: 'avant', mass: 905 });
+    enter(f);
+    const { model } = f;
+    const marks = {};
+    let maxOmega = 0, minPitch = 0;
+    run(f, 6, { pilot: (t) => {
+        model.controls.yaw = 1;
+        model.controls.pitch = Math.min(1, model.controls.pitch + 2 * DT);   // (manche en butée en moins d'une demi-seconde)
+        model.controls.roll = t >= delay ? aileron : 0;
+        const a = attitude(f), w = model._angularVelocity;
+        maxOmega = Math.max(maxOmega, Math.hypot(w.x, w.y, w.z) * RAD);
+        minPitch = Math.min(minPitch, a.pitch * RAD);
+        for (const s of [1, 2, 3, 4]) if (marks[s] === undefined && t >= s) marks[s] = `${fmt(a.bank * RAD)}° (p ${fmt(-w.z * RAD)}°/s, assiette ${fmt(a.pitch * RAD)}°)`;
+    } });
+    console.log(`${label} : inclinaison (+ = gauche) à 1 s ${marks[1]}, 2 s ${marks[2]}, 3 s ${marks[3]}, 4 s ${marks[4]} ; Ω max ${fmt(maxOmega)}°/s en 6 s`);
 }
