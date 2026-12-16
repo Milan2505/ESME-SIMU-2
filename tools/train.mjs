@@ -394,12 +394,14 @@ export async function lancerTrain({ dossier, chantiers, actions, uneFois = false
 
 // Processus de l'ancienne chaîne (bash chaine.sh) encore en marche : pids (le train ne doit pas tourner en même temps
 // sur la même file : deux rebase dans la même copie)
+// (motif [c]haine.sh : la commande de recherche contient le motif sans contenir « chaine.sh », elle ne se trouve pas
+// elle-même ; avec « chaine.sh » en clair, PowerShell ou sh -c se trouvaient toujours : train refusé à tort, 16/12/2026)
 export function chaineShEnMarche() {
     try {
         const commande = process.platform === 'win32'
             ? ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-                "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*chaine.sh*' } | ForEach-Object { $_.ProcessId }"]]
-            : ['sh', ['-c', 'pgrep -f chaine.sh || true']];
+                "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match '[c]haine\\.sh' } | ForEach-Object { $_.ProcessId }"]]
+            : ['sh', ['-c', "pgrep -f '[c]haine[.]sh' || true"]];
         const out = execFileSync(commande[0], commande[1], { encoding: 'utf8', windowsHide: true, timeout: 20_000, stdio: ['ignore', 'pipe', 'ignore'] });
         return lignes(out).map(Number).filter((pid) => pid && pid !== process.pid);
     } catch {

@@ -9,10 +9,10 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { lireLigne, prochaineEtape, recitDe, echecsPlaywright, echecsNode, titresEchecs, jugerRouge, rougesComptes,
     plafondAtteint, insertionPure, titreVersion, PLAFOND } from '../tools/train-decisions.mjs';
-import { lancerTrain, actionsReelles, dossiersParDefaut } from '../tools/train.mjs';
+import { lancerTrain, actionsReelles, dossiersParDefaut, chaineShEnMarche } from '../tools/train.mjs';
 import { runCheckFull } from '../tools/check-full.mjs';
 import { runFusion } from '../tools/fusion.mjs';
 
@@ -369,5 +369,18 @@ describe('train de fusion : rebase sans perte de commit', () => {
             for (const [k, v] of Object.entries(avantEnv)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
             rmSync(root, { recursive: true, force: true });
         }
+    });
+});
+
+describe('train de fusion : ancienne chaîne en marche', () => {
+    test('chaine.sh en marche : son processus est trouvé ; la recherche ne se trouve pas elle-même (train refusé à tort, 16/12/2026)', async () => {
+        const leurre = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', 'chaine.sh'], { stdio: 'ignore', windowsHide: true });
+        try {
+            await new Promise((r) => setTimeout(r, 300));
+            const pids = chaineShEnMarche();
+            assert.ok(pids.includes(leurre.pid), `processus « chaine.sh » trouvé : ${pids.join(', ')}`);
+            const vivant = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+            assert.deepEqual(pids.filter((pid) => !vivant(pid)), [], 'aucun processus disparu : pas la recherche elle-même');
+        } finally { leurre.kill(); }
     });
 });
