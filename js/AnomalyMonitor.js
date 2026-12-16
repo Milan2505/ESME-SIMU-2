@@ -30,6 +30,9 @@ class AnomalyMonitor {
         this._memory = [];            // [t (s), js (Mo), gpu (Mo)]
         this._churn = [];             // instants (s) des changements de résolution ou de préréglage
         this._change = null;          // dernier changement de réglage, de vue ou d'étape { quoi, detail, t (s) } (gel)
+        this._cadence = [];           // cadence (US-155) : secondes jugées des THRESHOLDS.cadence.window dernières s
+        this._cadenceStart = 0;       // début de la suite de secondes jugées (s)
+        this._cadenceSince = { alerte: 0, grave: 0 };   // instant d'où chaque seuil compte ses plus de window s
         // rendu
         this._frames = [];            // vignettes des dernières images consécutives (3 au plus)
         this._flicker = [];           // dernières images jugées : scintillement vu (booléens)
@@ -113,6 +116,55 @@ class AnomalyMonitor {
             this.report('chute-ifs', { ifs: round(mean, 1), avant: round(median, 1) });
             this._fps.length = 0;
         }
+    }
+
+    // Cadence basse qui dure (US-155, seuils THRESHOLDS.cadence validés par Milan le 16/12/2026). Une fois par seconde :
+    // fps (i/s de la seconde), phase (étape du jeu) ; judged faux (onglet caché, temps accéléré, rejeu, seconde de plus de
+    // 2 s, première seconde après l'écran de chargement) : la mesure repart de zéro, comme après transition() ou un trou de
+    // plus de cadence.gap s entre deux mesures. Un changement de résolution ou de préréglage (settle) ne la remet pas à
+    // zéro : la résolution automatique en fait un toutes les 5 s quand la cadence est basse, elle la ferait taire.
+    // Moyenne des window dernières secondes sous le seuil (alerte, grave ; seuils ramenés à capRatio × cap quand la limite
+    // d'images du joueur, cap, est plus basse), plus de window s après le début de la suite ou après la dernière anomalie
+    // de ce seuil : anomalie « cadence-basse », la plus grave des deux. Fenêtre tout en vol : alerte ou grave ; une seconde
+    // hors vol (étape « info » de cadence.phases) : information. mesures : relevés de la seconde (js : ms de JS par image,
+    // appels, triangles : par image, moyennés sur la fenêtre ; resolution, taille, preset, auto, nuages, carte, avion,
+    // vue : ceux de la dernière seconde) ; seconds : durée de la seconde mesurée. Rend l'entrée notée, ou null
+    cadence(fps, phase, { judged = true, cap = 0, mesures = {}, seconds = 1 } = {}) {
+        const c = this.t.cadence, t = this._seconds(), s = this._cadence;
+        const valid = judged && Boolean(c.phases[phase]) && Number.isFinite(fps);
+        if (!valid || (s.length && t - s[s.length - 1][0] > c.gap)) s.length = 0;
+        if (!valid) return null;
+        if (!s.length) {
+            this._cadenceStart = t - seconds;
+            this._cadenceSince.alerte = this._cadenceSince.grave = this._cadenceStart;
+        }
+        s.push([t, fps, phase, mesures]);
+        while (s[0][0] <= t - c.window) s.shift();
+        const mean = s.reduce((a, x) => a + x[1], 0) / s.length;
+        const limit = cap > 0 ? cap * c.capRatio : Infinity;
+        const seuils = { grave: round(Math.min(c.grave, limit), 1), alerte: round(Math.min(c.alerte, limit), 1) };
+        const level = ['grave', 'alerte'].find((l) => mean < seuils[l] && t - this._cadenceSince[l] > c.window);
+        if (!level) return null;
+        this._cadenceSince[level] = t;
+        if (level === 'grave') this._cadenceSince.alerte = t;
+        const phases = [...new Set(s.map((x) => x[2]))];
+        const gravite = phases.every((p) => c.phases[p] === 'jugee') ? level : 'info';
+        const average = (k) => {
+            const v = s.map((x) => x[3]?.[k]).filter(Number.isFinite);
+            return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+        };
+        const last = s[s.length - 1][3] ?? {};
+        const js = average('js'), appels = average('appels'), triangles = average('triangles');
+        const partJs = js === null ? null : round(js * mean / 1000, 2);
+        return this.report('cadence-basse', {
+            ifs: round(mean, 1), min: round(Math.min(...s.map((x) => x[1])), 1), seuil: seuils[level], limite: cap,
+            secondes: Math.round(t - this._cadenceStart), etape: phases.join(' -> '),
+            js: js === null ? null : round(js, 1), appels: appels === null ? null : Math.round(appels),
+            triangles: triangles === null ? null : Math.round(triangles),
+            resolution: last.resolution ?? null, taille: last.taille ?? null, preset: last.preset ?? null, auto: last.auto ?? null,
+            nuages: last.nuages ?? null, carte: last.carte ?? null, avion: last.avion ?? null, vue: last.vue ?? null,
+            partJs, cause: partJs === null ? null : partJs >= c.cpuShare ? 'processeur' : 'carte graphique',
+        }, `cadence-basse-${gravite}`, gravite);
     }
 
     // Gel (US-135, seuils THRESHOLDS.freeze, décision de Milan du 15/12/2026) : image figée de ms (durée de l'image et trou
@@ -294,6 +346,7 @@ class AnomalyMonitor {
     // visible porte tout ce temps ; elle n'est pas comptée (voir missed)
     transition() {
         this._judgedBefore = false;
+        this._cadence.length = 0;   // (cadence, US-155 : le temps caché ou passé dans une boîte confirm() n'est pas jugé)
     }
 
     // --- Chargement et réseau --------------------------------------------------------------------------------------
@@ -380,6 +433,17 @@ class AnomalyMonitor {
     }
 }
 
+// Message au joueur d'une « cadence-basse » (US-155) en alerte ou grave, au « vous » ; information (hors vol) : null
+function cadenceMessage(entry, thresholds = THRESHOLDS) {
+    if (entry?.type !== 'cadence-basse' || (entry.gravite !== 'alerte' && entry.gravite !== 'grave')) return null;
+    const v = entry.valeurs ?? {};
+    const ifs = Number.isInteger(v.ifs) ? String(v.ifs) : Number(v.ifs).toFixed(1).replace('.', ',');
+    const conseil = v.preset === 'tresbas' ? 'La qualité graphique est déjà au plus bas : fermez les autres applications ou onglets ouverts.'
+        : 'Vous pouvez baisser la qualité graphique dans les Paramètres.';
+    const head = `${entry.gravite === 'grave' ? 'Images très saccadées' : 'Images saccadées'} : ${ifs} images par seconde en moyenne depuis plus de ${thresholds.cadence.window} s.`;
+    return entry.gravite === 'grave' ? `${head} ${conseil} Le détail est noté dans le panneau P (voyant ⚠).` : `${head} ${conseil}`;
+}
+
 // Service d'un CDN injoignable (arbres : Scenery.js ; voix : RadioVoices.js), signalé à simulator.js par un événement de
 // la page (sans dépendance de ces modules au diagnostic ; sans navigateur, rien)
 // gravite : facultative (voir AnomalyMonitor.cdn)
@@ -388,4 +452,4 @@ function signalCdnFailure(service, detail = '', gravite = null) {
     globalThis.dispatchEvent(new CustomEvent('esme-cdn-echec', { detail: { service, detail: String(detail?.message ?? detail).slice(0, 160), gravite } }));
 }
 
-export { AnomalyMonitor, signalCdnFailure };
+export { AnomalyMonitor, signalCdnFailure, cadenceMessage };

@@ -7,6 +7,8 @@
 // - Banc chargé (SwiftShader, ou plus d'un simulateur en parallèle) : le « gel » y est laissé de côté, comme l'image
 //   longue (« images longues du banc chargé : simple information »). npm run test:anomalies (anomalies-vol.spec.js) juge
 //   toujours les gels (option gel : true).
+// - US-155 : la « cadence-basse » (moyenne sous 30 i/s plus de 10 s en vol) est aussi l'affaire du banc chargé
+//   (SwiftShader : ~10 i/s ; trois simulateurs à la fois) : laissée de côté avec le gel, jugée avec lui sinon.
 // Pur (tests/anomalies-banc.test.js) ; les specs passent la page et testInfo par tests/e2e/anomalies-commun.js.
 
 // Vrai si le banc est chargé : rendu logiciel (ESME_E2E_GPU=0, posé par tests/e2e/gpu-detect.js) ou plusieurs
@@ -15,7 +17,10 @@ export function loadedBench({ env = process.env, workers = 1 } = {}) {
     return env.ESME_E2E_GPU === '0' || workers > 1;
 }
 
-// Entrées de gravité alerte ou grave de toute la session ; gel : false -> type « gel » laissé de côté
+// Types qui mesurent le banc lui-même quand il est chargé (gel : US-135 ; cadence-basse : US-155)
+export const BENCH_TYPES = ['gel', 'cadence-basse'];
+
+// Entrées de gravité alerte ou grave de toute la session ; gel : false -> types de BENCH_TYPES laissés de côté
 export function alertsOf(entries, { gel = true } = {}) {
-    return entries.filter((e) => e.gravite !== 'info' && (gel || e.type !== 'gel'));
+    return entries.filter((e) => e.gravite !== 'info' && (gel || !BENCH_TYPES.includes(e.type)));
 }

@@ -7,6 +7,7 @@ import { VERSION, VERSION_DATE } from '../Version.js';
 import { instantSnapshot, downloadJson, posteInfo } from '../Diagnostic.js';
 import { THRESHOLDS } from '../AnomalyThresholds.js';
 import { browserName } from '../AnomalyReport.js';
+import { cadenceMessage } from '../AnomalyMonitor.js';
 import { ReportSender } from '../ReportSender.js';
 import { ReportQueue, RelaySender, relayBody, relayMessage, relayQueueSentMessage, relayPendingText, siteKeyFor, relayAllowed,
     displayedError } from '../ReportRelay.js';
@@ -114,6 +115,7 @@ export function installDiagnostic(S) {
     // Étape et vue suivies à chaque image : leur dernier changement est joint au gel. Page visible, temps réel seulement
     let freezePhase = null, freezeView = null;
     function anomalyFreezeFrame(image, gap, parts, loading = false) {
+        if (loading) cadenceAfterLoading = true;
         const phase = loading ? 'chargement' : S.gamePhase(), view = S.chaseView;
         if (freezePhase !== null && phase !== freezePhase) S.anomalies.change('etape', `${freezePhase} -> ${phase}`);
         if (freezeView !== null && view !== freezeView) S.anomalies.change('vue', view ? 'exterieure' : 'cabine');
@@ -125,11 +127,41 @@ export function installDiagnostic(S) {
         S.anomalies.freeze(ms, phase, before, { image: Math.round(image), horsImage: Math.round(gap), parties: parts().slice(0, 3) });
     }
 
-    // Une fois par seconde (updatePerf) : i/s, messages refusés, débit des joueurs, erreurs WebGL
-    function anomalySecond(fps, elapsed) {
+    // Cadence basse qui dure (US-155, AnomalyMonitor.cadence) : jugée chaque seconde, en vol (alerte, grave) et hors vol
+    // (information) ; pas la première seconde après l'écran de chargement (règle validée par Milan pour US-135), ni une
+    // seconde de 2 s ou plus (onglet caché, boîte bloquante), ni le temps accéléré, ni le rejeu. Limite d'images du joueur
+    // (réglage ; au menu, MENU_FPS au plus) : seuils ramenés sous elle. Alerte et grave : message au joueur (au « vous »)
+    let cadenceAfterLoading = false;
+    const cadenceMessages = [];           // messages montrés (mode test)
+    function anomalyCadence(fps, elapsed, phase, perSecond) {
+        const afterLoading = cadenceAfterLoading;
+        cadenceAfterLoading = false;
+        const judged = !document.hidden && S.simTimeScale === 1 && !S.replay && elapsed < 2 && !afterLoading;
+        let menuFps = 30;
+        try { menuFps = S.warmup.MENU_FPS ?? 30; } catch { /* pas encore prêt */ }
+        const limit = S.settings.values.fps > 0 ? S.settings.values.fps : 0;
+        const cap = S.game.inMenu ? (limit > 0 ? Math.min(limit, menuFps) : menuFps) : limit;
+        const canvas = S.renderer.domElement, v = S.settings.values;
+        const entry = S.anomalies.cadence(fps, phase, { judged, cap, seconds: elapsed, mesures: {
+            js: perSecond.js, appels: perSecond.appels, triangles: perSecond.triangles,
+            resolution: Math.round(S.renderer.getPixelRatio() * 100) / 100, taille: `${canvas.width}x${canvas.height}`,
+            preset: S.settings.preset, auto: S.settings.auto, nuages: `${v.clouds} ${v.cloudRender}`,
+            carte: S.MAP, avion: S.aircraftType, vue: S.chaseView ? 'exterieure' : 'cabine' } });
+        const text = cadenceMessage(entry);
+        if (!text) return;
+        S.weaponHud.message(text, entry.gravite === 'grave');
+        cadenceMessages.push(text);
+        if (cadenceMessages.length > 10) cadenceMessages.shift();
+    }
+
+    // Une fois par seconde (updatePerf) : i/s, cadence basse, messages refusés, débit des joueurs, erreurs WebGL ;
+    // perSecond : moyennes par image de la seconde (js : ms de JS, appels de dessin, triangles), comme le panneau P
+    function anomalySecond(fps, elapsed, perSecond = {}) {
         const start = performance.now();
-        const judged = !document.hidden && S.simTimeScale === 1 && !S.replay && S.gamePhase() === 'vol';
+        const phase = S.gamePhase();
+        const judged = !document.hidden && S.simTimeScale === 1 && !S.replay && phase === 'vol';
         S.anomalies.fps(fps, judged && elapsed < 2);
+        anomalyCadence(fps, elapsed, phase, perSecond);
         S.anomalies.rejected(S.multiplayer.rejected - anomalyRejected, 'relais');
         anomalyRejected = S.multiplayer.rejected;
         const now = performance.now();
@@ -403,6 +435,7 @@ export function installDiagnostic(S) {
         get thresholds() { return S.anomalies.t; },
         memorySamples: () => S.anomalies._memory.slice(),
         summary: () => S.anomalies.summary(),
+        cadenceMessages: () => cadenceMessages.slice(),
         snapshots: () => anomalySnapshots.map((s) => ({ type: s.anomalie.type, image: s.capture.image.length, nuages: Boolean(s.capture.clouds), images: s.images.length, ms: s.ms })),
         sent: () => reportSender.log.slice(),
         // Envoi au relais (?envoiRapport=1) : résultats, rapports en attente, renvoi de la file
@@ -467,6 +500,17 @@ export function installDiagnostic(S) {
             case 'erreur': setTimeout(() => { throw new Error('erreur provoquée (test du diagnostic)'); }); break;
             // (gel, US-135 : fil principal tenu seconds s par une boucle bloquante, entre deux images)
             case 'gel': setTimeout(() => { const end = performance.now() + seconds * 1000; while (performance.now() < end) { /* gel */ } }); break;
+            // (cadence basse, US-155 : chaque image tenue 70 ms de plus pendant seconds s, ~12 i/s au plus)
+            case 'cadence': {
+                const end = performance.now() + seconds * 1000;
+                const hold = () => {
+                    const until = performance.now() + 70;
+                    while (performance.now() < until) { /* image lente */ }
+                    if (performance.now() < end) requestAnimationFrame(hold);
+                };
+                requestAnimationFrame(hold);
+                break;
+            }
             default: return false;
             }
             return true;

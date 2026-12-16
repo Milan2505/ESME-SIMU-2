@@ -29,6 +29,15 @@ export const THRESHOLDS = {
     // comme au hangar et au départ ; la première image après le chargement, le menu, le crash ou un rejeu n'est pas jugée
     freeze: { ms: 1000, graveMs: 5000, changes: 15,
         phases: { vol: 'grave', hangar: 'alerte', depart: 'alerte', carte: 'alerte', aerodrome: 'alerte' } },
+    // Cadence basse qui dure (US-155, iPhone 16 Pro, F-15 sur Provence). Source : seuils validés par Milan le 16/12/2026 :
+    // en vol, moyenne glissante des i/s sous 30 pendant plus de 10 s = alerte, sous 20 = grave ; hors vol (hangar, départ,
+    // choix de la carte ou de l'aérodrome, menu, chargement) : information seulement. Étapes absentes de `phases` (crash,
+    // rejeu) : pas jugées ; fenêtre à cheval sur deux étapes : la plus douce. Ajouts du récit (à confirmer par Milan) :
+    // limite d'images du joueur plus basse (réglage « Images par seconde », 30 en Bas et Très bas, 30 au menu) : seuils
+    // ramenés à capRatio × limite (une partie limitée à 30 i/s qui tourne à 29 n'est pas une alerte) ; cause probable :
+    // « processeur » si le JS prend plus de cpuShare de la durée d'une image, sinon « carte graphique »
+    cadence: { window: 10, alerte: 30, grave: 20, capRatio: 0.9, cpuShare: 0.5, gap: 2,
+        phases: { vol: 'jugee', hangar: 'info', depart: 'info', carte: 'info', aerodrome: 'info', menu: 'info', chargement: 'info' } },
 
     // --- Rendu ---
     output: { aberrant: 6e4, nanCells: 1 },
@@ -74,6 +83,7 @@ export const KINDS = {
     'image-longue': ['performance', 'info'],
     'gel': ['performance', 'grave'],              // (gravité selon l'étape : AnomalyMonitor.freeze, THRESHOLDS.freeze)
     'chute-ifs': ['performance', 'alerte'],
+    'cadence-basse': ['performance', 'alerte'],   // (gravité selon la cadence et l'étape : AnomalyMonitor.cadence, THRESHOLDS.cadence)
     'tache-longue': ['performance', 'info'],
     'fuite-memoire-js': ['performance', 'grave'],
     'fuite-memoire-gpu': ['performance', 'grave'],

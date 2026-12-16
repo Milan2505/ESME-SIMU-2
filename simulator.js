@@ -3857,7 +3857,8 @@ mémoire ${formatInventory(freezes.currentMemory())}`;
             + ` (${freezes.freezeLog.at(-1).parts[0] ?? (freezes.freezeLog.at(-1).horsImage >= freezes.FREEZE_MS ? 'hors image' : '?')})` : '')
         + memory;
     perfPanel.dataset.fps = (n / elapsed).toFixed(1);
-    diagnostic.anomalySecond(n / elapsed, elapsed);
+    // (cadence basse, US-155 : moyennes par image de la seconde jointes, comme au panneau P)
+    diagnostic.anomalySecond(n / elapsed, elapsed, { js: perf.cpu / n, appels: perf.calls / n, triangles: perf.triangles / n });
     Object.assign(perf, { frames: 0, cpu: 0, calls: 0, triangles: 0, last: now });
 }
 
