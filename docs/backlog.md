@@ -1183,7 +1183,7 @@ Inventaire : `docs/archive/feuille-de-route-inventaire.md` (points 7, 69, 79, 81
 
 - Récit : En tant que joueur en R44, je veux un taux de descente en autorotation conforme aux documents Robinson, afin
   de juger ma hauteur de décision comme en vrai.
-- Statut : À faire : recherche de sources d'abord (décision de Milan du 16/12/2026) · Priorité : Haute (P1) ·
+- Statut : Fait sur la branche (`chantier/US-150-autorotation-taux` : aucune source approuvée ne chiffre la descente selon la masse ; test de constat AAIB, modèle inchangé) · Priorité : Haute (P1) ·
   Points : 2 (à réestimer après la recherche) · Niveau : B (modèle de vol) · ENF : aucune
 - Critères d'acceptation :
   - recherche la plus poussée possible (POH R44 II, Safety Notices dont SN-38, Robinson Training Guide, FAA-H-8083-21,
@@ -1191,6 +1191,11 @@ Inventaire : `docs/archive/feuille-de-route-inventaire.md` (points 7, 69, 79, 81
   - si une source chiffre la descente selon la masse, le modèle la suit, test Node portant US-150 qui cite la source
     (Gherkin relu par Milan avant le code) ; `perf-r44` et `lessons-autorotation` verts sans tolérance assouplie ;
   - sinon, compte rendu à Milan de ce qui a été cherché, avant toute décision.
+- Décision et critère relus par Milan le 16/12/2026 (option B, test de constat ; note `docs/recherches/US-150-autorotation-taux.md`) :
+  - Étant donné le R44 à 930 kg, moteur coupé, près du niveau de la mer, 70 KIAS et rotor à 100 % tenus ;
+  - Quand la descente est relevée de 30 à 60 s après la coupure ;
+  - Alors le taux est entre 1 600 et 1 800 ft/min (AAIB Bulletin 7/2007, G-TATY, p. 126 ; conditions non dites, non
+    approuvé) : 1 748 ft/min mesurés.
 - État actuel : ~1 500 à 1 780 ft/min à 930 kg (banc r44-perf), au-dessus du « usually less than 1 500 ft/min » de
   SN-38 ; critère écarté de la leçon (D51) ; taux mini et finesse du POH p. 3-3 tenus.
 - Sources : feuille-de-route:920-921 ; `docs/lot-14-r44.md` (D51) ; décision de Milan du 16/12/2026.
