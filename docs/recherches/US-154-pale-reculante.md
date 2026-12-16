@@ -261,3 +261,28 @@ valable ; l'écart de la feuille de route n'est pas un défaut du modèle.
   (2 200 lb) et +10,7 / +10,2 (2 500 lb).
 - **C. Faire commencer le décrochage à Vne + 10 près du sol aussi** : sans source (la plaque dit le contraire, § 4), et
   impossible avec une seule borne en (CT/σ, μ) sans casser le calage de 4 000 à 10 000 ft (D37). Non recommandé.
+
+## 7. Décision
+
+**Option B, relue par Milan le 16/12/2026** : tests de constat ajoutés dans `tests/perf-r44.test.js`, modèle inchangé
+(verts dès l'écriture, sans toucher au jeu) :
+
+1. « US-154 : pas de décrochage de pale reculante à moitié installé à Vne / 0,9 » (14 CFR 27.1505(a)(2), relu ; lire
+   « vibration excessive » comme « décrochage à moitié installé » est un choix du jeu, non relu), à 0 et 2 000 ft, 2 200 et
+   2 500 lb, piqué stabilisé `diveAt` tenu à Vne / 0,9 : part décrochée maxi sous 0,5. Mesuré : part décrochée **0** dans
+   les quatre cas (indicateur 0,186 à 0,195, seuil 0,198, moitié 0,2055) ; le décrochage à moitié installé vient à 164,4 /
+   159,0 KIAS (2 200 lb, 0 / 2 000 ft) et 156,0 / 145,7 (2 500 lb), soit **+12,4 KIAS au moins** au-delà de Vne / 0,9
+   (2 500 lb, 2 000 ft) ; le début lui-même est au-delà de Vne / 0,9 de 4,0 KIAS au moins (2 000 ft).
+2. « US-154 : début du décrochage de pale reculante entre la droite de Vne prolongée + 5 et + 15 KIAS » (POH R44 II
+   p. 2-9, droite 146,1 - 4,33 KIAS par 1 000 ft d'altitude-densité, -10 au-delà de 2 200 lb ; déduite, non publiée), à
+   2 200 et 2 500 lb, 0 à 10 000 ft en atmosphère type (`retreatingOnset`) :
+
+   | Masse | 0 ft | 2 000 ft | 4 000 ft | 6 000 ft | 8 000 ft | 10 000 ft |
+   |---|---|---|---|---|---|---|
+   | 2 200 lb (droite / début / écart) | 146,1 / 159,0 / +12,9 | 137,4 / 148,4 / +11,0 | 128,8 / 138,9 / +10,2 | 120,1 / 130,4 / +10,3 | 111,5 / 121,6 / +10,1 | 102,8 / 112,4 / +9,6 |
+   | 2 500 lb (droite / début / écart) | 136,1 / 146,8 / +10,7 | 127,4 / 137,7 / +10,2 | 118,8 / 128,6 / +9,8 | 110,1 / 119,1 / +9,0 | 101,5 / 109,5 / +8,0 | 92,8 / 103,7 / +10,9 |
+
+   **Plus petite marge : 2,1 KIAS** sous la borne haute (2 200 lb, 0 ft : +12,9 pour +15) ; 3,0 KIAS au-dessus de la
+   borne basse (2 500 lb, 8 000 ft : +8,0 pour +5).
+
+Feuille de route et backlog non modifiés (US-001 les reprend).

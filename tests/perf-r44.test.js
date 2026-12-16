@@ -357,6 +357,38 @@ test('début du décrochage de pale reculante : plus tôt à 2 500 qu\'à 2 200 
     for (const massLb of [2200, 2500]) assert.ok(onset(massLb, 8000) < onset(massLb, 4000) - 10, `${massLb} lb : ${onset(massLb, 8000).toFixed(1)} / ${onset(massLb, 4000).toFixed(1)} KIAS`);
 });
 
+// US-154 (docs/recherches/US-154-pale-reculante.md ; option B, décision de Milan du 16/12/2026) : tests de constat près
+// du sol, modèle inchangé. 14 CFR 27.1505(a)(2)(ii) (relu ; amendement 27-21, dans la base de certification du R44,
+// TCDS EASA IM.R.121) : Vne au plus 0,9 fois la vitesse montrée sans vibration excessive (§ 27.251). Lire « vibration
+// excessive » comme « décrochage de pale reculante à moitié installé » (part décrochée 0,5, vibrations 0,25) est un choix
+// du jeu, non relu. Vitesses en KIAS (la règle parle de CAS ; POH p. 5-2 : KCAS ≈ KIAS à ±2 kt). Mesuré le 16/12/2026 :
+// début du décrochage au-delà de Vne / 0,9 dans les quatre cas (148,4 / 137,7 KIAS à 2 000 ft pour 144,4 / 133,3).
+test('US-154 : pas de décrochage de pale reculante à moitié installé à Vne / 0,9, 0 et 2 000 ft, 2 200 et 2 500 lb (14 CFR 27.1505(a)(2), relu ; « vibration excessive » = moitié installé : choix du jeu, non relu)', () => {
+    for (const massLb of [2200, 2500]) for (const altFt of [0, 2000]) {
+        const kias = vneAt(massLb, altFt) / 0.9, r = diveAt({ massKg: massLb * LB, altFt, kias });
+        assert.ok(!r.crashed, `${massLb} lb, ${altFt} ft : banc en défaut`);
+        within(r.ias, kias - 2, kias + 2, `${massLb} lb, ${altFt} ft : vitesse tenue (Vne / 0,9 = ${kias.toFixed(1)} KIAS)`);
+        assert.ok(r.stallMax < 0.5, `${massLb} lb, ${altFt} ft, ${kias.toFixed(1)} KIAS : part décrochée maxi ${r.stallMax.toFixed(2)} (indicateur ${r.load.toFixed(4)})`);
+    }
+});
+// US-154 : la plaque p. 2-9 (relue au lot 14), chaque case convertie en altitude-densité, suit une seule droite sous
+// 130 KIAS : Vne = 146,1 - 4,33 KIAS par 1 000 ft d'altitude-densité (33 cases, écart maxi 1,5 KIAS ; droite déduite, non
+// publiée ; -10 KIAS au-delà de 2 200 lb comme la plaque), plafonnée à 130 KIAS sous ~3 700 ft. Le début du décrochage
+// est jugé contre la droite prolongée sous le plafond, avec la marge du critère du jeu entre 4 000 et 10 000 ft (D10 :
+// +5 à +15). Atmosphère type : altitude-densité = altitude-pression. Mesuré le 16/12/2026 : droite + 8,0 (2 500 lb,
+// 8 000 ft) à + 12,9 (2 200 lb, 0 ft).
+const vneLine = (massLb, daFt) => 146.1 - 4.33 * daFt / 1000 - (massLb > 2200 ? 10 : 0);
+for (const massLb of [2200, 2500]) {
+    test(`US-154 : début du décrochage de pale reculante à ${massLb} lb, 0 à 10 000 ft, entre la droite de Vne prolongée + 5 et + 15 KIAS (POH R44 II p. 2-9, droite 146,1 - 4,33 KIAS par 1 000 ft d'altitude-densité)`, () => {
+        for (const altFt of [0, 2000, 4000, 6000, 8000, 10000]) {
+            const vne = vneAt(massLb, altFt), line = vneLine(massLb, altFt);
+            const o = retreatingOnset({ massKg: massLb * LB, altFt, from: Math.floor(vne / 5) * 5 - 5, to: Math.ceil(line / 5) * 5 + 25 });
+            assert.ok(Number.isFinite(o.kias), `${altFt} ft : ${o.why}`);
+            within(o.kias - line, 5, 15, `${altFt} ft : début à ${o.kias.toFixed(1)} KIAS, droite ${line.toFixed(1)} : écart (KIAS)`);
+        }
+    });
+}
+
 // Signes, commandes figées 1 s (aide coupée, collectif tenu) depuis un piqué établi à Vne + 15 sans décrochage : avec le
 // décrochage rendu, nez qui monte et roulis à gauche de plus de 0,5° de plus que sans (amplitudes non relues :
 // retreatingPitch, retreatingRoll ; mesuré au calage : +1 à +2,6° et +1,3 à +3,2°)
