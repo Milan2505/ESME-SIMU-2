@@ -85,7 +85,7 @@ Vélocité : inconnue (premier sprint mesuré). Le tableau donne l'ordre d'ouver
 | --- | --- | --- | --- | --- | --- |
 | 1 | 1 (train) | US-001 | Méthode de travail en place | 2 | En cours (fusionné v0.838 ; reste l'archive de la feuille de route) |
 | 2 | 1 (train) | US-107 | Critères d'acceptation écrits avant le code et relus par Milan | 2 | Fait sur la branche (`chantier/US-107-criteres`) |
-| 3 | 1 (train) | US-109 | Note de sprint : budget temps et tokens, TCO, burn down | 3 | À faire (critères relus par Milan le 16/12/2026) |
+| 3 | 1 (train) | US-109 | Note de sprint : budget temps et tokens, TCO, burn down | 3 | Fait sur la branche (`chantier/US-109-note-sprint` ; note `docs/sprints/sprint-1.md`) |
 | 4 | 1 (train) | US-002 | Verrou GPU sur tout lancement de navigateur | 1 | Fait (v0.727, 12/12/2026) |
 | 5 | 1 (train) | US-003 | Gel à l'entrée sur la carte Mer | 2 | Fait (v0.845, 13/12/2026) |
 | 6 | 1 (train) | US-004.1 | Lot 8 : fin et fusion du poids du site | 3 | Fait (v0.735, 12/12/2026) |
@@ -167,7 +167,12 @@ reste en cours (causes S1 à S4, S7 à S9 à confirmer ou infirmer, contre-exame
 
 - Récit : En tant que Milan, je veux une note par sprint, afin de comparer l'estimé au réel et de voir l'avancement
   jour par jour.
-- Statut : À faire · Priorité : Haute (sprint 1) · Points : 3 · Niveau : E · ENF : aucune
+- Statut : Fait sur la branche (`chantier/US-109-note-sprint`, 16/12/2026, non fusionné ; note du sprint 1 créée,
+  `docs/sprints/sprint-1.md`, remplie au 16/12 et à compléter le dimanche 20/12 ; le train note chaque fusion dans
+  `sorties/chaine/sprints/sprint-N-fusions.md`, hors du dépôt, et `npm run train -- --reporter-sprint N` la recopie
+  dans la note à la clôture ; prouvé par les tests « US-109 : … » de `tests/train.test.js` : numéro du sprint aux
+  bornes, ligne de fusion et report sans doublon, fusions du dépôt jetable notées dans le fichier de leur sprint)
+  · Priorité : Haute (sprint 1) · Points : 3 · Niveau : E · ENF : aucune
 - Critères d'acceptation, relus par Milan le 16/12/2026 :
   - un fichier `docs/sprints/sprint-N.md` par sprint : objectif, fait, décisions, risques ;
   - pour chaque récit : points estimés contre temps réel (heures de travail, durée des check:full) et jauge de budget

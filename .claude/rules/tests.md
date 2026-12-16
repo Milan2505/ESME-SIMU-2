@@ -51,8 +51,13 @@ paths:
   `saute.txt`). Plafond de 3 rouges comptés par récit (`rouges.json`) : rapport `rapports/<US>.txt`, lignes suivantes
   refusées jusqu'à `npm run train -- --remettre <US>` ; tests instables (règle de CLAUDE.md) : ne comptent pas, écrits
   dans `instables.txt` avec le récit de backlog à écrire. `--une-fois`, `--etat` ; un train à la fois (`train.verrou`).
+  Note de sprint (US-109) : chaque fusion ajoute une ligne (date, branche, US du nom de branche, version, durée du
+  check:full) à `sprints/sprint-N-fusions.md` du dossier du train, hors du dépôt (main propre, aucun commit du train) ;
+  sprint calculé depuis la date (sprint 1 = lundi 14/12/2026, une semaine chacun) ; à la clôture, sur une branche,
+  `npm run train -- --reporter-sprint N` recopie ces lignes dans `docs/sprints/sprint-N.md` (refusé sur main).
   Tests sans navigateur : décisions pures, déroulé sur actions factices (plafond, instable, CI rouge), dépôt jetable
-  (branche rouge refusée, main et origin inchangées ; branche verte rebasée avec conflits résolus, fusionnée, poussée).
+  (branche rouge refusée, main et origin inchangées ; branche verte rebasée avec conflits résolus, fusionnée, poussée ;
+  US-109 : fusions du 20/12 23:59 et du 21/12 00:00 notées dans les fichiers des sprints 1 et 2, dépôt resté propre).
 - Test de fumée en ligne (US-009, 16/12/2026) : `npm run test:fumee` (`playwright.fumee.config.js`, hors de test:e2e et
   de check:full, verrou GPU hérité) charge le site comme un joueur (sans `?test=1`) à l'adresse `ESME_FUMEE_URL` (site
   en ligne par défaut ; `local` : serveur de test, `?test=1`, sans réseau) ; `tests/e2e/fumee-commun.js` relève menu

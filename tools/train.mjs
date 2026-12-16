@@ -12,14 +12,17 @@
 // (verts rejoués seuls, rouges aussi sur main, hors des fichiers du récit : CLAUDE.md, « Méthode de travail ») : le train
 // l'écrit (chaine.log, instables.txt) avec le récit de backlog à écrire. Au 3e rouge compté : récit arrêté, rapport à
 // Milan dans rapports/<récit>.txt, toute nouvelle ligne du récit refusée sans check:full jusqu'à --remettre.
+// Note de sprint (US-109) : chaque fusion ajoute une ligne à sprints/sprint-N-fusions.md du dossier du train (hors du
+// dépôt : main reste propre, le train ne commite rien) ; --reporter-sprint N la recopie dans docs/sprints/sprint-N.md.
 // Logique pure (file, décisions) : tools/train-decisions.mjs ; ici, les appels à git et npm (actionsReelles), que les
 // tests remplacent (tests/train.test.js).
 //
 // Dossier du train (hors du dépôt) : ../<dépôt>-chantiers/sorties/chaine, ou ESME_TRAIN_DOSSIER ; copies (copie=<dossier>)
 // relatives à ../<dépôt>-chantiers, ou ESME_CHANTIERS_DOSSIER. Fichiers : file.txt (une étape par ligne, relue à chaque
 // tour, voir train-decisions.mjs lireLigne), fait.txt, saute.txt, chaine.log, logs/, rouges.json, instables.txt,
-// rapports/, reference-images.txt, train.verrou (un seul train à la fois).
-// Usage : npm run train [-- --une-fois] ; npm run train -- --etat ; npm run train -- --remettre US-xxx.
+// rapports/, reference-images.txt, sprints/ (fusions par sprint, US-109), train.verrou (un seul train à la fois).
+// Usage : npm run train [-- --une-fois] ; npm run train -- --etat ; npm run train -- --remettre US-xxx ;
+// npm run train -- --reporter-sprint N (dans une copie sur une branche, jamais sur main : clôture du sprint N).
 // ESME_TRAIN_REJEUX_MAIN : essais d'un test sur la copie de main (3 par défaut ; rouge une fois = « échoue sur main »).
 import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -30,7 +33,8 @@ import { statutCi, GENERES } from './chantiers.mjs';
 import { mainWorktree } from './fusion.mjs';
 import { e2eFiles, specsTouchees } from './test-touches.mjs';
 import { PLAFOND, echecsNode, echecsPlaywright, insertionPure, jugerRouge, plafondAtteint, prochaineEtape, rapportPlafond,
-    recitDe, rougesComptes, titresEchecs, titreVersion, criteresRecit } from './train-decisions.mjs';
+    recitDe, rougesComptes, titresEchecs, titreVersion, criteresRecit, enteteFusionsSprint, idRecitBranche, ligneFusionSprint,
+    numeroSprint, reporterFusions } from './train-decisions.mjs';
 
 const COAUTEUR = 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>';
 
@@ -264,7 +268,7 @@ async function testsLongs({ e, nom, copie, A, say, f, slog }) {
     return { ok: true };
 }
 
-export async function executerEtape(e, { dossier, chantiers, actions: A, say, plafond = PLAFOND }) {
+export async function executerEtape(e, { dossier, chantiers, actions: A, say, plafond = PLAFOND, maintenant = () => new Date() }) {
     const f = fichiers(dossier);
     const nom = e.nom;
     const recit = recitDe(e);
@@ -340,6 +344,12 @@ export async function executerEtape(e, { dossier, chantiers, actions: A, say, pl
     const fu = await A.fusion(copie, branche, slog);
     if (!fu.ok) return fin('sorti', `npm run fusion refusée${fu.message ? ` (${fu.message})` : ''}`);
     say(`FUSIONNÉ ${nom} : version 0.${v.numero}, check:full ${Math.round((cf.secondes ?? 0) / 60)} min, main = ${court(sha)}`);
+    // Note de sprint (US-109) : une ligne par fusion, hors du dépôt ; une erreur ici ne défait pas la fusion
+    try {
+        // (récit : US-xxx du nom de la branche, sinon « — »)
+        const r = noterFusionSprint(dossier, { date: maintenant(), branche, recit: idRecitBranche(branche), numero: v.numero, secondes: cf.secondes });
+        say(`${nom} : fusion notée pour le sprint ${r.sprint} (sprints/${basename(r.fichier)})`);
+    } catch (err) { say(`${nom} : fusion non notée pour la note de sprint (${err.message})`); }
     return { nom, recit, statut: 'fusionné', sha, numero: v.numero, echecs: [] };
 }
 
@@ -349,7 +359,8 @@ export async function executerEtape(e, { dossier, chantiers, actions: A, say, pl
 function fichiers(dossier) {
     return { file: join(dossier, 'file.txt'), fait: join(dossier, 'fait.txt'), saute: join(dossier, 'saute.txt'), log: join(dossier, 'chaine.log'),
         logs: join(dossier, 'logs'), rouges: join(dossier, 'rouges.json'), instables: join(dossier, 'instables.txt'),
-        rapports: join(dossier, 'rapports'), referenceImages: join(dossier, 'reference-images.txt'), verrou: join(dossier, 'train.verrou') };
+        rapports: join(dossier, 'rapports'), referenceImages: join(dossier, 'reference-images.txt'), verrou: join(dossier, 'train.verrou'),
+        sprints: join(dossier, 'sprints') };
 }
 function lireEtat(f) {
     try { return JSON.parse(lire(f.rouges) || '{}'); } catch { return {}; }
@@ -368,7 +379,8 @@ function prendreVerrou(f) {
     throw new Error(`verrou du train impossible à prendre (${f.verrou})`);
 }
 
-export async function lancerTrain({ dossier, chantiers, actions, uneFois = false, attenteMs = 120_000, log = console.log, plafond = PLAFOND }) {
+export async function lancerTrain({ dossier, chantiers, actions, uneFois = false, attenteMs = 120_000, log = console.log, plafond = PLAFOND,
+    maintenant = () => new Date() }) {
     const f = fichiers(dossier);
     mkdirSync(f.logs, { recursive: true });
     for (const x of [f.file, f.fait, f.saute]) if (!existsSync(x)) writeFileSync(x, '');
@@ -387,7 +399,7 @@ export async function lancerTrain({ dossier, chantiers, actions, uneFois = false
             }
             let r;
             try {
-                r = await executerEtape(p.etape, { dossier, chantiers, actions, say, plafond });
+                r = await executerEtape(p.etape, { dossier, chantiers, actions, say, plafond, maintenant });
             } catch (err) {
                 say(`SORTI ${p.etape.nom} : erreur du train (${err.message})`);
                 appendFileSync(f.saute, `${p.etape.nom}\n`);
@@ -437,6 +449,36 @@ export function etatTrain(dossier, { chaine = chaineShEnMarche() } = {}) {
     return sortie.join('\n');
 }
 
+// Note de sprint (US-109) : ajoute la ligne d'une fusion à sprints/sprint-N-fusions.md du dossier du train (en-tête
+// écrit à la première fusion du sprint) ; rend { sprint, fichier }
+export function noterFusionSprint(dossier, fusion) {
+    const sprint = numeroSprint(fusion.date);
+    const f = fichiers(dossier);
+    mkdirSync(f.sprints, { recursive: true });
+    const fichier = join(f.sprints, `sprint-${sprint}-fusions.md`);
+    if (!existsSync(fichier)) writeFileSync(fichier, enteteFusionsSprint(sprint));
+    appendFileSync(fichier, `${ligneFusionSprint(fusion)}\n`);
+    return { sprint, fichier };
+}
+
+// Clôture du sprint n (US-109) : recopie sprints/sprint-n-fusions.md dans la section « Fusions (ajoutées par le train) »
+// de docs/sprints/sprint-n.md de la copie donnée, qui doit être sur une branche (jamais main : elle reste propre, la
+// note passe par le train comme le reste). Rend { ok, message }.
+export function reporterSprint(dossier, copie, n) {
+    if (!Number.isInteger(n) || n < 1) return { ok: false, message: `numéro de sprint invalide (${n})` };
+    const git = (...a) => execFileSync('git', a, { cwd: copie, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+    const branche = git('rev-parse', '--abbrev-ref', 'HEAD');
+    if (branche === 'main') return { ok: false, message: 'copie sur main : reporter les fusions sur une branche (main reste propre)' };
+    const source = join(fichiers(dossier).sprints, `sprint-${n}-fusions.md`);
+    if (!existsSync(source)) return { ok: false, message: `aucune fusion notée pour le sprint ${n} (${source})` };
+    const cible = join(git('rev-parse', '--show-toplevel'), 'docs', 'sprints', `sprint-${n}.md`);
+    if (!existsSync(cible)) return { ok: false, message: `note du sprint absente (${cible})` };
+    const r = reporterFusions(lire(cible), lire(source));
+    if (!r) return { ok: false, message: `section « Fusions (ajoutées par le train) » sans ses marques dans ${cible}` };
+    if (r.ajoutees) writeFileSync(cible, r.note);
+    return { ok: true, message: `${r.ajoutees} fusion(s) reportée(s) dans docs/sprints/sprint-${n}.md (branche ${branche})` };
+}
+
 // Remet à zéro le compte d'un récit (après accord de Milan) : ses essais sont gardés sous une autre clé
 export function remettre(dossier, recit) {
     const f = fichiers(dossier);
@@ -452,6 +494,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const args = process.argv.slice(2);
     const { dossier, chantiers } = dossiersParDefaut(racineDepot());
     if (args.includes('--etat')) console.log(etatTrain(dossier));
+    else if (args.includes('--reporter-sprint')) {
+        const r = reporterSprint(dossier, process.cwd(), Number(args[args.indexOf('--reporter-sprint') + 1]));
+        console.log(`[train] ${r.message}`);
+        process.exitCode = r.ok ? 0 : 1;
+    }
     else if (args.includes('--remettre')) {
         const recit = args[args.indexOf('--remettre') + 1];
         const ok = recit && remettre(dossier, recit);

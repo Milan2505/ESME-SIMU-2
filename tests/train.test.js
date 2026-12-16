@@ -11,8 +11,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { lireLigne, prochaineEtape, recitDe, echecsPlaywright, echecsNode, titresEchecs, jugerRouge, rougesComptes,
-    plafondAtteint, insertionPure, titreVersion, PLAFOND } from '../tools/train-decisions.mjs';
-import { lancerTrain, actionsReelles, dossiersParDefaut, chaineShEnMarche } from '../tools/train.mjs';
+    plafondAtteint, insertionPure, titreVersion, PLAFOND, numeroSprint, ligneFusionSprint, reporterFusions, enteteFusionsSprint,
+    MARQUE_FUSIONS_DEBUT, MARQUE_FUSIONS_FIN } from '../tools/train-decisions.mjs';
+import { lancerTrain, actionsReelles, dossiersParDefaut, chaineShEnMarche, reporterSprint } from '../tools/train.mjs';
+import { readRecord } from '../tools/verrou.mjs';
 import { runCheckFull } from '../tools/check-full.mjs';
 import { runFusion } from '../tools/fusion.mjs';
 
@@ -409,5 +411,100 @@ describe('train de fusion : ancienne chaîne en marche', () => {
             const vivant = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
             assert.deepEqual(pids.filter((pid) => !vivant(pid)), [], 'aucun processus disparu : pas la recherche elle-même');
         } finally { leurre.kill(); }
+    });
+});
+
+// Note de sprint (US-109) : le train ajoute chaque fusion à sprints/sprint-N-fusions.md de son dossier (hors du dépôt),
+// sprint calculé depuis la date (sprint 1 = lundi 14/12/2026, une semaine chacun) ; --reporter-sprint N la recopie dans
+// docs/sprints/sprint-N.md d'une copie sur une branche
+describe('note de sprint (US-109)', () => {
+    test('US-109 : numéro du sprint aux bornes (dimanche 20/12 23:59 = sprint 1, lundi 21/12 00:00 = sprint 2)', () => {
+        assert.equal(numeroSprint(new Date(2026, 11, 13, 23, 59, 59)), 0, 'sprint 0 jusqu\'au dimanche 13/12');
+        assert.equal(numeroSprint(new Date(2026, 11, 14, 0, 0, 0)), 1, 'lundi 14/12 00:00');
+        assert.equal(numeroSprint(new Date(2026, 11, 16, 14, 42)), 1);
+        assert.equal(numeroSprint(new Date(2026, 11, 20, 23, 59, 59)), 1, 'dimanche 20/12 23:59');
+        assert.equal(numeroSprint(new Date(2026, 11, 21, 0, 0, 0)), 2, 'lundi 21/12 00:00');
+        assert.equal(numeroSprint(new Date(2026, 11, 27, 23, 59)), 2);
+        assert.equal(numeroSprint(new Date(2026, 11, 28, 0, 0)), 3);
+        assert.equal(numeroSprint(new Date(2027, 2, 29, 0, 0)), 16, 'après le passage à l\'heure d\'été : toujours un lundi');
+        assert.equal(numeroSprint(new Date(2027, 2, 28, 23, 59)), 15);
+    });
+
+    test('US-109 : ligne de fusion (date, branche, récit, version, durée du check:full) et report dans la note sans doublon', () => {
+        const ligne = ligneFusionSprint({ date: new Date(2026, 11, 16, 14, 42, 12), branche: 'chantier/US-107-criteres', recit: 'US-107', numero: 945, secondes: 1980 });
+        assert.equal(ligne, '| 16/12/2026 14:42 | chantier/US-107-criteres | US-107 | 0.945 | 33 min (1980 s) |');
+        assert.equal(ligneFusionSprint({ date: new Date(2026, 11, 16, 9, 5), branche: 'chantier/ci-linux', numero: 938 }),
+            '| 16/12/2026 09:05 | chantier/ci-linux | — | 0.938 | non mesuré |');
+        const note = `# Sprint 1\n\n## Fusions (ajoutées par le train)\n\n${MARQUE_FUSIONS_DEBUT}\n| Date | Branche | Récit | Version | check:full |\n| --- | --- | --- | --- | --- |\n${ligne}\n${MARQUE_FUSIONS_FIN}\n\n## Suite\n`;
+        const autre = ligneFusionSprint({ date: new Date(2026, 11, 17, 8, 0), branche: 'chantier/US-109-note-sprint', recit: 'US-109', numero: 950, secondes: 1900 });
+        const r = reporterFusions(note, `${enteteFusionsSprint(1)}${ligne}\n${autre}\n`);
+        assert.equal(r.ajoutees, 1, 'la ligne déjà présente n\'est pas recopiée');
+        assert.match(r.note, new RegExp(`${ligne.replace(/[|()]/g, '\\$&')}\\n${autre.replace(/[|()]/g, '\\$&')}\\n${MARQUE_FUSIONS_FIN}\\n\\n## Suite`));
+        assert.deepEqual(reporterFusions(r.note, autre), { note: r.note, ajoutees: 0 });
+        assert.equal(reporterFusions('# Sprint 1 sans marques\n', autre), null);
+    });
+
+    test('US-109 : fusions du dépôt jetable notées dans le fichier de leur sprint (20/12 23:59 : sprint 1 ; 21/12 00:00 : sprint 2), dépôt propre', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'esme-train-sprint-'));
+        try {
+            const origin = join(root, 'origin.git'), fusion = join(root, 'chantiers', 'fusion'), dossier = join(root, 'chantiers', 'sorties', 'chaine');
+            mkdirSync(dossier, { recursive: true });
+            execFileSync('git', ['init', '-q', '--bare', '-b', 'main', origin]);
+            execFileSync('git', ['clone', '-q', origin, fusion], { stdio: 'ignore' });
+            for (const [k, v] of [['core.hooksPath', '.no-hooks'], ['core.autocrlf', 'false'], ['user.name', 'Test'], ['user.email', 'test@example.invalid']]) git(fusion, 'config', k, v);
+            git(fusion, 'checkout', '-q', '-b', 'main');
+            mkdirSync(join(fusion, 'docs'));
+            writeFileSync(join(fusion, 'package.json'), PACKAGE);
+            writeFileSync(join(fusion, 'docs', 'backlog.md'), BACKLOG);
+            git(fusion, 'add', '.');
+            git(fusion, 'commit', '-q', '-m', 'départ');
+            git(fusion, 'push', '-q', 'origin', 'main');
+            const chantier = (nom) => {
+                const dir = join(root, 'chantiers', nom);
+                git(fusion, 'worktree', 'add', '-q', '-b', `chantier/${nom}`, dir, 'main');
+                writeFileSync(join(dir, `${nom}.txt`), `${nom}\n`);
+                git(dir, 'add', '.');
+                git(dir, 'commit', '-q', '-m', nom);
+                return dir;
+            };
+            const premier = chantier('US-201-vert'), second = chantier('US-300-x');
+            const numeros = { [premier]: 950, [second]: 951 };
+            const actions = {
+                ...actionsReelles({ dossier }),
+                statutCi: async () => ({ etat: 'inconnu' }), deps: () => true, check: () => true, testsTouches: () => new Set(),
+                version: (copie) => ({ ok: true, numero: numeros[copie] }),
+                checkFull: async (copie, sortie) => {
+                    await runCheckFull({ cwd: copie, log: () => {}, stdio: 'ignore', gpuLock: () => () => {}, env: { ...process.env, ROUGE: '' } });
+                    writeFileSync(sortie, '  12 passed');
+                },
+                fusion: (copie, branche) => runFusion({ cwd: copie, target: branche, log: () => {} }),
+            };
+            // (horloge du train : la première fusion le dimanche 20/12 à 23:59, la seconde le lundi 21/12 à 00:00)
+            const heures = [new Date(2026, 11, 20, 23, 59, 30), new Date(2026, 11, 21, 0, 0, 0)];
+            writeFileSync(join(dossier, 'file.txt'), 'branche US-201-vert copie=US-201-vert\nbranche US-300-x copie=US-300-x\n');
+            const res = await lancerTrain({ dossier, chantiers: join(root, 'chantiers'), actions, uneFois: true, log: () => {}, maintenant: () => heures.shift() });
+            assert.deepEqual(res.map((r) => r.statut), ['fusionné', 'fusionné']);
+            const duree = (dir) => {
+                const s = readRecord(dir, git(dir, 'rev-parse', 'HEAD')).seconds;
+                return `${Math.round(s / 60)} min (${s} s)`;
+            };
+            const s1 = readFileSync(join(dossier, 'sprints', 'sprint-1-fusions.md'), 'utf8');
+            const s2 = readFileSync(join(dossier, 'sprints', 'sprint-2-fusions.md'), 'utf8');
+            assert.ok(s1.startsWith(enteteFusionsSprint(1)), 'en-tête du sprint 1');
+            assert.equal(s1.slice(enteteFusionsSprint(1).length), `| 20/12/2026 23:59 | chantier/US-201-vert | US-201 | 0.950 | ${duree(premier)} |\n`);
+            assert.equal(s2.slice(enteteFusionsSprint(2).length), `| 21/12/2026 00:00 | chantier/US-300-x | US-300 | 0.951 | ${duree(second)} |\n`);
+            assert.match(readFileSync(join(dossier, 'chaine.log'), 'utf8'), /US-300-x : fusion notée pour le sprint 2 \(sprints\/sprint-2-fusions\.md\)/);
+            assert.equal(git(fusion, 'status', '--porcelain'), '', 'main propre : rien écrit dans le dépôt');
+            assert.equal(git(origin, 'rev-parse', 'main'), git(second, 'rev-parse', 'HEAD'), 'aucun commit du train après la fusion');
+
+            // Clôture : refusée sur main ; sur une branche, la ligne du sprint 1 recopiée dans docs/sprints/sprint-1.md
+            assert.match(reporterSprint(dossier, fusion, 1).message, /sur main/);
+            mkdirSync(join(premier, 'docs', 'sprints'), { recursive: true });
+            writeFileSync(join(premier, 'docs', 'sprints', 'sprint-1.md'), `# Sprint 1\n\n${MARQUE_FUSIONS_DEBUT}\n${MARQUE_FUSIONS_FIN}\n`);
+            const r = reporterSprint(dossier, premier, 1);
+            assert.equal(r.ok, true, r.message);
+            assert.match(readFileSync(join(premier, 'docs', 'sprints', 'sprint-1.md'), 'utf8'), /\| 20\/12\/2026 23:59 \| chantier\/US-201-vert \| US-201 \| 0\.950 \|/);
+            assert.equal(reporterSprint(dossier, premier, 3).ok, false, 'aucune fusion notée au sprint 3');
+        } finally { rmSync(root, { recursive: true, force: true }); }
     });
 });

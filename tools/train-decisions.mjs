@@ -2,7 +2,7 @@
 // récit d'une étape, échecs relevés dans les sorties de Playwright et des tests Node, décision sur un check:full rouge
 // (rejeu seul, comparaison à main, fichiers du récit : règle des tests instables de CLAUDE.md, « Méthode de travail »),
 // plafond de 3 check:full rouges comptés par récit, conflit de rebase sur une insertion pure, rapport à Milan,
-// critères d'acceptation du récit dans le backlog (US-107).
+// critères d'acceptation du récit dans le backlog (US-107), note de sprint (US-109 : numéro du sprint, ligne de fusion).
 // Testé par tests/train.test.js et tests/criteres-recit.test.js.
 
 export const PLAFOND = 3;
@@ -243,4 +243,56 @@ export function criteresRecit(backlog, branche) {
     const quoi = `${id} niveau ${abrege(niveau)}${securite && !ab ? ' (sécurité)' : ''}`;
     if (manques.length) return { ok: false, raison: `${quoi} : ${manques.join(' ; ')} (US-107)` };
     return { ok: true, raison: `${quoi} : critères relus par Milan${ab ? ', en Gherkin' : ''}` };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Note de sprint (US-109, critères relus par Milan le 16/12/2026). Sprints d'une semaine, du lundi 0 h au dimanche 23:59
+// (docs/methode.md § 4, heure locale du poste) ; le sprint 1 commence le lundi 14/12/2026. Après chaque FUSIONNÉ, le
+// train ajoute une ligne (date, branche, récit, version, durée du check:full) à sprints/sprint-N-fusions.md de son
+// dossier, hors du dépôt : main reste propre et le train ne commite rien. À la clôture du sprint, sur une branche,
+// npm run train -- --reporter-sprint N recopie ces lignes dans la section « Fusions (ajoutées par le train) » de
+// docs/sprints/sprint-N.md, entre les deux marques ci-dessous (lignes déjà présentes ignorées).
+
+export const DEBUT_SPRINT_1 = { annee: 2026, mois: 12, jour: 14 };
+export const MARQUE_FUSIONS_DEBUT = '<!-- train:fusions:debut -->';
+export const MARQUE_FUSIONS_FIN = '<!-- train:fusions:fin -->';
+
+// Numéro du sprint d'une date (jours du calendrier local : le passage à l'heure d'été ne décale pas la borne) ; 0 avant
+// le sprint 1 (sprint 0, jusqu'au 13/12/2026)
+export function numeroSprint(date = new Date()) {
+    const jour = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+    const debut = Date.UTC(DEBUT_SPRINT_1.annee, DEBUT_SPRINT_1.mois - 1, DEBUT_SPRINT_1.jour);
+    return Math.max(0, Math.floor((jour - debut) / 86_400_000 / 7) + 1);
+}
+
+// En-tête du fichier des fusions d'un sprint (tableau markdown, une ligne par fusion)
+export function enteteFusionsSprint(n) {
+    return [`# Sprint ${n} : fusions ajoutées par le train`, '',
+        `Écrit par \`npm run train\` (tools/train.mjs, US-109) après chaque fusion ; à recopier à la clôture du sprint dans`,
+        `\`docs/sprints/sprint-${n}.md\` par \`npm run train -- --reporter-sprint ${n}\`, sur une branche.`, '',
+        '| Date | Branche | Récit | Version | check:full |', '| --- | --- | --- | --- | --- |', ''].join('\n');
+}
+
+// Ligne d'une fusion : date et heure locales, branche, récit (US-xxx, sinon « — »), version, durée du check:full
+// (minutes et secondes du relevé ; « non mesuré » sans relevé)
+export function ligneFusionSprint({ date, branche, recit = null, numero, secondes = null }) {
+    const p = (n) => String(n).padStart(2, '0');
+    const quand = `${p(date.getDate())}/${p(date.getMonth() + 1)}/${date.getFullYear()} ${p(date.getHours())}:${p(date.getMinutes())}`;
+    const duree = Number.isFinite(secondes) ? `${Math.round(secondes / 60)} min (${Math.round(secondes)} s)` : 'non mesuré';
+    return `| ${quand} | ${branche} | ${recit ?? '—'} | 0.${numero} | ${duree} |`;
+}
+
+// Recopie les lignes de fusion (texte de sprint-N-fusions.md) dans la note du sprint, avant la marque de fin ; lignes
+// déjà dans la section ignorées. Rend { note, ajoutees }, ou null sans les deux marques.
+export function reporterFusions(note, fusions) {
+    const debut = note.indexOf(MARQUE_FUSIONS_DEBUT);
+    const fin = note.indexOf(MARQUE_FUSIONS_FIN);
+    if (debut < 0 || fin < debut) return null;
+    const deja = new Set(note.slice(debut, fin).split(/\r?\n/).map((l) => l.trim()));
+    const nouvelles = [...new Set(String(fusions ?? '').split(/\r?\n/).map((l) => l.trim())
+        .filter((l) => /^\|\s*\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}\s*\|/.test(l) && !deja.has(l)))];
+    if (!nouvelles.length) return { note, ajoutees: 0 };
+    const avant = note.slice(0, fin);
+    const saut = avant.endsWith('\n') ? '' : '\n';
+    return { note: `${avant}${saut}${nouvelles.map((l) => `${l}\n`).join('')}${note.slice(fin)}`, ajoutees: nouvelles.length };
 }
