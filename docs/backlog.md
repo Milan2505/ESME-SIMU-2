@@ -1516,6 +1516,52 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
 - Liens : US-134 et US-139 (iPad), case Turnstile placée dans le panneau P (chantier turnstile-diagnostic, 15/12/2026).
 - Sources : demande de Milan relayée le 15/12/2026 21:45.
 
+#### US-155 — Cadence d'images basse qui dure : anomalie « cadence-basse » (iPhone 16 Pro, F-15 sur Provence)
+
+- Récit : En tant que Milan, Product Owner, je veux qu'une cadence d'images qui reste basse en vol soit notée comme
+  anomalie, avec sa cause probable, afin que les chutes de cadence vécues sur téléphone arrivent dans le journal et les
+  rapports au lieu de passer inaperçues.
+- Statut : En cours (branche `chantier/US-155-cadence-basse`) · Priorité : Haute (P1 : chaque vol du F-15 sur Provence
+  au téléphone, aucun rapport depuis le 15/12 ; ENF-4) · Points : 3 · Niveau : C (diagnostic, sans effet sur le vol ni
+  le rendu ; touche `simulator.js` : check:full, et `AnomalyThresholds.js`, `AnomalyMonitor.js` : test:anomalies) ·
+  ENF : ENF-4, ENF-8
+- Constat (Milan, 16/12/2026) : sur iPhone 16 Pro, carte Provence, F-15, la cadence chute fortement, mais le journal du
+  diagnostic ne s'ouvre jamais ; aucun rapport arrivé sur GitHub depuis le 15/12. Le 15/12, carte Mer, le panneau P
+  montrait déjà 20 i/s et 19 ms de JS par image, sans anomalie grave. Le diagnostic ne voit que les images isolées
+  (« image-longue » > 50 ms, information, `js/AnomalyMonitor.js:97`), les rafales de résolution et la chute relative
+  « chute-ifs » (moins de 55 % de la médiane de la minute d'avant : muette quand la cadence est basse dès le départ, et
+  remise à zéro à chaque cran de la résolution automatique) ; pas une cadence basse qui dure.
+- Seuils validés par Milan le 16/12/2026 : en vol, moyenne glissante sous 30 i/s pendant plus de 10 s = alerte, sous
+  20 i/s pendant plus de 10 s = grave ; hors vol (hangar, chargement, menus), information seulement.
+- Critères d'acceptation :
+  - Étant donné un vol en temps réel, page visible, quand la moyenne glissante de la cadence reste sous 30 i/s pendant
+    plus de 10 s, alors une anomalie « cadence-basse » de gravité alerte est notée ; sous 20 i/s pendant plus de 10 s,
+    grave. Une grave entre au journal (voyant, panneau P), prend un instantané et part par l'envoi automatique (réglage
+    « Rapports d'anomalies automatiques »), comme les autres anomalies graves, même si une alerte du même type est déjà
+    partie.
+  - Étant donné la cadence remontée au-dessus du seuil, quand elle retombe, alors il faut de nouveau plus de 10 s sous
+    le seuil avant une nouvelle anomalie.
+  - Étant donné le hangar, le départ, le choix de la carte ou de l'aérodrome, le menu ou le chargement, quand la
+    cadence reste basse plus de 10 s, alors l'anomalie n'est qu'une information (ni voyant, ni instantané) ; écran du
+    crash et rejeu : pas jugés ; fenêtre à cheval sur le vol et une autre étape : information.
+  - Le détail donne la cause probable : JS en ms par image, appels de dessin, triangles, résolution (rapport de pixels
+    et taille), qualité automatique et préréglage, nuages, carte, avion, vue, et la part du JS dans la durée d'une
+    image (« processeur » si elle dépasse la moitié, sinon « carte graphique »).
+  - Le joueur voit un message clair, au « vous », à l'alerte et à la grave (cadence mesurée, que faire).
+  - Pas de fausse alerte : la première seconde après un écran de chargement n'est pas jugée (règle validée par Milan
+    pour US-135), ni le temps où l'onglet est caché, ni le temps accéléré ; un changement de résolution ou de
+    préréglage ne remet pas la mesure à zéro (sinon la résolution automatique, qui change toutes les 5 s quand la
+    cadence est basse, la ferait taire). Limite d'images du joueur (réglage, 30 i/s dans les préréglages Bas et Très
+    bas, 30 i/s au menu) : seuil ramené à 90 % de la limite quand elle est plus basse (une partie limitée à 30 i/s qui
+    tourne à 29 i/s n'est pas une alerte ; à confirmer par Milan).
+  - Le cas F-15, Provence, profil téléphone est rejoué et sa cadence mesurée (comparée au C172 sur Provence et au F-15
+    sur Campagne), avec la première piste chiffrée de la chute : `docs/recherches/US-155-cadence-basse.md`.
+  - Tests portant US-155 rouges avant le code, verts après (`tests/anomalies.test.js`, `tests/anomalies-banc.test.js`,
+    e2e `tests/e2e/anomalies-cadence.spec.js`) ; `npm run check` vert ; test:anomalies sans fausse alerte nouvelle
+    (règle de `CLAUDE.md`, à lancer par le train).
+- Liens : US-135 (même branchement, gel), US-134 et US-139 (iPad), US-140 (téléphone).
+- Sources : demande de Milan relayée le 16/12/2026 (récit « cadence-basse ») ; seuils validés le 16/12/2026.
+
 ### Priorité moyenne
 
 #### US-018 — Erreur WebGL 1281 (INVALID_VALUE) en Ultra après changements de hauteur du soleil
