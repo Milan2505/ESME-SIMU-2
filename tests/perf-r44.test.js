@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { isa } from '../js/Atmosphere.js';
 import { r44Vne } from '../js/R44Limits.js';
 import { MAP_PLATE, plateMap, engineAt, engineFor, hoverAt, yawAfterFailure, hoverCeiling, vhAt, autorotation, maxPowerClimb, flare, flareArrest,
-    rotorStallRpm, lowRpmStall, diveAt, retreatingOnset, retreatingFrozen, retreatingExit, lowG, assisted, stickCircle, liftoffRoll, groundRun, rollover, governorHover, autorotationWarnings, fullCollective, vrsDescent, vrsPull, vrsExit, vrsAutorotation, autorotationEntry,
+    rotorStallRpm, lowRpmStall, diveAt, retreatingOnset, retreatingFrozen, retreatingExit, lowG, assisted, stickCircle, liftoffRoll, groundRun, rollover, governorHover, governorStep, autorotationWarnings, fullCollective, vrsDescent, vrsPull, vrsExit, vrsAutorotation, autorotationEntry,
     levelAt, bench, run, holdVs, holdSpeed, holdHeight, FT, LB }
     from './helpers/r44-perf.js';
 import { R44Systems } from '../js/R44Systems.js';
@@ -557,6 +557,28 @@ test('régulateur, stationnaire hors effet de sol tenu serré, 930 kg à 3 000 f
         within(r.rotor.min, 101, 102, `${what}, rotor mini`);
         within(r.rotor.max, 101, 102, `${what}, rotor maxi`);
     }
+});
+
+// US-152 (docs/recherches/US-152-regulateur-altitude.md) : POH p. 7-4 (relu : au-dessus de 6 000 ft, corrélateur et
+// régulateur moins efficaces), p. 7-6 (relu : en altitude-densité élevée, réponse du régulateur parfois trop lente contre
+// la survitesse, collectif baissé), p. 10-3 (relu, conseil 13 : au-dessus de 3 000 ou 4 000 ft, réponse du régulateur
+// « assez lente ») : aucun chiffre, seulement le sens. Banc : governorStep (930 kg, palier à 60 KIAS, collectif déplacé et
+// laissé, vitesse tenue au cyclique, poignée jamais en butée : le régulateur seul, pas les pleins gaz). Constat du sens :
+// à 8 000 ft, moteur qui monte plus haut collectif baissé, qui descend plus bas et revient plus tard collectif levé. Cause
+// dans le jeu : couple par tour de poignée plus faible en altitude (moteur calé sur la plaque p. 2-9 : 79 % du couple du
+// niveau de la mer à 8 000 ft), gains du régulateur inchangés. Mesuré à l'écriture (avant et après la vitesse maxi de la
+// poignée de US-152, à 0,01 % près) : baissé de 0,25 en 0,5 s : 103,38 % au niveau de la mer, 103,69 % à 8 000 ft ; levé
+// de 0,2 en 1 s : 100,35 % et hors de 101-103 % jusqu'à 3,0 s au niveau de la mer, 100,07 % et 3,6 s à 8 000 ft. Pas de
+// borne chiffrée (aucune source) : sens seulement, seuils au-dessus du bruit du banc ; pas de survitesse du moteur au-delà
+// de 106 % (D14) pour ces coups modérés. Test de constat : vert avant et après US-152.
+test('régulateur plus lent en altitude : coup de collectif en palier, écart du moteur plus grand et rattrapage plus tardif à 8 000 ft (POH p. 7-4, 7-6, 10-3, relus : sens seulement)', () => {
+    const lowerSea = governorStep({ dColl: -0.25, ramp: 0.5 }), lowerHigh = governorStep({ altFt: 8000, dColl: -0.25, ramp: 0.5 });
+    const raiseSea = governorStep({ dColl: 0.2 }), raiseHigh = governorStep({ altFt: 8000, dColl: 0.2 });
+    const all = { lowerSea, lowerHigh, raiseSea, raiseHigh };
+    for (const [k, r] of Object.entries(all)) assert.ok(!r.crashed && r.max < 106 && r.admission < 1, `${k} : ${JSON.stringify(r)}`);
+    assert.ok(lowerHigh.max > lowerSea.max + 0.1, `collectif baissé : ${lowerHigh.max.toFixed(2)} % à 8 000 ft contre ${lowerSea.max.toFixed(2)} %`);
+    assert.ok(raiseHigh.min < raiseSea.min - 0.1, `collectif levé : ${raiseHigh.min.toFixed(2)} % à 8 000 ft contre ${raiseSea.min.toFixed(2)} %`);
+    assert.ok(raiseHigh.out > raiseSea.out + 0.3, `rattrapage : ${raiseHigh.out.toFixed(1)} s à 8 000 ft contre ${raiseSea.out.toFixed(1)} s`);
 });
 
 // --- Alarmes du régime rotor (lot 14, E6) ------------------------------------------------------------------------------

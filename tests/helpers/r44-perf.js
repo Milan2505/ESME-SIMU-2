@@ -300,6 +300,29 @@ export function governorHover(massKg, altFt, { skidFt = 400, seconds = 60, windo
     return { rotor: span(rotor), engine: span(engine), grip: span(grip), crashed: b.model.crashed, held: Math.abs(agl(b) / FT - skidFt) < 10 };
 }
 
+// Coup de collectif en palier (US-152 ; POH p. 7-4, 7-6, 10-3, relus : en altitude, régulateur et corrélateur moins
+// efficaces, réponse du régulateur parfois trop lente, sans chiffre) : palier à kt KIAS tenu 45 s (altFt : altitude de
+// l'appareil, sol plat 1 500 ft plus bas), puis collectif déplacé de dColl en ramp s et laissé, vitesse tenue au cyclique,
+// 20 s. Rend le régime moteur mini et maxi (%) et le dernier instant (s) où le moteur est hors de 101-103 %
+export function governorStep({ massKg = 930, altFt = 0, kt = 60, dColl, ramp = 1 } = {}) {
+    const b = bench({ massKg, heightFt: 1500, groundFt: altFt - 1500, ktas: kt });
+    const st = { base: 0.5 };
+    run(b, 45, () => { holdVs(b, 0, st); holdSpeed(b, kt, st); });
+    const c0 = b.model.throttle, t0 = b.t;
+    let min = Infinity, max = 0, out = 0, admission = 0;
+    run(b, 20, () => {
+        const t = b.t - t0;
+        b.model.throttle = Math.max(0, Math.min(1, c0 + dColl * Math.min(1, t / ramp)));
+        holdSpeed(b, kt, st);
+        const e = b.sys.enginePercent;
+        min = Math.min(min, e);
+        max = Math.max(max, e);
+        admission = Math.max(admission, b.sys.throttle);
+        if (e < 101 || e > 103) out = t;
+    });
+    return { min, max, out, admission, crashed: b.model.crashed };
+}
+
 // --- Alarmes du régime rotor (lot 14, E6 ; POH p. 3-10, 3-11, relus) ------------------------------------------------------
 // Panne moteur en palier à kt KIAS (3 000 ft, clé sur OFF), collectif tenu delay s (le pilote qui n'a pas encore réagi),
 // puis baissé en 1,5 s jusqu'en butée et laissé, vitesse tenue au cyclique, 30 s. Rend les alarmes vues collectif encore
