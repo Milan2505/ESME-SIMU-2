@@ -128,6 +128,9 @@ describe('train de fusion (US-008) : décisions pures', () => {
     });
 });
 
+// Backlog des branches factices (US-107 : le train y lit les critères du récit avant le check:full) : niveau E, critères écrits
+const BACKLOG = [300, 301, 302, 303, 304, 201, 202].map((n) => `### US-${n} — récit ${n}\n\n- Statut : À faire · Niveau : E\n- Critères d'acceptation :\n  - outil vérifié.\n`).join('\n');
+
 // Actions factices : chaque check:full suit le scénario donné (true vert, false rouge, sortie SORTIE_ROUGE)
 function factices(scenario, over = {}) {
     const appels = { checkFull: 0, fusion: [], rejouer: 0, rejouerSurMain: 0 };
@@ -135,7 +138,7 @@ function factices(scenario, over = {}) {
     const sha = 'c'.repeat(40);
     const actions = {
         copieExiste: () => true, propre: () => true, fetch: () => {}, tete: () => sha, branche: () => 'chantier/US-300-x',
-        statutCi: async () => ({ etat: 'absent' }), rebase: () => ({ ok: true, rebase: false }), deps: () => true, check: () => true,
+        statutCi: async () => ({ etat: 'absent' }), rebase: () => ({ ok: true, rebase: false }), backlog: () => BACKLOG, deps: () => true, check: () => true,
         version: () => ({ ok: true, numero: 42 }), releve: (copie, c) => releves.get(c) ?? null,
         checkFull: (copie, sortie) => {
             const ok = scenario[appels.checkFull++] ?? false;
@@ -227,6 +230,27 @@ describe('train de fusion (US-008) : déroulé sur actions factices', () => {
             assert.deepEqual(t.lire('saute.txt').trim().split('\n'), ['US-303-ci', 'US-304-check']);
         } finally { t.cleanup(); }
     });
+
+    test('US-107 : critères du récit refusés (niveau A sans relecture de Milan) : la branche sort avant check:full, sans rouge compté', async () => {
+        const t = dossierTrain(['branche US-305-a copie=a', 'branche US-300-x copie=b']);
+        try {
+            const fiche = "### US-305 — récit A\n\n- Niveau : A\n- Critères d'acceptation :\n  - Étant donné un iPhone, quand la carte charge, alors pas de gel.\n";
+            let branche = 'chantier/US-305-a';
+            const { actions, appels } = factices([true], {
+                backlog: () => `${fiche}\n${BACKLOG}`,
+                branche: () => { const b = branche; branche = 'chantier/US-300-x'; return b; },
+            });
+            const res = await lancerTrain({ dossier: t.dossier, chantiers: t.root, actions, uneFois: true, log: () => {} });
+            assert.deepEqual(res.map((r) => r.statut), ['sorti', 'fusionné']);
+            assert.match(res[0].raison, /critères du récit refusés : US-305 niveau A : mention « relu par Milan le JJ\/MM » absente/);
+            assert.equal(appels.checkFull, 1, 'aucun check:full pour la branche refusée');
+            assert.deepEqual(appels.fusion, ['chantier/US-300-x']);
+            assert.equal(t.lire('rouges.json'), '', 'aucun rouge compté');
+            assert.match(t.lire('chaine.log'), /SORTI US-305-a : critères du récit refusés/);
+            assert.match(t.lire('chaine.log'), /US-300-x : critères du récit : US-300 niveau E/);
+            assert.equal(t.lire('saute.txt').trim(), 'US-305-a');
+        } finally { t.cleanup(); }
+    });
 });
 
 // Dépôt jetable : origin nu, main extraite dans « fusion », deux chantiers en git worktree ; vrai check:full (étapes du
@@ -260,6 +284,9 @@ describe('train de fusion (US-008) : dépôt jetable', () => {
             writeFileSync(join(fusion, 'package.json'), PACKAGE);
             writeFileSync(join(fusion, 'js', 'Version.js'), 'export const VERSION = 1;\n');
             writeFileSync(join(fusion, 'notes.md'), `${long}ligne 1\nligne 2\n`);
+            // (fiches des deux récits, lues par le train dans la copie rebasée : US-107)
+            mkdirSync(join(fusion, 'docs'));
+            writeFileSync(join(fusion, 'docs', 'backlog.md'), BACKLOG);
             git(fusion, 'add', '.');
             git(fusion, 'commit', '-q', '-m', 'départ');
             git(fusion, 'push', '-q', 'origin', 'main');

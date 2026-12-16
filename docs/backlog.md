@@ -84,7 +84,7 @@ Vélocité : inconnue (premier sprint mesuré). Le tableau donne l'ordre d'ouver
 | Ordre | Créneau | US | Titre | Pts | Statut |
 | --- | --- | --- | --- | --- | --- |
 | 1 | 1 (train) | US-001 | Méthode de travail en place | 2 | En cours (fusionné v0.838 ; reste l'archive de la feuille de route) |
-| 2 | 1 (train) | US-107 | Critères d'acceptation écrits avant le code et relus par Milan | 2 | À faire (critères relus par Milan le 16/12/2026) |
+| 2 | 1 (train) | US-107 | Critères d'acceptation écrits avant le code et relus par Milan | 2 | Fait sur la branche (`chantier/US-107-criteres`) |
 | 3 | 1 (train) | US-109 | Note de sprint : budget temps et tokens, TCO, burn down | 3 | À faire (critères relus par Milan le 16/12/2026) |
 | 4 | 1 (train) | US-002 | Verrou GPU sur tout lancement de navigateur | 1 | Fait (v0.727, 12/12/2026) |
 | 5 | 1 (train) | US-003 | Gel à l'entrée sur la carte Mer | 2 | Fait (v0.845, 13/12/2026) |
@@ -150,7 +150,10 @@ reste en cours (causes S1 à S4, S7 à S9 à confirmer ou infirmer, contre-exame
 
 - Récit : En tant que Milan, je veux que chaque récit ait ses critères écrits avant le code, et relus par moi pour les
   récits à risque, afin que les agents construisent ce que j'ai demandé (dissonance du besoin).
-- Statut : À faire · Priorité : Haute (sprint 1) · Points : 2 · Niveau : E · ENF : aucune
+- Statut : Fait sur la branche (`chantier/US-107-criteres`, non fusionné ; `criteresRecit` de
+  `tools/train-decisions.mjs`, appelé par `tools/train.mjs` après le rebase et avant le check:full ; prouvé par
+  `tests/criteres-recit.test.js` et par « US-107 : critères du récit refusés… » de `tests/train.test.js`) · Priorité :
+  Haute (sprint 1) · Points : 2 · Niveau : E · ENF : aucune
 - Critères d'acceptation, relus par Milan le 16/12/2026 :
   - tout récit a une rubrique « Critères d'acceptation » écrite avant l'ouverture de sa branche de code ;
   - niveaux A et B : critères en « Étant donné / Quand / Alors » ;

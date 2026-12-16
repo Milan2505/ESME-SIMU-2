@@ -1,8 +1,9 @@
 // Train de fusion (US-008) : logique pure, sans git ni npm (tools/train.mjs fait les appels). Lecture de la file,
 // récit d'une étape, échecs relevés dans les sorties de Playwright et des tests Node, décision sur un check:full rouge
 // (rejeu seul, comparaison à main, fichiers du récit : règle des tests instables de CLAUDE.md, « Méthode de travail »),
-// plafond de 3 check:full rouges comptés par récit, conflit de rebase sur une insertion pure, rapport à Milan.
-// Testé par tests/train.test.js.
+// plafond de 3 check:full rouges comptés par récit, conflit de rebase sur une insertion pure, rapport à Milan,
+// critères d'acceptation du récit dans le backlog (US-107).
+// Testé par tests/train.test.js et tests/criteres-recit.test.js.
 
 export const PLAFOND = 3;
 
@@ -155,4 +156,91 @@ export function insertionPure(base, ours, theirs) {
         if (ours.split(ctx).length === 2) return ours.replace(ctx, () => ctx + ins);
     }
     return null;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Critères d'acceptation d'un récit avant le check:full (US-107, décision de Milan du 16/12/2026). Le train lit
+// docs/backlog.md de la copie de la branche, après le rebase sur main :
+// - branche sans identifiant US (chantier/opt-lot08, backlog-statuts-1612…) : pas contrôlée, acceptée ;
+// - récit introuvable (titre « ### US-xxx — », « #### US-xxx — » ou « **US-xxx — … ** ») : refusée ;
+// - pas de rubrique « Critères » dans la fiche (« - Critères d'acceptation… », « - Critères : … ») : refusée ;
+// - niveau A ou B, ou récit de sécurité (« sécurité » dans le niveau, ou niveau S) : refusée sans « relu par Milan le
+//   JJ/MM » (relus, relue… acceptés) ; en A et B, refusée aussi sans Gherkin (Étant donné / Quand / Alors) dans les
+//   critères ; niveaux C, D et E : les critères suffisent. Niveau à plusieurs lettres (« A à D selon le lot »,
+//   « C ; B si… ») : la plus exigeante compte. Niveau introuvable : refusée.
+// Le niveau se lit dans « Niveau : X » (fiche à titre ###), sinon dans la ligne de titre en gras d'un sous-récit
+// (« **US-005.1 — …** · Fait · Haute · 1 pt · A · ENF-1 »).
+
+// Identifiant US d'un nom de branche (chantier/US-123-nom, US-016.2-nom), en majuscules ; null sans identifiant
+export function idRecitBranche(branche) {
+    const m = /(?:^|\/)US-(\d+(?:\.\d+)?)(?=$|[-_/])/i.exec(String(branche ?? ''));
+    return m ? `US-${m[1]}` : null;
+}
+
+// Fiche d'un récit : lignes depuis son titre jusqu'au titre suivant (titre markdown ou titre en gras d'un récit) ; null
+// si introuvable
+export function ficheRecit(backlog, id) {
+    const lignes = String(backlog ?? '').split(/\r?\n/);
+    const echappe = id.replace(/\./g, '\\.');
+    const titre = new RegExp(`^(?:#{2,4}\\s+|\\*\\*)${echappe}\\s+[—–-]`, 'i');
+    const debut = lignes.findIndex((l) => titre.test(l));
+    if (debut < 0) return null;
+    let fin = debut + 1;
+    while (fin < lignes.length && !/^(?:#{1,6}\s|\*\*US-\d)/.test(lignes[fin])) fin++;
+    return lignes.slice(debut, fin);
+}
+
+const abrege = (t, max = 40) => (t.length <= max ? t : `${t.slice(0, max - 1)}…`);
+const lettre = (c) => `(?<![\\p{L}\\p{N}])${c}(?![\\p{L}\\p{N}'’-])`;
+
+// Texte du niveau d'une fiche : « Niveau : … » jusqu'au « · » suivant, sinon le segment niveau de la ligne de titre en gras
+function niveauFiche(fiche) {
+    const texte = fiche.join('\n').replace(/\n[ \t]+(?!-\s)/g, ' ');
+    const m = /Niveau\s*:\s*([^·\n]+)/i.exec(texte);
+    if (m) return m[1].trim();
+    if (!fiche[0].startsWith('**')) return null;
+    const fin = fiche.findIndex((l, i) => i > 0 && !l.trim());
+    const titre = fiche.slice(0, fin < 0 ? fiche.length : fin).join(' ');
+    const apres = titre.slice(titre.indexOf('**', 2) + 2);
+    const seg = apres.split('·').map((s) => s.trim()).find((s) => new RegExp(`^${lettre('[A-ES]')}`, 'u').test(s) || /sécurité/i.test(s));
+    return seg ?? null;
+}
+
+// Rubrique des critères : sa ligne et les lignes en retrait qui la suivent (jusqu'à la rubrique suivante « - … »)
+function rubriqueCriteres(fiche) {
+    const i = fiche.findIndex((l, k) => k > 0 && /^\s*-\s+(?:\*\*)?Critères\b|^#{3,6}\s+Critères\b/i.test(l));
+    if (i < 0) return null;
+    let j = i + 1;
+    while (j < fiche.length && !/^-\s/.test(fiche[j]) && !/^#{1,6}\s/.test(fiche[j])) j++;
+    return fiche.slice(i, j).join(' ').replace(/\s+/g, ' ');
+}
+
+// Rend { ok, raison } pour la branche donnée (voir plus haut)
+export function criteresRecit(backlog, branche) {
+    const id = idRecitBranche(branche);
+    if (!id) return { ok: true, raison: `branche ${branche} sans identifiant US : critères non contrôlés` };
+    const fiche = ficheRecit(backlog, id);
+    if (!fiche) return { ok: false, raison: `${id} introuvable dans docs/backlog.md (titre « ### ${id} — » ou « **${id} — » attendu)` };
+    const criteres = rubriqueCriteres(fiche);
+    if (!criteres) return { ok: false, raison: `${id} sans rubrique « Critères d'acceptation » dans docs/backlog.md (à écrire avant la branche, US-107)` };
+    const niveau = niveauFiche(fiche);
+    if (!niveau) return { ok: false, raison: `${id} sans niveau (« Niveau : A à E ») dans docs/backlog.md` };
+    const lettres = new Set(niveau.replace(/\([^()]*\)/g, ' ').match(new RegExp(lettre('[A-ES]'), 'gu')) ?? []);
+    const securite = lettres.has('S') || /s[ée]curit[ée]/i.test(niveau);
+    const ab = lettres.has('A') || lettres.has('B');
+    if (!ab && !securite) {
+        if (!lettres.size) return { ok: false, raison: `${id} : niveau illisible (« ${niveau} ») dans docs/backlog.md` };
+        return { ok: true, raison: `${id} niveau ${abrege(niveau)} : critères écrits, relecture de Milan non exigée` };
+    }
+    const fiche1 = fiche.join(' ').replace(/\s+/g, ' ');
+    const manques = [];
+    if (!/relu(?:e|s|es)?\s+par\s+Milan\s+le\s+\d{1,2}\/\d{1,2}/i.test(fiche1)) manques.push('mention « relu par Milan le JJ/MM » absente');
+    if (ab) {
+        const gherkin = [['Étant donné', /[ée]tant\s+donn[ée]/iu], ['Quand', new RegExp(lettre('quand'), 'iu')], ['Alors', new RegExp(lettre('alors'), 'iu')]]
+            .filter(([, re]) => !re.test(criteres)).map(([mot]) => mot);
+        if (gherkin.length) manques.push(`critères sans Gherkin (${gherkin.join(', ')} absent${gherkin.length > 1 ? 's' : ''})`);
+    }
+    const quoi = `${id} niveau ${abrege(niveau)}${securite && !ab ? ' (sécurité)' : ''}`;
+    if (manques.length) return { ok: false, raison: `${quoi} : ${manques.join(' ; ')} (US-107)` };
+    return { ok: true, raison: `${quoi} : critères relus par Milan${ab ? ', en Gherkin' : ''}` };
 }

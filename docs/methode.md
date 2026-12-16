@@ -81,7 +81,7 @@ Definition of Done :
 Ligne directrice (Uncle Bob) : Milan ne relit pas le code des agents ; il les entoure de contraintes extrêmes (tests unitaires, Gherkin, QA, métriques, mutation, couverture).
 
 À intégrer au backlog et aux règles :
-- Critères d'acceptation écrits avant le code et relus par Milan (dissonance du besoin). Format Gherkin (Étant donné / Quand / Alors) pour les récits de niveau A et B.
+- Critères d'acceptation écrits avant le code et relus par Milan (dissonance du besoin). Format Gherkin (Étant donné / Quand / Alors) pour les récits de niveau A et B. Le train refuse une branche US-xxx dont le récit n'a pas de critères, ou, en A, B et sécurité, pas la mention « relu par Milan le JJ/MM » (et pas de Gherkin en A et B) (US-107).
 - Boucle de travail : objectif et critère de réussite fixés avant ; plafond de 3 check:full rouges sur un même récit, puis arrêt et rapport ; budget de temps et de tokens par récit ; détection d'absence de progrès.
 - Couverture Node (c8) avec seuils : 90 % des branches pour A, 80 % pour B, 60 % pour C.
 - Vérification statique : lint + tsc --checkJs (types JSDoc) sur les modules A et B.

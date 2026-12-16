@@ -1,7 +1,9 @@
 // npm run train (US-008) : train de fusion des chantiers, repris de la chaîne qui vivait hors du dépôt
 // (../ESME-SIMU-2-chantiers/sorties/chaine/chaine.sh, session unique du 11/12/2026), même file, même comportement.
 // Une étape à la fois, dans l'ordre de la file : fetch, statut de l'intégration continue de la tête (rouge : la branche
-// sort), rebase sur origin/main (ou cherry-pick des commits d'un lot), npm ci si package-lock.json a changé, npm run check,
+// sort), rebase sur origin/main (ou cherry-pick des commits d'un lot), critères d'acceptation du récit dans
+// docs/backlog.md de la copie (US-107 : refus = la branche sort, sans check:full ni rouge compté), npm ci si
+// package-lock.json a changé, npm run check,
 // numéro de version (tools/version.sh, commit), npm run check:full (verrou GPU pris par check-full.mjs), tests longs
 // demandés (extras), puis npm run fusion (tools/fusion.mjs : refuse tout commit sans relevé check:full vert à lui).
 // Rouge de check:full : les tests en échec sont rejoués seuls ; s'ils passent tous, ils sont rejoués sur la copie de main
@@ -28,7 +30,7 @@ import { statutCi, GENERES } from './chantiers.mjs';
 import { mainWorktree } from './fusion.mjs';
 import { e2eFiles, specsTouchees } from './test-touches.mjs';
 import { PLAFOND, echecsNode, echecsPlaywright, insertionPure, jugerRouge, plafondAtteint, prochaineEtape, rapportPlafond,
-    recitDe, rougesComptes, titresEchecs, titreVersion } from './train-decisions.mjs';
+    recitDe, rougesComptes, titresEchecs, titreVersion, criteresRecit } from './train-decisions.mjs';
 
 const COAUTEUR = 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>';
 
@@ -140,6 +142,7 @@ export function actionsReelles({ dossier, rejeuxMain = Number(process.env.ESME_T
             return { ok: true, rebase: true };
         },
 
+        backlog: (copie) => lire(join(copie, 'docs', 'backlog.md')),
         check: (copie, sortie) => lancer(copie, 'npm', ['run', 'check'], sortie) === 0,
 
         // Numéro de version : après un rebase, un cherry-pick, ou des commits venus après le dernier numéro
@@ -313,6 +316,11 @@ export async function executerEtape(e, { dossier, chantiers, actions: A, say, pl
         if (!r.ok) return fin('sorti', `rebase sur origin/main impossible${r.raison ? ` (${r.raison})` : ''}`);
         rebase = r.rebase;
     }
+    // Critères d'acceptation du récit (US-107), lus dans docs/backlog.md de la copie rebasée : un refus fait sortir la
+    // branche sans check:full, sans compter comme un rouge
+    const crit = criteresRecit(await A.backlog(copie), branche);
+    if (!crit.ok) return fin('sorti', `critères du récit refusés : ${crit.raison}`);
+    say(`${nom} : critères du récit : ${crit.raison}`);
     if (!(await A.deps(copie, slog))) return fin('sorti', 'npm ci en échec');
     say(`${nom} : npm run check…`);
     const sortieCheck = join(f.logs, `check-${nom}.log`);

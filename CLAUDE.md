@@ -83,7 +83,8 @@ Backlog unique : `docs/backlog.md` (récits US-xxx). Exigences : `docs/cahier-de
   - journal ESME sans anomalie nouvelle sur un vol de 5 minutes ;
   - backlog et note de sprint à jour ;
   - version en bêta et test de fumée vert (dès qu'ils existent, sprints 1-2).
-- Critères d'acceptation en Gherkin (Étant donné / Quand / Alors) pour les récits de niveau A et B.
+- Critères d'acceptation en Gherkin (Étant donné / Quand / Alors) pour les récits de niveau A et B. Le train refuse une
+  branche US-xxx sans critères dans sa fiche, ou en A, B et sécurité sans « relu par Milan le JJ/MM » (US-107).
 - Plafond d'essais : 3 check:full rouges sur un même récit, puis arrêt et rapport à Milan (tests en échec, hypothèses,
   ce qui a été essayé). Un rouge ne compte pas dans les 3 essais seulement si (1) les tests en échec passent rejoués
   seuls, (2) ils échouent pareil sur main, (3) ils ne touchent aucun fichier modifié par le récit. Chaque test instable
