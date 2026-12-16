@@ -1248,14 +1248,30 @@ Inventaire : `docs/archive/feuille-de-route-inventaire.md` (points 7, 69, 79, 81
 
 - Récit : En tant que joueur en R44, je veux que le régulateur réagisse en altitude comme sur le vrai appareil, afin
   de surveiller le régime rotor là où le POH le demande.
-- Statut : À faire : recherche de sources d'abord (décision de Milan du 16/12/2026) · Priorité : Haute (P1) ·
-  Points : 2 (à réestimer après la recherche) · Niveau : B (modèle de vol) · ENF : aucune
+- Statut : Fait sur la branche (chantier/US-152-regulateur-altitude : poignée du régulateur bornée à 1/8 de course
+  par seconde, ATSB AO-2018-006) · Priorité : Haute (P1) · Points : 2 (à réestimer après la recherche) · Niveau : B
+  (modèle de vol) · ENF : aucune
 - Critères d'acceptation :
   - recherche la plus poussée possible (POH R44 II p. 7-6, manuel de maintenance, Service Letters et documents
     Robinson sur le régulateur, FAA, études), chaque source notée avec titre, page et ce qu'elle chiffre ou non ;
   - si une source chiffre la réponse du régulateur en altitude, le régulateur la suit, test Node portant US-152 qui
     cite la source (Gherkin relu par Milan avant le code) ; `perf-r44` et `r44-systems` verts ;
   - sinon, compte rendu à Milan de ce qui a été cherché, avant toute décision.
+  - critères relus par Milan le 16/12/2026 (recherche : `docs/recherches/US-152-regulateur-altitude.md` ; aucune source
+    ne chiffre la lenteur en altitude, une source chiffre la vitesse de la poignée du régulateur) :
+  - critère 1, vitesse maxi de la poignée (ATSB, rapport AO-2018-006, « Post-accident tests and inspections » : environ
+    8 s de fermée à pleine ouverture ; R44 MM § 2.210, étape 10 ; POH p. 4-7) : Étant donné le R44 moteur en marche à
+    85 %, régulateur en marche, poignée lâchée ; Quand le régulateur ramène le régime ; Alors la poignée tourne au plus
+    de 1/8 de sa course par seconde, à cette vitesse maxi tant que l'écart au régime visé est grand, et le moteur revient
+    dans 101-102 % (test `r44-systems`) ;
+  - critère 2, régulateur plus lent en altitude (POH p. 7-4, 7-6, 10-3 : sens seulement, sans chiffre) : Étant donné le
+    R44 à 930 kg en palier à 60 KIAS, au niveau de la mer puis à 8 000 ft ; Quand le collectif est levé de 0,2 en 1 s,
+    poignée jamais en butée ; Alors à 8 000 ft le moteur descend plus bas et revient plus tard dans 101-103 % ; Quand
+    le collectif est baissé de 0,25 en 0,5 s ; Alors à 8 000 ft le moteur monte plus haut, sans dépasser 106 % (test
+    `perf-r44`, constat) ;
+  - critère 3, rien d'autre ne bouge (CLAUDE.md ; `docs/lot-14-r44.md` § 2) : Étant donné les tests R44 existants ;
+    Quand la vitesse de la poignée est limitée ; Alors ils restent verts sans tolérance assouplie ni source changée, et
+    l'empreinte du R44 (`tests/failures-r44.test.js`) est relevée selon le § 2, seul test changé.
 - État actuel : régulateur PI à 101-102 %, sans effet de l'altitude (POH p. 7-6 sans chiffre : « pas d'effet ajouté
   sans chiffre », lot 14).
 - Sources : feuille-de-route:926, 943 ; `docs/lot-14-r44.md` l. 244, 552-553 ; décision de Milan du 16/12/2026.
