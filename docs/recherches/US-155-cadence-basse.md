@@ -1,0 +1,157 @@
+# US-155 — Cadence basse du F-15 sur Provence au téléphone : rejeu et première piste
+
+16/12/2026. Récit US-155 (`docs/backlog.md`). Constat de Milan : iPhone 16 Pro, carte Provence, F-15 : la cadence
+chute fortement, aucune anomalie, aucun rapport. Le 15/12, carte Mer : panneau P à 20 i/s et 19 ms de JS par image.
+
+## Ce qui a été rejoué
+
+Banc : `tools/mesure-vol.mjs` (Chromium avec fenêtre sur la vraie carte graphique, joueur ordinaire sans `?test=1`,
+verrou GPU), options ajoutées par ce récit :
+
+- `--telephone` : profil iPhone 16 Pro dans Chromium (874 × 402 points en paysage, densité 3, tactile, agent
+  utilisateur d'iPhone, 5 points de contact : le jeu prend ses chemins de téléphone) ;
+- `--joueur` : réglages choisis par le jeu lui-même (préréglage du poste, qualité et résolution automatiques, limite
+  d'images) ;
+- `--cpu-lent=N` : processeur ralenti N fois (CDP), pour un JS de téléphone ;
+- `--sans-sonde` : sonde de l'image du diagnostic coupée pendant la mesure (`js/OutputProbe.js`) ;
+- relevés en plus : triangles par image, rapport de pixels et préréglage chaque seconde, i/s du panneau P, anomalies
+  de performance notées pendant la mesure.
+
+Trajectoire imposée de l'outil : 4 km avant la piste principale, dans son axe, 1 000 ft, vitesse constante (F-15 :
+485 kt, cabine ; C172 : 100 kt, cabine), 5 s de mise en route puis 60 s mesurées. Poste : portable, RTX 5070 Ti
+Laptop et carte graphique intégrée Intel (`--gpu=intel`).
+
+**Ce n'est pas l'iPhone** : on ne juge que des rapports entre cas, pas des valeurs absolues.
+
+## Mesures (60 s de vol, profil téléphone)
+
+### 1. Réglages du jeu (`--joueur`), RTX 5070 Ti
+
+Le jeu choisit **Bas** sur ce profil : limite à 30 i/s, résolution automatique au plus haut (×1,5, 1311 × 603), pas
+d'ombres ni d'anticrénelage, nuages 0,5 « léger », qualité automatique active.
+
+| Cas | i/s (panneau P) | seconde la plus basse | appels / image | triangles / image | résolution |
+| --- | --- | --- | --- | --- | --- |
+| F-15, Provence | 30,0 | 29,7 | 247 | 341 k | ×1,5 |
+| C172, Provence | 30,0 | 29,5 | 694 | 1 141 k | ×1,5 |
+| F-15, Campagne | 30,0 | 29,6 | 240 | 247 k | ×1,5 |
+
+Les trois cas tiennent la limite de 30 i/s sur ce poste. **Conséquence pour le détecteur** : un téléphone en Bas tourne
+au mieux à 29,5-30 i/s ; un seuil d'alerte à 30 i/s sans tenir compte de la limite aurait levé une alerte à chaque vol
+sur téléphone. D'où le seuil ramené à 90 % de la limite du joueur (27 i/s en Bas), à confirmer par Milan.
+
+### 2. Bas imposé, images non plafonnées, résolution fixe ×1,5 (coût brut)
+
+| Cas | Carte graphique | i/s | 1 % low | JS ms/image | GPU ms/image | appels | triangles | images > 33 ms (durée, dont JS) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| F-15, Provence | RTX 5070 Ti | 232,9 | 80,5 | 3,56 | 1,51 | 240 | 318 k | 0 |
+| C172, Provence | RTX 5070 Ti | 160,5 | 78,8 | 5,80 | 2,30 | 694 | 1 140 k | 0 |
+| F-15, Campagne | RTX 5070 Ti | 214,2 | 78,1 | 3,89 | 1,58 | 231 | 237 k | 0 |
+| F-15, Provence | Intel intégrée | 191,8 | **31,2** | 3,81 | 1,91 | 238 | 310 k | **25 (65 ms, dont JS 10)** |
+| C172, Provence | Intel intégrée | 133,4 | 35,8 | 6,27 | 3,14 | 694 | 1 139 k | 11 (48 ms, dont JS 8) |
+| F-15, Campagne | Intel intégrée | 176,3 | 44,8 | 4,50 | 1,90 | 231 | 237 k | 1 (40 ms, dont JS 13) |
+
+Diagnostic du jeu pendant ces mesures (Intel) : F-15 sur Provence, `image-longue` × 36 (jusqu'à 86 ms) ; C172 sur
+Provence × 11 (jusqu'à 88 ms) ; F-15 sur Campagne : aucune.
+
+### 3. Processeur ralenti ×4 (JS de téléphone), RTX 5070 Ti
+
+| Cas | i/s | 1 % low | JS ms/image | GPU ms/image | appels | triangles | images > 33 ms (durée, dont JS) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| F-15, Provence | 29,9 | 14,1 | 30,1 | 5,8 | 236 | 297 k | 635 (45 ms, dont JS 36) |
+| C172, Provence | 19,6 | 10,2 | 48,2 | 13,7 | 694 | 1 139 k | 1 174 (51 ms, dont JS 48) |
+| F-15, Campagne | 36,2 | 17,9 | 24,4 | 4,9 | 230 | 234 k | 292 (41 ms, dont JS 34) |
+
+Avec un JS de téléphone, les trois cas deviennent limités par le processeur. Le F-15 sur Provence passe sous 30 i/s
+(29,9) quand il tient 36 i/s sur la Campagne : **+5,7 ms de JS par image sur Provence (+23 %)**. Le C172 sur Provence
+est plus lourd encore (cabine : 694 appels, 1,1 M triangles) : la chute n'est pas propre au F-15, Milan la voit sur
+l'appareil qu'il pilote.
+
+### 4. Profil du processeur et sonde de l'image du diagnostic (Intel intégrée)
+
+Profil (CDP, `--profil=12`, 60 s), temps propre des fonctions les plus coûteuses :
+
+| Fonction | F-15, Provence | F-15, Campagne | C172, Provence |
+| --- | --- | --- | --- |
+| `getBufferSubData` (relecture de la sonde de l'image, `OutputProbe.js:190` → three.js `readRenderTargetPixelsAsync`) | **8 542 ms** | 4 004 ms | 1 760 ms |
+| `updateMatrixWorld` (three.js) | 6 961 ms | 8 683 ms | 5 009 ms |
+| `projectObject` (three.js) | 5 080 ms | 5 125 ms | 4 705 ms |
+| `setProgram` (three.js) | 3 914 ms | 4 132 ms | 7 198 ms |
+| `texSubImage2D` | 1 370 ms | 1 555 ms | — |
+
+`getBufferSubData` est la lecture de la vignette 32 × 18 de la sonde de l'image (`js/OutputProbe.js`, diagnostic en
+temps réel : NaN, valeurs aberrantes, scintillement), faite toutes les 4 images, hors du rappel de l'image (minuteur de
+three.js après la barrière) : elle n'est pas comptée dans le « JS ms/image » du banc ni du panneau P. Sous Chromium, elle
+attend le processus GPU ; par relecture : ~3,1 ms sur F-15 Provence, ~1,6 ms sur F-15 Campagne, ~1,0 ms sur C172
+Provence.
+
+Mesure qui tranche, même session, F-15 sur Provence, Intel, Bas, profil téléphone (sonde coupée par
+`esmeDebug.graphics.probe.onFrame = null`, option `--sans-sonde`) :
+
+| Cas | i/s | 1 % low | images > 33 ms (durée, dont JS) |
+| --- | --- | --- | --- |
+| F-15, Provence, avec la sonde | 206,0 | 30,0 | 29 (68 ms, dont JS 10) |
+| F-15, Provence, **sans la sonde** | **262,3** | **44,1** | **8 (114 ms, dont JS 115)** |
+| F-15, Campagne, avec la sonde (mesures 2 et 4) | 170,5 à 176,3 | 44,8 à 49,5 | 1 à 3 |
+| F-15, Campagne, **sans la sonde** | **250,7** | **97,7** | 4 (38 ms, dont JS 36) |
+
+Sans la sonde : **+27 % d'i/s sur F-15 Provence, +42 à +47 % sur F-15 Campagne**, et les images longues dont le temps
+est hors du JS du jeu (20 à 29 par minute sur F-15 Provence, ~65-73 ms) disparaissent ; restent 8 images de ~114 ms
+toutes passées dans le JS du jeu, propres à Provence (4 de 38 ms sur la Campagne).
+
+## Première piste chiffrée
+
+1. **La sonde de l'image du diagnostic coûte le plus** : sa relecture synchrone (`getBufferSubData` toutes les 4
+   images) prend 8,5 s par minute de vol du F-15 sur Provence sur la carte graphique intégrée (2,1 fois plus que sur la
+   Campagne) ; la couper donne +27 % d'i/s sur F-15 Provence et efface les 20 à 29 images longues par minute dont le
+   temps est hors du JS du jeu. Sur l'iPhone (Safari, Metal), une relecture qui attend la carte graphique toutes les
+   4 images est la cause la plus probable d'une cadence qui tombe de 30 à ~20 i/s (une image ratée sur deux
+   rafraîchissements avec la limite de 30 i/s du préréglage Bas) : **à vérifier sur l'iPhone de Milan** avant toute
+   correction (réglage de test pour couper la sonde, ou relevé F9 avec et sans).
+2. Ensuite, le JS du jeu : avec un processeur de téléphone (×4), F-15 Provence 30,1 ms de JS par image contre 24,4 ms
+   sur la Campagne (+23 %) et 8 images de ~114 ms par minute, toutes dans le JS, propres à Provence. Le profil ne
+   désigne pas encore de fonction propre à Provence : les matrices des pièces du F-15 (`aircraft.updateMatrixWorld`,
+   `simulator.js:1404` : ~6 s par minute) et le parcours de la scène (`projectObject` : ~5 s) coûtent autant sur les
+   deux cartes. À profiler image par image après la piste 1.
+
+Le 15/12 sur la carte Mer (20 i/s, 19 ms de JS au panneau P) va dans le même sens : 19 ms de JS ne remplissent pas
+une image de 50 ms ; le reste est ailleurs que dans le JS mesuré, comme la relecture de la sonde.
+
+Mesure non faite : WebKit (profil `webkit-iphone`) : rendu logiciel à ~10 i/s sous Windows, aucun rapport entre cas
+fiable ; Safari sur iPhone réel : à faire par Milan.
+
+## Récit séparé proposé
+
+### US-1xx — Sonde de l'image du diagnostic sans relecture bloquante (cadence du F-15 sur Provence au téléphone)
+
+- Récit : En tant que joueur sur téléphone, je veux que le diagnostic en temps réel ne coûte presque rien à la
+  cadence, afin que le F-15 sur Provence tienne ses 30 i/s.
+- Priorité : Haute (P1, suite d'US-155) · Points : 3 · Niveau : A (rendu : passe de la sonde, relecture GPU ;
+  check:full, test:anomalies et test:images exigés) · ENF : ENF-4.
+- Constat : `docs/recherches/US-155-cadence-basse.md` (relecture `getBufferSubData` de `js/OutputProbe.js` : 8,5 s
+  par minute sur F-15 Provence, Intel ; +27 % d'i/s sans elle).
+- Critères d'acceptation (Gherkin, à relire par Milan) :
+  - Étant donné l'iPhone de Milan, F-15 sur Provence en Bas, quand la sonde est coupée par un réglage de test, alors la
+    cadence moyenne sur 60 s est relevée avec et sans elle (relevé F9 ou panneau P) : la piste est confirmée ou
+    écartée avant le code.
+  - Étant donné le profil téléphone de `tools/mesure-vol.mjs` sur la carte graphique intégrée, F-15 sur Provence, quand
+    la sonde est active, alors les i/s sont à moins de 5 % de ceux sans la sonde (`--sans-sonde`) et aucune image
+    de plus de 33 ms n'a son temps hors du JS du jeu à cause d'elle.
+  - Les détecteurs de la sonde restent justes : NaN, valeurs aberrantes et scintillement provoqués toujours relevés
+    (`tests/e2e/anomalies.spec.js`, `tests/e2e/reflet-mer.spec.js`), `npm run test:anomalies` sans fausse alerte.
+  - `npm run check:full` sans échec nouveau face à main.
+- Pistes de correction (à choisir après la mesure sur l'iPhone) : relecture moins fréquente (groupe de 4 images
+  consécutives une fois par seconde au lieu de toutes les 4 images), lecture faite plusieurs images après la barrière,
+  sonde allégée sur `memoryLimited()`.
+
+Second récit possible, après celui-ci : JS du F-15 sur Provence (+23 % face à la Campagne au processeur de téléphone,
+images de ~114 ms dans le JS), à profiler.
+
+## Détecteur « cadence-basse » vérifié dans le vrai jeu
+
+`tests/e2e/anomalies-cadence.spec.js` (C172 en vol, Campagne, chaque image tenue 70 ms de plus pendant 16 s) :
+`cadence-basse` grave notée, 18,3 i/s de moyenne, 12,4 au plus bas, 826 appels, 355 k triangles, instantané pris,
+message au joueur montré.
+
+Fichiers des relevés (non versionnés) : `test-results/mesure-vol/2026-12-16T17-03-51-730Z.json` (réglages du jeu),
+`2026-12-16T17-10-14-696Z.json` (RTX), `2026-12-16T17-14-25-900Z.json` (Intel), `2026-12-16T17-52-08-079Z.json` (processeur ×4), `2026-12-16T17-53-34-685Z.json` et `2026-12-16T18-23-50-469Z.json` (profils), `2026-12-16T18-28-43-454Z.json` et `2026-12-16T18-30-09-215Z.json` (sans et avec la sonde).

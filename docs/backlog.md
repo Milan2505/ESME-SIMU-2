@@ -1559,6 +1559,11 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
   - Tests portant US-155 rouges avant le code, verts après (`tests/anomalies.test.js`, `tests/anomalies-banc.test.js`,
     e2e `tests/e2e/anomalies-cadence.spec.js`) ; `npm run check` vert ; test:anomalies sans fausse alerte nouvelle
     (règle de `CLAUDE.md`, à lancer par le train).
+- Première piste (rejeu du 16/12/2026, `docs/recherches/US-155-cadence-basse.md`) : la relecture synchrone de la
+  sonde de l'image du diagnostic (`getBufferSubData`, `js/OutputProbe.js`, toutes les 4 images) prend 8,5 s par minute
+  de vol du F-15 sur Provence (profil téléphone, carte graphique intégrée) ; sans elle, +27 % d'i/s et plus aucune
+  image longue hors du JS du jeu. Récit séparé proposé dans la note (sonde sans relecture bloquante), à vérifier d'abord
+  sur l'iPhone de Milan.
 - Liens : US-135 (même branchement, gel), US-134 et US-139 (iPad), US-140 (téléphone).
 - Sources : demande de Milan relayée le 16/12/2026 (récit « cadence-basse ») ; seuils validés le 16/12/2026.
 
