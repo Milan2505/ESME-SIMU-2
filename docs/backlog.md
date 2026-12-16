@@ -1213,13 +1213,13 @@ Inventaire : `docs/archive/feuille-de-route-inventaire.md` (points 7, 69, 79, 81
     (p. 3-3), le modèle est corrigé, test Node portant US-151 qui cite la source (Gherkin relu par Milan avant le
     code) ; `perf-r44` vert sans tolérance assouplie ;
   - sinon, compte rendu à Milan de ce qui a été cherché, avant toute décision.
-- Décisions et critères relus par Milan le 16/12/2026 (note `docs/recherches/US-151-vh-hoge.md`) :
-  - Étant donné le R44 à 2 500 lb, au niveau de la mer, à 25 °C, à la puissance maxi continue ;
-  - Quand il vole en palier à sa vitesse maximale ;
-  - Alors VH vaut 108 ± 6 KTAS (POH R44 II p. 5-7 ; 14 CFR 36 app. J § J36.3) : 107,7 mesurés (D5 remplacée).
-  - Étant donné le R44 en stationnaire hors effet de sol ;
-  - Quand la masse est de 2 300 lb en atmosphère standard, ou de 2 500 lb à +40 °C ;
-  - Alors le plafond vaut 7 450 ± 700 ft, ou 950 ± 800 ft (POH R44 II p. 5-5) : 7 794 et 450 mesurés.
+  - décisions et critères relus par Milan le 16/12/2026 (note `docs/recherches/US-151-vh-hoge.md`) :
+    - Étant donné le R44 à 2 500 lb, au niveau de la mer, à 25 °C, à la puissance maxi continue ;
+    - Quand il vole en palier à sa vitesse maximale ;
+    - Alors VH vaut 108 ± 6 KTAS (POH R44 II p. 5-7 ; 14 CFR 36 app. J § J36.3) : 107,7 mesurés (D5 remplacée).
+    - Étant donné le R44 en stationnaire hors effet de sol ;
+    - Quand la masse est de 2 300 lb en atmosphère standard, ou de 2 500 lb à +40 °C ;
+    - Alors le plafond vaut 7 450 ± 700 ft, ou 950 ± 800 ft (POH R44 II p. 5-5) : 7 794 et 450 mesurés.
 - État actuel : VH 106 KTAS contre 108 (bornée par la finesse du plané maxi, D34) ; HOGE 4 805 ft contre ~4 400, dans
   la tolérance du test sourcé.
 - Sources : feuille-de-route:924-925, 943 ; `docs/lot-14-r44.md` (D34) ; décision de Milan du 16/12/2026.
