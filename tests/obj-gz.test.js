@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { ROOT, publishedFiles } from '../tools/publication.mjs';
-import { objSources, packObj } from '../tools/obj-gz.mjs';
+import { objSources, upToDate } from '../tools/obj-gz.mjs';
 import { objText } from '../js/Utils3d.js';
 
 const published = new Set(publishedFiles());
@@ -14,7 +14,7 @@ const published = new Set(publishedFiles());
 test('chaque .obj de asset/ : copie .obj.gz à jour, les deux publiées', () => {
     for (const obj of objSources()) {
         const packed = readFileSync(resolve(ROOT, `${obj}.gz`));
-        assert.ok(packed.equals(packObj(readFileSync(resolve(ROOT, obj)))), `${obj}.gz pas à jour (node tools/obj-gz.mjs)`);
+        assert.ok(upToDate(packed, readFileSync(resolve(ROOT, obj))), `${obj}.gz pas à jour (node tools/obj-gz.mjs)`);
         assert.ok(published.has(obj) && published.has(`${obj}.gz`), obj);
     }
 });

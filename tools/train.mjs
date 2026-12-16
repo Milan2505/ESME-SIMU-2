@@ -128,7 +128,14 @@ export function actionsReelles({ dossier, rejeuxMain = Number(process.env.ESME_T
                 }
                 if (bloquants.length) { gitLog(copie, sortie, 'rebase', '--abort'); return { ok: false, raison: `conflit sur ${bloquants.join(', ')}` }; }
                 const vide = essayer(() => git(copie, 'diff', '--cached', '--quiet'));
-                if (vide || gitLog(copie, sortie, 'rebase', '--continue') !== 0) gitLog(copie, sortie, 'rebase', '--skip');
+                if (vide) { gitLog(copie, sortie, 'rebase', '--skip'); continue; }
+                // --continue rend aussi un échec quand le commit SUIVANT est en conflit : le tour suivant le résout. Échec
+                // sans conflit (identité git absente, hook…) : abandon, jamais --skip, qui jetterait le commit de la branche
+                if (gitLog(copie, sortie, 'rebase', '--continue') !== 0 && enRebase(copie)
+                    && !lignes(git(copie, 'diff', '--name-only', '--diff-filter=U')).length) {
+                    gitLog(copie, sortie, 'rebase', '--abort');
+                    return { ok: false, raison: 'rebase --continue impossible hors conflit (voir le journal)' };
+                }
             }
             return { ok: true, rebase: true };
         },

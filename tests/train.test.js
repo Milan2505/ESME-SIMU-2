@@ -121,8 +121,10 @@ describe('train de fusion (US-008) : décisions pures', () => {
         const d = dossiersParDefaut('C:/x/ESME-SIMU-2', {});
         assert.equal(d.chantiers.replace(/\\/g, '/'), 'C:/x/ESME-SIMU-2-chantiers');
         assert.equal(d.dossier.replace(/\\/g, '/'), 'C:/x/ESME-SIMU-2-chantiers/sorties/chaine');
-        const e = dossiersParDefaut('C:/x/ESME-SIMU-2', { ESME_TRAIN_DOSSIER: 'D:/train', ESME_CHANTIERS_DOSSIER: 'D:/ch' });
-        assert.deepEqual([e.dossier.replace(/\\/g, '/'), e.chantiers.replace(/\\/g, '/')], ['D:/train', 'D:/ch']);
+        // (chemins absolus du système : D:/train n'est pas absolu sous Linux)
+        const autre = (n) => join(tmpdir(), n);
+        const e = dossiersParDefaut('C:/x/ESME-SIMU-2', { ESME_TRAIN_DOSSIER: autre('train'), ESME_CHANTIERS_DOSSIER: autre('ch') });
+        assert.deepEqual([e.dossier, e.chantiers], [autre('train'), autre('ch')]);
     });
 });
 
@@ -247,6 +249,9 @@ describe('train de fusion (US-008) : dépôt jetable', () => {
             execFileSync('git', ['clone', '-q', origin, fusion], { stdio: 'ignore' });
             git(fusion, 'config', 'core.hooksPath', '.no-hooks');
             git(fusion, 'config', 'core.autocrlf', 'false');
+            // (identité dans le dépôt : le rebase du train passe par l'environnement du processus, sans identité sur la CI)
+            git(fusion, 'config', 'user.name', 'Test');
+            git(fusion, 'config', 'user.email', 'test@example.invalid');
             git(fusion, 'checkout', '-q', '-b', 'main');
             // (notes.md : la branche verte y insère une ligne juste avant celle que main change : conflit de rebase
             // résolu par insertion pure ; js/Version.js changé des deux côtés : régénéré, repris de la branche)
@@ -321,5 +326,48 @@ describe('train de fusion (US-008) : dépôt jetable', () => {
             assert.match(log, /FUSIONNÉ US-201-vert/);
             assert.equal(readFileSync(join(dossier, 'saute.txt'), 'utf8').trim(), 'US-202-rouge');
         } finally { rmSync(root, { recursive: true, force: true }); }
+    });
+});
+
+describe('train de fusion : rebase sans perte de commit', () => {
+    test('rebase --continue impossible hors conflit (identité git absente, CI du 16/12/2026) : rebase abandonné, commit de la branche gardé', () => {
+        const root = mkdtempSync(join(tmpdir(), 'esme-train-rebase-'));
+        const cles = ['GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM', 'GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL', 'EMAIL'];
+        const avantEnv = Object.fromEntries(cles.map((k) => [k, process.env[k]]));
+        try {
+            const origin = join(root, 'origin.git'), copie = join(root, 'copie'), sortie = join(root, 'journal.log');
+            const vide = join(root, 'vide.gitconfig');
+            writeFileSync(vide, '');
+            execFileSync('git', ['init', '-q', '--bare', '-b', 'main', origin]);
+            execFileSync('git', ['clone', '-q', origin, copie], { stdio: 'ignore' });
+            git(copie, 'config', 'core.hooksPath', '.no-hooks');
+            git(copie, 'config', 'core.autocrlf', 'false');
+            git(copie, 'config', 'user.useConfigOnly', 'true');   // aucune identité devinée : comme la CI sans user.name
+            git(copie, 'checkout', '-q', '-b', 'main');
+            const long = `${'texte du backlog '.repeat(12)}\n`;
+            writeFileSync(join(copie, 'notes.md'), `${long}ligne 1\nligne 2\n`);
+            git(copie, 'add', '.');
+            git(copie, 'commit', '-q', '-m', 'départ');
+            git(copie, 'push', '-q', 'origin', 'main');
+            git(copie, 'checkout', '-q', '-b', 'chantier/x');
+            writeFileSync(join(copie, 'notes.md'), `${long}ligne 1\nligne 1 bis\nligne 2\n`);
+            git(copie, 'commit', '-q', '-am', 'insertion');
+            const sha = git(copie, 'rev-parse', 'HEAD');
+            git(copie, 'checkout', '-q', 'main');
+            writeFileSync(join(copie, 'notes.md'), `${long}ligne 1\nligne deux\n`);
+            git(copie, 'commit', '-q', '-am', 'main avance');
+            git(copie, 'push', '-q', 'origin', 'main');
+            git(copie, 'checkout', '-q', 'chantier/x');
+            Object.assign(process.env, { GIT_CONFIG_GLOBAL: vide, GIT_CONFIG_NOSYSTEM: '1' });
+            for (const k of cles.slice(2)) delete process.env[k];
+            const r = actionsReelles({ dossier: root }).rebase(copie, sortie);
+            assert.equal(r.ok, false, 'rebase refusé');
+            assert.match(r.raison, /continue impossible/);
+            assert.equal(git(copie, 'rev-parse', 'HEAD'), sha, 'commit de la branche gardé, rebase abandonné');
+            assert.match(readFileSync(join(copie, 'notes.md'), 'utf8'), /ligne 1 bis/);
+        } finally {
+            for (const [k, v] of Object.entries(avantEnv)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+            rmSync(root, { recursive: true, force: true });
+        }
     });
 });

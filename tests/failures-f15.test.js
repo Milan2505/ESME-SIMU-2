@@ -17,6 +17,7 @@ import { F15 } from '../js/F15.js';
 import { JetSystems } from '../js/JetSystems.js';
 import { Failures, catalogFor } from '../js/Failures.js';
 import { inletSchedule } from '../js/F15Model.js';
+import { empreinteSysteme } from './helpers/empreintes-systeme.js';
 
 // (AudioUnlock.js écoute la page à son chargement : écouteurs factices, comme tests/f15-warnings.test.js)
 const listen = { addEventListener() {} };
@@ -28,7 +29,11 @@ const DT = 1 / 120;
 // Empreinte du vol au banc du F-15 sans panne, relevée sur le commit 562e44d (avant l'étape 2), Node 26. Si le modèle de
 // vol ou JetSystems change volontairement plus tard, la relever de nouveau sur le commit d'avant ce changement :
 // node -e "import('./tests/helpers/aircraft-fingerprint.js').then((m) => console.log(m.jetFingerprint().digest))"
-const BEFORE = '327102143c0d572640f1b546bec7db63aa7f1b71c3c73d98092a75c21bf0dd7a';
+// (Linux : relevée par la CI, voir tests/helpers/empreintes-systeme.js)
+const BEFORE = empreinteSysteme({
+    win32: '327102143c0d572640f1b546bec7db63aa7f1b71c3c73d98092a75c21bf0dd7a',
+    linux: '49f06e24c512f0fc5e535da2ab6bbf61967c495f4ad3ce461eef93ae91911cca',
+});
 
 function jet() {
     const sys = new JetSystems();

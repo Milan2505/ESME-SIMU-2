@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 
 const FICHIER = new URL('../.github/workflows/check.yml', import.meta.url);
 const texte = () => readFileSync(FICHIER, 'utf8').split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
@@ -51,14 +52,16 @@ test('CI : npm run check rouge -> tests Node rejoués en TAP et relevés en anno
 
 test('CI : sortie TAP -> une annotation ::error par test en échec, parents des sous-tests omis', async () => {
     const { annotations, echecsTap } = await import('../tools/ci-annotations.mjs');
-    const racine = 'C:\\depot';
+    // (racine absolue du système ; node --test double les barres obliques inverses des chemins Windows)
+    const racine = resolve('/depot');
+    const loc = (...p) => join(racine, ...p).replace(/\\/g, '\\\\');
     const tap = [
         'TAP version 13',
         '# Subtest: échoue : valeur, avec virgule',
         'not ok 1 - échoue : valeur, avec virgule',
         '  ---',
         '  duration_ms: 1.5',
-        "  location: 'C:\\\\depot\\\\tests\\\\x.test.js:3:1'",
+        `  location: '${loc('tests', 'x.test.js')}:3:1'`,
         "  failureType: 'testCodeFailure'",
         '  error: |-',
         '    somme',

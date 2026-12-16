@@ -19,6 +19,7 @@ import { Vector3 } from 'three';
 import { makeHeli, heliFingerprint } from './helpers/aircraft-fingerprint.js';
 import { R44Systems } from '../js/R44Systems.js';
 import { Failures, catalogFor } from '../js/Failures.js';
+import { empreinteSysteme } from './helpers/empreintes-systeme.js';
 
 const DT = 1 / 120;
 const KT = 0.5144;
@@ -49,7 +50,11 @@ const KT = 0.5144;
 // incliné de 1,46° au lieu de 3°, même marge du cyclique ; assiette de référence de l'aide -2,5°, celle du stationnaire :
 // le vol de l'empreinte change dès le premier pas, écarts maxi 3,6 m de hauteur, 3,4° d'inclinaison, 3,3° d'assiette,
 // 0,8 % de rotor ; pas de crash, rotor mini 98,7 %), commit parent 72b7b8d :
-const BEFORE = '8697d40c8a5b8cbb39661320dad58852d130a07ca0a6d1c7eb9a5d1f04ac0466';
+// (Linux : relevée par la CI, voir tests/helpers/empreintes-systeme.js)
+const BEFORE = empreinteSysteme({
+    win32: '8697d40c8a5b8cbb39661320dad58852d130a07ca0a6d1c7eb9a5d1f04ac0466',
+    linux: '7ecbbcc80d7432b615828ac4d9c5b49ed6e6ce414239a00f7d85ccc0067d2ff1',
+});
 
 // R44 en vol (hauteur m, 60 kt, collectif donné), module de pannes branché comme simulator.js
 function flying({ height = 600, collective = 0.5, seed = 3 } = {}) {

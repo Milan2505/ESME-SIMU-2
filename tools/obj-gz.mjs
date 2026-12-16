@@ -6,11 +6,14 @@
 //   node tools/obj-gz.mjs [--verifier]   (--verifier : rien n'est écrit, échoue si une copie manque ou n'est pas à jour)
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { gzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { ROOT, trackedFiles } from './publication.mjs';
 
 export const objSources = (root = ROOT) => trackedFiles(root).filter((f) => /^asset\/.+\.obj$/.test(f));
 export const packObj = (text) => gzipSync(text, { level: 9 });
+// Copie à jour : même texte une fois décompressée. Pas d'égalité des octets : l'en-tête gzip note le système (octet 9 :
+// 0x0a sous Windows, 0x03 sous Linux) et le flux compressé peut dépendre de la version de zlib.
+export const upToDate = (packed, source) => { try { return gunzipSync(packed).equals(source); } catch { return false; } };
 
 if (process.argv[1]?.endsWith('obj-gz.mjs')) {
     const check = process.argv.includes('--verifier');
@@ -22,7 +25,7 @@ if (process.argv[1]?.endsWith('obj-gz.mjs')) {
         const target = resolve(ROOT, `${obj}.gz`);
         before += source.length;
         after += packed.length;
-        if (existsSync(target) && readFileSync(target).equals(packed)) continue;
+        if (existsSync(target) && upToDate(readFileSync(target), source)) continue;
         if (check) late.push(obj);
         else writeFileSync(target, packed);
     }
