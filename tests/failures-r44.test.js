@@ -54,10 +54,10 @@ const KT = 0.5144;
 // le régulateur du vol de l'empreinte atteint la limite par moments : vol identique tant qu'il reste dessous,
 // pas de crash, rotor mini 98,7 %), commit parent 02fbcdf (note seule, rebasée sur main d0418cd ; empreinte relevée de
 // nouveau après le rebase : inchangée) :
-// (Linux : relevée par la CI, voir tests/helpers/empreintes-systeme.js ; celle d'avant US-152, à relever de nouveau par la CI)
+// (Linux : relevée par la CI sur 0be3984, exécution du 16/12/2026, check-run 153633225679 ; voir tests/helpers/empreintes-systeme.js)
 const BEFORE = empreinteSysteme({
     win32: 'a7139459dee6ede68b4022d89672936bfa27c222ff34875ee14138c7165798d0',
-    linux: '7ecbbcc80d7432b615828ac4d9c5b49ed6e6ce414239a00f7d85ccc0067d2ff1',
+    linux: 'e950a538138725648a8452e37699863040ba0a00f7d45f4820fea2264aa2bb5f',
 });
 
 // R44 en vol (hauteur m, 60 kt, collectif donné), module de pannes branché comme simulator.js
