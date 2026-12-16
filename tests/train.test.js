@@ -1,0 +1,325 @@
+// Train de fusion (tools/train.mjs, décisions pures dans tools/train-decisions.mjs, US-008) : une branche à la fois dans
+// l'ordre de la file, rebase sur origin/main, npm run check, numéro de version, check:full, tests longs, npm run fusion.
+// Une branche rouge sort du train avec la liste de ses échecs ; plafond de 3 check:full rouges par récit, puis arrêt et
+// rapport ; un test instable (rejoué seul vert, rouge aussi sur main, hors des fichiers du récit) ne compte pas et devient
+// un récit du backlog. Sans navigateur : décisions pures, train sur actions factices, et un dépôt jetable (origin nu,
+// main extraite dans une copie, chantiers en git worktree) où le vrai verrou de fusion (check-full.mjs, fusion.mjs) juge.
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { lireLigne, prochaineEtape, recitDe, echecsPlaywright, echecsNode, titresEchecs, jugerRouge, rougesComptes,
+    plafondAtteint, insertionPure, titreVersion, PLAFOND } from '../tools/train-decisions.mjs';
+import { lancerTrain, actionsReelles, dossiersParDefaut } from '../tools/train.mjs';
+import { runCheckFull } from '../tools/check-full.mjs';
+import { runFusion } from '../tools/fusion.mjs';
+
+const SORTIE_ROUGE = [
+    'Running 3 tests using 3 workers',
+    '  1) [chromium] › tests\\e2e\\vol.spec.js:12:1 › décollage du Cessna ',
+    '  2) [webkit-iphone] › tests\\e2e\\iphone.spec.js:30:5 › iPhone › parcours Campagne ',
+    '  1) [chromium] › tests\\e2e\\vol.spec.js:12:1 › décollage du Cessna ',
+    '  2 failed',
+    '    [chromium] › tests\\e2e\\vol.spec.js:12:1 › décollage du Cessna ',
+    '  1 passed (2.0m)',
+].join('\n');
+
+describe('train de fusion (US-008) : décisions pures', () => {
+    test('US-008 : file lue ligne à ligne (commentaires, FIN, étapes faites, essai=N)', () => {
+        assert.equal(lireLigne('   # commentaire'), null);
+        assert.equal(lireLigne(''), null);
+        assert.deepEqual(lireLigne('FIN'), { fin: true });
+        const e = lireLigne('branche US-135-gel-grave copie=US-135-gel-grave extras=anomalies,images titre=gel_grave_(US-135) essai=2 # note');
+        assert.equal(e.type, 'branche');
+        assert.equal(e.nom, 'US-135-gel-grave');
+        assert.equal(e.copie, 'US-135-gel-grave');
+        assert.deepEqual(e.extras, ['anomalies', 'images']);
+        assert.equal(e.titre, 'gel grave (US-135)');
+        assert.equal(e.ligne, 'branche US-135-gel-grave copie=US-135-gel-grave extras=anomalies,images titre=gel_grave_(US-135) essai=2');
+        const lot = lireLigne('lot lot07 copie=optimisation commits=c8dabde,aaa apres=lot06 titre=lot_7');
+        assert.deepEqual(lot.commits, ['c8dabde', 'aaa']);
+        assert.equal(lot.apres, 'lot06');
+        assert.equal(lireLigne('branche x copie=x').titre, 'x');
+
+        const file = '# file\nbranche a copie=a\nbranche b copie=b\nbranche a copie=a essai=2\nFIN\nbranche c copie=c\n';
+        assert.equal(prochaineEtape(file, []).etape.nom, 'a');
+        assert.equal(prochaineEtape(file, ['branche a copie=a']).etape.nom, 'b');
+        assert.equal(prochaineEtape(file, ['branche a copie=a', 'branche b copie=b']).etape.ligne, 'branche a copie=a essai=2');
+        assert.deepEqual(prochaineEtape(file, ['branche a copie=a', 'branche b copie=b', 'branche a copie=a essai=2']), { fin: true });
+        assert.equal(prochaineEtape('branche a copie=a\n', ['branche a copie=a']), null, 'rien à faire : attente');
+    });
+
+    test('US-008 : récit d\'une étape (titre, puis nom), titre du commit de version tenu à 100 caractères', () => {
+        assert.equal(recitDe(lireLigne('branche gel-qualite-vol copie=g titre=gel_iPad_(US-134)')), 'US-134');
+        assert.equal(recitDe(lireLigne('branche US-010-pas-manques copie=u')), 'US-010');
+        assert.equal(recitDe(lireLigne('lot lot08 copie=o commits=c9d525a')), 'lot08');
+        assert.equal(PLAFOND, 3);
+        const t = titreVersion('échec Turnstile détaillé, case dans le panneau, messages en phrases simples et encore bien plus long que prévu');
+        assert.ok(t.length <= 100, t);
+        assert.match(t, /^chore\(tooling\): numéro de version de échec Turnstile/);
+    });
+
+    test('US-008 : échecs relevés dans la sortie de Playwright et des tests Node', () => {
+        const e = echecsPlaywright(SORTIE_ROUGE);
+        assert.deepEqual(e.map((x) => x.cle), ['chromium tests/e2e/vol.spec.js:12', 'webkit-iphone tests/e2e/iphone.spec.js:30']);
+        assert.equal(e[1].fichier, 'tests/e2e/iphone.spec.js');
+        assert.equal(e[1].titre, 'iPhone › parcours Campagne');
+        assert.deepEqual(titresEchecs(SORTIE_ROUGE), ['chromium › décollage du Cessna', 'webkit-iphone › iPhone › parcours Campagne']);
+        assert.deepEqual(echecsPlaywright('  12 passed (9.6m)'), []);
+        const node = '✔ bon (1ms)\n✖ failing tests:\n\ntest at tests\\a.test.js:3:1\n✖ masse et centrage (2.5ms)\n  AssertionError\nℹ fail 1';
+        assert.deepEqual(echecsNode(node), ['masse et centrage']);
+    });
+
+    test('US-008 : décision sur un check:full rouge (rouge, rejeu seul, comparaison à main, fichiers du récit)', () => {
+        const echecs = echecsPlaywright(SORTIE_ROUGE);
+        const [a, b] = echecs.map((x) => x.cle);
+        // Rouge hors tests de bout en bout (étape Node) : compte, pas de relance
+        let d = jugerRouge({ echecs: [], rejeuSeul: {}, surMain: {}, touches: {} });
+        assert.deepEqual([d.compte, d.relancer, d.instable], [true, false, false]);
+        // Un test reste rouge rejoué seul : compte, la branche sort
+        d = jugerRouge({ echecs, rejeuSeul: { [a]: true, [b]: false }, surMain: {}, touches: {} });
+        assert.deepEqual([d.compte, d.relancer, d.instable], [true, false, false]);
+        assert.match(d.raison, /rouges rejoués seuls.*iphone/);
+        // Verts rejoués seuls, rouges aussi sur main, hors des fichiers du récit : instables, ne comptent pas, relance
+        d = jugerRouge({ echecs, rejeuSeul: { [a]: true, [b]: true }, surMain: { [a]: true, [b]: true }, touches: { [a]: false, [b]: false } });
+        assert.deepEqual([d.compte, d.relancer, d.instable], [false, true, true]);
+        assert.equal(d.recitsBacklog.length, 2);
+        assert.match(d.recitsBacklog[0], /instable.*vol\.spec\.js.*décollage du Cessna.*docs\/backlog\.md/);
+        // Verts rejoués seuls mais verts sur main : comptent (le récit est suspect), relance unique quand même
+        d = jugerRouge({ echecs, rejeuSeul: { [a]: true, [b]: true }, surMain: { [a]: true, [b]: false }, touches: {} });
+        assert.deepEqual([d.compte, d.relancer, d.instable], [true, true, false]);
+        assert.match(d.raison, /verts sur main/);
+        // Rouges aussi sur main, mais le récit touche le test : compte
+        d = jugerRouge({ echecs, rejeuSeul: { [a]: true, [b]: true }, surMain: { [a]: true, [b]: true }, touches: { [b]: true } });
+        assert.deepEqual([d.compte, d.relancer, d.instable], [true, true, false]);
+        assert.match(d.raison, /fichiers du récit/);
+    });
+
+    test('US-008 : plafond de 3 check:full rouges comptés par récit (instables à part)', () => {
+        const rouge = (compte) => ({ compte, instable: !compte });
+        const etat = { 'US-1': [rouge(true), rouge(false), rouge(true)], 'US-2': [rouge(true), rouge(true), rouge(true)] };
+        assert.equal(rougesComptes(etat, 'US-1'), 2);
+        assert.equal(plafondAtteint(etat, 'US-1'), false);
+        assert.equal(plafondAtteint(etat, 'US-2'), true);
+        assert.equal(plafondAtteint(etat, 'US-3'), false);
+    });
+
+    test('US-008 : conflit de rebase sur une insertion pure de la branche, reportée dans le texte de main', () => {
+        // (main a changé le début, la branche a inséré une ligne plus loin : contexte de 120 caractères intact)
+        const milieu = `${'texte du backlog '.repeat(12)}\nligne 1\n`;
+        const base = `début\n${milieu}ligne 2\nfin\n`;
+        const ours = `début changé par main\n${milieu}ligne 2\nfin\n`;
+        const theirs = `début\n${milieu}ligne 1 bis\nligne 2\nfin\n`;
+        assert.equal(insertionPure(base, ours, theirs), `début changé par main\n${milieu}ligne 1 bis\nligne 2\nfin\n`);
+        assert.equal(insertionPure(base, ours, `début\n${milieu}ligne B\nfin\n`), null, 'pas une insertion pure');
+        assert.equal(insertionPure(base, `autre\n${milieu.replace('ligne 1', 'ligne un')}ligne 2\nfin\n`, theirs), null, 'contexte disparu de main');
+    });
+
+    test('US-008 : dossier du train hors du dépôt (sorties/chaine des chantiers), ESME_TRAIN_DOSSIER pour un autre', () => {
+        const d = dossiersParDefaut('C:/x/ESME-SIMU-2', {});
+        assert.equal(d.chantiers.replace(/\\/g, '/'), 'C:/x/ESME-SIMU-2-chantiers');
+        assert.equal(d.dossier.replace(/\\/g, '/'), 'C:/x/ESME-SIMU-2-chantiers/sorties/chaine');
+        const e = dossiersParDefaut('C:/x/ESME-SIMU-2', { ESME_TRAIN_DOSSIER: 'D:/train', ESME_CHANTIERS_DOSSIER: 'D:/ch' });
+        assert.deepEqual([e.dossier.replace(/\\/g, '/'), e.chantiers.replace(/\\/g, '/')], ['D:/train', 'D:/ch']);
+    });
+});
+
+// Actions factices : chaque check:full suit le scénario donné (true vert, false rouge, sortie SORTIE_ROUGE)
+function factices(scenario, over = {}) {
+    const appels = { checkFull: 0, fusion: [], rejouer: 0, rejouerSurMain: 0 };
+    const releves = new Map();
+    const sha = 'c'.repeat(40);
+    const actions = {
+        copieExiste: () => true, propre: () => true, fetch: () => {}, tete: () => sha, branche: () => 'chantier/US-300-x',
+        statutCi: async () => ({ etat: 'absent' }), rebase: () => ({ ok: true, rebase: false }), deps: () => true, check: () => true,
+        version: () => ({ ok: true, numero: 42 }), releve: (copie, c) => releves.get(c) ?? null,
+        checkFull: (copie, sortie) => {
+            const ok = scenario[appels.checkFull++] ?? false;
+            releves.set(sha, { commit: sha, ok, seconds: 60 });
+            writeFileSync(sortie, ok ? '  12 passed' : SORTIE_ROUGE);
+        },
+        fichiersRecit: () => ['js/Autre.js'], testsTouches: () => new Set(),
+        rejouer: (copie, echecs) => { appels.rejouer++; return Object.fromEntries(echecs.map((e) => [e.cle, false])); },
+        rejouerSurMain: (echecs) => { appels.rejouerSurMain++; return Object.fromEntries(echecs.map((e) => [e.cle, true])); },
+        extra: () => 0, rejouerTitres: () => true,
+        fusion: (copie, branche) => { appels.fusion.push(branche); return { ok: true }; },
+        ...over,
+    };
+    return { actions, appels };
+}
+
+function dossierTrain(lignes) {
+    const root = mkdtempSync(join(tmpdir(), 'esme-train-'));
+    const dossier = join(root, 'sorties');
+    mkdirSync(dossier);
+    writeFileSync(join(dossier, 'file.txt'), lignes.join('\n') + '\n');
+    const lire = (f) => (existsSync(join(dossier, f)) ? readFileSync(join(dossier, f), 'utf8') : '');
+    return { root, dossier, lire, cleanup: () => rmSync(root, { recursive: true, force: true }) };
+}
+
+describe('train de fusion (US-008) : déroulé sur actions factices', () => {
+    test('US-008 : plafond de 3 check:full rouges sur un récit, puis arrêt et rapport ; 4e essai refusé sans check:full', async () => {
+        const t = dossierTrain([1, 2, 3, 4].map((n) => `branche US-300-x copie=x essai=${n}`));
+        try {
+            const { actions, appels } = factices([false, false, false, false]);
+            const resultats = await lancerTrain({ dossier: t.dossier, chantiers: t.root, actions, uneFois: true, log: () => {} });
+            assert.deepEqual(resultats.map((r) => r.statut), ['sorti', 'sorti', 'plafond', 'plafond']);
+            assert.equal(appels.checkFull, 3, 'aucun 4e check:full');
+            assert.deepEqual(appels.fusion, []);
+            assert.deepEqual(resultats[0].echecs, ['chromium tests/e2e/vol.spec.js:12', 'webkit-iphone tests/e2e/iphone.spec.js:30']);
+            const rapport = t.lire('rapports/US-300.txt');
+            assert.match(rapport, /3 check:full rouges/);
+            assert.match(rapport, /vol\.spec\.js:12/);
+            assert.match(rapport, /rejoué seul/);
+            assert.equal(JSON.parse(t.lire('rouges.json'))['US-300'].length, 3);
+            assert.match(t.lire('chaine.log'), /PLAFOND US-300/);
+            assert.equal(t.lire('fait.txt').trim().split('\n').length, 4);
+        } finally { t.cleanup(); }
+    });
+
+    test('US-008 : test instable (vert seul, rouge sur main, hors du récit) : ne compte pas, relance unique, récit de backlog indiqué', async () => {
+        const t = dossierTrain(['branche US-301-y copie=y']);
+        try {
+            const { actions, appels } = factices([false, true], { rejouer: (c, echecs) => Object.fromEntries(echecs.map((e) => [e.cle, true])) });
+            const [r] = await lancerTrain({ dossier: t.dossier, chantiers: t.root, actions, uneFois: true, log: () => {} });
+            assert.equal(r.statut, 'fusionné');
+            assert.equal(appels.checkFull, 2, 'une relance');
+            assert.deepEqual(appels.fusion, ['chantier/US-300-x']);
+            const essais = JSON.parse(t.lire('rouges.json'))['US-301'];
+            assert.deepEqual(essais.map((e) => [e.compte, e.instable]), [[false, true]]);
+            assert.match(t.lire('instables.txt'), /vol\.spec\.js.*docs\/backlog\.md/);
+            assert.match(t.lire('chaine.log'), /instable/i);
+        } finally { t.cleanup(); }
+    });
+
+    test('US-008 : vert rejoué seul mais vert sur main : compte ; seconde relance refusée (une seule)', async () => {
+        const t = dossierTrain(['branche US-302-z copie=z']);
+        try {
+            const { actions, appels } = factices([false, false], {
+                rejouer: (c, echecs) => Object.fromEntries(echecs.map((e) => [e.cle, true])),
+                rejouerSurMain: (echecs) => Object.fromEntries(echecs.map((e) => [e.cle, false])),
+            });
+            const [r] = await lancerTrain({ dossier: t.dossier, chantiers: t.root, actions, uneFois: true, log: () => {} });
+            assert.equal(r.statut, 'sorti');
+            assert.equal(appels.checkFull, 2);
+            assert.deepEqual(JSON.parse(t.lire('rouges.json'))['US-302'].map((e) => e.compte), [true, true]);
+        } finally { t.cleanup(); }
+    });
+
+    test('US-008 : intégration continue rouge sur la tête : la branche sort sans check:full ; check rouge : sort avec ses échecs', async () => {
+        const t = dossierTrain(['branche US-303-ci copie=a', 'branche US-304-check copie=b']);
+        try {
+            let ci = 0;
+            const { actions, appels } = factices([], {
+                statutCi: async () => (ci++ === 0 ? { etat: 'rouge', details: 'check : https://exemple/run/1' } : { etat: 'inconnu' }),
+                check: (copie, sortie) => { writeFileSync(sortie, '✖ failing tests:\n✖ masse et centrage (2ms)\n'); return false; },
+            });
+            const res = await lancerTrain({ dossier: t.dossier, chantiers: t.root, actions, uneFois: true, log: () => {} });
+            assert.deepEqual(res.map((r) => r.statut), ['sorti', 'sorti']);
+            assert.match(res[0].raison, /intégration continue rouge/);
+            assert.deepEqual(res[0].echecs, ['check : https://exemple/run/1']);
+            assert.deepEqual(res[1].echecs, ['masse et centrage']);
+            assert.equal(appels.checkFull, 0);
+            assert.deepEqual(t.lire('saute.txt').trim().split('\n'), ['US-303-ci', 'US-304-check']);
+        } finally { t.cleanup(); }
+    });
+});
+
+// Dépôt jetable : origin nu, main extraite dans « fusion », deux chantiers en git worktree ; vrai check:full (étapes du
+// package.json jetable, rouges si ROUGE) et vraie fusion (tools/fusion.mjs, poussée vers l'origin nu)
+const ENV = { GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 'test@example.invalid', GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 'test@example.invalid' };
+const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, ...ENV }, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const PACKAGE = JSON.stringify({ private: true, scripts: {
+    check: 'node -e "process.exit(0)"',
+    'test:e2e': 'node -e "process.exit(process.env.ROUGE === \'e2e\' ? 1 : 0)"',
+} });
+
+describe('train de fusion (US-008) : dépôt jetable', () => {
+    test('US-008 : branche rouge refusée (sort du train, main et origin inchangées) ; branche verte rebasée (conflits résolus), fusionnée, poussée', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'esme-train-depot-'));
+        try {
+            const origin = join(root, 'origin.git'), fusion = join(root, 'chantiers', 'fusion'), dossier = join(root, 'chantiers', 'sorties', 'chaine');
+            mkdirSync(dossier, { recursive: true });
+            mkdirSync(join(fusion, '..'), { recursive: true });
+            execFileSync('git', ['init', '-q', '--bare', '-b', 'main', origin]);
+            execFileSync('git', ['clone', '-q', origin, fusion], { stdio: 'ignore' });
+            git(fusion, 'config', 'core.hooksPath', '.no-hooks');
+            git(fusion, 'config', 'core.autocrlf', 'false');
+            git(fusion, 'checkout', '-q', '-b', 'main');
+            // (notes.md : la branche verte y insère une ligne juste avant celle que main change : conflit de rebase
+            // résolu par insertion pure ; js/Version.js changé des deux côtés : régénéré, repris de la branche)
+            const long = `${'texte du backlog '.repeat(12)}\n`;
+            mkdirSync(join(fusion, 'js'));
+            writeFileSync(join(fusion, 'package.json'), PACKAGE);
+            writeFileSync(join(fusion, 'js', 'Version.js'), 'export const VERSION = 1;\n');
+            writeFileSync(join(fusion, 'notes.md'), `${long}ligne 1\nligne 2\n`);
+            git(fusion, 'add', '.');
+            git(fusion, 'commit', '-q', '-m', 'départ');
+            git(fusion, 'push', '-q', 'origin', 'main');
+            const chantier = (nom, fichiers) => {
+                const dir = join(root, 'chantiers', nom);
+                git(fusion, 'worktree', 'add', '-q', '-b', `chantier/${nom}`, dir, 'main');
+                for (const [f, t] of Object.entries(fichiers)) writeFileSync(join(dir, f), t);
+                git(dir, 'add', '.');
+                git(dir, 'commit', '-q', '-m', nom);
+                return { dir, sha: git(dir, 'rev-parse', 'HEAD') };
+            };
+            const rouge = chantier('US-202-rouge', { 'rouge.txt': 'rouge\n' });
+            const vert = chantier('US-201-vert', { 'vert.txt': 'vert\n', 'js/Version.js': 'export const VERSION = 3;\n',
+                'notes.md': `${long}ligne 1\nligne 1 bis\nligne 2\n` });
+            // main avance après l'ouverture des chantiers (autre fusion, poussée)
+            writeFileSync(join(fusion, 'js', 'Version.js'), 'export const VERSION = 2;\n');
+            writeFileSync(join(fusion, 'notes.md'), `${long}ligne 1\nligne deux\n`);
+            git(fusion, 'commit', '-q', '-am', 'main avance');
+            git(fusion, 'push', '-q', 'origin', 'main');
+            const avant = git(origin, 'rev-parse', 'main');
+
+            const actions = {
+                ...actionsReelles({ dossier }),
+                statutCi: async () => ({ etat: 'inconnu' }), deps: () => true, check: () => true,
+                version: () => ({ ok: true, numero: 2 }), testsTouches: () => new Set(),
+                // vrai check:full (étapes officielles du package.json jetable, relevé esme-verifications), rouge pour la branche rouge
+                checkFull: async (copie, sortie) => {
+                    const env = { ...process.env };
+                    if (copie.includes('rouge')) env.ROUGE = 'e2e'; else delete env.ROUGE;
+                    await runCheckFull({ cwd: copie, log: () => {}, stdio: 'ignore', gpuLock: () => () => {}, env });
+                    writeFileSync(sortie, copie.includes('rouge') ? SORTIE_ROUGE : '  12 passed');
+                },
+                rejouer: (copie, echecs) => Object.fromEntries(echecs.map((e) => [e.cle, false])),
+                rejouerSurMain: () => ({}),
+                // vraie fusion (tools/fusion.mjs : verrou du relevé check:full), poussée vers l'origin nu
+                fusion: (copie, branche) => runFusion({ cwd: copie, target: branche, log: () => {} }),
+            };
+            const train = () => lancerTrain({ dossier, chantiers: join(root, 'chantiers'), actions, uneFois: true, log: () => {} });
+
+            // 1. La branche rouge seule : refusée, sort du train avec ses échecs ; main et origin inchangées
+            writeFileSync(join(dossier, 'file.txt'), 'branche US-202-rouge copie=US-202-rouge\n');
+            const [r] = await train();
+            assert.equal(r.statut, 'sorti');
+            assert.match(r.raison, /check:full rouge/);
+            assert.deepEqual(r.echecs, ['chromium tests/e2e/vol.spec.js:12', 'webkit-iphone tests/e2e/iphone.spec.js:30']);
+            assert.equal(git(origin, 'rev-parse', 'main'), avant, 'origin/main inchangée');
+            assert.equal(git(fusion, 'rev-parse', 'HEAD'), avant, 'main locale inchangée');
+            assert.notEqual(git(rouge.dir, 'rev-parse', 'HEAD'), rouge.sha, 'rebasée sur origin/main avant check:full');
+            assert.match(runFusion({ cwd: rouge.dir, target: 'chantier/US-202-rouge', push: false, log: () => {} }).message, /ROUGE/,
+                'le verrou de fusion la refuse aussi');
+
+            // 2. Branche verte ajoutée à la file (relue) : rebase avec conflits résolus, check:full vert, fusionnée, poussée
+            writeFileSync(join(dossier, 'file.txt'), 'branche US-202-rouge copie=US-202-rouge\nbranche US-201-vert copie=US-201-vert\n');
+            const res = await train();
+            assert.deepEqual(res.map((x) => [x.nom, x.statut]), [['US-201-vert', 'fusionné']], 'étape faite pas rejouée');
+            const tete = git(vert.dir, 'rev-parse', 'HEAD');
+            assert.notEqual(tete, vert.sha, 'rebasée');
+            assert.equal(git(origin, 'rev-parse', 'main'), tete, 'branche verte poussée sur origin/main');
+            assert.equal(git(fusion, 'rev-parse', 'HEAD'), tete);
+            assert.equal(readFileSync(join(fusion, 'notes.md'), 'utf8'), `${long}ligne 1\nligne 1 bis\nligne deux\n`, 'insertion reportée dans le texte de main');
+            assert.equal(existsSync(join(fusion, 'rouge.txt')), false, 'rien de la branche rouge dans main');
+            const log = readFileSync(join(dossier, 'chaine.log'), 'utf8');
+            assert.match(log, /SORTI US-202-rouge.*vol\.spec\.js:12/);
+            assert.match(log, /FUSIONNÉ US-201-vert/);
+            assert.equal(readFileSync(join(dossier, 'saute.txt'), 'utf8').trim(), 'US-202-rouge');
+        } finally { rmSync(root, { recursive: true, force: true }); }
+    });
+});

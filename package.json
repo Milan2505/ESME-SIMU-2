@@ -18,6 +18,7 @@
     "check:full": "node tools/check-full.mjs",
     "fusion": "node tools/fusion.mjs",
     "chantiers": "node tools/chantiers.mjs",
+    "train": "node tools/train.mjs",
     "pousser": "node tools/pousser.mjs"
   },
   "devDependencies": {

@@ -60,6 +60,27 @@ export function selectTests({ changed, specs, helpers = {}, base = 'origin/main'
     return { argv: [...picked].sort(), reason: why.join(' ; ') };
 }
 
+// Specs touchées par des fichiers modifiés, mêmes règles que selectTests sans repli sur le test de fumée (train de
+// fusion, US-008 : un test en échec « touche un fichier du récit » s'il est dans cet ensemble) : spec modifiée, spec qui
+// importe de proche en proche un fichier modifié de tests/e2e/, spec dont le texte nomme un module du jeu modifié
+export function specsTouchees({ changed, specs, helpers = {} }) {
+    const picked = new Set();
+    for (const file of changed.filter(isGameFile)) {
+        const names = namesOf(file);
+        if (!names.length) continue;
+        const re = new RegExp(`\\b(${names.map(escape).join('|')})\\b`, 'i');
+        for (const s of Object.keys(specs)) if (re.test(specs[s])) picked.add(s);
+    }
+    const all = { ...helpers, ...specs };
+    const touched = new Set(changed.filter((f) => f.startsWith(E2E)));
+    for (let grew = true; grew;) {
+        grew = false;
+        for (const [f, text] of Object.entries(all)) if (!touched.has(f) && importsOf(text).some((i) => touched.has(i))) { touched.add(f); grew = true; }
+    }
+    for (const f of touched) if (f in specs) picked.add(f);
+    return picked;
+}
+
 // Fichiers modifiés depuis la base (commits, copie de travail, fichiers nouveaux non ignorés)
 export function changedFiles(base, cwd = process.cwd()) {
     const git = (...a) => execFileSync('git', a, { cwd, encoding: 'utf8' }).split('\n').map((l) => l.trim()).filter(Boolean);
@@ -71,7 +92,7 @@ export function ignoredSpecs(configText) {
     const list = configText.match(/\btestIgnore:\s*\[([^\]]*)\]/)?.[1] ?? '';
     return [...list.matchAll(/'\*\*\/([^']+)'/g)].map((m) => m[1]);
 }
-function e2eFiles(cwd) {
+export function e2eFiles(cwd) {
     const ignored = ignoredSpecs(readFileSync(join(cwd, 'playwright.config.js'), 'utf8'));
     const specs = {}, helpers = {};
     for (const f of readdirSync(join(cwd, E2E))) {
