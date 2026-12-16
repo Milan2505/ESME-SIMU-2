@@ -84,7 +84,7 @@ Vélocité : inconnue (premier sprint mesuré). Le tableau donne l'ordre d'ouver
 
 | Ordre | Créneau | US | Titre | Pts | Statut |
 | --- | --- | --- | --- | --- | --- |
-| 1 | 1 (train) | US-001 | Méthode de travail en place | 2 | Fait sur la branche (`chantier/US-001-archive` ; méthode fusionnée v0.838 ; 7 points « à abandonner ? » à trancher par Milan) |
+| 1 | 1 (train) | US-001 | Méthode de travail en place | 2 | Fait sur la branche (`chantier/US-001-archive` ; méthode fusionnée v0.838 ; 7 derniers points devenus US-148 à US-154, décision de Milan du 16/12/2026) |
 | 2 | 1 (train) | US-107 | Critères d'acceptation écrits avant le code et relus par Milan | 2 | Fait (v0.945, 16/12/2026) |
 | 3 | 1 (train) | US-109 | Note de sprint : budget temps et tokens, TCO, burn down | 3 | Fait (v0.954, 16/12/2026) |
 | 4 | 1 (train) | US-002 | Verrou GPU sur tout lancement de navigateur | 1 | Fait (v0.727, 12/12/2026) |
@@ -130,8 +130,8 @@ reste en cours (causes S1 à S4, S7 à S9 à confirmer ou infirmer, contre-exame
   niveaux A à E dans `CLAUDE.md`, `docs/methode.md`, backlog, cahier des charges, risques) ; le 16/12/2026, feuille de
   route déplacée dans `docs/archive/feuille-de-route.md` (`git mv`, contenu inchangé), inventaire de ses 90 points
   encore ouverts dans `docs/archive/feuille-de-route-inventaire.md` (78 couverts par un récit existant, 5 par les
-  nouveaux récits US-144 à US-147, 7 proposés « à abandonner ? » : rien n'est marqué abandonné, décision de Milan
-  attendue), renvois de `CLAUDE.md`, `.claude/rules/`, du skill `/diagnostic`, du code, des tests et des outils
+  nouveaux récits US-144 à US-147, 7 devenus les récits P1 US-148 à US-154 par décision de Milan du 16/12/2026 :
+  aucun point abandonné), renvois de `CLAUDE.md`, `.claude/rules/`, du skill `/diagnostic`, du code, des tests et des outils
   tournés vers le backlog ou l'archive
 - Priorité : Haute (risque Organisation « chantiers parallèles », C = 12) · Points : 2 · Niveau : E · ENF : aucune
 - Critères d'acceptation :
@@ -1133,6 +1133,137 @@ règle d'un commit par cause) · Haute · 1 pt · E
     d'abord), étiquettes `archive/*` gardées.
 - Sources : demande de Milan du 16/12/2026 ; `node tools/chantiers.mjs`.
 
+#### US-148 à US-154 — Sept points de la feuille de route archivée : recherche de sources d'abord
+
+Décision de Milan du 16/12/2026 (archive de la feuille de route, US-001) : aucun des sept points proposés
+« à abandonner ? » n'est abandonné ; chacun devient un récit P1, lancé deux à la fois. Critères communs à US-148 à
+US-154 (rappelés dans chaque carte) :
+1. recherche de sources la plus poussée possible (manuel de vol, documents Robinson ou Cessna, FAA, études), chaque
+   source consultée notée avec son titre, sa page et ce qu'elle chiffre ou non ;
+2. si une source chiffrée existe, le jeu est corrigé pour la suivre, avec un test qui cite la source (critères en
+   Gherkin relus par Milan avant le code) ;
+3. s'il n'y en a vraiment aucune, compte rendu à Milan de ce qui a été cherché, avant toute décision.
+Inventaire : `docs/archive/feuille-de-route-inventaire.md` (points 7, 69, 79, 81, 82, 84, 85).
+
+#### US-148 — Décrochage du Cessna ailerons braqués : amplitude de l'inclinaison
+
+- Récit : En tant que joueur en C172, je veux qu'un décrochage avec les ailerons braqués fasse partir l'inclinaison
+  comme sur le vrai avion, afin d'apprendre pourquoi on ne relève pas une aile décrochée aux ailerons.
+- Statut : À faire : recherche de sources d'abord (décision de Milan du 16/12/2026) · Priorité : Haute (P1) ·
+  Points : 2 (à réestimer après la recherche) · Niveau : B (modèle de vol) · ENF : aucune
+- Critères d'acceptation :
+  - recherche de sources la plus poussée possible (POH 172P, AFH FAA-H-8083-3, essais en vol et études du décrochage
+    du C172, NASA), chaque source notée avec titre, page et ce qu'elle chiffre ou non ;
+  - si une source chiffre l'amplitude ou la vitesse de roulis, le modèle réaliste la suit, test Node portant US-148 qui
+    cite la source (Gherkin relu par Milan avant le code) ; perf-c172, flight-regression et
+    `tests/decrochage-realiste.test.js` verts sans tolérance assouplie ;
+  - sinon, compte rendu à Milan de ce qui a été cherché, avant toute décision.
+- État actuel : inclinaison de 65 à 180° ailerons braqués aile décrochée ; sens confirmé par l'AFH p. 5-14, amplitude
+  non sourcée.
+- Sources : feuille-de-route:188-189 ; décision de Milan du 16/12/2026.
+
+#### US-149 — À-coups de 220 et 189 ms et rendu de 144 ms au chargement de la page (iPad v725)
+
+- Récit : En tant que joueur sur iPad, je veux que le chargement de la page, avant le menu, ne fige pas l'écran, afin
+  de voir le jeu démarrer sans à-coup.
+- Statut : À faire : recherche de sources d'abord (décision de Milan du 16/12/2026) · Priorité : Haute (P1) ·
+  Points : 2 (à réestimer après la recherche) · Niveau : A (chargement) · ENF : ENF-4
+- Critères d'acceptation :
+  - recherche la plus poussée possible : rapport iPad v725 et relevés suivants de l'iPad (v767 : US-139), mesures au
+    banc au profil iPad sous WebKit, documentation WebKit et three.js sur les premiers dessins et décodages ; chaque
+    source ou mesure notée avec ce qu'elle montre ou non ;
+  - si la cause est établie, correction avec un test portant US-149 (Gherkin relu par Milan avant le code) ;
+    check:full sans échec nouveau, `npm run test:chargement` si `Net.js`, `Loading.js` ou `sw.js` sont touchés ;
+  - sinon, compte rendu à Milan de ce qui a été cherché, avant toute décision.
+- État actuel : à-coups jamais reproduits ; les images hors vol de l'iPad sont remesurées par US-139 et le menu par
+  US-051.
+- Sources : feuille-de-route:820-821 ; `docs/diagnostics/2026-12-11.md` l. 113-114 ; décision de Milan du 16/12/2026.
+
+#### US-150 — R44 : taux de descente en autorotation à 930 kg
+
+- Récit : En tant que joueur en R44, je veux un taux de descente en autorotation conforme aux documents Robinson, afin
+  de juger ma hauteur de décision comme en vrai.
+- Statut : À faire : recherche de sources d'abord (décision de Milan du 16/12/2026) · Priorité : Haute (P1) ·
+  Points : 2 (à réestimer après la recherche) · Niveau : B (modèle de vol) · ENF : aucune
+- Critères d'acceptation :
+  - recherche la plus poussée possible (POH R44 II, Safety Notices dont SN-38, Robinson Training Guide, FAA-H-8083-21,
+    études), chaque source notée avec titre, page et ce qu'elle chiffre ou non ;
+  - si une source chiffre la descente selon la masse, le modèle la suit, test Node portant US-150 qui cite la source
+    (Gherkin relu par Milan avant le code) ; `perf-r44` et `lessons-autorotation` verts sans tolérance assouplie ;
+  - sinon, compte rendu à Milan de ce qui a été cherché, avant toute décision.
+- État actuel : ~1 500 à 1 780 ft/min à 930 kg (banc r44-perf), au-dessus du « usually less than 1 500 ft/min » de
+  SN-38 ; critère écarté de la leçon (D51) ; taux mini et finesse du POH p. 3-3 tenus.
+- Sources : feuille-de-route:920-921 ; `docs/lot-14-r44.md` (D51) ; décision de Milan du 16/12/2026.
+
+#### US-151 — R44 : vitesse VH et plafond HOGE
+
+- Récit : En tant que joueur en R44, je veux une vitesse maximale en palier et un plafond en stationnaire hors effet de
+  sol conformes au POH, afin de connaître les vraies limites de l'appareil.
+- Statut : À faire : recherche de sources d'abord (décision de Milan du 16/12/2026) · Priorité : Haute (P1) ·
+  Points : 2 (à réestimer après la recherche) · Niveau : B (modèle de vol) · ENF : aucune
+- Critères d'acceptation :
+  - recherche la plus poussée possible (POH R44 II sections 1, 2 et 5, fiche de certification, documents Robinson,
+    études de performance), chaque source notée avec titre, page et ce qu'elle chiffre ou non ;
+  - si une source chiffrée permet de tenir VH (108 KTAS) et le HOGE (~4 400 ft) sans perdre la finesse du plané
+    (p. 3-3), le modèle est corrigé, test Node portant US-151 qui cite la source (Gherkin relu par Milan avant le
+    code) ; `perf-r44` vert sans tolérance assouplie ;
+  - sinon, compte rendu à Milan de ce qui a été cherché, avant toute décision.
+- État actuel : VH 106 KTAS contre 108 (bornée par la finesse du plané maxi, D34) ; HOGE 4 805 ft contre ~4 400, dans
+  la tolérance du test sourcé.
+- Sources : feuille-de-route:924-925, 943 ; `docs/lot-14-r44.md` (D34) ; décision de Milan du 16/12/2026.
+
+#### US-152 — R44 : régulateur lent en altitude
+
+- Récit : En tant que joueur en R44, je veux que le régulateur réagisse en altitude comme sur le vrai appareil, afin
+  de surveiller le régime rotor là où le POH le demande.
+- Statut : À faire : recherche de sources d'abord (décision de Milan du 16/12/2026) · Priorité : Haute (P1) ·
+  Points : 2 (à réestimer après la recherche) · Niveau : B (modèle de vol) · ENF : aucune
+- Critères d'acceptation :
+  - recherche la plus poussée possible (POH R44 II p. 7-6, manuel de maintenance, Service Letters et documents
+    Robinson sur le régulateur, FAA, études), chaque source notée avec titre, page et ce qu'elle chiffre ou non ;
+  - si une source chiffre la réponse du régulateur en altitude, le régulateur la suit, test Node portant US-152 qui
+    cite la source (Gherkin relu par Milan avant le code) ; `perf-r44` et `r44-systems` verts ;
+  - sinon, compte rendu à Milan de ce qui a été cherché, avant toute décision.
+- État actuel : régulateur PI à 101-102 %, sans effet de l'altitude (POH p. 7-6 sans chiffre : « pas d'effet ajouté
+  sans chiffre », lot 14).
+- Sources : feuille-de-route:926, 943 ; `docs/lot-14-r44.md` l. 244, 552-553 ; décision de Milan du 16/12/2026.
+
+#### US-153 — R44 : contact des pales avec la poutre de queue et ses conséquences
+
+- Récit : En tant que joueur en R44, je veux que des pales qui fléchissent jusqu'à la poutre de queue la touchent,
+  avec ses conséquences, afin de comprendre pourquoi le rotor décroché ou le faible G sont mortels.
+- Statut : À faire : recherche de sources d'abord (décision de Milan du 16/12/2026 : vraie fonction à ajouter, pas
+  seulement une recherche) · Priorité : Haute (P1) · Points : 5 (à réestimer après la recherche) · Niveau : B (modèle
+  de vol) · ENF : aucune
+- Critères d'acceptation :
+  - recherche la plus poussée possible (Safety Notices SN-24, SN-11, SN-32, rapports d'accident NTSB et BEA du R44,
+    POH R44 II, FAA-H-8083-21, études), chaque source notée avec titre, page et ce qu'elle chiffre ou non (conditions
+    du contact : régime, flexion, cyclique, faible G) ;
+  - fonction ajoutée : contact des pales avec la poutre de queue dans les conditions établies par les sources, et ses
+    conséquences (rotor anticouple ou poutre perdus, lacet, perte de l'appareil), rendues à l'image, au son et au
+    débriefing ; test Node portant US-153 qui cite la source (Gherkin relu par Milan avant le code) ; `perf-r44`,
+    `failures-r44` et `lessons-autorotation` verts sans tolérance assouplie ;
+  - là où aucune source ne chiffre une condition, compte rendu à Milan de ce qui a été cherché avant de fixer la valeur
+    (marquée « non relu »).
+- État actuel : pales dans la poutre non modélisées ; le crash couvre l'issue.
+- Sources : feuille-de-route:927 ; décision de Milan du 16/12/2026.
+
+#### US-154 — R44 : décrochage de la pale reculante sous 2 000 ft
+
+- Récit : En tant que joueur en R44, je veux que le décrochage de la pale reculante arrive à basse altitude à la vitesse
+  que donnent les documents Robinson, afin de sentir la limite de vitesse comme en vrai.
+- Statut : À faire : recherche de sources d'abord (décision de Milan du 16/12/2026) · Priorité : Haute (P1) ·
+  Points : 2 (à réestimer après la recherche) · Niveau : B (modèle de vol) · ENF : aucune
+- Critères d'acceptation :
+  - recherche la plus poussée possible (POH R44 II p. 2-9 et section 4, Safety Notices, FAA-H-8083-21, études du
+    décrochage de pale reculante), chaque source notée avec titre, page et ce qu'elle chiffre ou non ;
+  - si une source chiffre le début du décrochage sous 2 000 ft, le modèle la suit, test Node portant US-154 qui cite la
+    source (Gherkin relu par Milan avant le code) ; `perf-r44` et `r44-limits` verts sans tolérance assouplie ;
+  - sinon, compte rendu à Milan de ce qui a été cherché, avant toute décision.
+- État actuel : décrochage loin au-delà de la Vne sous 2 000 ft ; la plaque basse de la Vne est bornée par autre chose
+  que le décrochage de pale (D37).
+- Sources : feuille-de-route:927-928 ; `docs/lot-14-r44.md` (D37, l. 716-720) ; décision de Milan du 16/12/2026.
+
 #### Suite des épiques déjà ouvertes (priorité haute)
 
 **US-004.2 — Publication par GitHub Actions : réglages de Milan** · En attente de Milan · Haute · 1 pt · A · ENF-5
@@ -1841,12 +1972,12 @@ revoir à la planification.
 | --- | --- |
 | Engagement proposé du sprint 1 | 33 (dont US-134, 5) |
 | Réserve du sprint 1 | 15 |
-| Priorité haute (hors sprint 1) | 3 + 12 + 2 + 5 + 40 + 59 + 1 + 1 + 8 + 3 + 2 + 16 + 3 = 155 |
+| Priorité haute (hors sprint 1) | 3 + 12 + 2 + 5 + 40 + 59 + 1 + 1 + 8 + 3 + 2 + 16 + 3 + 17 = 172 |
 | Priorité moyenne | 41 + 38 + 34 + 3 + 40 + 8 + 3 = 167 |
 | Priorité basse | 44 + 8 + 7 + 12 + 19 + 17 = 107 |
 
 (Détail : haute = US-011, US-012 (dont US-012.1 en réserve du sprint 1), US-013, US-014, US-015, US-016 restant, US-017,
-US-004.2, US-005.16, US-005.13, US-005.12, US-006.3 à .6, US-135 ; moyenne = US-018 à US-032, US-033, US-034, US-035,
+US-004.2, US-005.16, US-005.13, US-005.12, US-006.3 à .6, US-135, US-148 à US-154 ; moyenne = US-018 à US-032, US-033, US-034, US-035,
 les suites US-004.3 à .6, US-005.14, .15, .17, .19, et US-136 à US-139 ; basse = tableau (dont US-005.18), US-036, US-045, US-055, US-056, US-144 à US-147.)
 
 ---

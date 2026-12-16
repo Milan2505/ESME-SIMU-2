@@ -7,11 +7,14 @@ du récit du backlog (`docs/backlog.md`) qui le couvre.
 
 Propositions :
 - « couvert par US-xxx » : le récit existe déjà (statut Idée compris : il attend sa condition) ;
-- « nouveau récit » : carte écrite dans le backlog (US-144 à US-147, priorité basse, à planifier) ;
-- « à abandonner ? » : rien n'est marqué abandonné ; Milan décide (raison en une ligne).
+- « nouveau récit » : carte écrite dans le backlog (US-144 à US-147, priorité basse, à planifier).
+
+Les 7 points d'abord proposés « à abandonner ? » sont devenus les récits P1 US-148 à US-154 (décision de Milan du
+16/12/2026 : rien n'est abandonné ; recherche de sources d'abord, correction du jeu si une source chiffre, sinon compte
+rendu à Milan ; US-153 est une vraie fonction à ajouter).
 
 Bilan : 90 points ouverts ; 78 couverts par un récit existant ; 5 couverts par 4 nouveaux récits (US-144 à US-147) ;
-7 proposés à l'abandon, en attente de la décision de Milan.
+7 couverts par les récits US-148 à US-154 (décision de Milan du 16/12/2026). Aucun point « à abandonner ? ».
 
 ## Tableau
 
@@ -23,7 +26,7 @@ Bilan : 90 points ouverts ; 78 couverts par un récit existant ; 5 couverts par 
 | 4 | Vrille : vitesse qui monte dès le 2e tour, ~1,5 s par tour, « surtout à droite » non reproduit, centrage arrière décroché 6 tours (179-182) | US-057 (Idée) | couvert par US-057 |
 | 5 | Décrochage réaliste : 238 ft perdus lisse moteur réduit (POH : 230 ft) ; avertisseur, buffet, tremblements sans test propre (186-188, 190-191) | US-037 | couvert par US-037 |
 | 6 | Décrochage réaliste : vrille prolongée moins décrochée aux 6e et 7e tours (189-190) | US-057 (Idée) | couvert par US-057 |
-| 7 | Décrochage réaliste : ailerons braqués aile décrochée, inclinaison de 65 à 180°, amplitude non sourcée (188-189) | aucun | à abandonner ? |
+| 7 | Décrochage réaliste : ailerons braqués aile décrochée, inclinaison de 65 à 180°, amplitude non sourcée (188-189) | US-148 | couvert par US-148 (décision de Milan du 16/12/2026) |
 | 8 | Suite du lot 1 : même travail pour le F-15 (CL et CD selon Mach, commandes électriques) ; lot 13 (193, 668) | US-033 | couvert par US-033 |
 | 9 | Périphériques : disposition des préréglages non essayée sur le vrai matériel (228-231) | US-032 | couvert par US-032 |
 | 10 | Lot 3, non relu : givrage et fonte, perte de puissance, réchauffe, tirette (fig. 7-2), thermiques (278-281) | US-034.6 | couvert par US-034.6 |
@@ -85,7 +88,7 @@ Bilan : 90 points ouverts ; 78 couverts par un récit existant ; 5 couverts par 
 | 66 | `compileScene` : écran de chargement figé de 0,1 à 2,6 s (814-816) | US-021 | couvert par US-021 |
 | 67 | Programme `depth` compilé pendant un rendu du préchauffage sous WebKit (55 ms, 1 lancement sur 8) (817-818) | aucun | nouveau récit : US-146 |
 | 68 | Liste des à-coups limitée aux 40 derniers : un appareil lent chasse les plus anciens à l'entrée dans la carte (819-820) | aucun | nouveau récit : US-147 |
-| 69 | À-coups de 220 et 189 ms et rendu de 144 ms au chargement de la page (avant le menu, iPad v725) non enquêtés (820-821) | aucun | à abandonner ? |
+| 69 | À-coups de 220 et 189 ms et rendu de 144 ms au chargement de la page (avant le menu, iPad v725) non enquêtés (820-821) | US-149 | couvert par US-149 (décision de Milan du 16/12/2026) |
 | 70 | Lot 15, non relu : durée du PCL, fenêtre de 5 s, terrains inventés, projecteur rouge, fenêtres et lampadaires, Lune agrandie (848-850) | US-034.11 | couvert par US-034.11 |
 | 71 | Lot 15 : feux du prolongement d'arrêt SWY 14 (851) | US-045.1 | couvert par US-045.1 |
 | 72 | Lot 15 : la Tour répond encore la nuit (851) | US-045.2 | couvert par US-045.2 |
@@ -95,30 +98,32 @@ Bilan : 90 points ouverts ; 78 couverts par un récit existant ; 5 couverts par 
 | 76 | Lot 16 : modèle 3D de la tour de LFMA à sa place du plan type (871-872) | US-046 | couvert par US-046 |
 | 77 | R44 : arrondi près de la limite avant du centrage, 33 échecs sur 54 (914-916, 939-941) | US-129 | couvert par US-129 |
 | 78 | R44 : loi d'arrondi du banc et de la démonstration (ballon, nez ~30°, rotor 111-116 %) (917-919, 942) | US-129 | couvert par US-129 |
-| 79 | R44 : descente de l'autorotation à 930 kg ~1 500-1 780 ft/min, au-dessus du « usually less than 1 500 ft/min » de SN-38 (920-921) | aucun | à abandonner ? |
+| 79 | R44 : descente de l'autorotation à 930 kg ~1 500-1 780 ft/min, au-dessus du « usually less than 1 500 ft/min » de SN-38 (920-921) | US-150 | couvert par US-150 (décision de Milan du 16/12/2026) |
 | 80 | R44 : badin de la cabine (arc jaune, hachures) et aiguille (922-923, 934-938) | US-040, US-133 | couvert par US-040 et US-133 |
-| 81 | R44 : VH 106 KTAS contre 108 ; HOGE 4 805 ft contre ~4 400 (924-925, 943) | aucun | à abandonner ? |
-| 82 | R44 : régulateur lent en altitude non modélisé (POH p. 7-6, sans chiffre) (926, 943) | aucun | à abandonner ? |
+| 81 | R44 : VH 106 KTAS contre 108 ; HOGE 4 805 ft contre ~4 400 (924-925, 943) | US-151 | couvert par US-151 (décision de Milan du 16/12/2026) |
+| 82 | R44 : régulateur lent en altitude non modélisé (POH p. 7-6, sans chiffre) (926, 943) | US-152 | couvert par US-152 (décision de Milan du 16/12/2026) |
 | 83 | R44 : rotor décroché, « nez qui pique » de SN-24 non reproduit (926-927, 943) | aucun | nouveau récit : US-144 |
-| 84 | R44 : pales dans la poutre non modélisées (927) | aucun | à abandonner ? |
-| 85 | R44 : décrochage de pale reculante loin au-delà de la Vne sous 2 000 ft (927-928) | aucun | à abandonner ? |
+| 84 | R44 : pales dans la poutre non modélisées (927) | US-153 | couvert par US-153 (décision de Milan du 16/12/2026) |
+| 85 | R44 : décrochage de pale reculante loin au-delà de la Vne sous 2 000 ft (927-928) | US-154 | couvert par US-154 (décision de Milan du 16/12/2026) |
 | 86 | R44 : à 1 134 kg, collectif levé dans l'anneau, régime effondré (~59 %) et descente jusqu'à ~3 500 ft/min (929) | aucun | nouveau récit : US-144 |
 | 87 | Lot 14, non relu : `docs/lot-14-r44.md` § 5 (930-932) | US-034 (US-034.1 : inventaire, lot 14 compris) | couvert par US-034 |
 | 88 | R44 : leçons de plus (stationnaire, anneau, faible G) (943) | aucun | nouveau récit : US-145 |
 | 89 | Mesures du constat faites sur `FlightModel.js` seul (sans relief, vent ni turbulence) (957) | US-065 (Idée) | couvert par US-065 |
 | 90 | Audit détaillé d'ATC.js, Weapons.js, City.js et des cabines 3D (958) | US-054 | couvert par US-054 |
 
-## Points « à abandonner ? » (décision de Milan)
+## Points d'abord proposés « à abandonner ? », devenus récits (décision de Milan du 16/12/2026)
 
-| # | Point | Raison proposée |
+Raison notée à l'inventaire, gardée comme état actuel dans chaque récit (pas comme motif d'abandon).
+
+| # | Point | État actuel |
 |---|---|---|
-| 7 | Amplitude de l'inclinaison au décrochage ailerons braqués (65 à 180°) | Sens conforme à l'AFH p. 5-14 ; aucune source chiffrée de l'amplitude : rien à corriger sans elle (même condition que l'idée US-057). |
-| 69 | À-coups de 220 / 189 ms et rendu de 144 ms au chargement de la page (iPad v725) | Rapport ancien (v725), jamais reproduits ; les images hors vol de l'iPad sont remesurées par US-139 (v767) et le menu par US-051. |
-| 79 | Descente d'autorotation à 930 kg au-dessus de 1 500 ft/min (SN-38) | SN-38 ne chiffre pas (« usually ») ; Milan a déjà écarté ce critère (D51, 12/12/2026) ; taux mini et finesse du POH p. 3-3 tenus. |
-| 81 | VH 106 KTAS contre 108 ; HOGE 4 805 ft contre ~4 400 | HOGE dans la tolérance du test sourcé ; VH bornée par la finesse du plané maxi (D34) : corriger l'un dégrade l'autre. |
-| 82 | Régulateur lent en altitude | POH p. 7-6 sans chiffre ; le lot 14 a décidé « pas d'effet ajouté sans chiffre ». |
-| 84 | Pales dans la poutre (rotor décroché) | Dégât de structure hors du modèle de vol, aucune source chiffrée ; le crash couvre déjà l'issue. |
-| 85 | Décrochage de pale reculante loin au-delà de la Vne sous 2 000 ft | Écart expliqué par D37 : la plaque basse de Vne est bornée par autre chose que le décrochage de pale ; pas un défaut. |
+| 7 | US-148 : Amplitude de l'inclinaison au décrochage ailerons braqués (65 à 180°) | Sens conforme à l'AFH p. 5-14 ; aucune source chiffrée de l'amplitude trouvée à l'inventaire. |
+| 69 | US-149 : À-coups de 220 / 189 ms et rendu de 144 ms au chargement de la page (iPad v725) | Rapport ancien (v725), jamais reproduits ; les images hors vol de l'iPad sont remesurées par US-139 (v767) et le menu par US-051. |
+| 79 | US-150 : Descente d'autorotation à 930 kg au-dessus de 1 500 ft/min (SN-38) | SN-38 ne chiffre pas (« usually ») ; critère écarté de la leçon par Milan (D51, 12/12/2026) ; taux mini et finesse du POH p. 3-3 tenus. |
+| 81 | US-151 : VH 106 KTAS contre 108 ; HOGE 4 805 ft contre ~4 400 | HOGE dans la tolérance du test sourcé ; VH bornée par la finesse du plané maxi (D34). |
+| 82 | US-152 : Régulateur lent en altitude | POH p. 7-6 sans chiffre ; le lot 14 a décidé « pas d'effet ajouté sans chiffre ». |
+| 84 | US-153 : Pales dans la poutre (rotor décroché) | Non modélisé, aucune source chiffrée trouvée à l'inventaire ; le crash couvre l'issue. Vraie fonction à ajouter (Milan). |
+| 85 | US-154 : Décrochage de pale reculante loin au-delà de la Vne sous 2 000 ft | Écart expliqué par D37 : la plaque basse de Vne est bornée par autre chose que le décrochage de pale. |
 
 ## Points relus, déjà clos par une décision (pas d'action)
 
