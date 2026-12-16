@@ -32,3 +32,9 @@ test('US-007 : ni secret, ni droit d\'écriture, ni publication', () => {
     assert.doesNotMatch(t, /:\s*write\b/);
     assert.doesNotMatch(t, /deploy-pages|upload-pages-artifact|git push|npm publish/);
 });
+
+test('US-007 : historique complet sans contenus (fetch-depth 0, filter blob:none) : les tests qui lisent un ancien commit passent', () => {
+    // CI rouge sur main du 15/12 (18a3738) au 16/12 (a95cdfb) : clone superficiel, git show 716face… (US-040) introuvable
+    const t = texte();
+    assert.match(t, /actions\/checkout@v4\s*\n\s+with:[\s\S]*?fetch-depth: 0[\s\S]*?filter: blob:none/);
+});

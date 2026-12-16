@@ -22,6 +22,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          # Historique complet sans les contenus (clone partiel) : git show d'un ancien commit (tools/badin-r44.mjs,
+          # tests US-040) va chercher le fichier à la demande ; sans cela, le clone superficiel fait échouer npm run check
+          fetch-depth: 0
+          filter: blob:none
       - uses: actions/setup-node@v4
         with:
           node-version: lts/*
