@@ -422,6 +422,172 @@ test('US-135 : gel envoyé par l\'envoi automatique ; un gel plus long que le de
     }
 });
 
+// US-155 (iPhone 16 Pro, F-15 sur Provence, 16/12/2026) : cadence basse qui dure, jamais notée (le diagnostic ne voyait que
+// les images isolées et la chute relative « chute-ifs »). Seuils validés par Milan le 16/12/2026 (THRESHOLDS.cadence) : en
+// vol, moyenne glissante sous 30 i/s pendant plus de 10 s = alerte, sous 20 i/s = grave ; hors vol, information.
+// Moniteur nourri une fois par seconde, comme js/sim/Diagnostic.js (anomalySecond) : cadence(i/s, étape, options)
+const cadenceContext = () => ({ version: 955, appareil: 'téléphone iOS', carte: 'provence', avion: 'f15', vue: 'cabine', phase: 'vol', reglages: { preset: 'bas', auto: true } });
+const MESURES = { js: 19, appels: 420, triangles: 1800, resolution: 1.5, taille: '402x874', preset: 'bas', auto: true,
+    nuages: '0.5 leger', carte: 'provence', avion: 'f15', vue: 'cabine' };
+// secondes de cadence `fps` à l'étape `phase` (une mesure par seconde) ; rend les entrées notées pendant ce temps
+function cadenceSeconds(t, seconds, fps, phase = 'vol', options = {}) {
+    const before = t.found.length;
+    for (let i = 0; i < seconds; i++) {
+        t.clock.t += 1000;
+        t.m.cadence(fps, phase, { mesures: MESURES, ...options });
+    }
+    return t.found.slice(before);
+}
+
+test('US-155 : en vol, moyenne sous 30 i/s plus de 10 s : alerte ; sous 20 i/s : grave (instantané) ; 10 s tout juste : rien', () => {
+    const t = monitor(cadenceContext);
+    assert.deepEqual(cadenceSeconds(t, 10, 25), [], '10 s à 25 i/s : pas encore plus de 10 s');
+    const [alerte] = cadenceSeconds(t, 1, 25);
+    assert.ok(alerte, '11e seconde à 25 i/s : alerte');
+    assert.deepEqual([alerte.type, alerte.famille, alerte.gravite, alerte.valeurs.ifs, alerte.valeurs.seuil], ['cadence-basse', 'performance', 'alerte', 25, 30]);
+    assert.equal(t.snaps.length, 0, 'alerte : pas d\'instantané');
+    // Plus bas encore, dans la même minute : grave, entrée à elle (pas comptée dans l'alerte), instantané
+    // (moyenne des 10 dernières secondes sous 20 i/s à la 6e seconde à 15 i/s : (4 × 25 + 6 × 15) / 10 = 19)
+    const graves = cadenceSeconds(t, 11, 15);
+    assert.deepEqual(graves.map((e) => [e.type, e.gravite, e.valeurs.ifs, e.valeurs.seuil]), [['cadence-basse', 'grave', 19, 20]]);
+    assert.equal(t.snaps.length, 1, 'grave : instantané');
+    assert.equal(t.snaps[0].type, 'cadence-basse');
+    // 30 i/s tout juste, 20 i/s tout juste : pas sous le seuil
+    const u = monitor(cadenceContext);
+    assert.deepEqual(cadenceSeconds(u, 30, 30), []);
+    const v = monitor(cadenceContext);
+    assert.deepEqual(cadenceSeconds(v, 30, 20).map((e) => e.gravite), ['alerte']);
+    // Moyenne glissante : des images à 60 et à 10 en alternance (35 i/s en moyenne) : rien
+    const w = monitor(cadenceContext);
+    for (let i = 0; i < 30; i++) cadenceSeconds(w, 1, i % 2 ? 60 : 10);
+    assert.deepEqual(w.types(), []);
+});
+
+test('US-155 : reprise : cadence remontée, rien de plus ; nouvelle chute : de nouveau plus de 10 s sous le seuil avant une anomalie', () => {
+    const t = monitor(cadenceContext);
+    cadenceSeconds(t, 60, 60);
+    // Chute courte (5 s à 15 i/s) dans un vol à 60 i/s : moyenne des 10 s à 37,5 : rien
+    assert.deepEqual(cadenceSeconds(t, 5, 15), []);
+    cadenceSeconds(t, 20, 60);
+    // Vraie chute de 60 à 15 i/s : alerte quand la moyenne des 10 dernières secondes passe sous 30 (7e seconde : 28,5),
+    // grave sous 20 (9e seconde : 19,5)
+    assert.deepEqual(cadenceSeconds(t, 9, 15).map((e) => [e.gravite, e.valeurs.ifs]), [['alerte', 28.5], ['grave', 19.5]]);
+    // Toujours à 15 i/s : la suivante plus de 10 s après seulement, comptée dans l'entrée de la grave (même minute)
+    assert.deepEqual(cadenceSeconds(t, 10, 15), []);
+    assert.deepEqual(t.found.map((e) => e.fois), [1, 1]);
+    cadenceSeconds(t, 1, 15);
+    assert.deepEqual(t.found.map((e) => e.fois), [1, 2]);
+    // Cadence remontée pendant plus d'une minute : rien de plus
+    assert.deepEqual(cadenceSeconds(t, 70, 60), []);
+    // Nouvelle chute : rien tant que la moyenne des 10 dernières secondes reste au-dessus du seuil ((4 × 60 + 6 × 15) / 10
+    // = 33), puis alerte et grave, entrées nouvelles (plus d'une minute après les premières)
+    assert.deepEqual(cadenceSeconds(t, 6, 15), []);
+    assert.deepEqual(cadenceSeconds(t, 3, 15).map((e) => e.gravite), ['alerte', 'grave']);
+    assert.equal(t.found.length, 4);
+});
+
+test('US-155 : hors vol (hangar, départ, carte, aérodrome, menu, chargement) : information ; crash, rejeu, onglet caché, temps accéléré, sortie du chargement : pas jugés', () => {
+    for (const phase of ['hangar', 'depart', 'carte', 'aerodrome', 'menu', 'chargement']) {
+        const t = monitor(cadenceContext);
+        const found = cadenceSeconds(t, 11, 12, phase);
+        assert.deepEqual(found.map((e) => [e.type, e.gravite, e.valeurs.etape]), [['cadence-basse', 'info', phase]], phase);
+        assert.equal(t.snaps.length, 0, `${phase} : pas d'instantané`);
+    }
+    for (const phase of ['crash', 'rejeu']) assert.deepEqual(cadenceSeconds(monitor(cadenceContext), 30, 12, phase), [], phase);
+    // Fenêtre à cheval sur le départ et le vol : la plus douce des deux (information)
+    const t = monitor(cadenceContext);
+    cadenceSeconds(t, 5, 12, 'depart');
+    assert.deepEqual(cadenceSeconds(t, 6, 12, 'vol').map((e) => [e.gravite, e.valeurs.etape]), [['info', 'depart -> vol']]);
+    // Seconde non jugée (onglet caché, temps accéléré, première seconde après l'écran de chargement : judged faux) : la
+    // mesure repart de zéro
+    const u = monitor(cadenceContext);
+    cadenceSeconds(u, 6, 12);
+    cadenceSeconds(u, 1, 0, 'vol', { judged: false });
+    assert.deepEqual(cadenceSeconds(u, 10, 12), [], 'plus de 10 s jugées de suite exigées');
+    assert.deepEqual(cadenceSeconds(u, 1, 12).map((e) => e.gravite), ['grave']);
+    // Page de nouveau visible ou réponse à une boîte confirm() (transition) : aussi
+    const v = monitor(cadenceContext);
+    cadenceSeconds(v, 8, 12);
+    v.m.transition();
+    assert.deepEqual(cadenceSeconds(v, 8, 12), []);
+    // Changement de résolution ou de préréglage (settle : la résolution automatique en fait toutes les 5 s quand la cadence
+    // est basse) : la mesure continue, l'anomalie est notée
+    const w = monitor(cadenceContext);
+    for (let i = 0; i < 3; i++) { cadenceSeconds(w, 4, 12); w.m.settle(); }
+    assert.deepEqual(w.types(), ['cadence-basse']);
+});
+
+test('US-155 : limite d\'images du joueur (30 i/s : Bas, Très bas, menu) : seuil à 90 % de la limite quand elle est plus basse', () => {
+    const t = monitor(cadenceContext);
+    assert.deepEqual(cadenceSeconds(t, 30, 29, 'vol', { cap: 30 }), [], 'limité à 30, 29 i/s : pas une alerte');
+    const [e] = cadenceSeconds(t, 11, 26, 'vol', { cap: 30 });
+    assert.deepEqual([e.gravite, e.valeurs.seuil, e.valeurs.limite], ['alerte', 27, 30]);
+    // Limite à 60 ou sans limite : seuils de Milan
+    const u = monitor(cadenceContext);
+    assert.deepEqual(cadenceSeconds(u, 11, 29, 'vol', { cap: 60 }).map((x) => x.valeurs.seuil), [30]);
+    // Grave : 20 i/s, sous 90 % de toute limite proposée
+    const v = monitor(cadenceContext);
+    assert.deepEqual(cadenceSeconds(v, 11, 19, 'vol', { cap: 30 }).map((x) => [x.gravite, x.valeurs.seuil]), [['grave', 20]]);
+});
+
+test('US-155 : détail de la cause probable (JS, appels, triangles, résolution, qualité, nuages, carte, avion, vue) ; message au « vous »', async () => {
+    const { cadenceMessage } = await import('../js/AnomalyMonitor.js');
+    const t = monitor(cadenceContext);
+    // 18 i/s (55,6 ms par image), 19 ms de JS : le processeur n'en prend qu'un tiers : carte graphique
+    const [e] = cadenceSeconds(t, 11, 18);
+    assert.equal(e.gravite, 'grave');
+    assert.deepEqual(e.valeurs, {
+        ifs: 18, min: 18, seuil: 20, limite: 0, secondes: 11, etape: 'vol',
+        js: 19, appels: 420, triangles: 1800, resolution: 1.5, taille: '402x874', preset: 'bas', auto: true,
+        nuages: '0.5 leger', carte: 'provence', avion: 'f15', vue: 'cabine', partJs: 0.34, cause: 'carte graphique',
+    });
+    // JS de 45 ms par image à 18 i/s : processeur
+    const u = monitor(cadenceContext);
+    const [p] = cadenceSeconds(u, 11, 18, 'vol', { mesures: { ...MESURES, js: 45 } });
+    assert.deepEqual([p.valeurs.cause, p.valeurs.partJs], ['processeur', 0.81]);
+    // Moyennes des 10 dernières secondes (i/s, JS, appels de dessin) et plus faible cadence
+    const v = monitor(cadenceContext);
+    for (let i = 0; i < 11; i++) { v.clock.t += 1000; v.m.cadence(i % 2 ? 16 : 22, 'vol', { mesures: { ...MESURES, js: i % 2 ? 10 : 30, appels: 100 * i } }); }
+    assert.deepEqual([v.found[0].valeurs.ifs, v.found[0].valeurs.min, v.found[0].valeurs.js, v.found[0].valeurs.appels], [19, 16, 20, 550]);
+    // Rapport anonyme : le détail y reste en entier, sous la taille bornée
+    const anon = anonymize(e);
+    assert.deepEqual(anon.valeurs, e.valeurs);
+    assert.ok(reportPayload(e, 'abc').length <= MAX_REPORT_BYTES);
+    // Message au joueur : au « vous », cadence mesurée, que faire ; grave : où voir le détail
+    const grave = cadenceMessage(e), alerte = cadenceMessage({ ...e, gravite: 'alerte', valeurs: { ...e.valeurs, ifs: 25 } });
+    assert.match(grave, /18 images par seconde/);
+    assert.match(grave, /\bvous\b/i);
+    assert.match(grave, /Paramètres/);
+    assert.match(grave, /panneau P/);
+    assert.match(alerte, /25 images par seconde/);
+    assert.match(alerte, /\bvous\b/i);
+    assert.doesNotMatch(`${grave} ${alerte}`, /\btu\b|\bton\b|\btes\b/i, 'jamais de tutoiement');
+    // Qualité déjà au plus bas : autre conseil
+    assert.match(cadenceMessage({ ...e, valeurs: { ...e.valeurs, preset: 'tresbas' } }), /déjà au plus bas/);
+    // Information (hors vol) : aucun message
+    assert.equal(cadenceMessage({ ...e, gravite: 'info' }), null);
+});
+
+test('US-155 : envoi automatique : une cadence-basse grave part même après l\'alerte du même type ; pas deux graves', async () => {
+    const { startRelay } = await import('./e2e/relais-local.js');
+    const { ReportSender } = await import('../js/ReportSender.js');
+    const relay = await startRelay();
+    try {
+        const sender = new ReportSender({ brokers: [relay.url], version: 955 });
+        const t = monitor(cadenceContext);
+        const [alerte] = cadenceSeconds(t, 11, 25);
+        const [grave] = cadenceSeconds(t, 11, 15);
+        t.clock.t += 61_000;
+        const [grave2] = cadenceSeconds(t, 11, 12);
+        assert.deepEqual([alerte, grave, grave2].map((e) => e.gravite), ['alerte', 'grave', 'grave']);
+        assert.equal(await sender.send(alerte), true);
+        assert.equal(await sender.send(grave), true, 'grave après l\'alerte du même type : envoyée');
+        assert.equal(await sender.send(grave2), false, 'seconde grave du même type : gardée');
+    } finally {
+        await relay.close();
+    }
+});
+
 test('sonde de l\'image : défilement du sol compté comme mouvement de la caméra (passage bas et rapide : pas de scintillement jugé)', async () => {
     const { OutputProbePass } = await import('../js/OutputProbe.js');
     const { PerspectiveCamera } = await import('three');

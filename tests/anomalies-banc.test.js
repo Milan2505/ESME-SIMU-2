@@ -27,3 +27,16 @@ test('alertes de toute la session, avant la mise en vol comprise ; informations 
     assert.deepEqual(alertsOf(entries, { gel: false }).map((e) => e.type), ['pas-manques', 'fichier-echec'],
         'banc chargé : seuls les gels écartés, les autres types d\'avant la mise en vol restent jugés');
 });
+
+// US-155 : « cadence-basse » (moyenne sous 30 i/s plus de 10 s en vol) : un banc chargé (SwiftShader, ~10 i/s, ou trois
+// simulateurs à la fois) la fait de lui-même ; laissée de côté comme le gel, toujours jugée par npm run test:anomalies
+test('US-155 : banc chargé : cadence-basse laissée de côté comme le gel ; jugée sinon (test:anomalies)', () => {
+    const entries = [
+        entry('cadence-basse', 'grave', 40),
+        entry('cadence-basse', 'info', 30),
+        entry('gel', 'alerte', 50),
+        entry('pas-manques', 'alerte', 120),
+    ];
+    assert.deepEqual(alertsOf(entries).map((e) => [e.type, e.gravite]), [['cadence-basse', 'grave'], ['gel', 'alerte'], ['pas-manques', 'alerte']]);
+    assert.deepEqual(alertsOf(entries, { gel: false }).map((e) => e.type), ['pas-manques']);
+});
