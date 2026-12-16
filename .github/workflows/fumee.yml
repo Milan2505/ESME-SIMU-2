@@ -1,0 +1,59 @@
+# Test de fumée en ligne (US-009, 16/12/2026) : après chaque publication réussie du site, et à la main (workflow_dispatch).
+# Déclencheur workflow_run (les workflows sont nommés par leur nom) : publication de GitHub Pages depuis la branche
+# (workflow dynamique « pages-build-deployment », dont les exécutions s'appellent « pages build and deployment » : les deux
+# noms sont donnés) et publication par Actions (publication.yml, « Publication », une fois PAGES_PAR_ACTIONS posée).
+# workflow_run ne part que si ce fichier est sur la branche par défaut (main). deployment_status n'est pas employé : un
+# déploiement fait avec le GITHUB_TOKEN (deploy-pages) ne lance aucun workflow.
+# Commit vérifié : celui de la publication (head_sha) ; attente bornée que le site en ligne serve son numéro de
+# js/Version.js (tools/fumee-attente.mjs, 10 min au plus), puis npm run test:fumee sous Chromium. Échec : statut rouge
+# dans l'onglet Actions et sur le commit. Lecture seule, sans secret, rien n'est publié.
+name: Fumée en ligne
+
+on:
+  workflow_run:
+    workflows: [pages-build-deployment, pages build and deployment, Publication]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      adresse:
+        description: Adresse du site vérifié
+        required: false
+        default: https://milan2505.github.io/ESME-SIMU-2/
+
+permissions:
+  contents: read
+
+# (une vérification par commit publié : deux publications du même commit, branche et Actions, ne la font pas deux fois
+# en même temps)
+concurrency:
+  group: fumee-${{ github.event.workflow_run.head_sha || github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  fumee:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ESME_FUMEE_URL: ${{ inputs.adresse || 'https://milan2505.github.io/ESME-SIMU-2/' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+      - run: npm ci
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      - name: Attente de la version publiée
+        id: attente
+        run: node tools/fumee-attente.mjs
+      - name: Chromium
+        if: steps.attente.outputs.plus_recente != 'oui'
+        run: npx playwright install --with-deps chromium
+      - name: Test de fumée
+        if: steps.attente.outputs.plus_recente != 'oui'
+        run: npm run test:fumee
