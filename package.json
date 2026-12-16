@@ -19,7 +19,8 @@
     "fusion": "node tools/fusion.mjs",
     "chantiers": "node tools/chantiers.mjs",
     "train": "node tools/train.mjs",
-    "pousser": "node tools/pousser.mjs"
+    "pousser": "node tools/pousser.mjs",
+    "test:fumee": "playwright test -c playwright.fumee.config.js"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
