@@ -194,3 +194,11 @@ SN-38 la place trop haut.
   Mesure actuelle : 1 748 ft/min (vert sans toucher au modèle).
 - **C. Retenir les 1 500 ft/min de SN-38** : impossible sans faire échouer le test du POH p. 3-3 (§ 4) ; il faudrait une
   source approuvée plus forte que la p. 3-3, et il n'y en a pas.
+
+## 6. Décision
+
+**Option B, relue par Milan le 16/12/2026** : test de constat AAIB ajouté dans `tests/perf-r44.test.js` (« US-150 :
+autorotation 70 KIAS, rotor 100 %, 930 kg, niveau de la mer : descente stabilisée de 1 600 à 1 800 ft/min (AAIB Bulletin
+7/2007, G-TATY, p. 126 (conditions non dites, non approuvé)) »), critères du § 5 B tels quels, avec en plus le rotor
+tenu (99-101 %) et la vitesse tenue (65-75 KIAS), comme les tests voisins. Modèle inchangé. Mesure à l'ajout : 1 748
+ft/min, marge 52 ft/min sous la borne haute, 148 ft/min au-dessus de la borne basse.

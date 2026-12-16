@@ -182,6 +182,18 @@ for (const kg of [930, 1134]) {
         within(maxGlide.glide, 4.2, 5.2, 'finesse au plané maxi');
     });
 }
+// US-150 (décision de Milan du 16/12/2026, option B : test de constat) : aucun taux approuvé à 60-70 KIAS, rotor ~100 %
+// (POH p. 3-3 : seulement 55 et 90 KIAS à 90 %, masse non dite) ; AAIB Bulletin 7/2007 (G-TATY, R44 Astro), p. 126 (relu) :
+// « The rate of descent of an R44 Astro during a stable autorotation is between 1,600 fpm and 1,800 fpm » (vitesse,
+// régime, masse et origine non dits ; non approuvé). SN-38 « usually less than 1500 ft/min » : pas une limite (D51).
+// Sources et mesures : docs/recherches/US-150-autorotation-taux.md. Mesure à l'ajout : 1 748 ft/min.
+test('US-150 : autorotation 70 KIAS, rotor 100 %, 930 kg, niveau de la mer : descente stabilisée de 1 600 à 1 800 ft/min (AAIB Bulletin 7/2007, G-TATY, p. 126 (conditions non dites, non approuvé))', () => {
+    const r = autorotation({ massKg: 930, target: 70, rotorHold: 100, ...SEA_LEVEL });
+    nearSeaLevel(r);
+    within(r.rotor, 99, 101, 'rotor (%)');
+    within(r.ias, 65, 75, 'vitesse tenue (KIAS)');
+    within(-r.fpm, 1600, 1800, 'taux de descente (ft/min)');
+});
 
 // --- Arrondi de l'autorotation (lot 14, E3) -----------------------------------------------------------------------------
 // POH p. 3-2 (relu) : arrondi au cyclique vers 40 ft (réduire la descente et la vitesse), cyclique en avant vers 8 ft pour
