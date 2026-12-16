@@ -82,14 +82,15 @@ export function verrouGpu() {
     return verrou;
 }
 
-export async function open(profile) {
+// contextOptions : cadre de la page (par défaut CONTEXT, ordinateur ; tools/mesure-vol.mjs --telephone : iPhone)
+export async function open(profile, contextOptions = CONTEXT) {
     await verrouGpu();
     if (profile) {
-        const context = await chromium.launchPersistentContext(profile, { ...LAUNCH, ...CONTEXT });
+        const context = await chromium.launchPersistentContext(profile, { ...LAUNCH, ...contextOptions });
         return { context, close: () => context.close() };
     }
     const browser = await chromium.launch(LAUNCH);
-    const context = await browser.newContext(CONTEXT);
+    const context = await browser.newContext(contextOptions);
     return { context, close: async () => { await context.close(); await browser.close(); } };
 }
 

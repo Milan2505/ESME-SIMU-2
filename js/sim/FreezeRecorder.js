@@ -147,8 +147,9 @@ export function installFreezeRecorder(S) {
     }
     // Accès de diagnostic depuis la console (F12) : scène, moteur de rendu, caméra
     // (armes, dégâts et cibles : créés plus bas dans le fichier, lus seulement à l'usage)
-    // (chaseView, toggleView : vue extérieure ou cabine, pour tools/mesure-vol.mjs)
-    window.esmeDebug = { jetCockpit: S.jetCockpit, jetSystems: S.jetSystems, get weaponHud() { return S.weaponHud; }, nightLights: () => S.nightLightsState(), newWind: (seed) => S.newWind(seed), scene: S.scene, renderer: S.renderer, camera: S.camera, controls: S.controls, multiplayer: S.multiplayer, remotePlayers: S.remotePlayers, airport: S.airport, terrain: S.terrain, graphics: S.graphics, city: S.city, clouds: S.clouds, cloudLayer: S.cloudLayer, setWeather: (name) => S.setWeather(name), menuWarm: () => S.warmLog.slice(), menuCover: () => ({ ...S.menuCover }),
+    // (chaseView, toggleView : vue extérieure ou cabine, pour tools/mesure-vol.mjs ; settings, anomalies : réglages et
+    // diagnostic en temps réel, lus par tools/mesure-vol.mjs --joueur, US-155)
+    window.esmeDebug = { get settings() { return S.settings; }, get anomalies() { return S.anomalies; }, jetCockpit: S.jetCockpit, jetSystems: S.jetSystems, get weaponHud() { return S.weaponHud; }, nightLights: () => S.nightLightsState(), newWind: (seed) => S.newWind(seed), scene: S.scene, renderer: S.renderer, camera: S.camera, controls: S.controls, multiplayer: S.multiplayer, remotePlayers: S.remotePlayers, airport: S.airport, terrain: S.terrain, graphics: S.graphics, city: S.city, clouds: S.clouds, cloudLayer: S.cloudLayer, setWeather: (name) => S.setWeather(name), menuWarm: () => S.warmLog.slice(), menuCover: () => ({ ...S.menuCover }),
         chaseView: () => S.chaseView, toggleView: () => S.toggleView(),
         get weapons() { return S.weapons; }, get damage() { return S.damage; }, cibles: () => S.touchPanels.lastCombatTargets.map((t) => t.name) };
     // Journal des sessions (voir Journal.js) : session précédente (sa fin : propre, rechargement, arrêt brutal), session

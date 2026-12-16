@@ -24,12 +24,20 @@
 // l'écran (états injectés dans Multiplayer.players comme s'ils venaient du réseau).
 // --profil=N : profil du processeur pendant la mesure (N fonctions au plus fort temps propre, puis temps total des
 // fonctions du jeu) ; --objets : objets visibles de la scène par enfant direct (objets, maillages, matrices recalculées).
+// --telephone (US-155, 16/12/2026) : profil iPhone 16 Pro dans Chromium (écran 874 × 402 en paysage, densité 3, tactile,
+// agent utilisateur d'iPhone : le jeu prend ses chemins de téléphone, memoryLimitedPhone) ; --joueur : réglages que le jeu
+// choisit lui-même (préréglage du poste, qualité et résolution automatiques, limite d'images), sans --preset ni --set.
+// Relevés en plus : triangles par image, rapport de pixels et préréglage chaque seconde (résolution et qualité
+// automatiques), anomalies « cadence-basse » notées pendant la mesure. --cpu-lent=N : processeur ralenti N fois (CDP
+// Emulation.setCPUThrottlingRate, dès l'ouverture de la page) : JS d'un téléphone (15/12/2026, iPhone, carte Mer : 19 ms
+// de JS par image au panneau P, ~4 fois celui de ce poste).
 // Sans scénario : les six. Sortie : test-results/mesure-vol/<date>.json et tableau sur la console. À lancer seul sur la
 // machine (pas d'autre Playwright en même temps : verrou e2e des chantiers, voir CLAUDE.md).
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { serve, open, gamePage, waitLoaded, ROOT, LAUNCH } from './mesure-commun.mjs';
+import { serve, open, gamePage, waitLoaded, ROOT, LAUNCH, CONTEXT } from './mesure-commun.mjs';
 import { PRESETS } from '../js/Settings.js';
+import { IPHONE_UA } from '../tests/e2e/webkit-iphone.js';
 
 const args = process.argv.slice(2);
 const option = (name) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
@@ -66,19 +74,28 @@ const SET = option('set') ?? '';
 delete VALUES.label;
 if (option('gpu') === 'intel') LAUNCH.args.push('--force_low_power_gpu');
 const DISTANTS = Number(option('distants') ?? 0);
+// --telephone : iPhone 16 Pro (402 × 874 points, densité 3), en paysage ; --joueur : réglages du jeu (voir l'en-tête)
+const PHONE = args.includes('--telephone');
+const PLAYER = args.includes('--joueur');
+const CPU_SLOW = Number(option('cpu-lent') ?? 1);
+const CONTEXT_OPTIONS = PHONE ? { viewport: { width: 874, height: 402 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true,
+    userAgent: IPHONE_UA, serviceWorkers: 'block' } : CONTEXT;
 // --copie=dossier : site mesuré pris ailleurs (ex. worktree d'un commit de référence), outils et EZ-Tree de ce dossier-ci
 const COPY = resolve(option('copie') ?? ROOT);
 
 async function measure(name) {
     const sc = SCENARIOS[name];
     const server = await serve(COPY);
-    const browser = await open();
+    const browser = await open(undefined, CONTEXT_OPTIONS);
     try {
         const page = await gamePage(browser.context);
+        // (téléphone : 5 points de contact, comme un vrai iPhone ; Device.js le lit)
+        if (PHONE) await page.addInitScript(() => Object.defineProperty(navigator, 'maxTouchPoints', { get: () => 5 }));
+        if (CPU_SLOW > 1) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: CPU_SLOW });
         const errors = [];
         page.on('pageerror', (e) => errors.push(e.message));
-        await page.addInitScript(({ values, preset }) => {
-            try { localStorage.setItem('esme-fs-reglages', JSON.stringify({ version: 5, preset, auto: false, values })); } catch { /* */ }
+        await page.addInitScript(({ values, preset, player }) => {
+            if (!player) try { localStorage.setItem('esme-fs-reglages', JSON.stringify({ version: 5, preset, auto: false, values })); } catch { /* */ }
             // Rappels requestAnimationFrame du jeu chronométrés (JS) et entourés d'une requête de temps GPU
             const m = window.__bench = { on: false, frames: [], js: 0, gpu: [], calls: 0, pending: [], query: null };
             const raf = window.requestAnimationFrame.bind(window);
@@ -94,11 +111,11 @@ async function measure(name) {
                     if (renderer && !renderer.info.__bench) {
                         const info = renderer.info, reset = info.reset.bind(info);
                         info.__bench = true;
-                        info.reset = () => { m.lastCalls = info.render.calls; reset(); };
+                        info.reset = () => { m.lastCalls = info.render.calls; m.lastTris = info.render.triangles; reset(); };
                     }
                     frameCalls = m.lastCalls ?? 0;
                     if (m.on && lastT !== null) {
-                        m.frames.push([lastT, frameJs, frameCalls]);
+                        m.frames.push([lastT, frameJs, frameCalls, m.lastTris ?? 0]);
                     }
                     frameJs = 0;
                     frameCalls = 0;
@@ -125,7 +142,7 @@ async function measure(name) {
                     }
                 }
             });
-        }, { values: VALUES, preset: PRESET });
+        }, { values: VALUES, preset: PRESET, player: PLAYER });
         await page.goto(`${server.url}?carte=${sc.map}`);
         await page.waitForFunction(() => window.esmeStarted === true && !document.getElementById('menu-principal')?.hidden, null, { timeout: 300_000, polling: 250 });
         await waitLoaded(page);
@@ -191,7 +208,16 @@ async function measure(name) {
             await cdp.send('Profiler.setSamplingInterval', { interval: 200 });
             await cdp.send('Profiler.start');
         }
-        await page.evaluate(() => { const m = window.__bench; m.frames = []; m.gpu = []; m.on = true; });
+        await page.evaluate(() => {
+            const m = window.__bench;
+            m.frames = []; m.gpu = []; m.on = true; m.t0 = performance.now();
+            // (chaque seconde : rapport de pixels, préréglage, qualité automatique ; i/s du panneau P)
+            m.seconds = [];
+            m.timer = setInterval(() => {
+                const d = window.esmeDebug, s = d?.settings;
+                m.seconds.push({ ratio: d?.renderer.getPixelRatio(), preset: s?.preset, auto: s?.auto, fps: Number(document.getElementById('perf')?.dataset.fps ?? NaN) });
+            }, 1000);
+        });
         await page.waitForTimeout(SECONDS * 1000);
         const profile = cdp ? topFunctions((await cdp.send('Profiler.stop')).profile, PROFILE) : null;
         // --objets : objets de la scène par enfant direct (nom ou type) : objets, maillages visibles, matrices recalculées
@@ -213,8 +239,12 @@ async function measure(name) {
         const raw = await page.evaluate(() => {
             const m = window.__bench;
             m.on = false;
+            clearInterval(m.timer);
+            const anomalies = (window.esmeDebug.anomalies?.entries ?? []).filter((e) => e.derniere * 1000 >= m.t0 && /cadence|chute|image-longue|gel/.test(e.type))
+                .map((e) => ({ type: e.type, gravite: e.gravite, fois: e.fois, valeurs: e.valeurs }));
             return { frames: m.frames, gpu: m.gpu, ext: Boolean(m.ext), crashed: window.esmeDebug.controls.isCrashed(), crash: m.crash ?? null,
-                size: [window.esmeDebug.renderer.domElement.width, window.esmeDebug.renderer.domElement.height] };
+                size: [window.esmeDebug.renderer.domElement.width, window.esmeDebug.renderer.domElement.height], seconds: m.seconds, anomalies,
+                settings: { preset: window.esmeDebug.settings?.preset, auto: window.esmeDebug.settings?.auto, values: { ...window.esmeDebug.settings?.values } } };
         });
         const frames = raw.frames;
         const intervals = frames.slice(1).map((f, i) => f[0] - frames[i][0]).sort((a, b) => b - a);
@@ -228,8 +258,13 @@ async function measure(name) {
             const planes = [...(window.esmeDebug.remotePlayers?.planes?.values() ?? [])];
             return { gpu: ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : '?', remotesVisible: planes.filter((p) => p.group.visible).length };
         });
+        const ratios = raw.seconds.map((x) => x.ratio).filter(Number.isFinite);
         return {
-            preset: PRESET, set: SET, distants: DISTANTS, ...extra,
+            preset: PLAYER ? `joueur:${raw.settings.preset}${raw.settings.auto ? '+auto' : ''}` : PRESET, set: SET, distants: DISTANTS, ...extra,
+            telephone: PHONE, cpuLent: CPU_SLOW, settings: raw.settings, anomalies: raw.anomalies,
+            triangles: mean(frames.map((f) => f[3] ?? 0)),
+            ratio: { min: Math.min(...ratios), max: Math.max(...ratios), fin: ratios.at(-1) },
+            presets: [...new Set(raw.seconds.map((x) => x.preset))], panelFps: raw.seconds.map((x) => x.fps),
             scenario: name, map: sc.map, aircraft: sc.aircraft, view: cabin ? 'cabine' : 'extérieure', canvas: raw.size,
             fps: (frames.length - 1) / (duration / 1000), low1: 1000 / mean(worst),
             long: { count: longFrames.length, ms: mean(longFrames.map((f) => f[0])), jsMs: mean(longFrames.map((f) => f[1])) },
@@ -307,7 +342,7 @@ for (let r = 0; r < REPEAT; r++) {
         if (res.objects) console.log(res.objects.map((o) => `  ${String(o.all).padStart(6)} objets ${String(o.meshes).padStart(6)} maillages ${String(o.auto).padStart(6)} auto  ${o.name}`).join('\n'));
         if (res.profile) console.log(res.profile.map((p) => `  ${p.ms.toFixed(0).padStart(6)} ms  ${p.name}`).join('\n'));
         const card = res.gpu.includes('Intel') ? 'Intel' : res.gpu.includes('NVIDIA') ? 'NVIDIA' : res.gpu;
-        console.log(`[${res.preset}${res.set ? ` ${res.set}` : ''}, ${card}${res.distants ? `, ${res.remotesVisible}/${res.distants} distants` : ''}] ${res.scenario.padEnd(26)} ${res.fps.toFixed(1).padStart(6)} i/s  1 % low ${res.low1.toFixed(1).padStart(6)}  JS ${res.jsMs.toFixed(2)} ms  GPU ${res.gpuMs?.toFixed(2) ?? '—'} ms  ${res.drawCalls.toFixed(0)} appels  ${res.long.count} img > 33 ms (${res.long.ms.toFixed(0)} ms dont JS ${res.long.jsMs.toFixed(0)})  (${res.view}${res.crashed ? `, CRASH ${JSON.stringify(res.crash)}` : ''}${res.errors.length ? `, ${res.errors.length} erreurs` : ''})`);
+        console.log(`[${res.preset}${res.set ? ` ${res.set}` : ''}${res.cpuLent > 1 ? ` cpu ÷${res.cpuLent}` : ''}, ${card}${res.distants ? `, ${res.remotesVisible}/${res.distants} distants` : ''}] ${res.scenario.padEnd(26)} ${res.fps.toFixed(1).padStart(6)} i/s  1 % low ${res.low1.toFixed(1).padStart(6)}  JS ${res.jsMs.toFixed(2)} ms  GPU ${res.gpuMs?.toFixed(2) ?? '—'} ms  ${res.drawCalls.toFixed(0)} appels  ${(res.triangles / 1000).toFixed(0)} k tri  ×${res.ratio.min.toFixed(2)}-${res.ratio.max.toFixed(2)} ${res.canvas.join('x')}  ${res.presets.join('>')}  ${res.long.count} img > 33 ms (${res.long.ms.toFixed(0)} ms dont JS ${res.long.jsMs.toFixed(0)})  (${res.view}${res.crashed ? `, CRASH ${JSON.stringify(res.crash)}` : ''}${res.errors.length ? `, ${res.errors.length} erreurs` : ''})`);
     }
 }
 const dir = resolve(ROOT, 'test-results/mesure-vol');
