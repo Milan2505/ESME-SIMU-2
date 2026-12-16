@@ -28,7 +28,8 @@ les mêmes ailerons ; voir « Figures de NASA TP-1927 » plus bas. Deux écarts 
   palonnier) ; dans le modèle, c'est l'inverse : ailerons contre, la rotation est la plus rapide (427°/s, sur le dos en
   2 s). Ailerons avec la vrille, le modèle est proche de l'avion (~150° en 3 s dans les deux cas).
 
-Aucune correction n'est codée : critères proposés plus bas (A à D), à relire par Milan.
+Aucune correction n'est codée. Critères A à D relus par Milan le 16/12/2026 ; la correction tentée le même jour bute sur
+un conflit avec les vrilles du POH et avec l'absence des effets de l'hélice dans le modèle : voir « Tentative de correction ».
 
 Constats de la première recherche (avant la lecture des figures), toujours valables :
 1. la base de certification du 172P (CAR 3.120(c)) exige que les ailerons ne s'inversent pas **jusqu'au tangage à piquer**.
@@ -274,7 +275,8 @@ Fonctionnalité: Ailerons du Cessna 172P au voisinage du décrochage (modèle r�
     Alors l'inclinaison à gauche augmente pendant la seconde qui suit
 ```
 
-Critères tirés des figures de NASA TP-1927 (Stewart et al., 1982 ; Cessna 172 de 150 ch, perches en bout d'aile) :
+Critères tirés des figures de NASA TP-1927 (Stewart et al., 1982 ; Cessna 172 de 150 ch, perches en bout d'aile),
+**relus par Milan le 16/12/2026** (A à D tels quels, marges comprises) :
 
 ```gherkin
 Fonctionnalité: Cessna 172P décroché manche tenu, comparé aux essais en vol du 172 de la NASA (modèle réaliste)
@@ -286,7 +288,7 @@ Fonctionnalité: Cessna 172P décroché manche tenu, comparé aux essais en vol 
 
   # Critère A : NASA TP-1927 fig. 7 p. 34-35 et texte p. 7-8. Mesuré sur l'avion : 40° au plus, ~30°/s, cap ~-70°,
   # retour vers 0° manche toujours en butée, pas de vrille. Modèle actuel (E bis) : 179°, 258°/s, cap 177° : échoue.
-  # Marges proposées (à décider) : +50 % sur l'inclinaison et le roulis, +20° sur le cap.
+  # Marges relues par Milan le 16/12/2026 : +50 % sur l'inclinaison et le roulis, +20° sur le cap.
   Scénario: Décrochage à pleine puissance, manche tenu 9 s, ailerons et palonnier presque au neutre
     Étant donné la pleine puissance
     Quand le pilote tient le manche en butée arrière 9 s, ailerons à 2° vers la gauche et direction à 3° vers la droite, fixes
@@ -296,7 +298,7 @@ Fonctionnalité: Cessna 172P décroché manche tenu, comparé aux essais en vol 
     Et l'avion ne part pas en vrille : l'inclinaison repasse sous 15° avant la fin des 9 s
 
   # Critère B : NASA TP-1927 fig. 16 p. 55-56 et texte p. 11 (« only 75 deg/s compared to 200 deg/s for neutral
-  # aileron spins »). Modèle actuel (F) : 427°/s, sur le dos en 2 s : échoue. Marges proposées (à décider).
+  # aileron spins »). Modèle actuel (F) : 427°/s, sur le dos en 2 s : échoue. Marges relues par Milan le 16/12/2026.
   Scénario: Entrée en vrille ailerons à fond contre la vrille
     Étant donné la puissance du palier à 29 m/s
     Quand le pilote met au décrochage le palonnier à gauche à fond et le manche en butée arrière
@@ -328,3 +330,78 @@ Si Milan retient le critère 1, A, B ou D, la correction porterait sur la façon
 ClrStall entre le décrochage et le tangage à piquer ; pour A, B et D, poids du roulis d'autorotation ClrStall ×30 à 35 et
 effet des ailerons en vrille), sans casser les vrilles du banc (`tests/vrille*.js`) et en gardant verts
 `tests/perf-c172.test.js` et `tests/flight-regression.test.js`.
+
+## Tentative de correction (16/12/2026) : conflit, rien n'est codé
+
+Banc : `tools/mesure-us148-criteres.mjs`. Il mesure les critères A à D sur le banc de `tests/decrochage-realiste.test.js`,
+avec la même entrée au décrochage. Un argument facultatif remplace, le temps de l'essai, des tables de
+`js/data/C172pAero.js`. Les tests A à D ont été écrits dans `tests/decrochage-realiste.test.js`, titres « US-148 : … »
+citant la figure et la page. Avant toute correction, A, B et D étaient rouges, C vert. Ils ne sont pas commités, pour que
+`npm run check` reste vert ; leur banc est dans l'outil.
+
+Mesures du modèle actuel :
+
+| Critère | Mesure | Résultat |
+|---|---|---|
+| A | 179,6°, 258,7°/s, cap 179,2° | manqué |
+| B | Ω 426°/s ; 42,5° à 3,8 s | manqué |
+| C | 177,5° et -109°/s (ailerons sans délai) ; 179° et -86°/s (1 s) | tenu |
+| D | 426 / 352 / 244°/s | manqué |
+
+**Ce qui fait tourner le modèle.** Au décrochage, le roulis dû au lacet l'emporte : Clr·r̂·ClrStall avec un multiplicateur
+de 8 à 33 relevé en vol (Cl de 0,08 à 0,45). L'amortissement en roulis Clp·p̂ ne fait que -0,03 à -0,3, et les ailerons
+pèsent 0,016 à 0,054 (Clδa·δa, ×0,3 à ×1). La vrille du modèle se passe à 13,5-14° d'incidence (αJ 0,28-0,29), juste là
+où ClrStall saute de 1 à 35 (αJ 0,279 à 0,297). Le décrochage bénin et la vrille partagent donc la même zone de la table.
+Quelques degrés par seconde de lacet suffisent à déclencher l'autorotation. Or un virage à 40 kt et 40° d'inclinaison
+donne déjà 15 à 25°/s.
+
+**Essayé** (constantes seules ; un crochet provisoire, retiré, ajoutait une table du lacet des ailerons aile décrochée) :
+- niveaux, colonnes en lacet et lignes en αJ de ClrStall ;
+- ClDaStall de 0 à 1,5 ;
+- lacet des ailerons aile décrochée de -5 à +1 fois Cnδa ;
+- ClbStall de 1 à 20.
+
+Environ 1 600 combinaisons ont été essayées (balayages, recherche aléatoire puis affinage local). Chacune a été jugée sur
+A à D et sur les quatre vrilles du POH de `tests/flying-qualities.test.js` : 1 tour en 1 250 ft au plus, 6 tours de
+2 à 3 fois ce chiffre, sortie en moins d'1/4 de tour.
+
+**Conflit 1 : le critère A ne dépend pas des constantes de décrochage en roulis et lacet.** Plusieurs réglages ont été
+essayés, sans qu'aucun ne tienne A :
+- aucune autorotation (ClrStall = 1 partout), sans lacet des ailerons, ailerons pleinement efficaces ;
+- effet de dièdre ×3,5, ×10 ou ×20.
+
+Avec la direction fixe à 3° à droite, le modèle s'incline de 44 à 66° et tourne de 102 à 167° de cap, et il ne revient
+jamais sous 15°. Deux causes :
+- **les effets de l'hélice sont absents du modèle réaliste.** Le couple, le facteur P et le souffle hélicoïdal ont été
+  supprimés le 22/11/2026 (« au clavier, sans palonnier, l'avion ne faisait que virer à gauche »). Sur l'avion de la NASA,
+  à pleine puissance, les 3° de direction à droite compensaient ces effets ; dans le modèle, c'est un ordre de lacet net ;
+- **à pleine puissance, manche tenu, le modèle reste en décrochage profond** : incidence ~25°, deux demi-ailes décollées,
+  pendant les 9 s. La NASA décrit au contraire un nez qui baisse (p. 7-8).
+
+Un seul jeu de constantes tient A, B, C, D et les vrilles du POH (1 250 ft, à la limite). Il donne aux ailerons, aile
+décrochée, un lacet de même sens que le roulis, 2,8 fois plus fort que le lacet inverse normal, sans effet en roulis. Les
+2° d'ailerons y annulent par hasard les 3° de direction : à 1° ou 3° d'ailerons (fig. 7 : +1 à +3°), l'avion part sur le
+dos (179°). Ce jeu colle à un seul essai sans rien expliquer ; il n'est pas retenu.
+
+**Conflit 2 : les critères B et D se heurtent aux vrilles du POH.** La vrille d'un tour du POH (1 163 ft aujourd'hui,
+1 250 au plus) demande une autorotation forte. Si on la réduit, cette vrille passe à 1 258-1 337 ft. Avec l'autorotation
+actuelle, les ailerons ne pèsent presque rien. B et D ne tiennent avec les vrilles du POH que si le lacet des ailerons
+aile décrochée prend le sens du roulis et vaut 2 à 3 fois le lacet inverse. Les ailerons y agissent alors comme une
+direction. Aucune source ne l'appuie.
+
+Meilleurs essais avec ce lacet borné :
+
+| Lacet des ailerons aile décrochée | A | B | D | Vrille d'un tour |
+|---|---|---|---|---|
+| au plus 1 fois Cnδa en sens du roulis | 49°, cap 84°, pas de retour | Ω 83°/s, mais 86° à 3,8 s | tenu | 1 257 ft |
+| au plus 1,5 fois | 28°, cap 58°, pas de retour | tenu | tenu | 1 250 ft |
+
+**Ce qui reste à décider (Milan)** :
+- a. **critère A avec la direction au neutre.** Le modèle n'a pas d'effets d'hélice à compenser. Le modèle actuel le
+  manque aussi (179°) ; il ne le tient qu'en perdant l'autorotation, donc les vrilles du POH ;
+- b. **remettre les effets de l'hélice** (couple, facteur P) dans le modèle réaliste, contre la décision du 22/11/2026 ;
+- c. **refaire l'autorotation**, en s'appuyant sur la différence de portance des demi-ailes décollées (`clL`, `clR`, déjà
+  calculées) plutôt que sur le multiplicateur de lacet de JSBSim. Il faudrait aussi le tangage à pleine puissance, avec
+  les figures de la NASA et les vrilles du POH comme cibles. L'essai du 26/11/2026 amplifiait les petites vitesses de
+  roulis (84° en 3,5 s moteur réduit) : gros chantier, toutes les vrilles du banc à recaler ;
+- d. **laisser le modèle et clore US-148** avec l'écart mesuré ci-dessus.
