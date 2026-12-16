@@ -53,6 +53,17 @@ paths:
   dans `instables.txt` avec le récit de backlog à écrire. `--une-fois`, `--etat` ; un train à la fois (`train.verrou`).
   Tests sans navigateur : décisions pures, déroulé sur actions factices (plafond, instable, CI rouge), dépôt jetable
   (branche rouge refusée, main et origin inchangées ; branche verte rebasée avec conflits résolus, fusionnée, poussée).
+- Test de fumée en ligne (US-009, 16/12/2026) : `npm run test:fumee` (`playwright.fumee.config.js`, hors de test:e2e et
+  de check:full, verrou GPU hérité) charge le site comme un joueur (sans `?test=1`) à l'adresse `ESME_FUMEE_URL` (site
+  en ligne par défaut ; `local` : serveur de test, `?test=1`, sans réseau) ; `tests/e2e/fumee-commun.js` relève menu
+  principal non affiché ou démarrage raté, version du menu différente de `js/Version.js` du commit vérifié, fichier
+  principal (page, `.js`, `.css`, `lib/`, manifeste, cibles de l'import map) en erreur ou non reçu, erreur de console ou
+  de page. Preuve qu'un site cassé est vu : `tests/e2e/fumee-site-casse.spec.js` (dans test:e2e : feuille de style et
+  module en 404 par `page.route`, version différente ; rouge avant la vérification des fichiers et de la console, vert
+  après). GitHub Actions : `.github/workflows/fumee.yml`, `workflow_run` des publications réussies
+  (`pages-build-deployment`, `Publication`) et `workflow_dispatch` ; commit publié extrait, attente bornée de sa version
+  en ligne (`tools/fumee-attente.mjs`, 40 essais à 15 s ; version en ligne plus récente : fumée laissée à la publication
+  suivante), puis la fumée sous Chromium ; `contents: read`, sans secret. Testé par `tests/fumee-workflow.test.js`.
 - Attentes des tests e2e en temps SIMULÉ (25/11/2026 : `check:full` passé 5 fois de suite sans relance) : toute attente
   d'un état du vol passe par `simWait` / `waitSimSeconds` (`tests/e2e/sim-time.js`, horloge `window.__sim.simTime`), jamais
   par un délai en temps réel ; chargement et menus : `waitStarted` / `waitPhase` (délai de chargement). Un pilote de test

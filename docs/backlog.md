@@ -91,8 +91,8 @@ Vélocité : inconnue (premier sprint mesuré). Le tableau donne l'ordre d'ouver
 | 6 | 1 (train) | US-004.1 | Lot 8 : fin et fusion du poids du site | 3 | Fait (v0.735, 12/12/2026) |
 | 7 | 1 (train) | US-005.1 à .5 | Optimisation série 1 : lots 1, 2, 13a, 12, 4 | 7 | Fait (v0.737 à v0.756, 12 et 13/12/2026) |
 | 8 | 2 (DevOps) | US-007 | Intégration continue : `npm run check` à chaque push | 2 | À faire |
-| 9 | 2 (DevOps) | US-008 | Tableau des chantiers et train de fusion | 5 | Fait sur la branche (chantier/US-008-chantiers) |
-| 10 | 2 (DevOps) | US-009 | Test de fumée en ligne | 3 | À faire |
+| 9 | 2 (DevOps) | US-008 | Tableau des chantiers et train de fusion | 5 | Fait (v0.923, 16/12/2026) |
+| 10 | 2 (DevOps) | US-009 | Test de fumée en ligne | 3 | Fait sur la branche (chantier/US-009-fumee, pas fusionné) |
 | 11 | 3 (bugs) | US-010 | Fiabiliser le détecteur pas-manques sous charge | 5 | En cours (chantier/US-010-pas-manques) |
 | 12 | 3 (bugs) | US-134 | Gel de 13 s en vol à la baisse automatique Moyen → Bas (rapport iPad v767) | 5 | Bug ouvert (cause établie ; correction sur la branche `chantier/gel-qualite-vol`, pas fusionnée : e2e et iPad réel à faire) |
 | | | | **Total engagement proposé** | **40** | |
@@ -427,7 +427,8 @@ Moyenne · 5 pts · B · ENF : aucune
 
 - Récit : En tant qu'ami qui lance le jeu, je veux que chaque mise en ligne soit vérifiée automatiquement, afin de ne
   jamais tomber sur un site cassé ou un écran noir.
-- Statut : À faire (récit neuf, objectif du sprint 1) · Priorité : Haute (risque Publication « régression mise en
+- Statut : Fait sur la branche (chantier/US-009-fumee, 16/12/2026 ; pas fusionné, workflow actif une fois sur main)
+  · Priorité : Haute (risque Publication « régression mise en
   ligne », C = 9 ; DoD « test de fumée vert ») · Points : 3 · Niveau : E (protège le niveau A) · ENF : ENF-6, ENF-8
 - Critères d'acceptation :
   - Étant donné une publication terminée, quand le test de fumée charge le site en ligne, alors le menu principal
