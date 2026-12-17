@@ -1553,7 +1553,7 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
     préréglage ne remet pas la mesure à zéro (sinon la résolution automatique, qui change toutes les 5 s quand la
     cadence est basse, la ferait taire). Limite d'images du joueur (réglage, 30 i/s dans les préréglages Bas et Très
     bas, 30 i/s au menu) : seuil ramené à 90 % de la limite quand elle est plus basse (une partie limitée à 30 i/s qui
-    tourne à 29 i/s n'est pas une alerte ; à confirmer par Milan).
+    tourne à 29 i/s n'est pas une alerte ; confirmé par Milan le 16/12/2026).
   - Le cas F-15, Provence, profil téléphone est rejoué et sa cadence mesurée (comparée au C172 sur Provence et au F-15
     sur Campagne), avec la première piste chiffrée de la chute : `docs/recherches/US-155-cadence-basse.md`.
   - Tests portant US-155 rouges avant le code, verts après (`tests/anomalies.test.js`, `tests/anomalies-banc.test.js`,

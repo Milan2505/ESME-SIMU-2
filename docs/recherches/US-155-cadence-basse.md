@@ -38,7 +38,7 @@ d'ombres ni d'anticrénelage, nuages 0,5 « léger », qualité automatique acti
 
 Les trois cas tiennent la limite de 30 i/s sur ce poste. **Conséquence pour le détecteur** : un téléphone en Bas tourne
 au mieux à 29,5-30 i/s ; un seuil d'alerte à 30 i/s sans tenir compte de la limite aurait levé une alerte à chaque vol
-sur téléphone. D'où le seuil ramené à 90 % de la limite du joueur (27 i/s en Bas), à confirmer par Milan.
+sur téléphone. D'où le seuil ramené à 90 % de la limite du joueur (27 i/s en Bas), confirmé par Milan le 16/12/2026 ; une anomalie grave ne crée pas d'issue GitHub d'elle-même (bouton seulement, décision du même jour).
 
 ### 2. Bas imposé, images non plafonnées, résolution fixe ×1,5 (coût brut)
 

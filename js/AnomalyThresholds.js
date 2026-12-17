@@ -32,7 +32,7 @@ export const THRESHOLDS = {
     // Cadence basse qui dure (US-155, iPhone 16 Pro, F-15 sur Provence). Source : seuils validés par Milan le 16/12/2026 :
     // en vol, moyenne glissante des i/s sous 30 pendant plus de 10 s = alerte, sous 20 = grave ; hors vol (hangar, départ,
     // choix de la carte ou de l'aérodrome, menu, chargement) : information seulement. Étapes absentes de `phases` (crash,
-    // rejeu) : pas jugées ; fenêtre à cheval sur deux étapes : la plus douce. Ajouts du récit (à confirmer par Milan) :
+    // rejeu) : pas jugées ; fenêtre à cheval sur deux étapes : la plus douce. Ajouts du récit (confirmés par Milan le 16/12/2026) :
     // limite d'images du joueur plus basse (réglage « Images par seconde », 30 en Bas et Très bas, 30 au menu) : seuils
     // ramenés à capRatio × limite (une partie limitée à 30 i/s qui tourne à 29 n'est pas une alerte) ; cause probable :
     // « processeur » si le JS prend plus de cpuShare de la durée d'une image, sinon « carte graphique »
