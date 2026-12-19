@@ -370,7 +370,7 @@ test('US-157 : attente de la relecture comptée dans readMs, hors de cpu', async
 // Datation (US-157) : une image fautive n'est relevée qu'à la lecture de son groupe, jusqu'à 34 images plus tard. L'entrée
 // garde l'instant, la phase et le contexte de l'image fautive (pris par la sonde à chaque image : stamp), pas ceux de
 // l'heure de lecture, et dit de combien d'images elle a été relevée après ; l'instantané le dit aussi
-test('US-157 : anomalie relevée après la lecture du groupe datée de l\'image fautive (instant, phase, contexte) ; instantané qui le dit', async () => {
+test('US-157 : anomalie relevée après la lecture du groupe datée de l\'image fautive (instant, phase, contexte) ; instantané qui le dit', async (t) => {
     const { AnomalyMonitor } = await import('../js/AnomalyMonitor.js');
     const { instantSnapshot } = await import('../js/Diagnostic.js');
     const BAD = GROUP + 1;                // (première image du deuxième groupe : relevée le plus tard)
@@ -383,6 +383,9 @@ test('US-157 : anomalie relevée après la lecture du groupe datée de l\'image 
     probe.stamp = () => ({ t: ms(gl.frame), contexte: { phase: gl.frame <= BAD ? 'vol' : 'menu', image: gl.frame } });
     probe.onFrame = (frame) => monitor.output(frame);
     const readBuffer = { texture: {}, width: 640, height: 360 };
+    // (horloge du calendrier arrêtée : date de l'entrée comparée à la milliseconde près)
+    const NOW = Date.UTC(2026, 11, 19, 12);
+    t.mock.timers.enable({ apis: ['Date'], now: NOW });
     try {
         for (let i = 1; i <= 4 * GROUP; i++) {
             gl.frame = i;
@@ -402,8 +405,9 @@ test('US-157 : anomalie relevée après la lecture du groupe datée de l\'image 
     assert.equal(nan.contexte.image, BAD, 'contexte de l\'image fautive');
     assert.equal(nan.contexte.phase, 'vol', 'phase de l\'image fautive');
     assert.equal(nan.imagesApres, nan.lueA - BAD, 'nombre d\'images entre l\'image fautive et la lecture');
+    // (date de l'image fautive : celle de la lecture moins l'écart, ~35 images de 16 ms ; arrondi du calendrier : 1 ms)
     const le = Date.parse(nan.le);
-    assert.ok(Math.abs(Date.now() - le - (ms(nan.lueA) - ms(BAD))) < 2000, `date de l'image fautive : ${nan.le}`);
+    assert.ok(Math.abs(NOW - (ms(nan.lueA) - ms(BAD)) - le) <= 1, `date de l'image fautive : ${nan.le}, lecture : ${new Date(NOW).toISOString()}`);
 
     // Instantané (copie prise à l'image de la lecture, promesse depuis US-155) : il dit de combien d'images après l'image
     // fautive (copie de l'image refusée ici, sans canvas sous Node : instantané gardé avec son erreur)
