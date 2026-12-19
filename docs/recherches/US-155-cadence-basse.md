@@ -202,3 +202,59 @@ rapport : `instantanes[].encodage`, `tranche`).
 Correction : voir `js/Diagnostic.js` (instantSnapshot), `js/SnapshotWorker.js`, `js/SnapshotPixels.js`. Même contenu
 qu'avant (image du jeu et cibles des nuages en PNG, adresses data:) ; l'instantané est gardé, et noté au journal, une fois
 fini (quelques centaines de ms plus tard).
+
+## Relecture du 19/12/2026 : corrections
+
+La relecture a rejeté a0775a4. Corrections (un commit chacune) :
+
+1. **Instantané sans réseau** : le fil de calcul était créé à chaque anomalie ; hors ligne (sw.js revérifie `js/` auprès
+   du serveur), son script ne se chargeait pas et l'instantané entier était perdu (journal `instantane-impossible`). Il
+   est maintenant créé une seule fois, au chargement de la page (`js/SnapshotChannel.js`, `prepareSnapshotWorker`), et
+   essayé (contexte 2D d'OffscreenCanvas et PNG) ; s'il échoue (création refusée, script illisible, onerror, réponse
+   d'erreur, contexte 2D refusé), l'encodage se replie sur le fil principal, par tranches, sans rien perdre (le fil rend
+   les données reçues). `sw.js` inchangé : rien n'est plus demandé au réseau pendant l'instantané, et garder des fichiers
+   de `js/` sans empreinte dans le cache risquerait de servir un fil d'une autre version que la page. Test : cas hors ligne
+   de `tests/e2e/instantane-ipad.spec.js` (rouge avant), `tests/instantane-fil.test.js`.
+2. **Tranche de la relecture des nuages** : chaque `getBufferSubData` attend que le processus de la carte graphique ait
+   traité ce qui le précède ; lu juste après l'image du jeu, il en payait le traitement (8 à 31,5 ms, quelle que soit la
+   taille du morceau). Morceaux de 1 Mo lus carte graphique au repos (barrière attendue sans bloquer, aucune image
+   commencée depuis) :
+
+   | Variante (même vol, alternées) | Plus longue tranche | Lecture au total | Plus longue image autour |
+   | --- | --- | --- | --- |
+   | 1 Mo juste après l'image | 8 à 21,6 ms | 36 à 96 ms | 22 à 138 ms |
+   | 512 Ko juste après l'image | 8,3 à 14,7 ms (31,5 ms une fois sur 5 lancements seuls) | 66 à 112 ms | — |
+   | 64 Ko juste après l'image | 12 à 15 ms | 302 à 566 ms | — |
+   | 1 Mo au repos (retenu) | 1,5 à 5,6 ms (13 ms une fois sur 10) | 20 à 40 ms | 19 à 33 ms |
+   | 2 Mo au repos | 2,6 à 5,1 ms | 18 à 24 ms | — |
+
+   Cinq lancements seuls de suite (`instantane-ipad`, Chromium, iPad) : tranche 2,5 / 2,8 / 5,3 / 2,9 / 2,6 ms. La
+   tranche (≤ 30 ms) n'est plus jugée que banc non chargé, comme les durées d'image.
+3. **Rapport pendant l'encodage** : « Envoyer le rapport » (panneau P, boîte d'erreur du chargement) attend les
+   instantanés en cours ou demandés, 3 s au plus ; instantanés rangés dans l'ordre où ils ont commencé
+   (`js/SnapshotStore.js`). L'envoi automatique anonyme ne joint aucun instantané : il n'attend pas.
+4. **Contexte WebGL perdu puis rendu pendant la relecture** : relecture abandonnée, plus aucun appel sur le tampon ni les
+   barrières de l'ancien contexte (`tests/instantane-contexte.test.js`).
+
+### WebKit et iPhone : vérification à faire par Milan
+
+WebKit de Playwright sous Windows n'a ni OffscreenCanvas ni convertToBlob : il prend le chemin de secours (fil
+principal), dont le PNG par `canvas.toBlob` reste synchrone sous WebKit : plus longue tranche ~150 à 175 ms (mesure
+indicative, rendu logiciel à ~5-10 i/s). L'objectif ne change pas : Safari 16.4 et plus (seuls admis par le jeu) ont
+OffscreenCanvas et convertToBlob dans un fil de calcul, et doivent prendre le fil de calcul. Ce n'est vérifiable que sur
+un vrai appareil.
+
+Vérification sur l'iPhone (Safari, version publiée de la branche ou de main après fusion) :
+
+1. lancer un vol (F-15 sur Provence, par exemple), ouvrir le panneau P ;
+2. attendre une anomalie grave en vol (cadence-basse grave : F-15 sur Provence, comme dans le constat d'US-155 ; ou un
+   gel) : le voyant devient rouge (une page mise en arrière-plan ne compte pas : page cachée non jugée) ;
+3. attendre 2 s, puis « Envoyer le rapport » et ouvrir le fichier `esme-rapport-<version>-<date>.json` ;
+4. lire dans `instantanes[]` :
+   - `encodage` doit valoir **« fil de calcul »** (« fil principal » : Safari prend le chemin de secours ; `repli` en
+     donne la raison s'il y a eu un repli) ;
+   - `tranche` : plus longue tranche de travail sur le fil principal (ms) ; attendu de l'ordre de 5 ms, au plus 30 ms ;
+   - `capture.image` (adresse data: en PNG) et `capture.clouds` présents.
+
+Si `encodage` vaut « fil principal » sur l'iPhone, ou si `tranche` dépasse 30 ms, le noter sur la carte US-155 : le
+chemin de secours devrait alors être revu (PNG réparti, ou instantané réduit sur iPhone).
