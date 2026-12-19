@@ -358,7 +358,7 @@ html.tablette #simulator.jeu > #commandes {
   width: min(92%, 58vh, max(240px, calc(100dvh - 430px)));
 }
 /* Alarmes (décrochage, BANK ANGLE) : toujours visibles, par-dessus toute fenêtre ; elles ne captent pas le toucher */
-#simulator.jeu > :is(#alarme, #alarme-inclinaison, #alarme-terrain, #alarmes-f15) {
+#simulator.jeu > :is(#alarme, #alarme-inclinaison, #alarme-terrain, #alarme-poutre, #alarmes-f15) {
   z-index: 7;
 }
 /* iPad : la colonne SOL / SYSTÈMES occupe le haut à droite et les jauges montent au-dessus des commandes tactiles.

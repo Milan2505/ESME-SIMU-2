@@ -1209,7 +1209,9 @@ export function vrsAutorotation({ massKg = 930, heightFt = 5000, seconds = 20 } 
 // l'aide rotor décroché (assistAft : cyclique au-delà de celui d'avant le décrochage plus ce que le pilote de test a tiré
 // en plus depuis, part de la course) ; le contact (instant, régime %, hauteur perdue depuis la coupure en ft, hauteur en
 // ft) ; la vitesse de lacet (°/s, valeur absolue) moyenne sur la seconde d'avant le contact et maxi après ; la poussée du
-// rotor anticouple maxi après (N) ; le crash (instant, raison, hauteur des patins en ft) ; les échantillons du carnet de
+// rotor anticouple maxi après (N) ; les vibrations avant le contact (boomWarning, buffet : warnAt, instant où
+// l'avertissement passe 0,3 dans la dernière suite qui mène au contact ; warnMax, avertissement maxi ; buffetBefore, vibrations maxi avant le contact)
+// et après (buffetAfter, maxi) ; le crash (instant, raison, hauteur des patins en ft) ; les échantillons du carnet de
 // vols (10 par seconde, champs lus par le débriefing) et ses événements ('poutre' { rotor } au contact, comme simulator.js,
 // 'crash')
 export function tailboomCut({ massKg = 930, kt = 100, heightFt = 3000, hold = Infinity, lower = 0.9, pull = 0, pullAt = 0,
@@ -1220,7 +1222,7 @@ export function tailboomCut({ massKg = 930, kt = 100, heightFt = 3000, hold = In
     const coll = m.throttle, t0 = b.t, h0 = agl(b);
     b.sys.setKey(0);
     const r = { rotorMin: Infinity, aftFlapMax: 0, boomFlapMax: 0, stallAt: null, stallRotor: null, conditionAt: null, revsToContact: null,
-        assistAft: 0, contact: null, yawBefore: 0, yawAfter: 0, tailThrustAfter: 0, crashAt: null, crashReason: null, crashFt: null,
+        assistAft: 0, warnAt: null, warnMax: 0, buffetBefore: 0, buffetAfter: 0, contact: null, yawBefore: 0, yawAfter: 0, tailThrustAfter: 0, crashAt: null, crashReason: null, crashFt: null,
         samples: [], events: [] };
     const strike = deg(aircraft.boomStrikeAngle);
     let revs = 0, next = 0, before = null, input = c.pitch;
@@ -1249,11 +1251,16 @@ export function tailboomCut({ massKg = 930, kt = 100, heightFt = 3000, hold = In
         if (m.tailboomCut) {
             r.yawAfter = Math.max(r.yawAfter, Math.abs(deg(m._omega.y)));
             r.tailThrustAfter = Math.max(r.tailThrustAfter, Math.abs(m.tailThrust));
+            r.buffetAfter = Math.max(r.buffetAfter, m.buffet);
             return;
         }
         r.rotorMin = Math.min(r.rotorMin, m.rotorPercent);
         r.aftFlapMax = Math.max(r.aftFlapMax, deg(m.aftFlap));
         r.boomFlapMax = Math.max(r.boomFlapMax, deg(m.boomFlap));
+        r.buffetBefore = Math.max(r.buffetBefore, m.buffet);
+        r.warnMax = Math.max(r.warnMax, m.boomWarning);
+        if (m.boomWarning < 0.3) r.warnAt = null;
+        else r.warnAt ??= t;
         if (r.stallAt === null && m.rotorStall >= 1) { r.stallAt = t; r.stallRotor = m.rotorPercent; }
         if (m.groundLoad < 0.05 && m.rotorPercent < 80 && deg(m.boomFlap) >= strike) {
             r.conditionAt ??= t;

@@ -1633,6 +1633,8 @@ function updateHeli() {
         overspeed: warn.overspeed && !quiet,
         // (coups du moyeu contre le mât avant sa rupture : D41, décision de Milan du 11/12/2026)
         mast: model.mastContact ?? 0,
+        // (poutre coupée par les pales : rotor déséquilibré, US-153)
+        boom: model.tailboomCut,
     }, volume);
 }
 
@@ -2563,6 +2565,7 @@ document.getElementById('reset').addEventListener('click', (event) => {
 const alarme = document.getElementById('alarme');
 const bankAlarm = document.getElementById('alarme-inclinaison');
 const terrainAlarm = document.getElementById('alarme-terrain');   // « SINK RATE » / « PULL UP », voir TerrainWarning.js
+const tailboomAlarm = document.getElementById('alarme-poutre');    // R44 : pales dans la poutre de queue (US-153)
 // Bandeaux : allumés seulement en vol, sans scintillement (AlarmGate.js : hystérésis 0,3 s / 1 s ; jamais à l'accueil, au
 // hangar, au choix du départ, en rejeu, ni au sol). Décrochage : seuil et vitesse minimale propres à chaque appareil
 // (STALL_ALARMS : bandeau du Cessna, tonalité d'incidence du F-15, rien sur le R44)
@@ -2644,6 +2647,8 @@ function updateStallWarning(frameDelta) {
     if (terrainWarning.level !== null) terrainText = terrainWarning.level === 'sink' ? 'SINK RATE' : 'PULL UP';
     const terrainOn = terrainGate.update(delta, terrainWarning.level !== null, allowed && cessna && !controls.isOnGround() && !controls.isCrashed());
     terrainAlarm.classList.toggle('actif', terrainOn);
+    // R44, poutre coupée par les pales (US-153) : du contact au crash, en vol seulement (pas au menu, au hangar ni en rejeu)
+    tailboomAlarm.classList.toggle('actif', allowed && aircraftType === 'r44' && heliModel.tailboomCut && !controls.isCrashed());
     terrainAlarm.classList.toggle('pull-up', terrainOn && terrainText === 'PULL UP');
     setText(terrainAlarm, terrainText);
 }
@@ -2711,6 +2716,17 @@ controls.addEventListener('crash', ({ reason }) => {
     // était téléporté au dernier départ, systèmes allumés, sous le hangar ou le menu ; audit du 30/11/2026)
     crashTimer = setTimeout(() => { if (!replay && freezes.gamePhase() === 'crash') controls.reset(); }, CRASH_RESET_DELAY);
 });
+// R44, pales dans la poutre de queue (US-153, décision de Milan du 19/12/2026) : contact noté au carnet (débriefing :
+// FlightReview, constat « pales dans la poutre » et chronologie), choc et rotor anticouple arraché au son, secousse ; le
+// bandeau reste allumé jusqu'au crash (updateStallWarning) ; le vol continue jusqu'au sol (HeliModel)
+heliModel.addEventListener('tailboom', ({ rotor }) => {
+    if (replay) return;
+    recorder.event(flightClock, 'poutre', 'Pales dans la poutre de queue', { rotor });
+    const muted = game.choosingSpawn || game.inMenu;
+    r44Sound.boomStrike(muted ? 0 : (chaseView ? 1 : 0.7) * spawnUi.spawnFade * spawnUi.spawnFade);
+    views.shake = Math.max(views.shake, 0.9);
+});
+
 // Vol quitté après un accident (hangar, menu, choix du départ) : plus de retour automatique, bandeau et feu retirés
 function cancelCrashReturn() {
     clearTimeout(crashTimer);

@@ -7,7 +7,7 @@ import { test, expect } from '@playwright/test';
 import { journey, simWait, waitPhase, waitSimSeconds } from './parcours-commun.js';
 
 const KT = 0.514444;
-const BANNERS = ['alarme', 'alarme-inclinaison', 'alarme-terrain'];
+const BANNERS = ['alarme', 'alarme-inclinaison', 'alarme-terrain', 'alarme-poutre'];   // (poutre coupée du R44 : US-153)
 
 // Relevé posé dans la page : à chaque image, état de chaque bandeau (classe « actif ») ; transitions gardées avec la
 // phase, l'appareil, le temps simulé et l'état du vol

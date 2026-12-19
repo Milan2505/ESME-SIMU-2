@@ -9,7 +9,10 @@
 // - contact rotor-mât (D41 de docs/lot-14-r44.md, décision de Milan du 11/12/2026) : coups sourds, un par tour du rotor
 //   (le moyeu qui frappe le mât), avant la rupture du mât ; synthétisés, volume selon l'avertissement du modèle
 //   (HeliModel.mastContact, 0 -> 1) ;
-// - bruits ponctuels : déclic des interrupteurs, portes.
+// - pales dans la poutre de queue (US-153, décision de Milan du 19/12/2026) : au contact, choc métallique (trois coups de
+//   pale, comme les trois marques de l'épave de G-OUEL, AAIB 5/2005 p. 108) et rotor anticouple arraché qui s'emballe
+//   puis se tait ; ensuite, rotor déséquilibré : coups sourds, un par tour (comme le contact rotor-mât) ; synthétisés ;
+// // - bruits ponctuels : déclic des interrupteurs, portes.
 // Fournit aussi les R44 des autres joueurs, placés dans l'espace (distance, gauche/droite, Doppler).
 
 import { sharedAudioContext, audioOutput, loadSound } from './AudioUnlock.js';
@@ -28,6 +31,12 @@ const OVERSPEED_TONE = { high: 1100, low: 700, rate: 4, gain: 0.25 };
 // Coup du moyeu contre le mât : sinusoïde grave amortie et souffle bref, un par tour du rotor à ROTOR_REF (boucle lue à la
 // vitesse du régime) ; fréquence (Hz), amortissement (s), volume : non relus (aucun enregistrement, aucune source)
 const MAST_KNOCK = { frequency: 70, decay: 0.03, noise: 0.35, gain: 0.9 };
+// Pales dans la poutre (US-153) : coups de pale (instants, s ; un passage de pale à ~64 % de régime : 0,117 s), bruit
+// métallique (partiels, Hz, et leur amortissement, s), rotor anticouple arraché (sifflement de la boîte qui descend de
+// whine[0] à whine[1] Hz en whineTime s) ; volume du choc et des coups du rotor déséquilibré après (part de MAST_KNOCK.gain).
+// Valeurs non relues (aucun enregistrement, aucune source)
+const BOOM_STRIKE = { hits: [0, 0.117, 0.234], partials: [[180, 0.3], [410, 0.22], [1130, 0.15], [2370, 0.1], [3900, 0.06]],
+    noise: 0.08, whine: [420, 60], whineTime: 1.6, length: 2, gain: 1, unbalanced: 0.5 };
 
 // Boucle d'un tour de rotor (60 / ROTOR_REF s) qui commence par un coup sourd (contact rotor-mât)
 function mastKnockBuffer(audio) {
@@ -38,6 +47,32 @@ function mastKnockBuffer(audio) {
     for (let i = 0; i < length; i++) {
         const t = i / rate;
         data[i] = Math.exp(-t / decay) * Math.sin(2 * Math.PI * frequency * t) + noise * Math.exp(-t / (decay / 4)) * (Math.random() * 2 - 1);
+    }
+    return buffer;
+}
+
+// Choc des pales dans la poutre (US-153) : coups de pale (bruit et partiels métalliques amortis), puis sifflement du rotor
+// anticouple arraché qui descend et s'éteint
+function boomStrikeBuffer(audio) {
+    const rate = audio.sampleRate, length = Math.round(rate * BOOM_STRIKE.length);
+    const buffer = audio.createBuffer(1, length, rate);
+    const data = buffer.getChannelData(0);
+    const { hits, partials, noise, whine, whineTime } = BOOM_STRIKE;
+    const tau = whineTime / Math.log(whine[0] / whine[1]);
+    for (let i = 0; i < length; i++) {
+        const t = i / rate;
+        let v = 0;
+        for (const [k, at] of hits.entries()) {
+            const u = t - at;
+            if (u < 0) continue;
+            const level = 1 - 0.2 * k;
+            v += level * Math.exp(-u / noise) * (Math.random() * 2 - 1);
+            for (const [f, d] of partials) v += level * 0.35 * Math.exp(-u / d) * Math.sin(2 * Math.PI * f * u);
+        }
+        // (fréquence f0 e^(-t/τ) : phase 2π f0 τ (1 - e^(-t/τ)))
+        const phase = 2 * Math.PI * whine[0] * tau * (1 - Math.exp(-t / tau));
+        v += 0.3 * Math.max(0, 1 - t / whineTime) * Math.sign(Math.sin(phase)) * Math.min(1, t / 0.05);
+        data[i] = v / 3;
     }
     return buffer;
 }
@@ -169,6 +204,7 @@ class R44Sound {
             horn: new Loop(this._audio, b['low-rpm-horn'], this._alarm),
             mastKnock: new Loop(this._audio, mastKnockBuffer(this._audio), this._master),
         };
+        this._boomStrike = boomStrikeBuffer(this._audio);
     }
 
     setCabin(inside) {
@@ -196,8 +232,19 @@ class R44Sound {
         source.start();
     }
 
+    // Pales dans la poutre de queue (US-153) : choc et rotor anticouple arraché, une fois au contact ; volume 0 -> 1
+    boomStrike(volume = 1) {
+        if (!this._boomStrike || volume <= 0) return;
+        const source = this._audio.createBufferSource();
+        const gain = this._audio.createGain();
+        source.buffer = this._boomStrike;
+        gain.gain.value = volume * BOOM_STRIKE.gain;
+        source.connect(gain).connect(this._master);
+        source.start();
+    }
+
     // state : { engineRpm, running, cranking, rotorRpm, load (0 -> 1), slap (0 -> 1), speed (m/s), horn, overspeed,
-    // mast (contact rotor-mât, 0 -> 1) } ;
+    // mast (contact rotor-mât, 0 -> 1), boom (poutre coupée : rotor déséquilibré, US-153) } ;
     // volume 0 -> 1
     update(state, volume = 1) {
         if (!this._loops) return;
@@ -218,11 +265,12 @@ class R44Sound {
         // Survitesse du rotor (R44Systems.warnings.overspeed)
         setTarget(this._overspeed.gain, state.overspeed && volume > 0 ? OVERSPEED_TONE.gain : 0, now, 0.02);
         // Contact rotor-mât (HeliModel.mastContact) : un coup par tour du rotor
-        const mast = Math.max(0, Math.min(1, state.mast ?? 0));
+        // (poutre coupée : rotor déséquilibré, mêmes coups plus faibles ; US-153)
+        const mast = Math.max(0, Math.min(1, state.mast ?? 0), state.boom ? BOOM_STRIKE.unbalanced : 0);
         this._loops.mastKnock.set(mast * MAST_KNOCK.gain * volume, (state.rotorRpm ?? 0) / ROTOR_REF, now, 0.03);
         // (retenu une fois tout envoyé : une valeur refusée en chemin sera renvoyée)
         if (volume === 0) this._quiet = { engineRpm: state.engineRpm, rotorRpm: state.rotorRpm, speed: state.speed };
     }
 }
 
-export { R44Sound };
+export { R44Sound, BOOM_STRIKE, boomStrikeBuffer };

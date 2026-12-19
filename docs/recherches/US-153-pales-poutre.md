@@ -430,3 +430,18 @@ scénario de l'aide (décision 3) et la fin du vol au sol (décision 2) ; tests 
 
   Contact 1,47 à 1,51 tour après que β a atteint 15°. Après le contact, collectif tenu, le régime remonte parfois en
   descente (pas d'irréversibilité, US-159) : le crash au sol vient 19 à 62 s plus tard depuis 3 000 ft.
+
+### 7.2 Mise en œuvre (étape 2, son et message au joueur)
+
+- Vibrations avant le contact (`R44_HELI.boomWarnSpan` 3°, `boomBuffet` 1 ; non relus, comme `mastWarnSpan` de D41) :
+  `HeliModel.boomWarning` monte de 12 à 15° de battement vers le bas, dans les conditions du contact (en vol, rotor
+  tournant, sous 80 %) ; buffet de la cabine plein au contact (E1 : « extremely violent airframe vibration immediately
+  preceded »). Au banc : avertissement installé 0,5 à 1,5 s avant le contact ; aucun dans l'essai Robinson. Après la
+  coupe, rotor déséquilibré : buffet 0,6 (`boomCutBuffet`, non relu).
+- Son (`js/R44Sound.js`, synthétisé, valeurs non relues) : au contact, trois coups de pale (comme les trois marques sur
+  la poutre de G-OUEL, E1) et sifflement du rotor anticouple arraché qui descend et s'éteint en 1,6 s ; ensuite, coups
+  sourds par tour (boucle du contact rotor-mât, moitié de son volume).
+- `simulator.js` : événement `tailboom` -> carnet de vols (`poutre`, régime au contact : débriefing), son, secousse de la
+  caméra ; bandeau « POUTRE DE QUEUE COUPÉE — Les pales ont sectionné la poutre : vous n'avez plus de rotor
+  anticouple. » (`#alarme-poutre`, sous les autres bandeaux) du contact au crash, en vol seulement ; ajouté aux bandeaux
+  surveillés par `tests/e2e/alarmes.spec.js` (jamais allumé à tort).

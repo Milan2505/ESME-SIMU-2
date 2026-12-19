@@ -144,3 +144,80 @@ test('US-153 : débriefing, crash des pales dans la poutre sans contact relevé 
     assert.ok(crash.message.includes(TAILBOOM_TEXT), crash.message);
     assert.equal(findings.filter((x) => x.kind === 'tailboom').length, 0);
 });
+
+// --- Étape 2 : vibrations, son et message au joueur ---------------------------------------------------------------------
+// Vibrations avant le contact (AAIB 5/2005 p. 108 : « extremely violent airframe vibration immediately preceded », sans
+// chiffre) : buffet de la cabine qui monte dans les 3° de battement avant le contact, plein au contact (début et amplitude
+// non relus, comme l'avertissement du contact rotor-mât, D41) ; aucune dans l'essai Robinson (régime ≥ 80 %)
+test('US-153 : vibrations de la cabine avant le contact (930 kg, 60 et 100 KIAS, collectif tenu) : avertissement installé au moins 0,3 s avant, vibrations pleines ; aucune dans l\'essai Robinson (AAIB 5/2005 p. 108)', () => {
+    for (const kt of [60, 100]) {
+        const r = tailboomCut({ massKg: 930, kt, seconds: 15 });
+        assert.ok(r.contact && r.warnAt !== null, `${kt} KIAS : contact ${JSON.stringify(r.contact)}, avertissement ${r.warnAt}`);
+        assert.ok(r.contact.t - r.warnAt >= 0.3, `${kt} KIAS : avertissement ${f1(r.contact.t - r.warnAt)} s avant le contact`);
+        assert.ok(r.buffetBefore >= 0.9, `${kt} KIAS : vibrations ${r.buffetBefore.toFixed(2)}`);
+        assert.ok(r.buffetAfter >= 0.5, `${kt} KIAS : rotor déséquilibré après le contact, vibrations ${r.buffetAfter.toFixed(2)}`);
+    }
+    for (const massKg of [930, HEAVY]) {
+        const r = tailboomCut({ massKg, kt: 105, hold: 1.1, lower: 0.9, seconds: 15 });
+        assert.equal(r.warnMax, 0, `essai Robinson, ${massKg.toFixed(0)} kg : avertissement ${r.warnMax}`);
+    }
+});
+
+// Son (js/R44Sound.js) : choc des pales (trois coups) et rotor anticouple arraché qui se tait, une fois au contact ; après,
+// rotor déséquilibré : coups sourds par tour (boucle du contact rotor-mât, plus faible). Contexte audio factice
+test('US-153 : son du contact, trois coups de pale puis sifflement qui s\'éteint ; joué une fois au volume demandé ; rotor déséquilibré ensuite', async () => {
+    globalThis.window ??= { addEventListener() {}, matchMedia: () => ({ matches: false }) };
+    globalThis.document ??= { addEventListener() {}, createElement: () => ({}) };
+    const { R44Sound, BOOM_STRIKE, boomStrikeBuffer } = await import('../js/R44Sound.js');
+    const rate = 8000;
+    const audio = { sampleRate: rate, createBuffer: (channels, length) => { const data = new Float32Array(length); return { length, getChannelData: () => data }; } };
+    const data = boomStrikeBuffer(audio).getChannelData(0);
+    assert.equal(data.length, Math.round(rate * BOOM_STRIKE.length));
+    assert.ok(data.every(Number.isFinite), 'valeurs finies');
+    const peak = (t0, t1) => Math.max(...data.slice(Math.round(t0 * rate), Math.round(t1 * rate)).map(Math.abs));
+    // (chaque coup : énergie des 10 ms qui suivent au moins 1,4 fois celle des 10 ms d'avant, où sonnent encore les coups
+    // précédents)
+    const rms = (t0, t1) => Math.sqrt(data.slice(Math.round(t0 * rate), Math.round(t1 * rate)).reduce((s, v) => s + v * v, 0) / ((t1 - t0) * rate));
+    for (const at of BOOM_STRIKE.hits.slice(1)) assert.ok(rms(at, at + 0.01) > 1.4 * rms(at - 0.01, at), `coup à ${at} s`);
+    assert.ok(rms(0, 0.01) > 0.1, 'premier coup');
+    assert.ok(peak(0, 0.05) <= 1.5, `crête ${peak(0, 0.05).toFixed(2)}`);
+    assert.ok(peak(BOOM_STRIKE.length - 0.2, BOOM_STRIKE.length) < 0.01, 'silence à la fin');
+    // (lecture : une source, au volume demandé)
+    const sound = new R44Sound(), played = [];
+    sound._boomStrike = { duration: BOOM_STRIKE.length };
+    sound._master = {};
+    sound._audio = {
+        createBufferSource: () => ({ connect: (g) => g, start: () => played.push('start') }),
+        createGain: () => { const g = { gain: { value: 1 }, connect: () => g }; played.push(g); return g; },
+    };
+    sound.boomStrike(0.7);
+    sound.boomStrike(0);
+    assert.deepEqual(played.filter((x) => x === 'start'), ['start']);
+    assert.equal(played.find((x) => x !== 'start').gain.value, 0.7 * BOOM_STRIKE.gain);
+    // (rotor déséquilibré : coups de la boucle du contact rotor-mât)
+    const sets = [];
+    sound._audio = { currentTime: 0 };
+    sound._loops = new Proxy({}, { get: (loops, key) => (loops[key] ??= { set: (...args) => sets.push([key, ...args]) }) });
+    sound._overspeed = { gain: { setTargetAtTime() {} } };
+    const state = { engineRpm: 0, running: false, cranking: false, rotorRpm: 260, load: 0, slap: 0, speed: 40, horn: false, mast: 0 };
+    sound.update({ ...state, boom: true }, 1);
+    const knock = sets.filter(([k]) => k === 'mastKnock').pop();
+    assert.ok(knock[1] > 0.3 && knock[1] < 0.9, `coups du rotor déséquilibré : ${knock[1]}`);
+    sound.update({ ...state, boom: false }, 1);
+    assert.equal(sets.filter(([k]) => k === 'mastKnock').pop()[1], 0);
+});
+
+// Message au joueur (au « vous », règle des textes du joueur) : bandeau de la page, allumé du contact au crash par
+// simulator.js (updateStallWarning) ; jamais ailleurs : tests/e2e/alarmes.spec.js
+test('US-153 : bandeau « poutre de queue coupée » de la page, au « vous »', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+    const banner = /<div id="alarme-poutre">([^]*?)<\/div>/.exec(html);
+    assert.ok(banner, 'bandeau absent');
+    assert.match(banner[1], /POUTRE DE QUEUE COUPÉE/);
+    assert.match(banner[1], /\bvous\b/);
+    assert.doesNotMatch(banner[1], /\b(tu|ton|ta|tes)\b/i);
+    const sim = await readFile(new URL('../simulator.js', import.meta.url), 'utf8');
+    assert.match(sim, /tailboomAlarm\.classList\.toggle\('actif', allowed && aircraftType === 'r44' && heliModel\.tailboomCut && !controls\.isCrashed\(\)\)/);
+    assert.match(sim, /recorder\.event\(flightClock, 'poutre'/);
+});

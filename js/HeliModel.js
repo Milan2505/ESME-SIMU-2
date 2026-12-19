@@ -259,6 +259,13 @@ const R44_HELI = {
 	// NTSB SIR-96/03 annexe B, D-HTOP : « yawed sharply » ; part perdue non relue)
 	boomYawDamping: 0.3,
 	boomStrikeLoss: 0.05,
+	// Vibrations avant le contact (AAIB 5/2005 p. 108, relu : « extremely violent airframe vibration immediately
+	// preceded » le contact, vidéo d'un R44 en 2004 ; sans chiffre) : buffet de la cabine qui monte de boomWarnSpan sous
+	// boomStrikeAngle jusqu'à boomBuffet au contact, dans les conditions du contact (en vol, rotor tournant, sous
+	// boomStrikeRpm) ; après, rotor déséquilibré : boomCutBuffet. Début et amplitudes non relus (comme mastWarnSpan, D41)
+	boomWarnSpan: deg( 3 ),
+	boomBuffet: 1,
+	boomCutBuffet: 0.6,
 	// Rotor anticouple (à gauche de la queue, poussant la queue vers la droite)
 	tailRotor: new Vector3( - 0.247, 0.395, 3.609 ),
 	tailThrust: 1350,                   // N, palonniers au neutre … (x tailPitch)
@@ -362,6 +369,7 @@ class HeliModel extends FlightModel {
 		this.aftFlap = 0;                   // rad : battement vers l'arrière du disque (+ = bord arrière vers la poutre ; US-153)
 		this.boomFlap = 0;                  // rad : battement vers le bas au-dessus de la poutre, flexion comprise (US-153)
 		this.boomRevs = 0;                  // tours de rotor passés condition de contact remplie (contact à boomStrikeRevs)
+		this.boomWarning = 0;               // vibrations avant le contact des pales avec la poutre, 0 -> 1 (US-153)
 		this.tailboomCut = false;           // pales dans la poutre : poutre coupée, rotor anticouple et empennage perdus
 		this._tiltBack = 0;                // basculement du disque visé qui ne vient pas du cyclique (recul, décrochages ;
 		this._tiltLeft = 0;                 // rad, vers l'arrière et vers la gauche, repère du mât) : écart prévu par l'aide
@@ -442,7 +450,7 @@ class HeliModel extends FlightModel {
 		this.mastBump = false;
 		this.mastContact = 0;
 		this.mastStrikes = 0;
-		this.aftFlap = this.boomFlap = this.boomRevs = 0;
+		this.aftFlap = this.boomFlap = this.boomRevs = this.boomWarning = 0;
 		this.tailboomCut = false;
 		this._unload = 0;
 		this._lowGRoll = null;
@@ -632,11 +640,15 @@ class HeliModel extends FlightModel {
 		// tournant, sous boomStrikeRpm)
 		this.boomFlap = this.aftFlap + ( stall > 0 && Omega > 5
 			? A.bladeFlex * stall * Math.max( 0, ( omega100 / Omega ) ** 2 - 1 ) : 0 );
-		if ( ! this.tailboomCut && this.groundLoad < 0.05 && Omega > 5 && rpmFraction < A.boomStrikeRpm
-			&& this.boomFlap >= A.boomStrikeAngle ) {
+		const boomRisk = ! this.tailboomCut && this.groundLoad < 0.05 && Omega > 5 && rpmFraction < A.boomStrikeRpm;
+		if ( boomRisk && this.boomFlap >= A.boomStrikeAngle ) {
 			this.boomRevs += Omega * dt / ( 2 * Math.PI );
 			if ( this.boomRevs >= A.boomStrikeRevs ) this._cutTailboom();
 		} else this.boomRevs = 0;
+		// (vibrations avant le contact, puis rotor déséquilibré : buffet de la cabine, son)
+		this.boomWarning = boomRisk ? MathUtils.smoothstep( this.boomFlap, A.boomStrikeAngle - A.boomWarnSpan, A.boomStrikeAngle ) : 0;
+		if ( this.boomWarning > 0 ) this.buffet = Math.max( this.buffet, A.boomBuffet * this.boomWarning );
+		if ( this.tailboomCut && Omega > 5 ) this.buffet = Math.max( this.buffet, A.boomCutBuffet );
 		// Décrochage de pale reculante (lot 14, E4) : charge de la pale reculante (CT/σ du pas et de l'écoulement, borné par
 		// le décrochage à bas régime, plus la part de la vitesse d'avancement), installé en ~0,25 s
 		const retreating = ct / A.solidity + A.retreatingMu * muDisc;

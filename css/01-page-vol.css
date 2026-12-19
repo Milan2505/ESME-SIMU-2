@@ -748,7 +748,7 @@ img{margin: 0px;
   #nom-vue.visible {
     opacity: 1;
   }
-  #alarme, #alarme-inclinaison, #alarme-terrain {
+  #alarme, #alarme-inclinaison, #alarme-terrain, #alarme-poutre {
     grid-column: 4/15;
     grid-row: 10/17;
     align-self: start;
@@ -765,7 +765,7 @@ img{margin: 0px;
     pointer-events: none;
     visibility: hidden;
   }
-  #alarme.actif, #alarme-inclinaison.actif, #alarme-terrain.actif {
+  #alarme.actif, #alarme-inclinaison.actif, #alarme-terrain.actif, #alarme-poutre.actif {
     visibility: visible;
     animation: clignote 0.5s steps(1) infinite;
   }
@@ -815,6 +815,21 @@ img{margin: 0px;
   }
   #alarme-terrain.pull-up {
     background: #c0392b;
+  }
+  /* R44, pales dans la poutre de queue (US-153) : sous les autres bandeaux, fixe (titre et phrase) */
+  #alarme-poutre {
+    margin-top: 156px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+  #alarme-poutre.actif {
+    animation: none;
+  }
+  #alarme-poutre span {
+    font-size: 15px;
+    font-weight: normal;
   }
   #crash {
     grid-column: 4/15;
@@ -1047,6 +1062,7 @@ img{margin: 0px;
   #simulator:is(:fullscreen, .jeu) > #alarme,
   #simulator:is(:fullscreen, .jeu) > #alarme-inclinaison,
   #simulator:is(:fullscreen, .jeu) > #alarme-terrain,
+  #simulator:is(:fullscreen, .jeu) > #alarme-poutre,
   #simulator:is(:fullscreen, .jeu) > #alarmes-f15,
   #simulator:is(:fullscreen, .jeu) > #tchat,
   #simulator:is(:fullscreen, .jeu) > #nom-vue,
