@@ -6,9 +6,10 @@ Deux enquêtes par lecture du code (sans navigateur), rendues avant l'arrêt dem
 ## Corrections du 12/12/2026, mesurées (chantier/hangar)
 
 Mesures : `node tools/mesure-hangar.mjs` (vrai simulateur, joueur ordinaire, Ultra, RTX 5070 Ti, vrais boutons, profil
-neuf par carte, sous le verrou de la carte graphique, poste libre). Avant : relevé `mesures/hangar/2026-12-12T19-52-31-586Z.json`
-(main cb655aa + banc). Après : `mesures/hangar/2026-12-12T20-13-57-593Z.json` (90af8b2) ; second relevé
-`mesures/hangar/2026-12-12T20-35-28-293Z.json` (41e9ba5, banc corrigé pour les pièces tournées). Valeurs « après » : premier / second relevé. La mesure a confirmé les causes 1 et 3 et la part de S5 ; elle a infirmé la durée de l'enfoncement
+neuf par carte, sous le verrou de la carte graphique, poste libre). Relevés rangés le 19/12/2026 dans
+`ESME-SIMU-2-chantiers/sorties/mesures/hangar/` (copie `hangar` retirée). Avant : relevé `sorties/mesures/hangar/hangar/2026-12-12T19-52-31-586Z.json`
+(main cb655aa + banc). Après : `sorties/mesures/hangar/hangar/2026-12-12T20-13-57-593Z.json` (90af8b2) ; second relevé
+`sorties/mesures/hangar/hangar/2026-12-12T20-35-28-293Z.json` (41e9ba5, banc corrigé pour les pièces tournées). Valeurs « après » : premier / second relevé. La mesure a confirmé les causes 1 et 3 et la part de S5 ; elle a infirmé la durée de l'enfoncement
 annoncée (« plusieurs secondes » seulement au premier choix ; ensuite 40 à 90 ms, 5 à 8 images).
 
 ### Fait
@@ -252,7 +253,7 @@ C'est ce qui donne « parfois ». Le défaut est aussi lié au « chargement tr�
 
 Enquête faite dans `C:/Users/melia/Documents/IronCraft 25/ESME-SIMU-2-chantiers/hangar` (branche chantier/hangar), par lecture du code et de la doc. Aucun fichier n'a été modifié et je n'ai lancé ni navigateur ni test.
 
-J'ai aussi relu les relevés `test:images` déjà enregistrés : `ESME-SIMU-2-chantiers/diagnostic-2026-12-10/mesures/images-vol/*.json`, champs `hangar` et `hangarLongues`, pris sur la RTX 5070 Ti. Ils donnent la pire image pendant l'étape « hangar », mais **aucun relevé ne donne la durée totale d'un changement d'appareil**. Les durées totales ci-dessous sont donc des estimations.
+J'ai aussi relu les relevés `test:images` déjà enregistrés : `ESME-SIMU-2-chantiers/sorties/mesures/diagnostic-2026-12-10/images-vol/*.json` (copie `diagnostic-2026-12-10` retirée le 19/12/2026), champs `hangar` et `hangarLongues`, pris sur la RTX 5070 Ti. Ils donnent la pire image pendant l'étape « hangar », mais **aucun relevé ne donne la durée totale d'un changement d'appareil**. Les durées totales ci-dessous sont donc des estimations.
 
 ### 1. L'appareil enfoncé dans le sol : l'hypothèse est confirmée
 
@@ -368,12 +369,15 @@ Le « parfois » du rapport s'explique ainsi : l'enfoncement n'arrive qu'en pass
 **Question pour le joueur :** quel appareil, sur quel ordinateur ou téléphone, et est-ce la première fois dans la session ? D'après le code et les relevés, la lenteur forte se concentre sur le premier choix du F-15 ou du R44 (téléchargement + compilation) ; un retour à un appareil déjà vu devrait prendre moins de 0,5 s.
 
 ### Fichiers
-- `C:/Users/melia/Documents/IronCraft 25/ESME-SIMU-2-chantiers/hangar/js/sim/SpawnChoice.js` (l.523-560, 590-618)
-- `C:/Users/melia/Documents/IronCraft 25/ESME-SIMU-2-chantiers/hangar/simulator.js` (l.473-497, 1454-1525, 1704-1781, 3136-3140, 4324)
-- `C:/Users/melia/Documents/IronCraft 25/ESME-SIMU-2-chantiers/hangar/js/sim/WorldLoading.js` (l.96-169, 229-249, 267-376, 386-419, 446-506)
-- `C:/Users/melia/Documents/IronCraft 25/ESME-SIMU-2-chantiers/hangar/js/FrameBudget.js` (l.11-12, 46-69)
-- `C:/Users/melia/Documents/IronCraft 25/ESME-SIMU-2-chantiers/hangar/js/sim/Warmup.js` (l.39-66)
-- `C:/Users/melia/Documents/IronCraft 25/ESME-SIMU-2-chantiers/hangar/lib/three@0.174.0/build/three.module.js` (l.6598-6610, 15302-15450)
-- Relevés : `C:/Users/melia/Documents/IronCraft 25/ESME-SIMU-2-chantiers/diagnostic-2026-12-10/mesures/images-vol/chromium-ordinateur-*.json`, `chromium-iphone-*.json`
+
+Code de la branche chantier/hangar (copie retirée le 19/12/2026), lisible par `git show 3e4f187:<chemin>` :
+
+- `3e4f187:js/sim/SpawnChoice.js` (l.523-560, 590-618)
+- `3e4f187:simulator.js` (l.473-497, 1454-1525, 1704-1781, 3136-3140, 4324)
+- `3e4f187:js/sim/WorldLoading.js` (l.96-169, 229-249, 267-376, 386-419, 446-506)
+- `3e4f187:js/FrameBudget.js` (l.11-12, 46-69)
+- `3e4f187:js/sim/Warmup.js` (l.39-66)
+- `3e4f187:lib/three@0.174.0/build/three.module.js` (l.6598-6610, 15302-15450)
+- Relevés : `C:/Users/melia/Documents/IronCraft 25/ESME-SIMU-2-chantiers/sorties/mesures/diagnostic-2026-12-10/images-vol/chromium-ordinateur-*.json`, `chromium-iphone-*.json`
 
 ---

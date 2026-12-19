@@ -24,7 +24,8 @@ fenêtre, RTX 5070 Ti (Direct3D 11), images au rythme de l'écran, profil neuf, 
 les vrais boutons, F-15 choisi au hangar, départ en vol Sainte-Victoire ; dès l'arrivée : 3 000 ft, 580 kt indiqués
 (626 kt au plus), vue cabine aussitôt, MIL puis postcombustion à +10 s (flammes allumées à +10,0 s), vue extérieure de
 +45 à +60 s, temps réel. Essais entrelacés entre versions (essai 1 de chaque version, puis 2, puis 3), même banc et même
-sonde pour toutes ; relevés `test-results/mesure-f15-cabine/` (non versionnés).
+sonde pour toutes ; relevés `test-results/mesure-f15-cabine/` (non versionnés ; ceux du 05/12 rangés le 19/12/2026 dans
+`ESME-SIMU-2-chantiers/sorties/mesures/v590-mesure/test-results/mesure-f15-cabine/`).
 
 | Version | Pire image (ms), essais 1 / 2 / 3 | > 100 ms | Images longues (> 50 ms) | Programmes dessinés pour la 1re fois en vol |
 |---|---|---|---|---|
@@ -78,7 +79,8 @@ choix de la carte ; F-15 au hangar : « etat-programmes », 400 à 650 ms) ; cau
 
 ### Tableau final : pire image de la première minute de vol (ms, Chromium, carte graphique)
 
-Passage complet sous le verrou (`npm run test:images`, relevés `mesures/complet-1/`, code de 8563511 : causes G, H, I),
+Passage complet sous le verrou (`npm run test:images`, relevés `mesures/complet-1/` de la copie `prechauffage-voix`, rangés le 19/12/2026 dans
+`ESME-SIMU-2-chantiers/sorties/mesures/prechauffage-voix/complet-1/`, code de 8563511 : causes G, H, I),
 préréglage du joueur (Ultra en ordinateur), plus Provence iPhone refaite après J (622746b). Seuil : 100 ms.
 
 | Carte | Profil | C172 | F-15 | R44 |
