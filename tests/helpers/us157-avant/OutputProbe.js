@@ -1,0 +1,237 @@
+// Copie de js/OutputProbe.js au commit 3afa912 (version 0.989, la dernière avant US-157), seule modification : chemin d'import des seuils.
+// Référence « avant » de tests/sonde-scintillement.test.js (US-157) : ne pas corriger ni mettre à jour ; jamais chargée par le jeu.
+// Sonde de l'image rendue (diagnostic en temps réel, AnomalyMonitor.js, 03/12/2026) : passe du post-traitement placée
+// juste avant la passe finale (Graphics.js), qui lit l'image en lumière linéaire (avant tone mapping, après lissage
+// temporel, nuages et halo) et la réduit dans la carte graphique à une vignette de COLS × ROWS cases. Chaque case :
+// luminance moyenne de 4 × 4 points (comprimée L / (1 + L) pour tenir en 8 bits), présence d'un NaN, d'une valeur
+// aberrante (luminance > ABERRANT ou infinie), plus forte luminance. GROUP images consécutives sont écrites l'une
+// au-dessus de l'autre dans la même cible, puis relues d'un coup sans attendre la carte graphique
+// (readRenderTargetPixelsAsync : tampon de lecture et barrière, résultat quelques images plus tard) ; une relecture
+// encore en cours fait sauter le groupe suivant (images non consécutives : le scintillement n'est pas jugé à travers).
+// Coût : un dessin de 576 points par image et une relecture de 9 Ko toutes les GROUP images.
+import { Matrix4, RGBAFormat, ShaderMaterial, UnsignedByteType, Vector2, WebGLRenderTarget } from 'three';
+import { FullScreenQuad, Pass } from 'three/addons/postprocessing/Pass.js';
+import { THRESHOLDS } from '../../../js/AnomalyThresholds.js';   // (seuils : fichier inchangé depuis 3afa912)
+
+const COLS = 32, ROWS = 18, GROUP = 4;
+const ABERRANT = THRESHOLDS.output.aberrant;
+
+const FRAGMENT = /* glsl */ `
+uniform sampler2D tSource;
+uniform vec2 uCells;
+uniform float uAberrant;
+varying vec2 vUv;
+void main() {
+    vec2 cell = floor(vUv * uCells);
+    vec2 size = vec2(textureSize(tSource, 0));
+    float sum = 0.0, n = 0.0, peak = 0.0, nan = 0.0, bad = 0.0;
+    for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) {
+        // (point exact de l'image, sans filtrage : une valeur infinie pondérée par zéro donnerait un faux NaN)
+        vec2 uv = (cell + (vec2(float(x), float(y)) + 0.5) / 4.0) / uCells;
+        vec3 c = texelFetch(tSource, ivec2(uv * size), 0).rgb;
+        float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        // (NaN et infini lus sur les bits du nombre : isnan, isinf et x != x sont supprimés par certains compilateurs, HLSL
+        // de Direct3D notamment, qui supposent qu'un calcul ne donne jamais NaN ; exposant tout à un : infini ou NaN)
+        uint bits = floatBitsToUint(l);
+        bool special = (bits & 0x7f800000u) == 0x7f800000u;
+        if (special && (bits & 0x007fffffu) != 0u) { nan = 1.0; continue; }
+        if (special || abs(l) > uAberrant) { bad = 1.0; peak = max(peak, uAberrant); continue; }
+        l = max(l, 0.0);
+        sum += l;
+        n += 1.0;
+        peak = max(peak, l);
+    }
+    float mean = n > 0.0 ? sum / n : 0.0;
+    gl_FragColor = vec4(mean / (1.0 + mean), nan, bad, peak / (1.0 + peak));
+}`;
+
+// Balayage complet (tests et enquêtes : scan) : chaque point de l'image, sans réduction. r : NaN, g : infini, b : valeur
+// aberrante (> uAberrant), a : luminance comprimée L / (1 + L)
+const SCAN_FRAGMENT = /* glsl */ `
+uniform sampler2D tSource;
+uniform float uAberrant;
+void main() {
+    vec3 c = texelFetch(tSource, ivec2(gl_FragCoord.xy), 0).rgb;
+    float nan = 0.0, inf = 0.0, l = 0.0;
+    for (int i = 0; i < 3; i++) {
+        uint bits = floatBitsToUint(c[i]);
+        if ((bits & 0x7f800000u) == 0x7f800000u) {
+            if ((bits & 0x007fffffu) != 0u) nan = 1.0; else inf = 1.0;
+        }
+    }
+    if (nan == 0.0 && inf == 0.0) l = max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.0);
+    gl_FragColor = vec4(nan, inf, l > uAberrant ? 1.0 : 0.0, l / (1.0 + l));
+}`;
+
+class OutputProbePass extends Pass {
+    constructor() {
+        super();
+        this.needsSwap = false;
+        this.enabled = true;
+        this.target = new WebGLRenderTarget(COLS, ROWS * GROUP, { type: UnsignedByteType, format: RGBAFormat, depthBuffer: false });
+        this.target.texture.generateMipmaps = false;
+        this.material = new ShaderMaterial({
+            uniforms: { tSource: { value: null }, uCells: { value: new Vector2(COLS, ROWS) }, uAberrant: { value: ABERRANT } },
+            vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+            fragmentShader: FRAGMENT,
+            depthTest: false, depthWrite: false,
+        });
+        this.quad = new FullScreenQuad(this.material);
+        this.index = 0;                // numéro de l'image sondée
+        this._row = 0;
+        this._meta = [];               // par ligne du groupe : { index, turn, judged }
+        this._pending = false;
+        this._buffer = new Uint8Array(COLS * ROWS * GROUP * 4);
+        this._lastCamera = new Matrix4();
+        this._hasCamera = false;
+        this.camera = null;            // caméra du jeu (rotation d'une image à l'autre)
+        this.groundHeight = null;      // (x, z) -> hauteur du sol (m) : défilement du sol (simulator.js)
+        this.judged = () => true;      // scintillement jugé pour cette image (simulator.js : vol ou menu, sans saut de caméra)
+        this.onFrame = null;           // ({ luma, nan, aberrant, peak, index, turn, judged }) pour chaque image relue
+        this.reads = 0;
+        this.errors = 0;
+        this.cpu = 0;                  // ms passées côté processeur (coût mesuré, tests/e2e/anomalies.spec.js)
+        this._scans = [];              // balayages complets demandés (scan), faits à l'image suivante
+    }
+
+    // Mouvement de la caméra depuis l'image précédente (°) : rotation, ou défilement du sol (déplacement rapporté à la
+    // hauteur au-dessus du sol), le plus grand des deux. Un passage bas et rapide fait défiler vagues et relief d'une image à
+    // l'autre sans rotation : mouvement réel, pas scintillement (carte Mer, 187 kt à 50 ft, 03/12/2026)
+    _turn() {
+        const camera = this.camera;
+        if (!camera) return 0;
+        const m = camera.matrixWorld.elements, p = this._lastCamera.elements;
+        let turn = 0;
+        if (this._hasCamera) {
+            // (angle entre les deux axes de visée, -z de la caméra)
+            const dot = m[8] * p[8] + m[9] * p[9] + m[10] * p[10];
+            turn = Math.acos(Math.min(1, Math.max(-1, dot))) * 180 / Math.PI;
+            const moved = Math.hypot(m[12] - p[12], m[13] - p[13], m[14] - p[14]);
+            const ground = this.groundHeight?.(m[12], m[14]);
+            const height = Math.max(1, m[13] - (Number.isFinite(ground) ? ground : 0));
+            turn = Math.max(turn, Math.atan(moved / height) * 180 / Math.PI);
+        }
+        this._lastCamera.copy(camera.matrixWorld);
+        this._hasCamera = true;
+        return turn;
+    }
+
+    // Balayage complet de la prochaine image (lecture synchrone : tests et enquêtes seulement, jamais en jeu) ->
+    // { width, height, nan, inf, aberrant, peak (luminance la plus forte, finie), where: [x, y depuis le haut] des 8 premiers
+    // points NaN ou infinis, brightest: [x, y] }
+    scan() {
+        return new Promise((resolve) => this._scans.push(resolve));
+    }
+
+    _scan(renderer, readBuffer) {
+        const { width, height } = readBuffer;
+        const target = new WebGLRenderTarget(width, height, { type: UnsignedByteType, format: RGBAFormat, depthBuffer: false });
+        const material = new ShaderMaterial({
+            uniforms: { tSource: { value: readBuffer.texture }, uAberrant: { value: ABERRANT } },
+            vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
+            fragmentShader: SCAN_FRAGMENT, depthTest: false, depthWrite: false,
+        });
+        const quad = new FullScreenQuad(material);
+        const pixels = new Uint8Array(width * height * 4);
+        const previous = renderer.getRenderTarget();
+        try {
+            renderer.setRenderTarget(target);
+            quad.render(renderer);
+            renderer.readRenderTargetPixels(target, 0, 0, width, height, pixels);
+        } finally {
+            renderer.setRenderTarget(previous);
+            target.dispose();
+            material.dispose();
+            quad.dispose();
+        }
+        let nan = 0, inf = 0, aberrant = 0, best = 0, brightest = null;
+        const where = [];
+        for (let i = 0; i < width * height; i++) {
+            const o = i * 4, x = i % width, y = height - 1 - Math.floor(i / width);
+            if (pixels[o] > 127) nan++;
+            if (pixels[o + 1] > 127) inf++;
+            if (pixels[o + 2] > 127) aberrant++;
+            if ((pixels[o] > 127 || pixels[o + 1] > 127) && where.length < 8) where.push([x, y]);
+            if (pixels[o + 3] > best) { best = pixels[o + 3]; brightest = [x, y]; }
+        }
+        const c = Math.min(best / 255, 0.999);
+        return { width, height, nan, inf, aberrant, peak: c / (1 - c), where, brightest };
+    }
+
+    render(renderer, writeBuffer, readBuffer) {
+        if (this._scans.length) {
+            const result = this._scan(renderer, readBuffer);
+            for (const resolve of this._scans.splice(0)) resolve(result);
+        }
+        if (!this.onFrame) return;
+        const start = performance.now();
+        try {
+            this._probe(renderer, readBuffer);
+        } finally {
+            this.cpu += performance.now() - start;
+        }
+    }
+
+    _probe(renderer, readBuffer) {
+        const index = ++this.index;
+        const turn = this._turn();
+        if (this._pending && this._row === 0) return;   // (relecture du groupe précédent pas finie : groupe sauté)
+        this.material.uniforms.tSource.value = readBuffer.texture;
+        const previous = renderer.getRenderTarget();
+        this.target.viewport.set(0, this._row * ROWS, COLS, ROWS);
+        this.target.scissor.set(0, this._row * ROWS, COLS, ROWS);
+        this.target.scissorTest = true;
+        renderer.setRenderTarget(this.target);
+        this.quad.render(renderer);
+        renderer.setRenderTarget(previous);
+        this._meta[this._row] = { index, turn, judged: this.judged() };
+        if (++this._row < GROUP) return;
+        this._row = 0;
+        this._pending = true;
+        const meta = this._meta.slice();
+        const read = renderer.readRenderTargetPixelsAsync(this.target, 0, 0, COLS, ROWS * GROUP, this._buffer);
+        // (three.js laisse son tampon de lecture lié jusqu'à la fin de l'attente : toute lecture synchrone faite entretemps,
+        // readRenderTargetPixels du jeu ou des tests, échouait sans bruit et rendait des zéros. Délié ici ; three.js le relie
+        // lui-même avant d'en lire le contenu)
+        const gl = renderer.getContext();
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+        read.then(() => {
+            this._pending = false;
+            this.reads++;
+            for (let r = 0; r < GROUP; r++) {
+                const frame = { ...decode(this._buffer, r), ...meta[r] };
+                this.last = frame;
+                this.onFrame?.(frame);
+            }
+        }, () => {
+            this._pending = false;
+            this.errors++;
+        });
+    }
+
+    dispose() {
+        this.target.dispose();
+        this.material.dispose();
+        this.quad.dispose();
+    }
+}
+
+// Ligne r du groupe relu -> luminances (linéaires), cases avec NaN, cases aberrantes, plus forte luminance
+function decode(buffer, r) {
+    const luma = new Float32Array(COLS * ROWS);
+    let nan = 0, aberrant = 0, peak = 0;
+    const cells = [];   // (cases touchées, 8 premières : colonne, ligne depuis le haut)
+    for (let i = 0; i < COLS * ROWS; i++) {
+        const o = (r * COLS * ROWS + i) * 4;
+        const c = Math.min(buffer[o] / 255, 0.999);
+        luma[i] = c / (1 - c);
+        if (buffer[o + 1] > 127) nan++;
+        if (buffer[o + 2] > 127) aberrant++;
+        if ((buffer[o + 1] > 127 || buffer[o + 2] > 127) && cells.length < 8) cells.push([i % COLS, ROWS - 1 - Math.floor(i / COLS)]);
+        const p = Math.min(buffer[o + 3] / 255, 0.999);
+        peak = Math.max(peak, p / (1 - p));
+    }
+    return { luma, nan, aberrant, peak: aberrant ? ABERRANT : peak, cells };
+}
+
+export { OutputProbePass, decode, COLS, ROWS, GROUP };
