@@ -16,7 +16,15 @@
       "PowerShell(npx playwright:*)",
       "PowerShell(npx eslint:*)",
       "PowerShell(node:*)",
-      "PowerShell(git pull --ff-only:*)"
+      "PowerShell(git pull --ff-only:*)",
+      "Bash(gh issue list -R Milan2505/ESME-SIMU-2-rapports:*)",
+      "Bash(gh issue view * -R Milan2505/ESME-SIMU-2-rapports:*)",
+      "Bash(gh issue comment * -R Milan2505/ESME-SIMU-2-rapports:*)",
+      "Bash(gh issue close * -R Milan2505/ESME-SIMU-2-rapports:*)",
+      "PowerShell(gh issue list -R Milan2505/ESME-SIMU-2-rapports:*)",
+      "PowerShell(gh issue view * -R Milan2505/ESME-SIMU-2-rapports:*)",
+      "PowerShell(gh issue comment * -R Milan2505/ESME-SIMU-2-rapports:*)",
+      "PowerShell(gh issue close * -R Milan2505/ESME-SIMU-2-rapports:*)"
     ],
     "deny": [
       "Bash(git merge:*)",
