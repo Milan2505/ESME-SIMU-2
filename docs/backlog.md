@@ -1584,7 +1584,8 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
 
 - Récit : En tant que joueur sur téléphone, je veux que le diagnostic qui surveille l'image ne ralentisse pas le jeu,
   afin de garder la cadence que l'appareil permet.
-- Statut : À faire · Priorité : Haute (P1, accord de Milan le 16/12/2026) · Points : 3 · Niveau : A (rendu : la sonde
+- Statut : En cours (branche `chantier/US-157-sonde-asynchrone`, arrêtée après deux essais : critère des 5 % pas
+  atteint au banc) · Priorité : Haute (P1, accord de Milan le 16/12/2026) · Points : 3 · Niveau : A (rendu : la sonde
   lit l'image à chaque vol ; check:full, test:anomalies) · ENF : ENF-4, ENF-8
 - Constat (rejeu US-155 du 16/12/2026, `docs/recherches/US-155-cadence-basse.md`) : la sonde de l'image
   (`js/OutputProbe.js`) relit l'image par `getBufferSubData` toutes les 4 images, de façon synchrone ; sur le F-15 à
@@ -1599,6 +1600,32 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
     détecteurs la signalent comme avant (`tests/e2e/anomalies.spec.js`, `tests/e2e/reflet-mer.spec.js` verts).
   - Étant donné 10 minutes de vol par carte et par préréglage, quand test:anomalies tourne, alors aucune fausse alerte
     nouvelle ; check:full vert.
+- État actuel (19/12/2026, `docs/recherches/US-155-cadence-basse.md` § 5) :
+  - Cause : la relecture de three.js (nouveau tampon, flush forcé, lecture dans un minuteur toutes les 4 images) ; et
+    surtout le Chromium du banc (160, Playwright 1.65.1) fait attendre le processus GPU à **toute** lecture
+    `getBufferSubData`, barrière passée ou non (régression crrev 7cc1fc6 du 22/05/2026, corrigée dans Chromium par
+    crrev a5925e0 du 02/12/2026 ; mesuré : 1,6 ms de médiane avec barrière, 2,1 ms sans). Aucune façon d'attendre la
+    barrière n'évite donc l'attente dans ce Chromium.
+  - Fait (branche) : sonde à anneau de 3 tampons, barrière consultée au plus une fois par image au début de
+    `Graphics.render`, lecture l'image d'après, ni flush ni minuteur ; **32 images par lecture au lieu de 4** (même
+    vignette 32 × 18 par image, toutes les images sondées et consécutives : la détection garde chaque image, elle en
+    voyait environ 2 sur 3 avant ; une anomalie est relevée jusqu'à ~35 images plus tard au lieu de ~6) ; attente de
+    la lecture comptée à part (`attenteMs`) ; `?sonde=0` coupe la sonde pour une partie. Tests :
+    `tests/sonde-image.test.js` (4 tests « US-157 », faux contexte WebGL, rouges sur l'ancienne sonde, verts).
+  - Mesures (F-15 sur Provence, profil téléphone, Bas non plafonné, Intel, 60 s, trois séries alternées) : avant
+    149,5 i/s (1 % low 36,8, 18 images > 33 ms), après **158,1 i/s** (46,6, 11), sans la sonde 193,2 i/s (80,6, 1).
+    Attente de relecture : ~4 à 5 s par minute avant, 0,7 à 4,2 s après. **Critère des 5 % non atteint au banc
+    (−18 %)** ; banc bruité (sans la sonde : 177 à 207 i/s). Arrêt après deux essais, comme demandé ; hypothèses
+    (passe de la sonde à chaque image, lecture en début d'image non plafonnée) dans la note.
+  - Fusion seulement après check:full et test:anomalies (niveau A : sonde lue à chaque vol ; l'échantillonnage du
+    scintillement change : 24 images jugées consécutives au lieu d'environ 2 sur 3).
+  - Étape de Milan, sur l'iPhone 16 Pro (Safari), F-15 sur Provence, préréglage choisi par le jeu, 60 s de vol en
+    ligne droite après le décollage de LFMA, i/s moyen lu au panneau P (touche P, ou relevé F9) :
+    1. avant la fusion de US-157 : le site publié tel quel (sonde d'avant) ;
+    2. après la fusion : le site publié tel quel (sonde de US-157), puis le même vol avec `?sonde=0` à la fin de
+       l'adresse (sonde coupée) ;
+    3. noter les trois cadences dans cette carte ; critère : la cadence avec la sonde à 5 % au plus de celle avec
+       `?sonde=0`.
 - Liens : US-155 (piste chiffrée), US-140 (téléphone).
 - Sources : rejeu US-155 du 16/12/2026 ; décision de Milan du 16/12/2026 (« Oui, en P1 »).
 

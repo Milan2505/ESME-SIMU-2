@@ -258,3 +258,92 @@ Vérification sur l'iPhone (Safari, version publiée de la branche ou de main ap
 
 Si `encodage` vaut « fil principal » sur l'iPhone, ou si `tranche` dépasse 30 ms, le noter sur la carte US-155 : le
 chemin de secours devrait alors être revu (PNG réparti, ou instantané réduit sur iPhone).
+
+## 5. Sonde de l'image après US-157 (19/12/2026)
+
+Récit US-157 (`docs/backlog.md`). Même banc et mêmes réglages que le § 4 : `node tools/mesure-vol.mjs f15-provence
+--telephone --preset=bas --gpu=intel --seconds=60` (Bas imposé, images non plafonnées, résolution fixe ; ce jour le
+canvas mesuré est de 874 × 402 à ×1,00), avec ou sans `--sans-sonde`. « Avant » : `js/OutputProbe.js` et
+`js/Graphics.js` du commit 3afa912 (relecture de three.js) ; « après » : la sonde de la branche. Relevés ajoutés à l'outil
+par ce récit : vignettes relues et images relues pendant la mesure, attente moyenne de `getBufferSubData` par lecture,
+avertissements WebGL de la console depuis l'ouverture de la page, `--essai-relecture`.
+
+### Ce que fait la relecture de three.js 0.174 (`readRenderTargetPixelsAsync`)
+
+Lu dans `node_modules/three/build/three.module.js` : à chaque relecture, nouveau tampon (`createBuffer`, `bufferData`
+STREAM_READ), `readPixels` dedans, `fenceSync`, **`flush` forcé**, puis barrière consultée par `clientWaitSync` toutes
+les 4 ms dans un minuteur (`probeAsync`, `three.core.js`), et `getBufferSubData` **dans ce minuteur**, entre deux images.
+
+### Ce que fait Chromium de `getBufferSubData` (source de Chromium, et mesure)
+
+Chromium sert normalement `getBufferSubData` sans aller-retour vers le processus GPU quand la barrière posée après
+l'écriture a été vue passée (« copie de lecture » remplie par le processus GPU, `readback_buffer_shadow_tracker.cc`,
+requête `GL_READBACK_SHADOW_COPIES_UPDATED_CHROMIUM` de `WebGLFenceSync`). Ce chemin rapide a été **perdu** par crrev
+7cc1fc6 (main #1635266, 22/05/2026 : `getBufferSubData` passé par `GetBufferSubDataCHROMIUM`) et **rétabli** par crrev
+a5925e0 (#1759706, 02/12/2026 : « Every read after a completed fence now blocks on the GPU process, which stalls for
+tens of milliseconds on Intel HD/UHD 630 (ANGLE D3D11) »). Le Chromium 160 de Playwright 1.65.1 est entre les deux.
+
+Mesure qui le confirme (`--essai-relecture`, en vol, F-15 sur Provence, Intel, 15 lectures par cas, tampon de la taille
+de la vignette) :
+
+| Façon d'attendre | `getBufferSubData`, médiane | plus long |
+| --- | --- | --- |
+| barrière vue passée, lecture à l'image suivante | 1,6 ms | 9,1 ms |
+| barrière vue passée, lecture dans la même tâche | 1,7 ms | 8,7 ms |
+| sans barrière (3 images après `readPixels`) | 2,1 ms | 9,7 ms |
+
+Avec ou sans barrière, chaque lecture attend le processus GPU. La console relève de plus « READ-usage buffer was
+written, then fenced, but written again before being read back » à chaque barrière quand un même tampon est réutilisé
+sans `bufferData` (copie de lecture jamais rendue par le chemin lent) : 256 messages, puis « too many errors, no more
+errors will be reported to the console for this context ». Corrigé dans la branche (tampon redéfini avant chaque copie).
+
+### Essai 1 : anneau de tampons, barrière consultée au début de l'image (vignette toutes les 4 images)
+
+| Cas (60 s) | i/s | 1 % low | images > 33 ms | lectures | `getBufferSubData` (profil) |
+| --- | --- | --- | --- | --- | --- |
+| avant | 111,0 et 159,0 | 35,4 et 45,2 | 1 et 0 | 1 114 et 1 519 | 4 986 ms pour 1 518 lectures (3,3 ms) |
+| après l'essai 1 | 138,1 et 154,0 | 42,9 et 49,4 | 0 et 0 | 2 072 et 2 311 | 6 764 ms pour 2 291 lectures (2,95 ms) |
+| sans la sonde | 196,4 et 164,0 | 77,2 et 62,2 | 3 et 0 | 0 | — |
+
+L'anneau ne saute plus de groupe (toutes les images sondées, au lieu d'environ 2 sur 3), mais chaque lecture coûte
+toujours ~3 ms : la barrière n'évite pas l'attente dans ce Chromium. Écarté tel quel.
+
+### Essai 2 : 32 images par lecture (au lieu de 4), mêmes tampons et même barrière
+
+Une lecture coûte un aller-retour quelle que soit sa taille : 32 images par vignette relue (cible 32 × 576, 72 Ko),
+toutes les images toujours sondées et consécutives, 8 fois moins de lectures. Trois séries alternées (avant, après, sans
+la sonde), 13 h 09 à 13 h 25 :
+
+| Série | avant : i/s · 1 % low · > 33 ms | après : i/s · 1 % low · > 33 ms · attente par lecture | sans la sonde : i/s · 1 % low · > 33 ms |
+| --- | --- | --- | --- |
+| 1 | 130,0 · 15,7 · 46 | 178,7 · 57,3 · 3 · 5,0 ms (335 lectures) | 194,8 · 80,4 · 1 |
+| 2 | 150,6 · 43,7 · 7 | 123,4 · 56,2 · 1 · 3,1 ms (231 lectures) | 177,5 · 81,9 · 0 |
+| 3 | 167,9 · 51,0 · 0 | 172,3 · 26,3 · 28 · 12,8 ms (324 lectures) | 207,2 · 79,5 · 2 |
+| moyenne | **149,5 · 36,8 · 18** | **158,1 · 46,6 · 11** | **193,2 · 80,6 · 1** |
+
+Profil de l'après (60 s, 272 lectures) : `getBufferSubData` n'est plus dans les 12 fonctions les plus coûteuses
+(< 1,2 s ; attente relevée par la sonde : 0,72 s), contre 5,0 s (avant, cette session) et 8,5 s (§ 4).
+
+Lecture : l'attente de relecture passe de ~4 à 5 s par minute (cette session ; 8,5 s au § 4) à 0,7 à 4,2 s ; l'après fait +6 % d'i/s et +27 % de
+1 % low face à l'avant en moyenne, mais reste à **−18 % d'i/s face à la sonde coupée** : le critère « à 5 % au plus de
+la cadence sans la sonde » n'est **pas atteint sur ce banc**. Le banc est bruité (sans la sonde : 177 à 207 i/s d'une
+série à l'autre ; série 2 de l'après à 7,4 ms de JS par image contre ~5 ms ailleurs), et une lecture faite au début
+de l'image attend parfois longtemps (série 3 : 12,8 ms en moyenne, 28 images > 33 ms).
+
+Hypothèses non vérifiées, pour la suite :
+- reste de l'écart dû à la passe de la sonde elle-même à chaque image (changement de cible, 576 points) : à séparer par
+  une mesure « sonde dessinée sans lecture » ;
+- lecture placée au début de l'image : attend tout ce que le processus GPU n'a pas fini de l'image précédente (images
+  non plafonnées : il n'est jamais libre) ; avec une limite d'images (30 i/s en Bas sur téléphone), il est libre entre
+  deux images et l'attente devrait tomber à l'aller-retour seul : à mesurer avec `--joueur` ou sur l'iPhone ;
+- Chromium contenant #1759706 : lecture servie sans attente, à remesurer quand Playwright l'embarquera.
+
+WebKit (iPhone) : non mesuré ici (rendu logiciel sous Windows). `getSyncParameter` et `getBufferSubData` y sont des
+appels synchrones vers le processus GPU : au plus une consultation de barrière par image pendant une lecture en cours,
+et une lecture toutes les 32 images (~1 par seconde à 30 i/s) au lieu de toutes les 4 images plus une consultation
+toutes les 4 ms. Mesure de Milan : voir la carte US-157.
+
+Fichiers des relevés (non versionnés, `test-results/mesure-vol/` de la copie US-157-sonde-asynchrone) :
+`2026-12-19T11-43-15-176Z.json` à `2026-12-19T11-54-11-482Z.json` (essai 1 et profils), `2026-12-19T12-04-42-270Z.json`
+(essai de relecture), `2026-12-19T12-11-22-550Z.json` à `2026-12-19T12-24-51-322Z.json` (essai 2, séries alternées et
+profil).
