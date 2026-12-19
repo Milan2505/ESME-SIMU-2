@@ -15,7 +15,8 @@ import { AnomalyMonitor as OldMonitor } from './us157-avant/AnomalyMonitor.js';
 
 const encode = (L) => Math.round(255 * L / (1 + L));
 
-function fake(lag, lumaOf) {
+// (nanOf(numéro de l'image) : toutes ses cases NaN)
+function fake(lag, lumaOf, nanOf = () => false) {
     const timers = [];
     let current = null;
     const gl = {
@@ -30,14 +31,14 @@ function fake(lag, lumaOf) {
         bindBuffer(target, buffer) { gl.bound = buffer; },
         bufferData(target, size) { gl.bound.data = new Uint8Array(size); },
         flush() {},
-        // (cible liée : lignes dessinées, numéro de l'image de chacune ; case : luminance, ni NaN ni aberrante, plus forte
-        // luminance = luminance ; octets r, g, b, a écrits d'un coup, petit-boutiste)
+        // (cible liée : lignes dessinées, numéro de l'image de chacune ; case : luminance, NaN selon nanOf, jamais aberrante,
+        // plus forte luminance = luminance ; octets r, g, b, a écrits d'un coup, petit-boutiste)
         readPixels(x, y, width, height) {
             const buffer = gl.bound;
             const words = new Uint32Array(buffer.data.buffer, buffer.data.byteOffset, buffer.data.length / 4);
             for (let r = 0; r < height / ROWS; r++) {
                 const v = encode(lumaOf(current.rows[r]));
-                words.fill((v | (v << 24)) >>> 0, r * COLS * ROWS, (r + 1) * COLS * ROWS);
+                words.fill((v | (nanOf(current.rows[r]) ? 255 << 8 : 0) | (v << 24)) >>> 0, r * COLS * ROWS, (r + 1) * COLS * ROWS);
             }
             buffer.snapshot = buffer.data.slice();
         },
@@ -151,4 +152,4 @@ async function relues(variante) {
     return (await vol({ ...variante, lumaOf: () => 0.4, frames: 300 })).relues;
 }
 
-export { vol, alertees, plusCourte, delais, relues, OFFSETS };
+export { fake, vol, alertees, plusCourte, delais, relues, OFFSETS };
