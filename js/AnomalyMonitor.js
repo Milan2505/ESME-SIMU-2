@@ -10,13 +10,15 @@
 import { THRESHOLDS, KINDS } from './AnomalyThresholds.js';
 
 const G = 9.80665;
-// Scintillement jugé sur une image sur 3 (US-157, 19/12/2026, tests/sonde-scintillement.test.js) : avant US-157, la sonde
-// relisait 4 images à la fois et sautait chaque image arrivée pendant sa relecture ; sa sensibilité dépendait donc de la
-// cadence. Au banc (2 images sur 3 relues, par suites de 4 : 2 jugements par suite), plus courte salve alertée de 35
-// images, la sensibilité validée par test:anomalies ; à cadence basse (toutes relues), 11 images. Depuis US-157, toutes
-// les images sont relues, consécutives, à toute cadence : jugées toutes, 11 images partout ; une sur 2, 23 images ; une sur
-// 3, 35 images, comme au banc avant, à toute cadence (seuils inchangés : AnomalyThresholds.js, flicker)
-const FLICKER_EVERY = 3;
+// Scintillement jugé sur chaque image relue (US-157, 19/12/2026, tests/sonde-scintillement.test.js) : avant US-157, la
+// sonde relisait 4 images à la fois et sautait une image chaque fois que sa relecture n'était pas finie à l'image
+// suivante. Dans les tests de ce poste (e2e anomalies.spec de 58 check:full, 12 au 19/12/2026), elle relisait 95 à 99 %
+// des images : plus courte salve d'alternance alertée de 11 images, comme quand toutes sont relues. Depuis US-157, toutes
+// les images sont relues, consécutives : jugées toutes, 11 images aussi, chaque salve alertée avant l'est encore ; une sur
+// 2 : 23 images, une sur 3 : 35 (moins sensible qu'avant). Seuils inchangés (AnomalyThresholds.js, flicker). (Au taux de
+// mesure-vol, 2 images sur 3 relues, Intel, Bas non plafonné, la sonde d'avant n'alertait qu'à partir de 35 images :
+// docs/recherches/US-155-cadence-basse.md)
+const FLICKER_EVERY = 1;
 const round = (x, n = 2) => (Number.isFinite(x) ? Math.round(x * 10 ** n) / 10 ** n : x);
 
 class AnomalyMonitor {

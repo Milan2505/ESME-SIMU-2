@@ -215,9 +215,9 @@ test('scintillement : image qui alterne à caméra stable relevée ; mouvement r
     // images non consécutives (groupe sauté) : pas jugé à travers
     for (let k = 0; k < 60; k++) m.output(frame((i += 2), k % 2 ? 0.2 : 1));
     assert.deepEqual(types(), []);
-    // scintillement : une image sur deux plus claire, caméra stable (45 images : jugé une image sur 3 depuis US-157, alerte
-    // dès 35 images, comme au banc avant US-157 : tests/sonde-scintillement.test.js)
-    for (let k = 0; k < 45; k++) m.output(frame(++i, k % 2 ? 0.3 : 0.6));
+    // scintillement : une image sur deux plus claire, caméra stable (30 images, comme avant US-157 : chaque image jugée,
+    // alerte dès 11 images : tests/sonde-scintillement.test.js)
+    for (let k = 0; k < 30; k++) m.output(frame(++i, k % 2 ? 0.3 : 0.6));
     assert.deepEqual(types(), ['scintillement']);
 });
 

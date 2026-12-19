@@ -3,9 +3,12 @@
 // l'autre comme dans le jeu, sur un faux contexte WebGL 2 dont chaque barrière (fenceSync) passe LAG images après sa pose.
 // Avant US-157, la relecture était celle de three.js 0.174 (WebGLRenderer.readRenderTargetPixelsAsync et probeAsync,
 // transcrits ici : nouveau tampon, barrière, flush, minuteur de 4 ms qui consulte la barrière, lecture puis suppression) ;
-// le minuteur tourne entre deux images. LAG 0 : relecture finie avant l'image suivante (cadence basse : carte graphique
-// en avance) ; LAG 2 : 2 images sur 3 relues par l'ancienne sonde, le taux mesuré sur le banc (US-155 § 5 : 1 114
-// relectures de 4 images pour environ 6 660 images).
+// le minuteur tourne entre deux images. LAG 0 : relecture finie avant l'image suivante (toutes les images relues par
+// l'ancienne sonde) ; LAG 2 : 2 images sur 3 relues, le taux de mesure-vol (US-155 § 5 : 1 114 relectures de 4 images
+// pour environ 6 660 images ; carte Intel, Bas non plafonné). LAG peut aussi être une fonction du rang de la barrière
+// (1, 2…) : lagTous(K), une barrière sur K passée une image après sa pose, les autres aussitôt ; l'ancienne sonde saute
+// alors une image toutes les 4K + 1 et en relit 4K / (4K + 1) : 96 % pour K = 6, 99 % pour K = 25, les taux relevés par
+// l'e2e anomalies.spec dans les check:full de ce poste (« sonde : {lectures, images} », 58 journaux du 12 au 19/12/2026).
 // Image : chaque ligne de la vignette porte la luminance lumaOf(numéro de l'image), codée sur 8 bits comme par le shader
 // (L / (1 + L)) et décodée par la sonde.
 import { OutputProbePass as NewProbe, COLS, ROWS } from '../../js/OutputProbe.js';
@@ -18,7 +21,8 @@ const encode = (L) => Math.round(255 * L / (1 + L));
 // (nanOf(numéro de l'image) : toutes ses cases NaN)
 function fake(lag, lumaOf, nanOf = () => false) {
     const timers = [];
-    let current = null;
+    const lagOf = typeof lag === 'function' ? lag : () => lag;
+    let current = null, fences = 0;
     const gl = {
         PIXEL_PACK_BUFFER: 0x88EB, STREAM_READ: 0x88E1, RGBA: 0x1908, UNSIGNED_BYTE: 0x1401,
         SYNC_GPU_COMMANDS_COMPLETE: 0x9117, SYNC_STATUS: 0x9114, SIGNALED: 0x9119, UNSIGNALED: 0x9118,
@@ -42,9 +46,9 @@ function fake(lag, lumaOf, nanOf = () => false) {
             }
             buffer.snapshot = buffer.data.slice();
         },
-        fenceSync: () => ({ at: gl.frame }),
+        fenceSync: () => ({ at: gl.frame, lag: lagOf(++fences) }),
         deleteSync() {},
-        _done: (sync) => gl.frame - sync.at >= lag,
+        _done: (sync) => gl.frame - sync.at >= sync.lag,
         getSyncParameter: (sync) => (gl._done(sync) ? gl.SIGNALED : gl.UNSIGNALED),
         clientWaitSync: (sync) => (gl._done(sync) ? gl.CONDITION_SATISFIED : gl.TIMEOUT_EXPIRED),
         getBufferSubData(target, offset, dst) { dst.set(gl.bound.snapshot.subarray(0, dst.length)); },
@@ -118,16 +122,28 @@ async function vol({ kind, lag, lumaOf, frames, every }) {
     return { relues, alerte, jugee };
 }
 
+// Une barrière sur K passée une image après sa pose, les autres aussitôt (voir fake)
+const lagTous = (K) => (n) => (n % K === 0 ? 1 : 0);
+
 // Salve d'alternance 0,3 / 0,6 de n images à partir de l'image start, sur un vol calme (0,4)
 const salve = (start, n) => (i) => (i >= start && i < start + n ? (i % 2 ? 0.3 : 0.6) : 0.4);
 const START = 101;
 const OFFSETS = Array.from({ length: 12 }, (_, k) => k);   // (2 cycles de l'ancienne sonde au banc : 4 relues, 2 sautées)
+// (variante.offsets : décalages de la salve, OFFSETS par défaut ; variante.start : début de la salve sans décalage, START
+// par défaut ; avec lagTous(K), décalages 0 à 4K : une période entière de l'ancienne sonde, chaque position de la salve
+// face à l'image sautée et aux suites de 4)
 
-// Salve de n images : décalages (sur 12) alertés
+// Salve de n images : décalages alertés
+async function decalages(variante, n) {
+    const found = [];
+    const start = variante.start ?? START;
+    for (const o of variante.offsets ?? OFFSETS) if ((await vol({ ...variante, lumaOf: salve(start + o, n), frames: start + o + n + 45 })).alerte !== null) found.push(o);
+    return found;
+}
+
+// Salve de n images : nombre de décalages alertés
 async function alertees(variante, n) {
-    let count = 0;
-    for (const o of OFFSETS) if ((await vol({ ...variante, lumaOf: salve(START + o, n), frames: START + o + n + 45 })).alerte !== null) count++;
-    return count;
+    return (await decalages(variante, n)).length;
 }
 
 // Plus courte salve alertée sur au moins un décalage
@@ -139,10 +155,11 @@ async function plusCourte(variante, max = 80) {
 // Alternance qui dure : délais (images depuis son début) de l'alerte, lecture comprise, et de l'image qui la déclenche
 async function delais(variante) {
     const alerte = [], jugee = [];
-    for (const o of OFFSETS) {
-        const r = await vol({ ...variante, lumaOf: salve(START + o, 1e6), frames: START + o + 200 });
-        alerte.push(r.alerte - (START + o));
-        jugee.push(r.jugee - (START + o));
+    const start = variante.start ?? START;
+    for (const o of variante.offsets ?? OFFSETS) {
+        const r = await vol({ ...variante, lumaOf: salve(start + o, 1e6), frames: start + o + 200 });
+        alerte.push(r.alerte - (start + o));
+        jugee.push(r.jugee - (start + o));
     }
     return { alerte, jugee };
 }
@@ -152,4 +169,4 @@ async function relues(variante) {
     return (await vol({ ...variante, lumaOf: () => 0.4, frames: 300 })).relues;
 }
 
-export { fake, vol, alertees, plusCourte, delais, relues, OFFSETS };
+export { fake, vol, decalages, alertees, plusCourte, delais, relues, lagTous, OFFSETS };

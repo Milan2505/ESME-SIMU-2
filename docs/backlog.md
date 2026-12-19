@@ -1609,8 +1609,9 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
   - Fait (branche) : sonde à anneau de 3 tampons, barrière consultée au plus une fois par image au début de
     `Graphics.render`, lecture l'image d'après, ni flush ni minuteur ; **32 images par lecture au lieu de 4** (même
     vignette 32 × 18 par image, toutes les images sondées et consécutives : la détection garde chaque image, elle en
-    voyait environ 2 sur 3 avant ; une anomalie est relevée jusqu'à ~35 images plus tard au lieu de ~6) ; attente de
-    la lecture comptée à part (`attenteMs`) ; `?sonde=0` coupe la sonde pour une partie. Tests :
+    voyait environ 2 sur 3 avant sur mesure-vol, 95 à 99 % dans les tests ; une anomalie est relevée jusqu'à ~35 images
+    plus tard au lieu de ~6) ; attente de la lecture comptée à part (`attenteMs`) ; `?sonde=0` coupe la sonde pour une
+    partie. Tests :
     `tests/sonde-image.test.js` (4 tests « US-157 », faux contexte WebGL, rouges sur l'ancienne sonde, verts).
   - Mesures (F-15 sur Provence, profil téléphone, Bas non plafonné, Intel, 60 s, trois séries alternées) : avant
     149,5 i/s (1 % low 36,8, 18 images > 33 ms), après **158,1 i/s** (46,6, 11), sans la sonde 193,2 i/s (80,6, 1).
@@ -1619,29 +1620,43 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
     (passe de la sonde à chaque image, lecture en début d'image non plafonnée) dans la note.
   - Fusion seulement après check:full et test:anomalies (niveau A : sonde lue à chaque vol).
   - Relecture indépendante (19/12/2026), corrigé (décision de Milan : garder les groupes de 32, critère des 5 % jugé
-    sur son iPhone après la fusion) : scintillement jugé une image sur 3 (`flickerEvery`), seuils inchangés (voir la
-    deuxième relecture ci-dessous) ; anomalie de la sonde datée de l'image fautive (instant, phase, contexte,
-    `imagesApres`, note de l'instantané) ; `__sim.anomalies.probeFlush()` en fin de parcours des e2e (reflet-mer,
+    sur son iPhone après la fusion) : scintillement jugé une image sur 2 (`flickerEvery`), seuils inchangés (repris
+    par les deux relectures suivantes : chaque image jugée depuis la troisième) ; anomalie de la sonde datée de
+    l'image fautive (instant, phase, contexte, `imagesApres`, note de l'instantané) ; `__sim.anomalies.probeFlush()` en fin de parcours des e2e (reflet-mer,
     f15-postcombustion, prereglages-vol) ; faux contexte WebGL qui invalide l'ancien contexte, créations et
     suppressions équilibrées, `readMs` hors de `cpu` ; e2e anomalies : aucune image sautée, toutes relues à 2 groupes
     près ; « images sautées » (`skippedFrames`) ; mesure-vol : avertissements WebGL comptés pendant la mesure seulement.
   - Deuxième relecture (19/12/2026), corrigé :
     - Scintillement : la référence « avant » du test ne suivait pas le code d'avant (la sonde d'avant sautait des
       images une à une pendant sa relecture, pas des groupes de 4). Le test joue maintenant la vraie sonde et le vrai
-      moniteur de 3afa912 (`tests/helpers/us157-avant/`). Plus courte salve d'alternance alertée (images) :
-
-      | Cadence | Avant US-157 | Une image sur 2 | Une image sur 3 (retenu) |
-      |---|---|---|---|
-      | Banc (2 images sur 3 relues avant) | 35 | 23 | 35 |
-      | Basse (toutes relues avant) | 11 | 23 | 35 |
-
-      Une sur 3 garde la sensibilité du banc, validée par test:anomalies, à toute cadence ; à cadence basse, l'alerte
-      est 3 fois moins sensible qu'avant US-157. Image qui déclenche l'alerte d'une alternance qui dure : 36 à 38
-      images après son début (36 à 40 avant) ; alerte levée à la lecture du groupe, 51 à 62 images après (38 à 43 avant).
+      moniteur de 3afa912 (`tests/helpers/us157-avant/`). Une image sur 3 retenue alors, d'après un taux de 2 images
+      sur 3 relues par la sonde d'avant attribué à tort à test:anomalies (il venait de mesure-vol) : remplacé par la
+      troisième relecture ci-dessous.
     - Datation branchée dans le jeu (`S.graphics.probe.stamp`), alerte « scintillement » datée de l'image qui la
       déclenche, date à la milliseconde : `tests/sonde-datation-jeu.test.js`, `tests/sonde-image.test.js`.
     - `flush()` tenu sur une relecture en échec, et tout de suite quand le contexte est perdu (il ne l'était qu'à son
       retour) ; mesure-vol : compte des avertissements fermé avant `--essai-relecture` (testé).
+  - Troisième relecture (19/12/2026), corrigé :
+    - Scintillement : dans les tests de ce poste, la sonde d'avant relisait 95,2 à 99,4 % des images (98,5 % au
+      milieu ; relevés « sonde : {lectures, images} » de l'e2e anomalies.spec, 58 check:full du 12 au 19/12/2026), pas
+      2 sur 3 (mesure-vol : Intel, Bas non plafonné). Chaque image relue est donc jugée (`FLICKER_EVERY` = 1). Plus
+      courte salve d'alternance alertée (images ; `tests/sonde-scintillement.test.js`, `node tools/sonde-sensibilite.mjs`) :
+
+      | Images relues par la sonde d'avant | Avant US-157 | Chaque image (retenu) | Une sur 2 | Une sur 3 |
+      |---|---|---|---|---|
+      | Toutes | 11 | 11 | 23 | 35 |
+      | 99 % | 11 | 11 | 23 | 35 |
+      | 96 % | 11 | 11 | 23 | 35 |
+      | 2 sur 3 (mesure-vol, information) | 35 | 11 | 23 | 35 |
+
+      Aux taux des tests, aucune salve plus courte qu'avant n'est alertée, chaque salve alertée avant l'est encore (à
+      la même image ou plus tôt : 12 images après le début d'une alternance qui dure, 12 à 15 avant) ; les salves de 11
+      à 13 images qu'une image sautée cachait à la sonde d'avant le sont aussi. Alerte levée à la lecture du groupe,
+      15 à 46 images après le début (12 à 18 avant), datée de l'image qui la déclenche. iPhone : taux non mesuré
+      (plafonné à 30 i/s en Bas, toutes les images y seraient relues : à vérifier).
+    - Datation du report « sortie-aberrante » (instant, contexte, `imagesApres`) testée (`tests/anomalies.test.js`).
+    - `flush()` : attentes rattachées à un groupe déjà envoyé tenues aussi à l'image qui suit la perte du contexte, sans
+      attendre l'événement `webglcontextlost` (`tests/sonde-image.test.js`).
   - Étape de Milan, sur l'iPhone 16 Pro (Safari), F-15 sur Provence, préréglage choisi par le jeu, 60 s de vol en
     ligne droite après le décollage de LFMA, i/s moyen lu au panneau P (touche P, ou relevé F9) :
     1. avant la fusion de US-157 : le site publié tel quel (sonde d'avant) ;

@@ -351,25 +351,42 @@ profil).
 ### Sensibilité de l'alerte « scintillement » (relectures de US-157)
 
 Le scintillement est jugé sur trois images consécutives (seuils inchangés : `js/AnomalyThresholds.js`, `flicker`, plus
-de 12 des 24 derniers jugements). La sonde d'avant (3afa912) sautait chaque image arrivée pendant sa relecture de 4
-images : au banc (2 images sur 3 relues, 1 114 relectures pour environ 6 660 images), suites de 4 images relues,
-2 jugements par suite ; à cadence basse (relecture finie avant l'image suivante), toutes les images jugées. Sa
-sensibilité dépendait donc de la cadence. La sonde de US-157 relit toutes les images, consécutives, à toute cadence.
+de 12 des 24 derniers jugements). La sonde d'avant (3afa912) relisait 4 images à la fois et sautait une image chaque
+fois que sa relecture n'était pas finie à l'image suivante : sa sensibilité dépendait du taux d'images relues. La sonde
+de US-157 relit toutes les images, consécutives, à toute cadence.
 
-Rejeu (`tests/sonde-scintillement.test.js`) : vraie sonde et vrai moniteur de 3afa912 (`tests/helpers/us157-avant/`)
-contre ceux de la branche, même faux contexte WebGL (relecture de three.js transcrite, barrière passée 2 images après
-sa pose au banc, aussitôt à cadence basse : `tests/helpers/sonde-salves.js`) ; salves d'alternance 0,3 / 0,6 sur un vol
-à 0,4, 12 décalages. Plus courte salve alertée, en images :
+Taux réels de la sonde d'avant dans les tests (troisième relecture, 19/12/2026) : relevé « sonde : {lectures, images} »
+de l'e2e `anomalies.spec` (vrai simulateur, carte graphique du poste) dans les 58 journaux de check:full du 12 au
+19/12/2026 (`../ESME-SIMU-2-chantiers/sorties/chaine/logs/check-full-*.log`) : 4 × lectures / images = **95,2 à
+99,4 % des images relues, 98,5 % au milieu**. Exemples : `check-full-diagnostic-2026-12-11-1.log:1165` (217 lectures,
+877 images : 99,0 %), `check-full-backlog-statuts-1612-1.log:1345` (223, 900 : 99,1 %),
+`check-full-US-155-cadence-basse-1.log:1443` (224, 910 : 98,5 %), `check-full-US-010-pas-manques-1.log:1285` (247,
+1 028 : 96,1 %), `check-full-US-035-menage-1.log:1442` (218, 916 : 95,2 %). Le taux de 2 images sur 3 venait de
+mesure-vol (F-15 sur Provence, Intel, Bas non plafonné, 1 114 relectures pour environ 6 660 images), pas des tests :
+test:anomalies ne relève pas ce taux. iPhone : non mesuré ; en Bas, le jeu y est plafonné à 30 i/s, et la carte
+graphique, libre entre deux images, devrait finir la relecture avant l'image suivante (toutes relues), à vérifier.
 
-| Cadence | Avant US-157 | Toutes jugées | Une sur 2 | Une sur 3 (retenu, `FLICKER_EVERY`) |
+Rejeu (`tests/sonde-scintillement.test.js`, tableau complet : `node tools/sonde-sensibilite.mjs`) : vraie sonde et vrai
+moniteur de 3afa912 (`tests/helpers/us157-avant/`) contre ceux de la branche, même faux contexte WebGL (relecture de
+three.js transcrite, `tests/helpers/sonde-salves.js`) ; une barrière sur K passée une image après sa pose, les autres
+aussitôt : l'ancienne sonde saute une image toutes les 4K + 1 ; salves d'alternance 0,3 / 0,6 sur un vol à 0,4,
+décalées sur une période entière. Plus courte salve alertée, en images (décalages alertés pour 11 images) :
+
+| Images relues par la sonde d'avant | Avant US-157 | Chaque image (retenu, `FLICKER_EVERY` = 1) | Une sur 2 | Une sur 3 |
 | --- | --- | --- | --- | --- |
-| Banc | 35 (35 : 4/12 décalages ; 38 : 10/12 ; 42 : 12/12) | 11 | 23 | 35 (35 : 4/12 ; 38 : 12/12) |
-| Basse | 11 | 11 | 23 | 35 |
+| Toutes | 11 (12/12) | 11 (12/12) | 23 | 35 |
+| 99 % (une sautée sur 101) | 11 (86/101 ; 14 images : 101/101) | 11 (101/101) | 23 | 35 |
+| 96 % (une sautée sur 25) | 11 (10/25 ; 14 images : 25/25) | 11 (25/25) | 23 | 35 |
+| 95 % (une sautée sur 21) | 11 (6/21 ; 14 images : 21/21) | 11 (21/21) | 23 | 35 |
+| 2 sur 3 (mesure-vol, information) | 35 | 11 | 23 | 35 |
 
-Alternance qui dure, au banc : image qui déclenche l'alerte 36 à 40 images après son début avant, 36 à 38 une sur 3 ;
-alerte levée à la lecture (lecture comprise) 38 à 43 images avant, 51 à 62 une sur 3 (groupe de 32 relu d'un coup),
+Alternance qui dure : image qui déclenche l'alerte 12 images après son début, avant (12 à 15 aux taux de 95 à 99 %) et
+après (chaque image jugée) ; alerte levée à la lecture du groupe de 32, 15 à 46 images après son début (12 à 18 avant),
 datée de l'image qui la déclenche.
 
-Une sur 3 garde la sensibilité du banc, celle que test:anomalies valide sans fausse alerte, quelle que soit la cadence ;
-à cadence basse, elle est 3 fois moins sensible que la sonde d'avant (35 images au lieu de 11). La première relecture
-de US-157 avait retenu une sur 2 d'après un modèle de l'avant faux (groupes de 4 entiers sautés : 23 images).
+Décision (19/12/2026) : chaque image relue jugée (`FLICKER_EVERY` = 1). Aux taux des tests et toutes relues, la plus
+courte salve alertée reste celle d'avant (11 images) ; aucune salve plus courte n'est alertée (aucune ne peut l'être :
+une salve de n images donne au plus n + 2 jugements vus, il en faut 13) ; chaque salve alertée avant l'est encore, à la
+même image ou plus tôt ; les salves de 11 à 13 images qu'une image sautée cachait à la sonde d'avant sont alertées.
+Une sur 3 (deuxième relecture) gardait la sensibilité de mesure-vol, pas celle des tests : 3 fois moins sensible
+(35 images) ; une sur 2 (première relecture) : 23 images.
