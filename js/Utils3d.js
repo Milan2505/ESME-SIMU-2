@@ -4,6 +4,7 @@ import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { rebuildObj } from './ObjData.js';
 import { memoryLimited } from './Device.js';
+import { offFrameWork } from './OffFrameWork.js';
 
 // Fichiers OBJ lus hors du fil principal (ObjWorker.js) : le décor (kart de 7,5 Mo surtout : ~120 ms de découpage du
 // texte) se charge pendant le menu principal, dont l'image figeait d'autant (relevé du 26/11/2026). Même OBJLoader, même
@@ -96,9 +97,11 @@ class Utils3dLoader {
                     async (data) => {
                         let text;
                         try { text = await objText(data); } catch (error) { onError(error); return; }
+                        // (chronométrés, US-149 : sur iPhone / iPad, texte découpé dans le fil principal ; voir OffFrameWork.js)
+                        const name = `chargeur ${url.split('/').pop()}.obj`;
                         parseInWorker(text)
-                            .then((data) => rebuildObj(data, mtl, THREE_CLASSES), () => objloader.parse(text))
-                            .then((obj) => onLoad(this.cache[url] = obj))
+                            .then(offFrameWork.wrap(name, (data) => rebuildObj(data, mtl, THREE_CLASSES)), offFrameWork.wrap(name, () => objloader.parse(text)))
+                            .then(offFrameWork.wrap(name, (obj) => onLoad(this.cache[url] = obj)))
                             .catch(onError);
                     },
                     this.onProgress,

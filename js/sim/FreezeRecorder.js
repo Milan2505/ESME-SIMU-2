@@ -5,7 +5,9 @@ import { setExtra as setMemoryExtra, snapshot as memorySnapshot, details as memo
 import { memoryLimited } from '../Device.js';
 import { summary as loadingSummary } from '../Loading.js';
 import { inventoryMB, overBudget } from '../MemoryInventory.js';
-import { uploadWaiting } from '../CanvasMemory.js';
+import { uploadWaiting, waitingTextures } from '../CanvasMemory.js';
+import { offFrameWork } from '../OffFrameWork.js';
+import { frameBudget, SLICE_MS } from '../FrameBudget.js';
 
 export function installFreezeRecorder(S) {
     // --- Enregistreur d'à-coups -----------------------------------------------------------------------------------------
@@ -35,7 +37,13 @@ export function installFreezeRecorder(S) {
         // (gel de plus de 1 s, US-135 : chaque image au diagnostic, qui juge)
         S.diagnostic.anomalyFreezeFrame(frame, gap, freezeParts);
         if (frame < FREEZE_MS && gap < FREEZE_MS) return;
-        recordFreeze(now, frame, gap, freezeParts());
+        recordFreeze(now, frame, gap, [...workParts(now - frame - gap, now - frame, gap), ...freezeParts()]);
+    }
+    // Trou « hors image » de FREEZE_MS ou plus (US-149) : travaux du jeu chronométrés pendant le trou (OffFrameWork.js,
+    // WORK_MS ou plus : minuterie du journal, son, préchauffage, chargeurs), nommés en tête des parts de l'à-coup
+    function workParts(from, to, gap) {
+        if (gap < FREEZE_MS) return [];
+        return offFrameWork.within(from, to).map((w) => `${w.nom} ${Math.round(w.ms)} ms`);
     }
     const freezeParts = () => Object.entries(frameSections).filter(([, ms]) => ms >= 5).sort((a, b) => b[1] - a[1])
         .map(([name, ms]) => `${name} ${Math.round(ms)} ms`);
@@ -50,11 +58,13 @@ export function installFreezeRecorder(S) {
         const gap = lastFrameEnd ? now - lastFrameEnd : 0;
         lastFrameEnd = now;
         S.diagnostic.anomalyFreezeFrame(0, gap, null, true);   // (écran de chargement : pas de gel, US-135)
-        if (gap >= FREEZE_MS) recordFreeze(now, 0, gap, ['écran de chargement']);
+        if (gap >= FREEZE_MS) recordFreeze(now, 0, gap, [...workParts(now - gap, now, gap), 'écran de chargement']);
     }
+    // (fin, US-149 : instant de la fin de l'image, ms de performance.now ; le trou va de fin - image - horsImage à
+    // fin - image)
     function recordFreeze(now, frame, gap, parts) {
         freezeLog.push({
-            at: Math.round(now / 1000), image: Math.round(frame), horsImage: Math.round(gap), parts,
+            at: Math.round(now / 1000), fin: Math.round(now), image: Math.round(frame), horsImage: Math.round(gap), parts,
             joueurs: S.multiplayer.players.size, missiles: S.weapons.inFlight.length + S.weapons.aaInFlight.length,
             avion: S.aircraftType, vue: S.chaseView ? 'extérieure' : 'cabine',
         });
@@ -154,7 +164,8 @@ export function installFreezeRecorder(S) {
         get weapons() { return S.weapons; }, get damage() { return S.damage; }, cibles: () => S.touchPanels.lastCombatTargets.map((t) => t.name) };
     // Journal des sessions (voir Journal.js) : session précédente (sa fin : propre, rechargement, arrêt brutal), session
     // en cours, mémoire de l'instant par poste (Mo, voir MemoryInventory.js) et postes au-dessus du budget iPhone
-    window.esmeFreezes = () => ({ erreurs: loopErrors.slice(), aCoups: freezeLog.slice(), tachesLongues: longTasks.slice(), messagesLents: S.multiplayer.slowMessages.slice(),
+    // (travaux, US-149 : travail du jeu hors des images, WORK_MS ou plus, voir OffFrameWork.js)
+    window.esmeFreezes = () => ({ erreurs: loopErrors.slice(), aCoups: freezeLog.slice(), travaux: offFrameWork.list(), tachesLongues: longTasks.slice(), messagesLents: S.multiplayer.slowMessages.slice(),
         ...(previousFreeze ? { avantRechargement: previousFreeze } : {}),
         journal: { precedente: S.journal.previous, enCours: S.journal.current, memoire: inventoryMB(currentMemory()), plusGros: memoryDetails(),
             horsBudgetIphone: overBudget(currentMemory()).map((o) => `${o.poste} ${Math.round(o.octets / 1048576)} Mo > ${Math.round(o.max / 1048576)}`) } });
@@ -187,10 +198,24 @@ export function installFreezeRecorder(S) {
     // (fichiers qui se chargent encore derrière le menu), appareil du hangar au vol. Mémoire notée au changement d'étape et
     // toutes les 5 s (page visible) : le dernier relevé avant un arrêt brutal a au plus 5 s
     let journalMemoryAt = 0;
-    setInterval(() => {
+    // iPhone / iPad : canvas dessinés une fois envoyés à la carte graphique dès que possible, puis rendus (voir
+    // CanvasMemory). Avant US-149, tous d'un coup dans la minuterie du journal : sous WebKit, au profil de l'iPad, 254 à
+    // 284 ms d'un bloc vers 3,2 s, 8 lancements sur 8 (tableau du Cessna, sol des aérodromes : texSubImage2D 230 à 243 ms ;
+    // un canvas passe sur iPad par des copies et un aller-retour entre processus, bug WebKit 234920). Maintenant, à chaque
+    // passage de la minuterie : au début de l'intervalle qui suit une image, pas plus que le budget d'une tranche de
+    // FrameBudget (SLICE_MS ; un canvas au moins), le reste au passage suivant
+    let uploading = false;
+    function uploadPass() {
+        if (uploading || !waitingTextures()) return;
+        uploading = true;
+        frameBudget.afterFrame()
+            .then(() => offFrameWork.run('minuterie du journal : envoi des canvas', () => uploadWaiting(S.renderer, { budgetMs: SLICE_MS })))
+            .catch((error) => recordError('canvas', error))
+            .finally(() => { uploading = false; });
+    }
+    setInterval(() => offFrameWork.run('minuterie du journal', () => {
         if (document.hidden) return;
-        // (iPhone / iPad : canvas dessinés une fois envoyés tout de suite à la carte graphique, puis rendus, voir CanvasMemory)
-        if (memoryLimited()) uploadWaiting(S.renderer);
+        if (memoryLimited()) uploadPass();
         let phase = 'chargement';
         try { phase = gamePhase(); } catch { /* page pas encore prête */ }
         let detail = '';
@@ -208,7 +233,7 @@ export function installFreezeRecorder(S) {
             S.journal.memory(mb);
             S.diagnostic.anomalyMemory(phase, mb);
         }
-    }, 1000);
+    }), 1000);
     return {
         FREEZE_MS,
         freezeLog,

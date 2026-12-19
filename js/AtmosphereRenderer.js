@@ -34,6 +34,7 @@ import {
 import { EARTH, transmittanceTable, sunTransmittance, MULTIPLE_SCATTERING, MS_TINT } from './SkyAtmosphere.js';
 
 export const ATMOSPHERE_LEVELS = { coupe: 0, leger: 1, complet: 2 };
+const PREPARE_MAX_MS = 8000;   // ms : attente au plus de la compilation du programme de la table du ciel (voir prepare)
 const SIZES = {
     leger: { transmittance: [64, 16], sky: [64, 40], steps: 12 },
     complet: { transmittance: [256, 64], sky: [192, 108], steps: 28 },
@@ -366,6 +367,54 @@ export class AtmosphereRenderer {
         this.quad.frustumCulled = false;
         this.target = null;
         this.transmittance = null;
+        this.ready = false;        // programme de la table du ciel compilé et déjà utilisé une fois (voir prepare)
+        this._preparing = null;
+    }
+
+    // Programme de la table du ciel (uniforme tTransmittance) compilé hors de toute image (US-149, 19/12/2026) : lancé dès
+    // que le niveau le demande (compileAsync : en parallèle avec KHR_parallel_shader_compile), puis son premier usage
+    // (three.js lit alors son état : getProgramInfoLog, uniformes) fait quand il est prêt, dans une minuterie, entre deux
+    // images. Avant, compilé et utilisé à la première image du jeu (part « ombres, alarmes, tactile ») : rapport v767 de
+    // l'iPad, 213 ms ; profil iPad, Chromium à cache des programmes froid : 788 et 881 ms (2 lancements sur 2),
+    // getProgramInfoLog 775 et 867 ms. Tant qu'il n'est pas prêt, la table n'est pas dessinée (update), sauf par une image
+    // qui dessine la scène (update force, Graphics.render) : jamais de ciel sans sa table. Au plus PREPARE_MAX_MS
+    // d'attente : ensuite, premier usage quand même (une compilation qui ne finit pas ne garde pas le ciel en attente)
+    prepare() {
+        if (this.ready || this._preparing || this.level === 'coupe') return this._preparing;
+        const renderer = this.renderer;
+        if (typeof renderer.compileAsync !== 'function') {
+            this.ready = true;
+            return null;
+        }
+        // (même variante que le dessin de update : cible de la table, scène = le quadrilatère seul)
+        const previous = renderer.getRenderTarget();
+        let compiling;
+        try {
+            renderer.setRenderTarget(this.target);
+            compiling = renderer.compileAsync(this.quad, this.camera);
+        } catch {
+            this.ready = true;
+            return null;
+        } finally {
+            renderer.setRenderTarget(previous);
+        }
+        let timer = 0;
+        const timeout = new Promise((resolve) => { timer = setTimeout(resolve, PREPARE_MAX_MS); });
+        this._preparing = Promise.race([compiling, timeout]).then(() => {
+            clearTimeout(timer);
+            const program = renderer.properties.get(this.material).currentProgram;
+            program?.getUniforms();
+            program?.getAttributes();
+        }).catch(() => { /* erreur du shader : notée par three.js, la table est dessinée comme avant */ }).finally(() => {
+            this.ready = true;
+            this._preparing = null;
+        });
+        return this._preparing;
+    }
+
+    // Vrai pendant la préparation du programme (la première image du menu l'attend : Warmup.holdUncompiled)
+    get pending() {
+        return Boolean(this._preparing);
     }
 
     // level : 'coupe', 'leger' ou 'complet'
@@ -389,6 +438,7 @@ export class AtmosphereRenderer {
         this.target.texture.generateMipmaps = false;
         ATMO_UNIFORMS.uAtmoSky.value = this.target.texture;
         this._dirty = true;
+        this.prepare();
     }
 
     _buildTransmittance() {
@@ -440,10 +490,12 @@ export class AtmosphereRenderer {
         A[3] = fogMix;
     }
 
-    // Une fois par image : table du ciel redessinée si besoin (altitude de la caméra en m)
-    update(cameraHeight) {
+    // Une fois par image : table du ciel redessinée si besoin (altitude de la caméra en m). Programme pas encore prêt
+    // (prepare) : rien, sauf force (image qui dessine la scène : Graphics.render)
+    update(cameraHeight, { force = false } = {}) {
         if (this.level === 'coupe') return;
         this.cameraH = Math.max(0, cameraHeight);
+        if (!this.ready && !force) return;
         if (!this._dirty && Math.abs(this.cameraH - this._drawnH) < SKY_ALTITUDE_STEP) return;
         this._dirty = false;
         this._drawnH = this.cameraH;

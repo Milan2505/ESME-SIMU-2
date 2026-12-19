@@ -1294,6 +1294,9 @@ class Graphics {
     render() {
         // (sonde de l'image du diagnostic : vignette prête lue avant le dessin de la scène, US-157)
         this.probe.beginFrame(this.composer.renderer);
+        // (table du ciel pas encore dessinée, son programme encore en préparation hors des images : dessinée ici, comme
+        // avant US-149, pour ne jamais montrer un ciel sans elle ; voir AtmosphereRenderer.prepare)
+        if (!this.atmosphere.ready) this.atmosphere.update(this.camera.position.y, { force: true });
         if (this.clouds3d.enabled) {
             const light = this.cloudLight();
             this.clouds3d.setLight(light.sun, light.top, light.bottom, this.cloudOpacity ?? 1);

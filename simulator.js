@@ -70,6 +70,7 @@ import { LoadMark } from './js/LoadMark.js';
 import { inventoryMB, formatInventory } from './js/MemoryInventory.js';
 import { releasedTextures, enableEagerUpload, keepForRestore, restoreReleased, capTextureSize } from './js/CanvasMemory.js';
 import { frameBudget } from './js/FrameBudget.js';
+import { offFrameWork } from './js/OffFrameWork.js';
 // Tablette : marque sur la page (bande de la barre d'état d'iOS en plein écran, voir css/)
 document.documentElement.classList.toggle('tablette', isTablet());
 document.documentElement.classList.toggle('telephone', isPhone());   // (téléphone : interface tactile compacte)
@@ -2132,7 +2133,8 @@ async function buildWorld() {
         const ref = placed[0];
         const scale = ref ? [ref.scalex, ref.scaley, ref.scalez].map(Number) : DEFAULT_SCALE;
 
-        track('decor', `${asset.split('/').pop()}.obj`, () => loader.loadAsync(asset).then((obj) => {
+        // (construction chronométrée, US-149 : chargeur du décor, voir OffFrameWork.js)
+        track('decor', `${asset.split('/').pop()}.obj`, () => loader.loadAsync(asset).then(offFrameWork.wrap(`chargeur ${asset.split('/').pop()}.obj`, (obj) => {
             if (decorGroups.some((group) => group.codeType === type.codeType)) return;   // (déjà là)
             // Position, orientation et taille de chaque exemplaire
             const placement = new THREE.Object3D();
@@ -2186,7 +2188,7 @@ async function buildWorld() {
             }
             decorGroups.push(group);
             applyDecorDensity();
-        })).catch(() => {});
+        }))).catch(() => {});
     }
 }
 
@@ -2594,7 +2596,8 @@ let terrainText = 'SINK RATE';
 // À chaque geste, pas seulement au premier : sur iPad, seul un toucher relâché ou un clic autorise le son, et un son
 // dont le chargement a échoué est rechargé (chaque unlock ne fait rien une fois prêt). Un seul contexte audio pour
 // tout le simulateur, relancé à chaque geste et au retour sur la page (voir AudioUnlock.js)
-function unlockSounds() {
+// (chronométré, US-149 : le premier geste crée le contexte audio, jusqu'à 157 ms au banc, voir OffFrameWork.js)
+const unlockSounds = offFrameWork.wrap('son (geste)', () => {
     radio.unlock();
     stallWarning.unlock().catch((error) => console.error(error));
     bankAngleWarning.unlock().catch((error) => console.error(error));
@@ -2602,7 +2605,7 @@ function unlockSounds() {
     if (jetModel) jetSound.unlock().catch((error) => console.error(error));
     engineSound.unlock().catch((error) => console.error(error));
     sounds.unlock().catch((error) => console.error(error));
-}
+});
 for (const type of ['keydown', 'pointerdown', 'touchend', 'click']) window.addEventListener(type, unlockSounds, true);
 
 const _wingAxis = new THREE.Vector3();
@@ -3962,9 +3965,10 @@ const touchPanels = installTouchPanels(S);
 // Sons : téléchargés et décodés tout de suite (contexte audio encore suspendu : il démarre au premier geste). Une tâche
 // plus tard : la création du contexte audio bloque la page (jusqu'à 1,6 s au premier lancement du navigateur, service
 // audio à froid) ; faite ici, elle retardait le départ de toutes les requêtes du chargement (modèles, décor, sons)
-setTimeout(() => {
+// (chronométré, US-149 : contexte audio créé, 140 à 157 ms au profil de l'iPad sous Chromium, voir OffFrameWork.js)
+setTimeout(offFrameWork.wrap('son', () => {
     for (const sound of [stallWarning, bankAngleWarning, terrainWarning, engineSound, sounds]) sound.unlock().catch(() => { /* refait au prochain geste */ });
-}, 0);
+}), 0);
 // Ciel étoilé : chargé d'avance (avant : au premier passage à la nuit, en vol). iPhone / iPad : à la première nuit
 // seulement (panorama de 4096 x 1024 : 21 Mo en mémoire graphique et 16 Mo d'image décodée, pour rien de jour)
 if (!memoryLimited()) nightSky.preload();

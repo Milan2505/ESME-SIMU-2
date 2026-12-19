@@ -115,13 +115,26 @@ function enableEagerUpload() {
     eager = true;
 }
 
-function uploadWaiting(renderer) {
-    if (!waiting.size || renderer.getContext().isContextLost()) return;
+// Envoie les textures en attente, dans l'ordre de leur création. budgetMs (US-149) : arrêt dès que l'envoi a duré plus
+// longtemps (le budget d'une tranche de FrameBudget, SLICE_MS, pour la minuterie du journal) ; une texture au moins
+// est envoyée, les autres attendent l'appel suivant. Sans budget : toutes (comme avant). Rend le nombre envoyé
+function uploadWaiting(renderer, { budgetMs = Infinity, now = () => performance.now() } = {}) {
+    if (!waiting.size || renderer.getContext().isContextLost()) return 0;
+    const start = now();
+    let sent = 0;
     for (const texture of [...waiting]) {
+        if (sent && now() - start > budgetMs) break;
         waiting.delete(texture);
         if (texture.userData.canvasReleased || !texture.image?.width) continue;
         try { renderer.initTexture(texture); } catch { /* réessayé à sa première image */ }
+        sent++;
     }
+    return sent;
+}
+
+// Textures en attente d'envoi (canvas encore en mémoire)
+function waitingTextures() {
+    return waiting.size;
 }
 
 // Copie réduite d'un canvas (scale < 1), le grand canvas étant rendu aussitôt (réduit à 1 x 1) : appareils à mémoire
@@ -175,4 +188,4 @@ async function capTextureSize(root, max) {
 }
 
 export { releaseAfterUpload, releasedTextures, unrestorableTextures, keepForRestore, restoreReleased, paintedTextures,
-    enableEagerUpload, uploadWaiting, shrinkCanvas, capTextureSize };
+    enableEagerUpload, uploadWaiting, waitingTextures, shrinkCanvas, capTextureSize };

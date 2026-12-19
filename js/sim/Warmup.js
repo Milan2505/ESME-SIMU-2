@@ -268,7 +268,9 @@ export function installWarmup(S) {
                 setTimeout(warmUp, 0);
             }
         }
-        return Boolean(firstMenuMeshes?.size);
+        // (première image : aussi le programme de la table du ciel, préparé hors des images ; dessiné avant, il serait
+        // compilé et utilisé dans l'image, voir AtmosphereRenderer.prepare ; US-149)
+        return Boolean(firstMenuMeshes?.size) || Boolean(S.graphics.atmosphere?.pending);
     }
     // Écran de chargement du lancement (voir menuCover) : vérifié à chaque image (time : instant de l'image, comme
     // requestAnimationFrame)
