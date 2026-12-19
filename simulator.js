@@ -4341,7 +4341,9 @@ function drawFrame(time) {
     const jet = aircraftType === 'f15', heli = aircraftType === 'r44', cessna = aircraftType === 'c172';
     if (jet && !replay) updateJet(delta);
     else if (jet && jetModel) animateReplayJet(delta);
-    if (heli && !replay) updateHeli();
+    // (durée de l'image, 0,1 s au plus comme la physique : chute du bout de la poutre arrachée, US-153 ; sans elle, le
+    // morceau restait figé en l'air à ×1 : tests/e2e/poutre-r44.spec.js)
+    if (heli && !replay) updateHeli(Math.min(delta, 0.1));
     // R44 hors de son vol (autre appareil, rejeu) : son coupé ou celui du vol rejoué (avant le 01/12/2026, ses boucles
     // gardaient leur dernier volume : moteur et rotor du R44 entendus pendant tout un rejeu, et après)
     else logbook.replayHeliSound(heli);

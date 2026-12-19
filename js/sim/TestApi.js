@@ -135,6 +135,14 @@ export function installTestApi(S) {
         setInput(input) { S.controls.setTouchInput(input); },
         // Mode test : avion placé en vol (comme un départ en vol : altitude, vitesse, cap ; tests/e2e/anomalies-vol.spec.js)
         placeInFlight(air) { if (S.TEST_MODE) S.spawnUi.placeInFlight(air); },
+        // R44, pales dans la poutre de queue (US-153, tests/e2e/poutre-r44.spec.js) : contact provoqué (mode test seulement ;
+        // même chemin que le modèle de vol au contact, HeliModel._cutTailboom : poutre coupée, événement 'tailboom') ; bout de
+        // la poutre arraché (R44Tailboom) : détaché, posé, visible, position de son centre (m, repère du monde)
+        cutTailboom() { if (S.TEST_MODE && S.aircraftType === 'r44' && !S.heliModel.tailboomCut) S.heliModel._cutTailboom(); },
+        get tailboom() {
+            const t = S.heliCockpit.tailboom;
+            return t ? { detached: t.detached, landed: t.landed, visible: t.pivot.visible, position: t.pivot.position.toArray() } : null;
+        },
         // Périphériques branchés (Gamepad API) : liste, dernière lecture combinée, profils
         gamepads: S.gamepads, gamepadProfiles: S.gamepadProfiles, openDevices: () => S.openDevices(),
         setFlapLevel(level) { S.controls.setFlapLevel(level); },
