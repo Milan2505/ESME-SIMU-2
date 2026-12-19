@@ -49,12 +49,16 @@ export function installDiagnostic(S) {
     // Classe d'appareil (« ordinateur », « tablette iOS »…) : clé de regroupement des rapports
     const deviceClass = () => `${isPhone() ? 'téléphone' : isTablet() ? 'tablette' : 'ordinateur'}${isIOS() ? ' iOS' : ''}`;
 
-    // Contexte d'une anomalie : technique seulement (ni pseudo ni partie)
+    // Contexte d'une anomalie : technique seulement (ni pseudo ni partie). Pris à chaque image sondée (stamp de la sonde,
+    // US-157) : classe d'appareil (matchMedia) et navigateur lus une fois
+    let anomalyDevice = null, anomalyBrowser = null;
     function anomalyContext() {
         const p = S.aircraft.position;
+        anomalyDevice ??= deviceClass();
+        anomalyBrowser ??= browserName(navigator.userAgent);
         return {
-            version: VERSION, appareil: deviceClass(),
-            gpu: anomalyGpu, navigateur: browserName(navigator.userAgent), carte: S.MAP, avion: S.aircraftType, phase: S.gamePhase(),
+            version: VERSION, appareil: anomalyDevice,
+            gpu: anomalyGpu, navigateur: anomalyBrowser, carte: S.MAP, avion: S.aircraftType, phase: S.gamePhase(),
             vue: S.chaseView ? 'exterieure' : 'cabine', meteo: S.weatherName, multijoueur: Boolean(S.multiplayer.code),
             reglages: { preset: S.settings.preset, auto: S.settings.auto, resolution: S.settings.values.resolution, antialias: S.settings.values.antialias,
                 taa: S.settings.values.taa, shadows: S.settings.values.shadows, clouds: S.settings.values.clouds, cloudRender: S.settings.values.cloudRender,
