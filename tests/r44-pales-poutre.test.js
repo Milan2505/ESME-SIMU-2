@@ -124,14 +124,54 @@ test('US-153 : aide en marche, poutre coupée, rotor toujours décroché (930 et
 // décroché, l'aide n'ajoute pas de cyclique arrière ; SN-24, relu). Poutre coupée, 60 KIAS, manche tiré de 0,5 : à 19,1 s
 // après la coupure (rotor 87 %), le rotor cesse de décrocher deux sous-pas de 1/240 s ; la borne oubliée, l'aide sautait
 // en un sous-pas de 0,27 à 0,59 de la course en arrière, le rotor décrochait de nouveau et la borne s'ancrait sur ce
-// cyclique déjà ramené en arrière : 0,323 de la course ajoutés (mesure d'avant la correction). Depuis : rotor qui ne
-// décroche plus, la borne se relâche à HELI_LOWG_AFT par seconde au lieu de disparaître d'un coup. 0,02 : pas du relevé
+// cyclique déjà ramené en arrière : 0,323 de la course ajoutés (mesure d'avant la correction ; 0,332 au banc à ancre
+// gardée). Depuis : poutre coupée, la borne est gardée jusqu'à la fin du vol (la borne relâchée en douceur de b3a9401,
+// HELI_LOWG_AFT par seconde, laissait encore 0,337 au banc à ancre gardée). 0,02 : pas du relevé
 test('US-153 : 930 kg, 60 KIAS, poutre coupée, manche tiré de 0,5 : nouveau décrochage après un court répit du rotor, pas de cyclique arrière ajouté par l\'aide (décision de Milan du 19/12/2026 ; SN-24)', () => {
     const r = tailboomCut({ massKg: 930, kt: 60, pull: 0.5, seconds: 60 });
     const what = `${r.restallsAfterCut} nouveaux décrochages après la coupe, cyclique arrière ajouté ${r.assistAftCut.toFixed(3)}`;
     assert.ok(r.cut, `${what} : pas de contact`);
     assert.ok(r.restallsAfterCut >= 1, `${what} : aucun nouveau décrochage`);
     assert.ok(r.assistAftCut <= 0.02, what);
+});
+
+// Rotor presque arrêté après la coupe (relecture du 19/12/2026 ; décision de Milan du 19/12/2026 : rotor décroché, l'aide
+// n'ajoute pas de cyclique arrière ; après le contact, vol continué jusqu'au sol ; SN-24, relu). 930 kg, 100 KIAS, pilote
+// du test « faible G de l'aide » (manche lâché : le pilote de test, qui tient la vitesse au cyclique, pousse à fond quand
+// l'anémomètre ne lit plus rien) : rotor à ~7 %, sur le seuil de 3 rad/s du décrochage (HeliModel, rotorStall), décrochage
+// qui bascule d'un pas à l'autre (56 nouveaux décrochages au relevé). Borne relâchée en douceur (b3a9401) : à chaque répit,
+// le cyclique de l'aide revenait en arrière, et la borne se réancrait au décrochage suivant : 0,395 de la course ajoutés ;
+// manche poussé à fond dès la coupure : 0,997 (banc à ancre gardée, 770855e). Depuis : poutre coupée, borne gardée jusqu'à
+// la fin du vol. Apport mesuré contre l'ancre gardée, à chaque pas jusqu'au crash ; 0,02 : pas du relevé (comme plus haut)
+test('US-153 : 930 kg, 100 KIAS, poutre coupée, rotor presque arrêté qui décroche et se reprend, manche lâché (pilote du faible G) ou poussé à fond dès la coupure : pas de cyclique arrière ajouté par l\'aide jusqu\'au crash (décision de Milan du 19/12/2026 ; SN-24)', () => {
+    for (const [name, pull] of [['lâché', 0], ['poussé à fond dès la coupure', -2]]) {
+        const r = tailboomCut({ massKg: 930, kt: 100, pull, seconds: 60 });
+        const what = `manche ${name} : contact à ${f1(r.contact?.t)} s, régime mini après la coupe ${f1(r.rotorMinCut)} %, `
+            + `${r.restallsAfterCut} nouveaux décrochages, cyclique arrière ajouté ${r.assistAftCut.toFixed(3)}`;
+        assert.ok(r.cut, `${what} : pas de contact`);
+        if (pull === 0) {
+            assert.ok(r.rotorMinCut < 10 && r.restallsAfterCut >= 20, `${what} : rotor presque arrêté qui décroche et se reprend`);
+            const pushed = r.samples.filter((s) => s.t > r.contact.t + 1 && s.pitchIn <= -0.999).length;
+            assert.ok(pushed >= 100, `${what} : manche poussé à fond ${pushed / 10} s après le contact`);
+        }
+        assert.ok(r.assistAftCut <= 0.02, what);
+        assert.equal(r.crashReason, R44_TAILBOOM_CRASH, what);
+        assert.ok(r.crashFt < 30, `${what} : crash à ${f1(r.crashFt)} ft de patins`);
+    }
+});
+
+// Vol avant la coupe inchangé (relecture du 19/12/2026) : la borne relâchée en douceur (b3a9401) changeait le vol avant
+// la coupe (borne encore tenue quand le rotor ne décroche plus : contact à 7,72 s au lieu de 6,58 s, 222 ft perdus au lieu
+// de 98, assiette -37,5° au lieu de -27,8°). Avant la coupe, règle de 736e48e : borne oubliée dès que
+// le rotor ne décroche plus. Valeurs relevées sur js/HeliModel.js de 736e48e (tailboomCut, même vol) ; tolérance : 0,001
+// (seul l'arrondi du relevé ; le vol est le même au bit près, balayage de 126 vols de la note § 7.1)
+test('US-153 : vol avant la coupe inchangé (930 kg, 100 KIAS, collectif tenu 2,5 s puis baissé en 0,9 s, manche tiré de 0,3) : contact, régime, hauteur perdue, assiette, inclinaison et vitesse verticale de 736e48e au millième', () => {
+    const r = tailboomCut({ massKg: 930, kt: 100, hold: 2.5, lower: 0.9, pull: 0.3, seconds: 8 });
+    assert.ok(r.contact, 'pas de contact');
+    const ref = { t: 6.583333, rotor: 60.042568, lostFt: 98.191481, pitch: -27.823798, bank: -3.768123, vs: -4623.599637 };
+    for (const [key, value] of Object.entries(ref)) {
+        assert.ok(Math.abs(r.contact[key] - value) <= 1e-3, `${key} au contact : ${r.contact[key]} (736e48e : ${value}) ; contact ${JSON.stringify(r.contact)}`);
+    }
 });
 
 // Rotor décroché, poutre coupée, faible G (décision de Milan du 19/12/2026 : l'aide n'ajoute pas de cyclique arrière ;
