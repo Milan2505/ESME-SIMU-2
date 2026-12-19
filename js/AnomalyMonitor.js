@@ -61,10 +61,13 @@ class AnomalyMonitor {
         return this.now() / 1000;
     }
 
-    // Anomalie constatée : type (voir KINDS), valeurs mesurées ; key : regroupement (par défaut, le type)
-    report(type, values = {}, key = type, gravity = null) {
+    // Anomalie constatée : type (voir KINDS), valeurs mesurées ; key : regroupement (par défaut, le type) ; when : image
+    // fautive relevée après coup (sonde de l'image, lue par groupes : US-157) { at: { t (ms, horloge de now), contexte },
+    // apres (images entre l'image fautive et sa lecture) } : entrée datée et décrite par l'image fautive, pas par la lecture
+    report(type, values = {}, key = type, gravity = null, when = null) {
         if (!this.enabled) return null;
-        const t = this._seconds();
+        const now = this._seconds();
+        const t = Number.isFinite(when?.at?.t) ? when.at.t / 1000 : now;
         const last = this._last.get(key);
         if (last && t - last.t < this.t.cooldown) {
             last.fois++;
@@ -76,19 +79,20 @@ class AnomalyMonitor {
         }
         const [famille, kindGravity] = KINDS[type] ?? ['autre', 'alerte'];
         const gravite = gravity ?? kindGravity;
-        let context = {};
-        try { context = this.context() ?? {}; } catch { /* contexte indisponible : l'anomalie est notée quand même */ }
+        let context = when?.at?.contexte ?? null;
+        if (!context) try { context = this.context() ?? {}; } catch { context = {}; /* contexte indisponible : l'anomalie est notée quand même */ }
         const entry = {
             type, famille, gravite, valeurs: values, fois: 1, t: round(t, 1), derniere: round(t, 1),
-            le: new Date(Date.now()).toISOString(), contexte: context,
+            le: new Date(Date.now() - (now - t) * 1000).toISOString(), contexte: context,
         };
+        if (when?.apres > 0) entry.imagesApres = when.apres;
         this._last.set(key, entry);
         this.entries.push(entry);
         if (this.entries.length > this.t.maxEntries) this.entries.shift();
         this.total++;
         this.onAnomaly?.(entry);
-        if (gravite === 'grave' && t - this._snapshotAt >= this.t.snapshotEvery) {
-            this._snapshotAt = t;
+        if (gravite === 'grave' && now - this._snapshotAt >= this.t.snapshotEvery) {
+            this._snapshotAt = now;
             this.onSnapshot?.(entry);
         }
         return entry;
@@ -250,11 +254,11 @@ class AnomalyMonitor {
 
     // Vignette d'une image (OutputProbe) : luma (luminance moyenne par case), nan et aberrant (cases touchées) ; index :
     // numéro de l'image (consécutives ou non) ; turn : rotation de la caméra depuis l'image précédente (°) ; judged :
-    // scintillement jugé (vol ou menu, caméra sans saut)
-    output({ luma, nan = 0, aberrant = 0, peak = 0, cells = [], index, turn = 0, judged = true }) {
+    // scintillement jugé (vol ou menu, caméra sans saut) ; at, apres : image relevée après coup (voir report)
+    output({ luma, nan = 0, aberrant = 0, peak = 0, cells = [], index, turn = 0, judged = true, at = null, apres = 0 }) {
         const o = this.t.output;
-        if (nan >= o.nanCells) this.report('sortie-nan', { cases: nan, total: luma.length, ou: cells });
-        else if (aberrant > 0) this.report('sortie-aberrante', { cases: aberrant, max: round(peak, 0), ou: cells });
+        if (nan >= o.nanCells) this.report('sortie-nan', { cases: nan, total: luma.length, ou: cells }, 'sortie-nan', null, at || apres ? { at, apres } : null);
+        else if (aberrant > 0) this.report('sortie-aberrante', { cases: aberrant, max: round(peak, 0), ou: cells }, 'sortie-aberrante', null, at || apres ? { at, apres } : null);
         const f = this._frames;
         if (!judged || f.length && f[f.length - 1].index !== index - 1) f.length = 0;
         if (!judged) return;
@@ -283,7 +287,7 @@ class AnomalyMonitor {
         this.lastFlickerScore = score;
         const seen = this._flicker.filter(Boolean).length;
         if (this._flicker.length >= fl.frames && seen > fl.share * fl.frames) {
-            this.report('scintillement', { images: seen, sur: this._flicker.length, ecart: round(score, 3), seuil: fl.score });
+            this.report('scintillement', { images: seen, sur: this._flicker.length, ecart: round(score, 3), seuil: fl.score }, 'scintillement', null, at || apres ? { at, apres } : null);
             this._flicker.length = 0;
         }
     }

@@ -181,7 +181,10 @@ export function instantSnapshot({ renderer, graphics, settings }, entry, frames 
         const fin = performance.now();
         return { ...base, capture: shot, ms: Math.round(clock.ms), tranche: Math.round(clock.max * 10) / 10, duree: Math.round(fin - debut),
             debut: Math.round(debut), fin: Math.round(fin), encodage: encoder.mode, repli: encoder.repli,
-            parties: Object.fromEntries(Object.entries(clock.parts).map(([k, v]) => [k, Math.round(v * 10) / 10])) };
+            parties: Object.fromEntries(Object.entries(clock.parts).map(([k, v]) => [k, Math.round(v * 10) / 10])),
+            // (image fautive relevée après coup, sonde de l'image lue par groupes : US-157 ; l'image capturée est celle de
+            // la lecture, l'entrée garde l'instant et le contexte de l'image fautive)
+            ...(entry?.imagesApres > 0 ? { note: `image relevée ${entry.imagesApres} images après l'image fautive (sonde de l'image lue par groupes)` } : {}) };
     })();
 }
 

@@ -105,7 +105,10 @@ class OutputProbePass extends Pass {
         this.camera = null;            // caméra du jeu (rotation d'une image à l'autre)
         this.groundHeight = null;      // (x, z) -> hauteur du sol (m) : défilement du sol (simulator.js)
         this.judged = () => true;      // scintillement jugé pour cette image (simulator.js : vol ou menu, sans saut de caméra)
-        this.onFrame = null;           // ({ luma, nan, aberrant, peak, index, turn, judged }) pour chaque image relue
+        this.onFrame = null;           // ({ luma, nan, aberrant, peak, index, turn, judged, at, apres }) pour chaque image relue
+        // (datation : () -> { t (ms), contexte } pris à chaque image sondée, rendu avec elle dans at ; apres : images
+        // dessinées depuis, jusqu'à GROUP + 2 et plus : l'anomalie relevée garde l'instant et le contexte de l'image fautive)
+        this.stamp = null;
         this.reads = 0;
         this.framesRead = 0;           // images relues (GROUP par relecture)
         this.readMs = 0;               // ms passées dans getBufferSubData (attente du processus GPU, à part de cpu)
@@ -185,7 +188,7 @@ class OutputProbePass extends Pass {
         const start = performance.now();
         let excluded = 0;
         try {
-            excluded = this._collect(renderer.getContext());
+            excluded = this._collect(renderer.getContext(), this.index + 1);
         } finally {
             this.cpu += performance.now() - start - excluded;
         }
@@ -193,7 +196,8 @@ class OutputProbePass extends Pass {
 
     // -> ms à ne pas compter dans cpu : onFrame (détecteurs, comptés à part par Diagnostic.js) et attente de la
     // relecture (readMs)
-    _collect(gl) {
+    // current : numéro de l'image en cours de dessin (apres)
+    _collect(gl, current) {
         this._collected = true;
         const slot = this._queue[0];
         if (!slot || gl.isContextLost()) return 0;
@@ -228,7 +232,7 @@ class OutputProbePass extends Pass {
         this.reads++;
         const start = performance.now();
         for (let r = 0; r < GROUP; r++) {
-            const frame = { ...decode(this._buffer, r), ...slot.meta[r] };
+            const frame = { ...decode(this._buffer, r), ...slot.meta[r], apres: current - slot.meta[r].index };
             this.last = frame;
             this.framesRead++;
             this.onFrame?.(frame);
@@ -278,7 +282,7 @@ class OutputProbePass extends Pass {
         const index = ++this.index;
         const turn = this._turn();
         const gl = renderer.getContext();
-        const excluded = this._collected ? 0 : this._collect(gl);
+        const excluded = this._collected ? 0 : this._collect(gl, index);
         this._collected = false;
         if (gl.isContextLost()) {
             this._row = 0;
@@ -296,7 +300,7 @@ class OutputProbePass extends Pass {
         this.target.scissorTest = true;
         renderer.setRenderTarget(this.target);
         this.quad.render(renderer);
-        this._meta[this._row] = { index, turn, judged: this.judged() };
+        this._meta[this._row] = { index, turn, judged: this.judged(), at: this.stamp?.() ?? null };
         if (++this._row < GROUP) {
             renderer.setRenderTarget(previous);
             return excluded;

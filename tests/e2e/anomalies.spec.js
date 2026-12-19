@@ -55,6 +55,10 @@ test('coût mesuré, anomalies provoquées relevées, journal, instantané, voya
     expect(snapshot.type).toBe('sortie-nan');
     expect(snapshot.image, 'image PNG de l\'instantané').toBeGreaterThan(10_000);
     expect(snapshot.images).toBeGreaterThan(10);
+    // (US-157 : vignette lue par groupes de 32, image fautive relevée après coup : l'instantané le dit, l'entrée garde
+    // l'instant et le contexte de l'image fautive, tests/sonde-image.test.js)
+    expect(snapshot.imagesApres, 'images entre l\'image fautive et sa lecture').toBeGreaterThan(0);
+    expect(snapshot.note).toMatch(new RegExp(`^image relevée ${snapshot.imagesApres} images après l'image fautive`));
     await waitSimSeconds(page, 3);   // (quadrilatère NaN retiré, historique de l'image vidé)
     await provoke(page, 'scintillement', 'scintillement', { seconds: 4 });
     // Fuite : 16 Mo de textures par seconde pendant 40 s ; seuils raccourcis (fenêtre 20 s, +40 Mo)

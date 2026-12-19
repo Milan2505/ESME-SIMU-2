@@ -210,6 +210,11 @@ export function installDiagnostic(S) {
     // Sonde de l'image : chaque vignette relue ; scintillement jugé en vol, caméra sans saut depuis 0,5 s
     S.graphics.probe.judged = () => S.gamePhase() === 'vol' && !S.replay && performance.now() - (S.graphics.temporalResetAt ?? -1e9) > 500;
     S.graphics.probe.groundHeight = (x, z) => S.controls.groundHeight(x, z);
+    // (instant et contexte de chaque image sondée : une anomalie de la sonde, relevée jusqu'à 34 images plus tard, garde
+    // ceux de l'image fautive, US-157)
+    S.graphics.probe.stamp = () => {
+        try { return { t: S.anomalies.now(), contexte: anomalyContext() }; } catch { return null; }
+    };
     // (?sonde=0 : sonde coupée pour toute la partie, mesure de son coût sur un vrai appareil, iPhone compris : US-157)
     if (new URLSearchParams(location.search).get('sonde') !== '0') S.graphics.probe.onFrame = (frame) => {
         const start = performance.now();
@@ -473,7 +478,9 @@ export function installDiagnostic(S) {
         // (instantanés finis ; ms : travail sur le fil principal, tranche : la plus longue, duree : de la copie à la fin de
         // l'encodage, debut et fin : performance.now, encodage : fil de calcul ou fil principal ; US-155)
         snapshots: () => anomalySnapshots.map((s) => ({ type: s.anomalie.type, image: s.capture.image?.length ?? 0, imageErreur: s.capture.imageError ?? null,
-            nuages: Boolean(s.capture.clouds), nuagesErreur: s.capture.cloudsError ?? null, repli: s.repli ?? null, images: s.images.length, ms: s.ms, tranche: s.tranche, duree: s.duree, debut: s.debut, fin: s.fin, encodage: s.encodage, parties: s.parties })),
+            nuages: Boolean(s.capture.clouds), nuagesErreur: s.capture.cloudsError ?? null, repli: s.repli ?? null, images: s.images.length, ms: s.ms, tranche: s.tranche, duree: s.duree, debut: s.debut, fin: s.fin, encodage: s.encodage, parties: s.parties,
+            // (image fautive relevée après coup par la sonde de l'image : note et nombre d'images, US-157)
+            note: s.note ?? null, imagesApres: s.anomalie.imagesApres ?? 0 })),
         // (fil de calcul des instantanés : { etat : attente, pret, echec ; raison } ; null sans OffscreenCanvas)
         snapshotWorker: () => snapshotWorkerState(),
         // (relecture des cibles des nuages : { bytes : octets lus d'affilée au plus, idle : morceau lu carte graphique au

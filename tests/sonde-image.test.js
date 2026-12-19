@@ -12,7 +12,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // Faux contexte : constantes de WebGL 2, tampons, barrières, lecture des pixels de la cible liée (valeur d'une case =
 // numéro de l'image qui a dessiné cette ligne du groupe, modulo 200)
-function fakeGl({ lag }) {
+function fakeGl({ lag, nanFrames = new Set() }) {
     const calls = [];
     const gl = {
         PIXEL_PACK_BUFFER: 0x88EB, STREAM_READ: 0x88E1, RGBA: 0x1908, UNSIGNED_BYTE: 0x1401,
@@ -39,7 +39,14 @@ function fakeGl({ lag }) {
             const target = this.renderer.getRenderTarget();
             assert.ok(target?.rows, 'readPixels : cible de la sonde liée');
             const buffer = this.bound;
-            for (let r = 0; r < GROUP; r++) buffer.data.fill(target.rows[r] % 200, r * COLS * ROWS * 4, (r + 1) * COLS * ROWS * 4);
+            for (let r = 0; r < GROUP; r++) {
+                buffer.data.fill(target.rows[r] % 200, r * COLS * ROWS * 4, (r + 1) * COLS * ROWS * 4);
+                // (cases NaN et aberrantes : seulement pour les images de nanFrames)
+                for (let i = r * COLS * ROWS; i < (r + 1) * COLS * ROWS; i++) {
+                    buffer.data[i * 4 + 1] = nanFrames.has(target.rows[r]) ? 255 : 0;
+                    buffer.data[i * 4 + 2] = 0;
+                }
+            }
             buffer.fence = null;
             buffer.snapshot = buffer.data.slice();
             calls.push({ op: 'readPixels', inFrame: this.inFrame });
@@ -239,6 +246,60 @@ test('US-157 : contexte WebGL perdu puis rendu : relectures en cours abandonnée
         gl.frame = 1e9;
         await sleep(20);
         probe.dispose();
+    }
+});
+
+// Datation (US-157) : une image fautive n'est relevée qu'à la lecture de son groupe, jusqu'à 34 images plus tard. L'entrée
+// garde l'instant, la phase et le contexte de l'image fautive (pris par la sonde à chaque image : stamp), pas ceux de
+// l'heure de lecture, et dit de combien d'images elle a été relevée après ; l'instantané le dit aussi
+test('US-157 : anomalie relevée après la lecture du groupe datée de l\'image fautive (instant, phase, contexte) ; instantané qui le dit', async () => {
+    const { AnomalyMonitor } = await import('../js/AnomalyMonitor.js');
+    const { instantSnapshot } = await import('../js/Diagnostic.js');
+    const BAD = GROUP + 1;                // (première image du deuxième groupe : relevée le plus tard)
+    const gl = fakeGl({ lag: 2, nanFrames: new Set([BAD]) });
+    const renderer = fakeRenderer(gl);
+    const probe = new OutputProbePass();
+    const ms = (frame) => frame * 16;
+    const found = [];
+    const monitor = new AnomalyMonitor({ now: () => ms(gl.frame), context: () => ({ phase: 'menu', image: gl.frame }), onAnomaly: (e) => found.push({ ...e, lueA: gl.frame }) });
+    probe.stamp = () => ({ t: ms(gl.frame), contexte: { phase: gl.frame <= BAD ? 'vol' : 'menu', image: gl.frame } });
+    probe.onFrame = (frame) => monitor.output(frame);
+    const readBuffer = { texture: {}, width: 640, height: 360 };
+    try {
+        for (let i = 1; i <= 4 * GROUP; i++) {
+            gl.frame = i;
+            gl.inFrame = true;
+            probe.beginFrame(renderer);
+            probe.render(renderer, null, readBuffer);
+            gl.inFrame = false;
+        }
+    } finally {
+        gl.frame = 1e9;
+        probe.dispose();
+    }
+    const nan = found.find((e) => e.type === 'sortie-nan');
+    assert.ok(nan, `sortie-nan relevée : ${found.map((e) => e.type)}`);
+    assert.ok(nan.lueA - BAD >= GROUP, `relevée ${nan.lueA - BAD} images après (lecture du groupe)`);
+    assert.equal(nan.t, Math.round(ms(BAD) / 100) / 10, `instant de l'image fautive (${ms(BAD)} ms), pas de la lecture (${ms(nan.lueA)} ms)`);
+    assert.equal(nan.contexte.image, BAD, 'contexte de l\'image fautive');
+    assert.equal(nan.contexte.phase, 'vol', 'phase de l\'image fautive');
+    assert.equal(nan.imagesApres, nan.lueA - BAD, 'nombre d\'images entre l\'image fautive et la lecture');
+    const le = Date.parse(nan.le);
+    assert.ok(Math.abs(Date.now() - le - (ms(nan.lueA) - ms(BAD))) < 2000, `date de l'image fautive : ${nan.le}`);
+
+    // Instantané (copie prise à l'image de la lecture, promesse depuis US-155) : il dit de combien d'images après l'image
+    // fautive (copie de l'image refusée ici, sans canvas sous Node : instantané gardé avec son erreur)
+    const saved = {};
+    const globals = { screen: { width: 1920, height: 1080 }, devicePixelRatio: 1, innerWidth: 1280, innerHeight: 720, outerWidth: 1280, document: { fullscreenElement: null },
+        createImageBitmap: () => Promise.reject(new Error('pas de copie sous Node')) };
+    for (const [k, v] of Object.entries(globals)) { saved[k] = Object.getOwnPropertyDescriptor(globalThis, k); Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true }); }
+    try {
+        const shotRenderer = { domElement: { toDataURL: () => 'data:image/png;base64,', width: 640, height: 360 }, getPixelRatio: () => 1,
+            capabilities: { isWebGL2: true, maxTextureSize: 4096 }, getContext: () => ({ getExtension: () => null, getParameter: () => 'faux', RENDERER: 1, VENDOR: 2 }) };
+        const shot = await instantSnapshot({ renderer: shotRenderer, graphics: {}, settings: { preset: 'bas', values: {} } }, nan);
+        assert.match(shot.note ?? '', new RegExp(`image relevée ${nan.imagesApres} images après l'image fautive`));
+    } finally {
+        for (const [k, d] of Object.entries(saved)) { if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; }
     }
 });
 
