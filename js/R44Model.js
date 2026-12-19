@@ -8,6 +8,7 @@ import { FGAnimator } from './FGAnimator.js';
 import { R44_KEY } from './R44Systems.js';
 import { R44_FUEL_MAIN, R44_FUEL_AUX } from './R44WeightBalance.js';
 import { isTablet } from './Device.js';
+import { R44Tailboom } from './R44Tailboom.js';
 
 // Robinson R44 Raven II (modèle FlightGear d'Emmanuel Baranger, GPL-2.0, converti par asset/blender/build_r44.py) :
 // extérieur (r44.glb), cockpit (r44-cockpit.glb) et leurs animations (r44-anim.json), rejouées par FGAnimator avec
@@ -407,6 +408,8 @@ class R44Cockpit {
         this.animator = null;
         this.registration = 'F-HESM';
         this._exterior = true;
+        this.tailboom = null;
+        this._tailRpm = 0;
         this._night = 0;
         this._clock = 0;
         this._pilot = [];
@@ -421,6 +424,8 @@ class R44Cockpit {
         this.model = exterior;
         this.animator = new FGAnimator(data, [exterior, cockpit]);
         hideBladesWhenBlurred(this.animator, exterior);
+        // Bout de la poutre arraché par les pales (US-153) : rien n'est découpé avant le contact
+        this.tailboom = new R44Tailboom(exterior);
         // (voyants « génériques » du tableau : FULL THROTTLE et éteints, voir wireR44Data)
         this.animator.assign(STATIC_PROPS);
         // Levier du collectif refait, main du pilote dessus
@@ -551,7 +556,8 @@ class R44Cockpit {
             'instrumentation/clock/indicated-sec': time.getSeconds() + (this._clock % 1),
             // Moteur et rotor
             'rotors/main/rpm': heli.rotorRpm ?? 0,
-            'rotors/tail/rpm': (heli.rotorRpm ?? 0) * 6,
+            // (poutre coupée, US-153 : l'arbre du rotor anticouple aussi ; il ralentit seul, « non relu » : ~3 s)
+            'rotors/tail/rpm': this._tailRpm = heli.tailboomCut ? this._tailRpm * Math.exp(-delta / 3) : (heli.rotorRpm ?? 0) * 6,
             'sim/model/r44/torque-pct': powered ? (sys.enginePercent ?? 0) : 0,
             'engines/engine/itt-norm': powered ? MathUtils.clamp(((sys.manifoldPressure ?? 0) - 10) / 25, 0, 1) : 0,
             'engines/engine/running': sys.running,

@@ -115,6 +115,8 @@ export function installHudState(S) {
             bladePitchDeg: THREE.MathUtils.radToDeg(S.heliModel.collective),
             coningDeg: THREE.MathUtils.clamp(S.heliModel.rotorThrust / 9000 * 2.2, 0, 5),
             slipDeg: THREE.MathUtils.radToDeg(S.heliModel.beta),
+            // (poutre coupée par les pales, US-153 ; pas au rejeu : la poutre y reste en place)
+            tailboomCut: !S.replay && S.heliModel.tailboomCut,
         };
     }
 

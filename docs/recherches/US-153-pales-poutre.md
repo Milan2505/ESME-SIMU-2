@@ -445,3 +445,25 @@ scénario de l'aide (décision 3) et la fin du vol au sol (décision 2) ; tests 
   caméra ; bandeau « POUTRE DE QUEUE COUPÉE — Les pales ont sectionné la poutre : vous n'avez plus de rotor
   anticouple. » (`#alarme-poutre`, sous les autres bandeaux) du contact au crash, en vol seulement ; ajouté aux bandeaux
   surveillés par `tests/e2e/alarmes.spec.js` (jamais allumé à tort).
+
+### 7.3 Mise en œuvre (étape 3, image)
+
+- Solution retenue, la plus sûre : **aucun fichier .glb modifié**. `m0__fuselage` (cabine et poutre d'un seul tenant) et
+  `m0__protection` (garde de queue) sont coupés en JavaScript (`js/R44Tailboom.js`, `splitAtZ`) par le plan z = 2,81 m
+  du modèle, là où passe le bout des pales droit vers l'arrière (moyeu z = -2,218 m + rayon 5,03 m, § 3.1). Les
+  triangles traversés sont coupés en deux, positions, normales et coordonnées de texture interpolées. Moitié avant :
+  nouvelle géométrie du même maillage ; moitié arrière : nouveau maillage du **même matériau** (livrée comprise, même
+  programme de rendu : rien à compiler en vol). Les pièces entièrement derrière le plan (dérive, patin de queue, rotor
+  anticouple et ses pales) partent avec elle. Coupe faite au premier contact seulement (moins d'une milliseconde, une
+  fois par partie) : modèle, chargement, préparation des shaders et rendu d'un vol normal inchangés.
+- Chute (image seulement, valeurs « non relu ») : le morceau part sans saut de là où il est, à la vitesse de
+  l'appareil plus une poussée des pales (2 m/s vers la droite : le rotor tourne dans le sens inverse des aiguilles d'une
+  montre vu de dessus ; 3 m/s vers le bas), bascule bout vers le bas (2,5 rad/s, plus un peu de lacet et de roulis),
+  vitesse limite 40 m/s, posé quand le coin le plus bas de sa boîte touche le sol (relief ou pont du porte-avions).
+  Caché au menu et au choix du départ ; reste au sol après le crash ; remis en place au départ suivant, au rejeu et en
+  changeant d'appareil. Feu blanc de queue (z = 3,7 m) perdu avec la poutre (`AircraftLights.setLost`) ; rotor
+  anticouple du modèle 3D ralenti seul (constante de temps 3 s, non relue).
+- Hors périmètre : les autres joueurs voient la poutre entière (rien n'est transmis par le multijoueur).
+- Tests : `tests/r44-poutre-image.test.js` (plan de coupe, aire conservée et attributs, deux GLB, détachement sans saut,
+  chute, pose au sol, remise en place, feu de queue). `npm run test:images` et `check:full` : lancés par le train
+  (rendu, `simulator.js` touchés).

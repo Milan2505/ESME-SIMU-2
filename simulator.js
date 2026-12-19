@@ -571,7 +571,7 @@ const AIRCRAFT_LOOP = {
         recordedRpm: () => jetSystems.engines.reduce((a, e) => a + (e.n2 ?? 0), 0) / Math.max(1, jetSystems.engines.length),
         hud: () => ({ n2: jetSystems.engines.map((e) => e.n2), ab: jetSystems.afterburner }),
         cockpit: () => ({ jet: hudState.jetCockpitState() }) },
-    r44: { beforeTick: (dt) => heliTick(dt), frame: () => updateHeli(), flaps: false, key: (...a) => pilotKeys.heliKey(...a), skids: true, reset: () => spawnUi.heliReset(), body: () => heliFrame,
+    r44: { beforeTick: (dt) => heliTick(dt), frame: (delta) => updateHeli(delta), flaps: false, key: (...a) => pilotKeys.heliKey(...a), skids: true, reset: () => spawnUi.heliReset(), body: () => heliFrame,
         // (pannes programmables : catalogue du R44, Failures.js ; buffet : commandes qui vibrent sous la panne hydraulique)
         failures: 'r44', buffet: () => heliModel.buffet ?? 0,
         // (masse, centrage et inertie du chargement, suivis au carburant : updateLoad ; lot 14, E7)
@@ -1617,8 +1617,20 @@ function heliSpeedLimits() {
         engineOff: r44Autorotating({ running: heliSystems.running, enginePercent: heliSystems.enginePercent, rotorPercent: heliModel.rotorPercent }),
     });
 }
-function updateHeli() {
+function updateHeli(delta = 0) {
     const sys = heliSystems, model = heliModel;
+    // Bout de la poutre arraché par les pales (US-153) : il se détache au contact et tombe jusqu'au sol (R44Tailboom) ;
+    // caché au menu et au choix du départ, remis en place au départ suivant ; pas au rejeu ; feu blanc de queue perdu
+    const tailboom = heliCockpit.tailboom;
+    if (tailboom) {
+        const cut = model.tailboomCut && !replay;
+        if (cut !== tailboom.detached) heliLights.setLost((light) => light.base.z > tailboom.cut, cut);
+        tailboom.sync(cut, {
+            world: aircraft.parent, velocity: model.velocity, delta,
+            groundAt: (x, z) => Math.max(terrain.heightAt(x, z), airport.platformAt?.(x, z) ?? -Infinity),
+            visible: heliFrame.visible && !game.inMenu && !game.choosingSpawn,
+        });
+    }
     const quiet = controls.isCrashed() || game.choosingSpawn || game.inMenu;
     const volume = quiet ? 0 : (chaseView ? 1 : 0.7) * spawnUi.spawnFade * spawnUi.spawnFade;
     r44Sound.setCabin(!chaseView);
@@ -1807,6 +1819,10 @@ async function setAircraftType(type) {
     airframe.visible = cessna;
     jetFrame.visible = jet;
     heliFrame.visible = heli;
+    if (!heli && heliCockpit.tailboom?.detached) {   // (bout de la poutre arraché, US-153 : remis en place)
+        heliCockpit.tailboom.restore();
+        heliLights.setLost(() => true, false);
+    }
     cessnaCockpit.group.visible = cessna;
     jetCockpit.group.visible = jet;
     heliCockpit.group.visible = heli;

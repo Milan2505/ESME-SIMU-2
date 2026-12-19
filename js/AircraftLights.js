@@ -286,6 +286,12 @@ class AircraftLights {
         if (this.beaconLight) this.beaconLight.visible = present;
     }
 
+    // Feux perdus avec leur pièce (R44 : feu blanc de queue, bout de la poutre arraché par les pales, US-153) : plus de
+    // halo ; test(light) choisit les feux (light.base : position dans le repère du modèle)
+    setLost(test, lost) {
+        for (const light of this.lights) if (test(light)) light.lost = lost;
+    }
+
     // Lumières réelles de l'avion (précompilation des shaders de nuit, voir simulator.js)
     get castLights() {
         return [...this.tipLights, this.beaconLight].filter(Boolean);
@@ -380,6 +386,11 @@ class AircraftLights {
 
         this._frame = (this._frame ?? 0) + 1;
         for (const [index, light] of this.lights.entries()) {
+            // (feu perdu avec sa pièce : setLost)
+            if (light.lost) {
+                light.flare.visible = false;
+                continue;
+            }
             const toEye = _eye.clone().sub(light.position);
             const distance = toEye.length();
             let intensity;
