@@ -395,6 +395,45 @@ test('US-157 : flush() tenu sur une relecture en échec, et tout de suite quand 
     }
 });
 
+// flush() dont le groupe est déjà envoyé (copie et barrière posées, lecture en attente) quand le contexte est perdu :
+// tenu à l'image suivante, sans l'événement webglcontextlost (troisième relecture de US-157 : il ne l'était qu'à
+// l'événement ou au dispose)
+test('US-157 : flush() : groupe envoyé, contexte perdu, images sans événement : promesse tenue', async () => {
+    const gl = fakeGl({ lag: 2 });
+    const renderer = fakeRenderer(gl);
+    const probe = new OutputProbePass();
+    probe.onFrame = () => {};
+    const readBuffer = { texture: {}, width: 640, height: 360 };
+    let i = 0;
+    const frame = () => {
+        gl.frame = ++i;
+        gl.inFrame = true;
+        probe.beginFrame(renderer);
+        probe.render(renderer, null, readBuffer);
+        gl.inFrame = false;
+    };
+    try {
+        for (let k = 0; k < 5; k++) frame();
+        let done = false;
+        probe.flush().then(() => { done = true; });
+        const fences = gl.calls.filter((c) => c.op === 'fenceSync').length;
+        frame();
+        assert.equal(gl.calls.filter((c) => c.op === 'fenceSync').length, fences + 1, 'groupe envoyé à l\'image qui suit flush()');
+        await sleep(0);
+        assert.ok(!done, 'lecture du groupe en attente (barrière pas encore passée)');
+        gl.lose();
+        for (let k = 0; k < 5 && !done; k++) {
+            frame();
+            await sleep(0);
+        }
+        assert.ok(done, 'flush tenu à l\'image qui suit la perte, sans l\'événement webglcontextlost');
+        assert.equal(gl.canvas.listeners.webglcontextlost?.length, 1, '(événement jamais envoyé ici)');
+    } finally {
+        gl.frame = 1e9;
+        probe.dispose();
+    }
+});
+
 // Coût (US-157) : l'attente de getBufferSubData (aller-retour au processus GPU, Chromium 160) est comptée à part (readMs),
 // jamais dans cpu (coût de la sonde côté processeur, borné par tests/e2e/anomalies.spec.js). Horloge factice : seule la
 // lecture prend du temps (7 ms)
