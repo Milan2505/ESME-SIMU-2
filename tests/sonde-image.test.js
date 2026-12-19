@@ -1,0 +1,223 @@
+// US-157 (sonde de l'image du diagnostic sans relecture bloquante, docs/backlog.md) : la sonde (js/OutputProbe.js) lit
+// sa vignette sans jamais attendre la carte graphique. Faux contexte WebGL 2 : chaque barrière (fenceSync) passe
+// LAG images après sa pose ; chaque appel est noté (pendant une image ou hors image, sur quel tampon, barrière déjà vue
+// passée ou non). Constat du rejeu US-155 (docs/recherches/US-155-cadence-basse.md § 4) : la relecture de three.js
+// (readRenderTargetPixelsAsync : nouveau tampon à chaque relecture, flush forcé, barrière consultée toutes les 4 ms par
+// un minuteur, getBufferSubData dans ce minuteur) coûtait ~3,1 ms par relecture au F-15 sur Provence.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { OutputProbePass, COLS, ROWS, GROUP } from '../js/OutputProbe.js';
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Faux contexte : constantes de WebGL 2, tampons, barrières, lecture des pixels de la cible liée (valeur d'une case =
+// numéro de l'image qui a dessiné cette ligne du groupe, modulo 200)
+function fakeGl({ lag }) {
+    const calls = [];
+    const gl = {
+        PIXEL_PACK_BUFFER: 0x88EB, STREAM_READ: 0x88E1, RGBA: 0x1908, UNSIGNED_BYTE: 0x1401,
+        SYNC_GPU_COMMANDS_COMPLETE: 0x9117, SYNC_STATUS: 0x9114, SIGNALED: 0x9119, UNSIGNALED: 0x9118,
+        SYNC_FLUSH_COMMANDS_BIT: 0x1, ALREADY_SIGNALED: 0x911A, TIMEOUT_EXPIRED: 0x911B, CONDITION_SATISFIED: 0x911C,
+        WAIT_FAILED: 0x911D,
+        frame: 0, inFrame: false, lost: false, bound: null, renderer: null, calls,
+        canvas: { listeners: {}, addEventListener(type, f) { (this.listeners[type] ??= []).push(f); } },
+        isContextLost() { return this.lost; },
+        createBuffer() { const b = { data: null }; calls.push({ op: 'createBuffer', inFrame: this.inFrame }); return b; },
+        deleteBuffer() { calls.push({ op: 'deleteBuffer' }); },
+        bindBuffer(target, buffer) { this.bound = buffer; },
+        bufferData(target, size) { this.bound.data = new Uint8Array(size); calls.push({ op: 'bufferData', inFrame: this.inFrame }); },
+        flush() { calls.push({ op: 'flush', inFrame: this.inFrame }); },
+        readPixels(x, y, w, h, format, type, offset) {
+            assert.equal(offset, 0);
+            const target = this.renderer.getRenderTarget();
+            assert.ok(target?.rows, 'readPixels : cible de la sonde liée');
+            const buffer = this.bound;
+            for (let r = 0; r < GROUP; r++) buffer.data.fill(target.rows[r] % 200, r * COLS * ROWS * 4, (r + 1) * COLS * ROWS * 4);
+            buffer.fence = null;
+            buffer.snapshot = buffer.data.slice();
+            calls.push({ op: 'readPixels', inFrame: this.inFrame });
+            this.lastWritten = buffer;
+        },
+        fenceSync() {
+            const sync = { at: this.frame, seen: false, buffer: this.lastWritten };
+            if (this.lastWritten) this.lastWritten.fence = sync;
+            calls.push({ op: 'fenceSync', inFrame: this.inFrame });
+            return sync;
+        },
+        deleteSync() {},
+        _status(sync) {
+            const done = this.frame - sync.at >= lag;
+            if (done) sync.seen = true;
+            return done;
+        },
+        getSyncParameter(sync, pname) {
+            assert.equal(pname, this.SYNC_STATUS);
+            calls.push({ op: 'getSyncParameter', inFrame: this.inFrame });
+            return this._status(sync) ? this.SIGNALED : this.UNSIGNALED;
+        },
+        clientWaitSync(sync, flags, timeout) {
+            assert.equal(timeout, 0);
+            calls.push({ op: 'clientWaitSync', inFrame: this.inFrame });
+            return this._status(sync) ? this.CONDITION_SATISFIED : this.TIMEOUT_EXPIRED;
+        },
+        getBufferSubData(target, offset, dst) {
+            const buffer = this.bound;
+            const fence = buffer.fence;
+            calls.push({ op: 'getBufferSubData', inFrame: this.inFrame, fenced: Boolean(fence), seen: Boolean(fence?.seen),
+                seenBefore: Boolean(fence?.seen && fence.seenFrame < this.frame) });
+            dst.set(buffer.snapshot.subarray(0, dst.length));
+        },
+    };
+    // (image où la barrière a été vue passée pour la première fois)
+    const status = gl._status.bind(gl);
+    gl._status = (sync) => {
+        const wasSeen = sync.seen;
+        const done = status(sync);
+        if (done && !wasSeen) sync.seenFrame = gl.frame;
+        return done;
+    };
+    return gl;
+}
+
+// Faux rendu : cible liée, lignes du groupe dessinées (numéro de l'image), relecture asynchrone transcrite de three.js
+// 0.174 (WebGLRenderer.readRenderTargetPixelsAsync et probeAsync : ce que faisait la sonde avant US-157)
+function fakeRenderer(gl) {
+    let current = null;
+    const renderer = {
+        domElement: gl.canvas,
+        getContext: () => gl,
+        getRenderTarget: () => current,
+        setRenderTarget(target) { current = target; },
+        render() {
+            if (!current) return;
+            current.rows ??= [];
+            current.rows[current.viewport.y / ROWS] = gl.frame;
+        },
+        async readRenderTargetPixelsAsync(target, x, y, width, height, buffer) {
+            const glBuffer = gl.createBuffer();
+            gl.bindBuffer(gl.PIXEL_PACK_BUFFER, glBuffer);
+            gl.bufferData(gl.PIXEL_PACK_BUFFER, buffer.byteLength, gl.STREAM_READ);
+            const previous = current;
+            current = target;
+            gl.readPixels(x, y, width, height, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+            current = previous;
+            const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+            gl.flush();
+            await new Promise((resolve, reject) => {
+                const probe = () => {
+                    const r = gl.clientWaitSync(sync, gl.SYNC_FLUSH_COMMANDS_BIT, 0);
+                    if (r === gl.WAIT_FAILED) reject(new Error('échec'));
+                    else if (r === gl.TIMEOUT_EXPIRED) setTimeout(probe, 4);
+                    else resolve();
+                };
+                setTimeout(probe, 4);
+            });
+            gl.bindBuffer(gl.PIXEL_PACK_BUFFER, glBuffer);
+            gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, buffer);
+            gl.deleteBuffer(glBuffer);
+            gl.deleteSync(sync);
+            return buffer;
+        },
+    };
+    gl.renderer = renderer;
+    return renderer;
+}
+
+// Boucle de jeu simulée : à chaque image, début d'image (Graphics.render) puis passe de la sonde ; entre deux images,
+// le temps passe (minuteurs)
+async function fly(frames, { lag, gap = 6 }) {
+    const gl = fakeGl({ lag });
+    const renderer = fakeRenderer(gl);
+    const probe = new OutputProbePass();
+    const seen = [];
+    probe.onFrame = (frame) => seen.push({ index: frame.index, luma: frame.luma[0], inFrame: gl.inFrame });
+    const readBuffer = { texture: {}, width: 640, height: 360 };
+    for (let i = 1; i <= frames; i++) {
+        gl.frame = i;
+        gl.inFrame = true;
+        probe.beginFrame?.(renderer);
+        probe.render(renderer, null, readBuffer);
+        gl.inFrame = false;
+        await sleep(gap);
+    }
+    // (barrières toutes passées : aucun minuteur d'attente laissé en vie après le test)
+    gl.frame = 1e9;
+    await sleep(20);
+    probe.dispose();
+    return { gl, probe, seen };
+}
+
+test('US-157 : sonde de l\'image sans relecture bloquante (tampons réutilisés, barrière vue passée une image avant la lecture, ni flush ni minuteur)', async () => {
+    const FRAMES = 80;
+    const { gl, probe, seen } = await fly(FRAMES, { lag: 2 });
+    const of = (op) => gl.calls.filter((c) => c.op === op);
+    const reads = of('getBufferSubData');
+    for (const r of reads) {
+        assert.ok(r.inFrame, 'getBufferSubData dans l\'image (début d\'image), jamais dans un minuteur entre deux images');
+        assert.ok(r.fenced && r.seenBefore, 'getBufferSubData seulement sur un tampon dont la barrière a été vue passée à une image précédente');
+    }
+    assert.ok(reads.length >= FRAMES / GROUP - 3, `relectures : ${reads.length}`);
+    assert.ok(of('createBuffer').length <= 4, `tampons de lecture créés une fois (anneau) : ${of('createBuffer').length}`);
+    assert.ok(of('bufferData').length <= 4, `tampons de lecture alloués une fois : ${of('bufferData').length}`);
+    assert.equal(of('flush').length, 0, 'aucun flush forcé par la sonde');
+    assert.ok(of('getSyncParameter').concat(of('clientWaitSync')).every((c) => c.inFrame), 'barrière consultée dans l\'image seulement');
+    assert.ok(of('getSyncParameter').length + of('clientWaitSync').length <= FRAMES, 'au plus une consultation de barrière par image');
+    // Détection intacte : chaque image sondée relue, dans l'ordre, avec sa propre vignette (aucun groupe sauté)
+    assert.equal(probe.errors, 0);
+    const indexes = seen.map((s) => s.index);
+    assert.deepEqual(indexes, Array.from({ length: indexes.length }, (_, i) => i + 1), 'images relues consécutives, dans l\'ordre');
+    assert.ok(indexes.length >= FRAMES - 2 * GROUP, `images relues : ${indexes.length} sur ${FRAMES}`);
+    for (const s of seen) {
+        const c = Math.min((s.index % 200) / 255, 0.999);
+        assert.ok(Math.abs(s.luma - c / (1 - c)) < 1e-6, `vignette de l'image ${s.index} : la sienne`);
+    }
+});
+
+test('US-157 : barrière lente (carte graphique en retard de 9 images) : groupes sautés sans lecture bloquante, images relues dans l\'ordre', async () => {
+    const { gl, probe, seen } = await fly(60, { lag: 9, gap: 1 });
+    const reads = gl.calls.filter((c) => c.op === 'getBufferSubData');
+    assert.ok(reads.length > 0);
+    assert.ok(reads.every((r) => r.inFrame && r.seenBefore));
+    assert.equal(probe.errors, 0);
+    const indexes = seen.map((s) => s.index);
+    assert.deepEqual(indexes, [...indexes].sort((a, b) => a - b));
+    // (groupes entiers : 4 images consécutives par vignette relue)
+    for (let i = 0; i < indexes.length; i += GROUP) assert.equal(indexes[i + GROUP - 1] - indexes[i], GROUP - 1);
+});
+
+test('US-157 : contexte WebGL perdu puis rendu : relectures en cours abandonnées, anneau recréé, sonde qui repart', async () => {
+    const gl = fakeGl({ lag: 2 });
+    const renderer = fakeRenderer(gl);
+    const probe = new OutputProbePass();
+    const seen = [];
+    probe.onFrame = (frame) => seen.push(frame.index);
+    const readBuffer = { texture: {}, width: 640, height: 360 };
+    const frame = (i) => {
+        gl.frame = i;
+        gl.inFrame = true;
+        probe.beginFrame?.(renderer);
+        probe.render(renderer, null, readBuffer);
+        gl.inFrame = false;
+    };
+    try {
+        for (let i = 1; i <= 10; i++) frame(i);
+        await sleep(20);
+        const before = seen.length;
+        assert.ok(before > 0);
+        gl.lost = true;
+        for (let i = 11; i <= 14; i++) frame(i);
+        for (const f of gl.canvas.listeners.webglcontextlost ?? []) f();
+        gl.lost = false;
+        const created = gl.calls.filter((c) => c.op === 'createBuffer').length;
+        for (let i = 15; i <= 40; i++) frame(i);
+        assert.ok(gl.calls.filter((c) => c.op === 'createBuffer').length > created, 'anneau recréé après le retour du contexte');
+        assert.ok(seen.length > before + 10, `sonde repartie : ${seen.length - before} images relues après le retour`);
+        assert.ok(gl.calls.filter((c) => c.op === 'getBufferSubData').every((r) => r.seenBefore));
+        assert.equal(probe.errors, 0);
+    } finally {
+        // (barrières toutes passées : aucun minuteur d'attente laissé en vie après le test)
+        gl.frame = 1e9;
+        await sleep(20);
+        probe.dispose();
+    }
+});

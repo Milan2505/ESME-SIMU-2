@@ -32,6 +32,8 @@
 // Emulation.setCPUThrottlingRate, dès l'ouverture de la page) : JS d'un téléphone (15/12/2026, iPhone, carte Mer : 19 ms
 // de JS par image au panneau P, ~4 fois celui de ce poste). --sans-sonde : sonde de l'image du diagnostic coupée pendant la
 // mesure (OutputProbe.js : relecture getBufferSubData toutes les 4 images ; comparaison avec et sans elle).
+// Relevés de la sonde pendant la mesure (US-157) : vignettes relues, groupes sautés, et avertissements de performance de
+// WebGL écrits sur la console (Chromium : relecture qui a attendu le processus GPU).
 // Sans scénario : les six. Sortie : test-results/mesure-vol/<date>.json et tableau sur la console. À lancer seul sur la
 // machine (pas d'autre Playwright en même temps : verrou e2e des chantiers, voir CLAUDE.md).
 import { writeFileSync, mkdirSync } from 'node:fs';
@@ -96,6 +98,14 @@ async function measure(name) {
         if (CPU_SLOW > 1) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: CPU_SLOW });
         const errors = [];
         page.on('pageerror', (e) => errors.push(e.message));
+        // (US-157 : avertissements de performance de WebGL, ex. Chromium « READ-usage buffer was read back without waiting
+        // on a fence. This caused a graphics pipeline stall » : relecture qui attend le processus GPU)
+        const glWarnings = { on: false, count: 0, texts: new Set() };
+        page.on('console', (m) => {
+            if (!glWarnings.on || !/performance warning|pipeline stall|GL_INVALID|WebGL:/i.test(m.text())) return;
+            glWarnings.count++;
+            if (glWarnings.texts.size < 4) glWarnings.texts.add(m.text().slice(0, 200));
+        });
         await page.addInitScript(({ values, preset, player }) => {
             if (!player) try { localStorage.setItem('esme-fs-reglages', JSON.stringify({ version: 5, preset, auto: false, values })); } catch { /* */ }
             // Rappels requestAnimationFrame du jeu chronométrés (JS) et entourés d'une requête de temps GPU
@@ -211,8 +221,11 @@ async function measure(name) {
             await cdp.send('Profiler.setSamplingInterval', { interval: 200 });
             await cdp.send('Profiler.start');
         }
+        glWarnings.on = true;
         await page.evaluate(() => {
             const m = window.__bench;
+            const probe = window.esmeDebug.graphics.probe;
+            m.probe0 = { reads: probe.reads, skipped: probe.skipped ?? 0, errors: probe.errors, index: probe.index };
             m.frames = []; m.gpu = []; m.on = true; m.t0 = performance.now();
             // (chaque seconde : rapport de pixels, préréglage, qualité automatique ; i/s du panneau P)
             m.seconds = [];
@@ -243,9 +256,12 @@ async function measure(name) {
             const m = window.__bench;
             m.on = false;
             clearInterval(m.timer);
+            // (sonde de l'image pendant la mesure : vignettes relues, groupes sautés, relectures en échec, images sondées)
+            const p = window.esmeDebug.graphics.probe, p0 = m.probe0;
+            const probe = { lectures: p.reads - p0.reads, sautes: (p.skipped ?? 0) - p0.skipped, erreurs: p.errors - p0.errors, images: p.index - p0.index };
             const anomalies = (window.esmeDebug.anomalies?.entries ?? []).filter((e) => e.derniere * 1000 >= m.t0 && /cadence|chute|image-longue|gel/.test(e.type))
                 .map((e) => ({ type: e.type, gravite: e.gravite, fois: e.fois, valeurs: e.valeurs }));
-            return { frames: m.frames, gpu: m.gpu, ext: Boolean(m.ext), crashed: window.esmeDebug.controls.isCrashed(), crash: m.crash ?? null,
+            return { probe, frames: m.frames, gpu: m.gpu, ext: Boolean(m.ext), crashed: window.esmeDebug.controls.isCrashed(), crash: m.crash ?? null,
                 size: [window.esmeDebug.renderer.domElement.width, window.esmeDebug.renderer.domElement.height], seconds: m.seconds, anomalies,
                 settings: { preset: window.esmeDebug.settings?.preset, auto: window.esmeDebug.settings?.auto, values: { ...window.esmeDebug.settings?.values } } };
         });
@@ -265,6 +281,7 @@ async function measure(name) {
         return {
             preset: PLAYER ? `joueur:${raw.settings.preset}${raw.settings.auto ? '+auto' : ''}` : PRESET, set: SET, distants: DISTANTS, ...extra,
             telephone: PHONE, cpuLent: CPU_SLOW, sansSonde: NO_PROBE, settings: raw.settings, anomalies: raw.anomalies,
+            sonde: raw.probe, avertissementsGl: { nombre: glWarnings.count, textes: [...glWarnings.texts] },
             triangles: mean(frames.map((f) => f[3] ?? 0)),
             ratio: { min: Math.min(...ratios), max: Math.max(...ratios), fin: ratios.at(-1) },
             presets: [...new Set(raw.seconds.map((x) => x.preset))], panelFps: raw.seconds.map((x) => x.fps),
@@ -345,7 +362,7 @@ for (let r = 0; r < REPEAT; r++) {
         if (res.objects) console.log(res.objects.map((o) => `  ${String(o.all).padStart(6)} objets ${String(o.meshes).padStart(6)} maillages ${String(o.auto).padStart(6)} auto  ${o.name}`).join('\n'));
         if (res.profile) console.log(res.profile.map((p) => `  ${p.ms.toFixed(0).padStart(6)} ms  ${p.name}`).join('\n'));
         const card = res.gpu.includes('Intel') ? 'Intel' : res.gpu.includes('NVIDIA') ? 'NVIDIA' : res.gpu;
-        console.log(`[${res.preset}${res.set ? ` ${res.set}` : ''}${res.cpuLent > 1 ? ` cpu ÷${res.cpuLent}` : ''}${res.sansSonde ? ' sans sonde' : ''}, ${card}${res.distants ? `, ${res.remotesVisible}/${res.distants} distants` : ''}] ${res.scenario.padEnd(26)} ${res.fps.toFixed(1).padStart(6)} i/s  1 % low ${res.low1.toFixed(1).padStart(6)}  JS ${res.jsMs.toFixed(2)} ms  GPU ${res.gpuMs?.toFixed(2) ?? '—'} ms  ${res.drawCalls.toFixed(0)} appels  ${(res.triangles / 1000).toFixed(0)} k tri  ×${res.ratio.min.toFixed(2)}-${res.ratio.max.toFixed(2)} ${res.canvas.join('x')}  ${res.presets.join('>')}  ${res.long.count} img > 33 ms (${res.long.ms.toFixed(0)} ms dont JS ${res.long.jsMs.toFixed(0)})  (${res.view}${res.crashed ? `, CRASH ${JSON.stringify(res.crash)}` : ''}${res.errors.length ? `, ${res.errors.length} erreurs` : ''})`);
+        console.log(`[${res.preset}${res.set ? ` ${res.set}` : ''}${res.cpuLent > 1 ? ` cpu ÷${res.cpuLent}` : ''}${res.sansSonde ? ' sans sonde' : ''}, ${card}${res.distants ? `, ${res.remotesVisible}/${res.distants} distants` : ''}] ${res.scenario.padEnd(26)} ${res.fps.toFixed(1).padStart(6)} i/s  1 % low ${res.low1.toFixed(1).padStart(6)}  JS ${res.jsMs.toFixed(2)} ms  GPU ${res.gpuMs?.toFixed(2) ?? '—'} ms  ${res.drawCalls.toFixed(0)} appels  ${(res.triangles / 1000).toFixed(0)} k tri  ×${res.ratio.min.toFixed(2)}-${res.ratio.max.toFixed(2)} ${res.canvas.join('x')}  ${res.presets.join('>')}  ${res.long.count} img > 33 ms (${res.long.ms.toFixed(0)} ms dont JS ${res.long.jsMs.toFixed(0)})  sonde ${res.sonde.lectures} lectures ${res.sonde.sautes} sautés  avert. GL ${res.avertissementsGl.nombre}  (${res.view}${res.crashed ? `, CRASH ${JSON.stringify(res.crash)}` : ''}${res.errors.length ? `, ${res.errors.length} erreurs` : ''})`);
     }
 }
 const dir = resolve(ROOT, 'test-results/mesure-vol');

@@ -1292,6 +1292,8 @@ class Graphics {
     }
 
     render() {
+        // (sonde de l'image du diagnostic : vignette prête lue avant le dessin de la scène, US-157)
+        this.probe.beginFrame(this.composer.renderer);
         if (this.clouds3d.enabled) {
             const light = this.cloudLight();
             this.clouds3d.setLight(light.sun, light.top, light.bottom, this.cloudOpacity ?? 1);

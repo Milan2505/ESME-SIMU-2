@@ -37,7 +37,9 @@ paths:
 - Diagnostic en temps réel (03/12/2026) : `AnomalyMonitor.js` (pur : détecteurs, une entrée par type et par minute,
   répétitions comptées), seuils dans `AnomalyThresholds.js` seulement (non relus), `OutputProbe.js` (passe avant la
   passe finale : vignette 32 × 18 de l'image linéaire, texelFetch, NaN et infini lus sur les bits, 4 images par
-  relecture asynchrone ; scintillement = dérivée seconde de la luminance à caméra stable, rotation et défilement du sol sous 0,6° par image). Branchements dans simulator.js
+  relecture asynchrone ; relecture sans attente depuis US-157 : anneau de 3 tampons de lecture, barrière consultée au
+  plus une fois par image au début de `Graphics.render` (`beginFrame`), tampon lu l'image d'après, jamais la relecture
+  de three.js ; `tests/sonde-image.test.js`, faux contexte WebGL ; scintillement = dérivée seconde de la luminance à caméra stable, rotation et défilement du sol sous 0,6° par image). Branchements dans simulator.js
   (« Diagnostic en temps réel ») : physique dans beforeTick / afterTick, images et secondes dans drawFrame / updatePerf,
   mémoire avec le journal (en vol), Net.js (`reseau-fini` : durée), Multiplayer (`rejected`, `stateCounts`),
   RemotePlayers (`onStep`), VolumetricClouds (`onHistoryReset`, raison), Graphics (`onPixelRatio`, `temporalResetAt`),

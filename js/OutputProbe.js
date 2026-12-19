@@ -3,15 +3,25 @@
 // temporel, nuages et halo) et la réduit dans la carte graphique à une vignette de COLS × ROWS cases. Chaque case :
 // luminance moyenne de 4 × 4 points (comprimée L / (1 + L) pour tenir en 8 bits), présence d'un NaN, d'une valeur
 // aberrante (luminance > ABERRANT ou infinie), plus forte luminance. GROUP images consécutives sont écrites l'une
-// au-dessus de l'autre dans la même cible, puis relues d'un coup sans attendre la carte graphique
-// (readRenderTargetPixelsAsync : tampon de lecture et barrière, résultat quelques images plus tard) ; une relecture
-// encore en cours fait sauter le groupe suivant (images non consécutives : le scintillement n'est pas jugé à travers).
-// Coût : un dessin de 576 points par image et une relecture de 9 Ko toutes les GROUP images.
+// au-dessus de l'autre dans la même cible, puis copiées d'un coup dans un tampon de lecture (readPixels vers un
+// PIXEL_PACK_BUFFER, suivi d'une barrière fenceSync) ; résultat lu quelques images plus tard.
+// Relecture sans attente (US-157, 19/12/2026) : la relecture de three.js (readRenderTargetPixelsAsync) coûtait ~3,1 ms
+// par vignette au F-15 sur Provence (Chromium, carte Intel : getBufferSubData, 8,5 s par minute de vol ; +27 % d'i/s
+// sans la sonde, docs/recherches/US-155-cadence-basse.md § 4) : nouveau tampon à chaque relecture, flush forcé,
+// barrière consultée toutes les 4 ms par un minuteur et lecture faite dans ce minuteur, entre deux images. Ici :
+// RING tampons créés une fois (anneau), aucun flush, barrière consultée au plus une fois par image, au début de
+// l'image (beginFrame, au début de Graphics.render), et tampon lu seulement à l'image qui suit celle où sa
+// barrière a été vue passée (Chromium : copie de lecture faite par le processus GPU au passage de la barrière,
+// getBufferSubData servi sans aller-retour ; WebKit : la carte graphique a fini, la lecture n'attend pas le rendu).
+// Anneau plein (carte graphique en retard) : le groupe suivant est sauté (images non consécutives : le scintillement
+// n'est pas jugé à travers). Coût : un dessin de 576 points par image et une lecture de 9 Ko toutes les GROUP images.
 import { Matrix4, RGBAFormat, ShaderMaterial, UnsignedByteType, Vector2, WebGLRenderTarget } from 'three';
 import { FullScreenQuad, Pass } from 'three/addons/postprocessing/Pass.js';
 import { THRESHOLDS } from './AnomalyThresholds.js';
 
 const COLS = 32, ROWS = 18, GROUP = 4;
+const RING = 3;                       // tampons de lecture (un groupe toutes les GROUP images, barrière passée en 1 à 3)
+const BYTES = COLS * ROWS * GROUP * 4;
 const ABERRANT = THRESHOLDS.output.aberrant;
 
 const FRAGMENT = /* glsl */ `
@@ -78,8 +88,13 @@ class OutputProbePass extends Pass {
         this.index = 0;                // numéro de l'image sondée
         this._row = 0;
         this._meta = [];               // par ligne du groupe : { index, turn, judged }
-        this._pending = false;
-        this._buffer = new Uint8Array(COLS * ROWS * GROUP * 4);
+        this._buffer = new Uint8Array(BYTES);
+        this._gl = null;               // contexte des tampons de lecture
+        this._free = null;             // tampons de lecture libres (null : anneau à créer)
+        this._queue = [];              // relectures en cours, dans l'ordre : { buffer, sync, index, seen, meta }
+        this._collected = false;       // relectures déjà traitées pour cette image (beginFrame)
+        this._onLost = () => this._dropReadback();
+        this.skipped = 0;              // groupes sautés (anneau plein)
         this._lastCamera = new Matrix4();
         this._hasCamera = false;
         this.camera = null;            // caméra du jeu (rotation d'une image à l'autre)
@@ -156,6 +171,82 @@ class OutputProbePass extends Pass {
         return { width, height, nan, inf, aberrant, peak: c / (1 - c), where, brightest };
     }
 
+    // Début d'image (au début de Graphics.render, avant le dessin de la scène) : barrière la plus ancienne consultée, ou vignette
+    // prête lue. Appelé aussi par la passe elle-même quand personne ne l'a fait pour cette image
+    beginFrame(renderer) {
+        if (!this.onFrame) return;
+        const start = performance.now();
+        let delivered = 0;
+        try {
+            delivered = this._collect(renderer.getContext());
+        } finally {
+            this.cpu += performance.now() - start - delivered;
+        }
+    }
+
+    // -> ms passées dans onFrame (détecteurs : comptés à part par Diagnostic.js)
+    _collect(gl) {
+        this._collected = true;
+        const slot = this._queue[0];
+        if (!slot || gl.isContextLost()) return 0;
+        if (slot.seen === null) {
+            // (au moins une image entière dessinée depuis la barrière ; une consultation par image au plus : WebKit
+            // demande l'état au processus GPU à chaque consultation, Chromium ne le rafraîchit qu'une fois par tâche)
+            if (this.index - slot.index < 1) return 0;
+            if (gl.getSyncParameter(slot.sync, gl.SYNC_STATUS) === gl.SIGNALED) slot.seen = this.index;
+            return 0;
+        }
+        if (this.index <= slot.seen) return 0;
+        this._queue.shift();
+        let ok = true;
+        try {
+            gl.bindBuffer(gl.PIXEL_PACK_BUFFER, slot.buffer);
+            gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, this._buffer);
+        } catch {
+            ok = false;
+        } finally {
+            gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+            gl.deleteSync(slot.sync);
+            slot.sync = null;
+            this._free.push(slot.buffer);
+        }
+        if (!ok) {
+            this.errors++;
+            return 0;
+        }
+        this.reads++;
+        const start = performance.now();
+        for (let r = 0; r < GROUP; r++) {
+            const frame = { ...decode(this._buffer, r), ...slot.meta[r] };
+            this.last = frame;
+            this.onFrame?.(frame);
+        }
+        return performance.now() - start;
+    }
+
+    // Anneau de tampons de lecture (créé une fois par contexte ; contexte perdu : tampons et barrières abandonnés)
+    _ring(gl) {
+        if (this._free && this._gl === gl) return this._free;
+        if (this._gl !== gl) gl.canvas?.addEventListener?.('webglcontextlost', this._onLost);
+        this._gl = gl;
+        this._queue = [];
+        this._free = [];
+        for (let i = 0; i < RING; i++) {
+            const buffer = gl.createBuffer();
+            gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
+            gl.bufferData(gl.PIXEL_PACK_BUFFER, BYTES, gl.STREAM_READ);
+            this._free.push(buffer);
+        }
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+        return this._free;
+    }
+
+    _dropReadback() {
+        this._free = null;
+        this._queue = [];
+        this._row = 0;
+    }
+
     render(renderer, writeBuffer, readBuffer) {
         if (this._scans.length) {
             const result = this._scan(renderer, readBuffer);
@@ -163,17 +254,29 @@ class OutputProbePass extends Pass {
         }
         if (!this.onFrame) return;
         const start = performance.now();
+        let delivered = 0;
         try {
-            this._probe(renderer, readBuffer);
+            delivered = this._probe(renderer, readBuffer);
         } finally {
-            this.cpu += performance.now() - start;
+            this.cpu += performance.now() - start - delivered;
         }
     }
 
     _probe(renderer, readBuffer) {
         const index = ++this.index;
         const turn = this._turn();
-        if (this._pending && this._row === 0) return;   // (relecture du groupe précédent pas finie : groupe sauté)
+        const gl = renderer.getContext();
+        const delivered = this._collected ? 0 : this._collect(gl);
+        this._collected = false;
+        if (gl.isContextLost()) {
+            this._row = 0;
+            return delivered;
+        }
+        const free = this._ring(gl);
+        if (this._row === 0 && !free.length) {   // (anneau plein : groupe sauté)
+            this.skipped++;
+            return delivered;
+        }
         this.material.uniforms.tSource.value = readBuffer.texture;
         const previous = renderer.getRenderTarget();
         this.target.viewport.set(0, this._row * ROWS, COLS, ROWS);
@@ -181,33 +284,36 @@ class OutputProbePass extends Pass {
         this.target.scissorTest = true;
         renderer.setRenderTarget(this.target);
         this.quad.render(renderer);
-        renderer.setRenderTarget(previous);
         this._meta[this._row] = { index, turn, judged: this.judged() };
-        if (++this._row < GROUP) return;
+        if (++this._row < GROUP) {
+            renderer.setRenderTarget(previous);
+            return delivered;
+        }
         this._row = 0;
-        this._pending = true;
-        const meta = this._meta.slice();
-        const read = renderer.readRenderTargetPixelsAsync(this.target, 0, 0, COLS, ROWS * GROUP, this._buffer);
-        // (three.js laisse son tampon de lecture lié jusqu'à la fin de l'attente : toute lecture synchrone faite entretemps,
-        // readRenderTargetPixels du jeu ou des tests, échouait sans bruit et rendait des zéros. Délié ici ; three.js le relie
-        // lui-même avant d'en lire le contenu)
-        const gl = renderer.getContext();
+        // (copie dans le tampon de lecture, dans la file de la carte graphique : la cible peut resservir dès l'image
+        // suivante ; tampon délié aussitôt, sinon toute lecture synchrone faite ensuite, readRenderTargetPixels du jeu ou
+        // des tests, échouerait sans bruit et rendrait des zéros)
+        const buffer = free.pop();
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
+        gl.readPixels(0, 0, COLS, ROWS * GROUP, gl.RGBA, gl.UNSIGNED_BYTE, 0);
         gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-        read.then(() => {
-            this._pending = false;
-            this.reads++;
-            for (let r = 0; r < GROUP; r++) {
-                const frame = { ...decode(this._buffer, r), ...meta[r] };
-                this.last = frame;
-                this.onFrame?.(frame);
-            }
-        }, () => {
-            this._pending = false;
-            this.errors++;
-        });
+        renderer.setRenderTarget(previous);
+        const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        this._queue.push({ buffer, sync, index, seen: null, meta: this._meta.slice() });
+        return delivered;
     }
 
     dispose() {
+        const gl = this._gl;
+        if (gl && this._free && !gl.isContextLost()) {
+            for (const slot of this._queue) {
+                gl.deleteSync(slot.sync);
+                gl.deleteBuffer(slot.buffer);
+            }
+            for (const buffer of this._free) gl.deleteBuffer(buffer);
+        }
+        gl?.canvas?.removeEventListener?.('webglcontextlost', this._onLost);
+        this._dropReadback();
         this.target.dispose();
         this.material.dispose();
         this.quad.dispose();

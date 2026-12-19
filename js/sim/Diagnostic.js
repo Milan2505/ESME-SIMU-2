@@ -487,7 +487,7 @@ export function installDiagnostic(S) {
         scanImage: () => S.graphics.probe.scan(),
         probe: () => {
             const last = S.graphics.probe.last;
-            return { lectures: S.graphics.probe.reads, erreurs: S.graphics.probe.errors, images: S.graphics.probe.index, scintillement: S.anomalies.lastFlickerScore ?? null,
+            return { lectures: S.graphics.probe.reads, erreurs: S.graphics.probe.errors, sautes: S.graphics.probe.skipped, images: S.graphics.probe.index, scintillement: S.anomalies.lastFlickerScore ?? null,
                 derniere: last ? { nan: last.nan, aberrant: last.aberrant, max: last.peak, moyenne: last.luma.reduce((a, b) => a + b, 0) / last.luma.length, centre: last.luma[9 * 32 + 16] } : null };
         },
         // ms par image : détecteurs (images, secondes, vignettes), physique (au pas fixe) et sonde (côté processeur)
