@@ -1852,15 +1852,22 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
 | US-034.13 | Tableau final des valeurs | un tableau valeur / ancienne / nouvelle / source, afin de clore le lot | À faire | Moyenne | 2 | tableau complet, valeurs encore non sourcées listées | consigne 02:92 |
 | US-034.14 | Étape « 900 pieds » de l'initiation sourcée | une étape suivant le POH p. 4-14 (volets rentrés à 60 KIAS, obstacles franchis), afin d'apprendre la vraie procédure | À faire | Moyenne | 2 | étape sourcée ou modifiée ; test:initiation vert | feuille-de-route:163-164 |
 
-#### US-035 — Inventaire du code mort
+#### US-035 — Inventaire du code mort et ménage du dépôt
 
 - Récit : En tant que Milan, je veux un inventaire du code mort du simulateur, afin de le supprimer en dernier chantier
   et réduire les effets de bord.
-- Statut : À faire (branche prévue `chantier/code-mort`) · Priorité : Moyenne · Points : 3 · Niveau : E
+- Statut : En cours : inventaire fait, décisions de Milan attendues (19/12/2026, `chantier/US-035-menage` ;
+  [docs/menage/inventaire-2026-12-19.md](menage/inventaire-2026-12-19.md) : tableau court en tête, une proposition
+  garder / ranger / archiver / supprimer par groupe ; ≈ 32,5 Go récupérables sur le poste, rien supprimé) · Priorité :
+  Moyenne (P2) · Points : 3 · Niveau : E
+- Élargi le 16/12/2026 : la demande de l'analyste (17:51, « ménage complet du dépôt » : fichiers suivis, branches et
+  copies, sorties de tests, historique git) est fusionnée dans ce récit (décision de Milan, relais du 16/12 ~18:15).
+  L'inventaire du code mort du 11/12 (`sorties/code-mort/inventaire.md`) y est revérifié sur main du 19/12.
 - Critères : inventaire écrit (fichier, fonction ou module, preuve d'absence d'appel : recherche, import map, mode test) ;
   rien supprimé avant le dernier chantier ; suppression : check et check:full verts, aucune régression de test:images
   ni de test:chargement.
-- Sources : décision de Milan du 11/12/2026.
+- Sources : décision de Milan du 11/12/2026 ; demande de l'analyste du 16/12/2026 (relais/session-unique, 16/12 ~18:05
+  et ~18:15).
 
 #### Suite des épiques (priorité moyenne)
 
