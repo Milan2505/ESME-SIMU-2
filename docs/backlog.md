@@ -1190,7 +1190,7 @@ Inventaire : `docs/archive/feuille-de-route-inventaire.md` (points 7, 69, 79, 81
 
 - Récit : En tant que joueur sur iPad, je veux que le chargement de la page, avant le menu, ne fige pas l'écran, afin
   de voir le jeu démarrer sans à-coup.
-- Statut : En cours : enquête faite (`docs/recherches/US-149-acoups-chargement.md`), pistes 1 (mesure) et 2 (mécanismes établis au banc) retenues par Milan le 19/12/2026 · Priorité : Haute (P1) ·
+- Statut : Fait sur la branche (`chantier/US-149-acoups-chargement` : pistes 1 et 2, quatre critères verts au banc, check:full et test:images laissés au train de fusion) · Priorité : Haute (P1) ·
   Points : 2 (à réestimer après la recherche) · Niveau : A (chargement) · ENF : ENF-4
 - Critères d'acceptation :
   - recherche la plus poussée possible : rapport iPad v725 et relevés suivants de l'iPad (v767 : US-139), mesures au
@@ -1216,8 +1216,13 @@ Inventaire : `docs/archive/feuille-de-route-inventaire.md` (points 7, 69, 79, 81
       texture n'est envoyée ni aucun programme utilisé pour la première fois dans cette image (tout passe par le préchauffage
       du menu), et elle ne dépasse pas 100 ms sous Chromium.
     - `npm run check:full` sans échec nouveau ; `npm run test:images` (préchauffage touché) sans échec nouveau.
-- État actuel : à-coups jamais reproduits ; les images hors vol de l'iPad sont remesurées par US-139 et le menu par
-  US-051.
+- État actuel : au banc (`tests/e2e/chargement-ipad.spec.js`, rouge sur la copie d'avant, vert après) : à-coups hors
+  image nommés quand le jeu a chronométré un travail de plus de 50 ms (« chargeur KarTech.obj 189 ms » sous WebKit), gardés
+  dans le rapport ; aucun envoi de canvas `tableau-*` dans un trou de plus de 100 ms (4 avant sous WebKit) ; table du
+  ciel compilée hors image (première image du jeu 1 076 → 29 ms sous Chromium, navigateur neuf) ; première image 3D du
+  menu sans texture envoyée ni programme neuf (Chromium 103,7 → 65-83 ms). Restent : ~1 s hors image pour compiler la
+  table du ciel au premier lancement sous Chromium (cause non cherchée), trous WebKit sans travail chronométré, rapport
+  d'un vrai iPad au même parcours. Mesures : `docs/recherches/US-149-acoups-chargement.md`.
 - Sources : feuille-de-route:820-821 ; `docs/diagnostics/2026-12-11.md` l. 113-114 ; décision de Milan du 16/12/2026.
 
 #### US-150 — R44 : taux de descente en autorotation à 930 kg

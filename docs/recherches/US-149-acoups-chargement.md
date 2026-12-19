@@ -272,3 +272,58 @@ Mécanismes établis (piste 2) :
   processeur (3).
 - Non fait : `--sans-parallele` (WebKit sans l'extension, pour imiter une liaison bloquante) ; carte Provence (v767) ;
   mesure sur un vrai iPad.
+
+## Mise en œuvre des pistes 1 et 2 (19-20/12/2026, critères relus par Milan le 19/12/2026)
+
+Branche `chantier/US-149-acoups-chargement`. Un test portant « US-149 » par critère, posé avant les corrections
+(`tests/e2e/chargement-ipad.spec.js`, commit ff0a2fa) puis rejoué sur la copie d'avant (copie extraite de ff0a2fa,
+servie par `ESME_SERVE_ROOT`) : 6 rouges sur 6 attendus ; sans navigateur, `tests/acoups-chargement.test.js`.
+
+### Ce qui change
+
+- Piste 1 : `js/OffFrameWork.js` chronomètre le travail du jeu fait entre deux images (50 ms ou plus) : minuterie du
+  journal (et son envoi des canvas), son (contexte audio au lancement, au geste), chargeurs OBJ (texte découpé dans le fil
+  principal sur iPad) et rappel du décor, tranches de `FrameBudget` faites d'un seul tenant (aucune image ni autre tâche
+  depuis leur reprise), nommées d'après leur appelant (« préchauffage », « chargeur Airport.js addParkedPlanes »…).
+  `FreezeRecorder` les nomme en tête des `parts` de l'à-coup dont le trou hors image (100 ms ou plus) les contient, note
+  `fin` (fin de l'image) ; `esmeFreezes().travaux`. Le rapport envoyé garde `aCoups` tels quels.
+- Piste 2, canvas : la minuterie du journal n'envoie plus tous les canvas d'un bloc : un passage au début de l'intervalle
+  qui suit une image, pas plus que le budget d'une tranche (`SLICE_MS`, un canvas au moins), seulement page calme depuis
+  1 s (`FrameBudget.calmFor` : images à moins de 50 ms l'une de l'autre ; sinon au passage suivant, au plus 10 fois de
+  suite). Sans l'attente du calme, WebKit : un envoi de 7 à 9 ms tombait 1,1 à 1,2 s après le menu dans un trou de 357 à
+  455 ms rempli par le chargement (2 lancements sur 2).
+- Piste 2, table du ciel : programme `tTransmittance` compilé dès que le niveau est posé (`compileAsync`, pendant
+  l'évaluation de `simulator.js`) et utilisé une première fois dans une minuterie quand il est prêt
+  (`AtmosphereRenderer.prepare`) ; table non dessinée avant, sauf par une image qui dessine la scène (`Graphics.render`) ;
+  première image du menu retenue pendant la préparation.
+- Piste 2, première image 3D du menu : vérifiée prête juste avant d'être dessinée (`Warmup.firstImageGate`) : programmes
+  des matières et de leur passe d'ombre déjà utilisés une fois, textures envoyées (uniformes ajoutés par `onBeforeCompile`
+  compris : table du relief, uniformes communs de l'atmosphère), matières du post-traitement et de la table du ciel ; ce qui
+  reste passe par `warmUp` (une texture par image sans dessin), l'image attend.
+
+### Mesures avant / après (tests de bout en bout, poste partagé avec le train de fusion, sous le verrou GPU)
+
+| Critère | Avant (copie ff0a2fa) | Après (84cd988) |
+| --- | --- | --- |
+| 1, WebKit, à-coups hors image nommés | 3 s : 404 ms hors image, `parts` vides, minuterie du journal de 126 ms (sonde) dans le trou ; aucun travail relevé | 4 s : 374 et 390 ms hors image nommés « chargeur KarTech.obj 202 ms » et « 189 ms » ; travaux relevés : KarTech.obj 189-202 ms, `Airport.js addParkedPlanes` 50-59 ms ; minuterie du journal sous 50 ms ; `parts` identiques dans le corps du rapport (`relayBody`) |
+| 2, canvas `tableau-*` dans un trou > 100 ms | WebKit : 4 (tableau-cadrans, -planches, -facade, -inscriptions, 7 à 11 ms, un seul trou de 169 ms) ; Chromium : 0 | 0 sous WebKit et Chromium (2 lancements chacun) ; 65 canvas envoyés et rendus, le dernier 4,4 s après le menu (Chromium), 15,4 à 16,1 s (WebKit) |
+| 3, Chromium, navigateur neuf : table du ciel | `getProgramInfoLog` 1 039 ms **dans** la première image ; première image du jeu 1 076 ms | `getProgramInfoLog` 1 005 à 1 050 ms **hors image** ; première image du jeu 26 à 29 ms |
+| 4, joueur qui revient : première image 3D du menu | Chromium 103,7 ms : 7 textures envoyées (données Uint8 / Uint16, 3 images de 1 024 px), 2 premiers usages, 1 programme créé ; WebKit 89 ms, 6 textures | Chromium 65 et 83 ms, WebKit 51 et 55 ms : aucune texture envoyée, aucun programme créé ni utilisé pour la première fois |
+
+- Mémoire (critère 2, budget iPhone de `tests/e2e/iphone.spec.js`) : tenu, 2 parcours sur 2 verts à chaque lancement.
+  Canvas au relevé « menu (chargement fini) » : 8,8 Mo avec le seul budget par passage, 20,9 Mo avec l'attente du calme
+  (canvas gardés jusqu'à ~10 s de plus pendant le chargement) ; total 142,5 Mo, sous le budget.
+- Autres specs rejouées vertes : `entree-carte` (Chromium, WebKit), `contexte-perdu`, `vol` (dont « lancement »),
+  `iphone` (2 parcours).
+
+### Ce qui reste
+
+- Table du ciel, navigateur neuf sous Chromium : la compilation reste longue (~1 s, `getProgramInfoLog` qui attend
+  malgré `KHR_parallel_shader_compile` annoncé et le programme jugé prêt par three.js) ; elle est sortie des images comme le
+  demande le critère, mais elle fait un trou hors image de ~1 s à la première visite, sous l'écran du lancement. Cause
+  (ANGLE Direct3D, `--in-process-gpu` du banc, ou extension qui ne compile pas en parallèle) : non cherchée.
+- WebKit de ce poste : plusieurs trous hors image de 120 à 390 ms restent sans travail du jeu chronométré (travail des
+  suites de promesses, rendu de WebKit) : le jeu ne les nomme pas, comme le critère le prévoit.
+- Le rapport d'un vrai iPad au même parcours (page rechargée, Vol libre au menu) reste à demander pour trancher le trou de
+  220 ms de v725 (piste 1).
+- `npm run check:full` et `npm run test:images` (préchauffage touché) : laissés au train de fusion.
