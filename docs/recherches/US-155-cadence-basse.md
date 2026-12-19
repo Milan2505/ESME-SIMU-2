@@ -347,3 +347,29 @@ Fichiers des relevés (non versionnés, `test-results/mesure-vol/` de la copie U
 `2026-12-19T11-43-15-176Z.json` à `2026-12-19T11-54-11-482Z.json` (essai 1 et profils), `2026-12-19T12-04-42-270Z.json`
 (essai de relecture), `2026-12-19T12-11-22-550Z.json` à `2026-12-19T12-24-51-322Z.json` (essai 2, séries alternées et
 profil).
+
+### Sensibilité de l'alerte « scintillement » (relectures de US-157)
+
+Le scintillement est jugé sur trois images consécutives (seuils inchangés : `js/AnomalyThresholds.js`, `flicker`, plus
+de 12 des 24 derniers jugements). La sonde d'avant (3afa912) sautait chaque image arrivée pendant sa relecture de 4
+images : au banc (2 images sur 3 relues, 1 114 relectures pour environ 6 660 images), suites de 4 images relues,
+2 jugements par suite ; à cadence basse (relecture finie avant l'image suivante), toutes les images jugées. Sa
+sensibilité dépendait donc de la cadence. La sonde de US-157 relit toutes les images, consécutives, à toute cadence.
+
+Rejeu (`tests/sonde-scintillement.test.js`) : vraie sonde et vrai moniteur de 3afa912 (`tests/helpers/us157-avant/`)
+contre ceux de la branche, même faux contexte WebGL (relecture de three.js transcrite, barrière passée 2 images après
+sa pose au banc, aussitôt à cadence basse : `tests/helpers/sonde-salves.js`) ; salves d'alternance 0,3 / 0,6 sur un vol
+à 0,4, 12 décalages. Plus courte salve alertée, en images :
+
+| Cadence | Avant US-157 | Toutes jugées | Une sur 2 | Une sur 3 (retenu, `FLICKER_EVERY`) |
+| --- | --- | --- | --- | --- |
+| Banc | 35 (35 : 4/12 décalages ; 38 : 10/12 ; 42 : 12/12) | 11 | 23 | 35 (35 : 4/12 ; 38 : 12/12) |
+| Basse | 11 | 11 | 23 | 35 |
+
+Alternance qui dure, au banc : image qui déclenche l'alerte 36 à 40 images après son début avant, 36 à 38 une sur 3 ;
+alerte levée à la lecture (lecture comprise) 38 à 43 images avant, 51 à 62 une sur 3 (groupe de 32 relu d'un coup),
+datée de l'image qui la déclenche.
+
+Une sur 3 garde la sensibilité du banc, celle que test:anomalies valide sans fausse alerte, quelle que soit la cadence ;
+à cadence basse, elle est 3 fois moins sensible que la sonde d'avant (35 images au lieu de 11). La première relecture
+de US-157 avait retenu une sur 2 d'après un modèle de l'avant faux (groupes de 4 entiers sautés : 23 images).
