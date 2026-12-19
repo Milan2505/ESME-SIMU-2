@@ -203,6 +203,30 @@ test('rendu : NaN et valeurs aberrantes en sortie, erreurs WebGL', () => {
     assert.equal(found[0].gravite, 'grave');
 });
 
+// US-157 : la sonde relit l'image par groupes de 32 ; une image fautive est lue jusqu'à ~35 images plus tard. Son anomalie
+// est datée et décrite par l'image fautive (at : instant et contexte pris à cette image ; apres : images entre elle et sa
+// lecture), pas par la lecture
+const round1 = (x) => Math.round(x * 10) / 10;
+test('US-157 : sortie-nan et sortie-aberrante relues après coup, datées de l\'image fautive (instant, contexte, images après)', () => {
+    for (const [kind, type] of [['nan', 'sortie-nan'], ['aberrant', 'sortie-aberrante']]) {
+        const { m, clock, found } = monitor(() => ({ carte: 'lecture' }));
+        const at = { t: clock.t - 580, contexte: { carte: 'image fautive', phase: 'vol' } };
+        m.output({ ...frame(7, 0.5, { [kind]: 3 }), at, apres: 35 });
+        assert.equal(found.length, 1, type);
+        const entry = found[0];
+        assert.equal(entry.type, type);
+        assert.equal(entry.t, round1((clock.t - 580) / 1000), `${type} : instant de l'image fautive, pas de la lecture`);
+        assert.deepEqual(entry.contexte, at.contexte, `${type} : contexte de l'image fautive`);
+        assert.equal(entry.imagesApres, 35, `${type} : images entre l'image fautive et sa lecture`);
+        // (sans datation, image relue aussitôt : instant et contexte de la lecture)
+        const now = monitor(() => ({ carte: 'lecture' }));
+        now.m.output(frame(7, 0.5, { [kind]: 3 }));
+        assert.equal(now.found[0].t, round1(now.clock.t / 1000));
+        assert.deepEqual(now.found[0].contexte, { carte: 'lecture' });
+        assert.equal(now.found[0].imagesApres, undefined);
+    }
+});
+
 test('scintillement : image qui alterne à caméra stable relevée ; mouvement régulier, rotation rapide et éclair isolé ignorés', () => {
     const { m, types } = monitor();
     let i = 0;
