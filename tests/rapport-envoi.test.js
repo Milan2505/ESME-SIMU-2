@@ -387,7 +387,9 @@ test('Rapports vers issues (jeu) : sw.js laisse passer le script Turnstile et le
 test('Rapports vers issues (jeu) : branchement du bouton du panneau P (Diagnostic.js) : fichier gardé, envoi coupé pour les bancs pilotés, file renvoyée', () => {
     const source = readFileSync(`${RACINE}/js/sim/Diagnostic.js`, 'utf8');
     assert.match(source, /const reportFileName = \(\) => `esme-rapport-\$\{VERSION\}/);
-    assert.match(source, /addEventListener\('click', \(event\) => \{\n {8}const button = event\.currentTarget;\n {8}const data = anomalyReportData\(\);\n {8}const name = downloadJson\(reportFileName\(\), data\);/, 'fichier toujours téléchargé (panneau P)');
+    // (US-155, relecture du 19/12/2026 : le clic attend d'abord les instantanés en cours, afterSnapshots, puis reportFromPanel)
+    assert.match(source, /getElementById\('perf-rapport'\)\.addEventListener\('click', \(event\) => \{[^]*?afterSnapshots\(\(\) => reportFromPanel\(button\)/, 'clic du panneau P : rapport après les instantanés en cours');
+    assert.match(source, /function reportFromPanel\(button\) \{\n {8}const data = anomalyReportData\(\);\n {8}const name = downloadJson\(reportFileName\(\), data\);/, 'fichier toujours téléchargé (panneau P)');
     assert.match(source, /relayBody\(/);
     assert.match(source, /addEventListener\('online'/, 'renvoi au retour du réseau');
     assert.match(source, /const relayEnabled = relayAllowed\(\{ hostname: location\.hostname, testMode: S\.TEST_MODE, automated,/, 'site publié seulement, navigateur piloté hors mode test : aucun envoi');
