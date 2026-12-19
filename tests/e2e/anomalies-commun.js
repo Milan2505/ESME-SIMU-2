@@ -3,11 +3,20 @@
 // Rend la marque t0 posée après la mise en vol (gels provoqués de anomalies-gel.spec.js ; « aucune alerte » : toute la session, voir alertsAfter).
 import { simWait, waitPhase, waitStarted } from './sim-time.js';
 import { alertsOf, loadedBench, BENCH_TYPES } from '../helpers/anomalies.js';
+import { iphoneInit } from './webkit-iphone.js';
 
 // query : paramètres en plus de test=1 (qualite, relais, proposer…) ; inFlight faux : avion laissé au départ (au sol,
 // arrêté), sans placement en vol ni pilote automatique
 export async function startFlight(page, { map = 'campagne', query = '', altitudeFt = 4500, inFlight = true } = {}) {
-    await page.route('**/*', (route) => (new URL(route.request().url()).hostname === 'localhost' ? route.continue() : route.abort()));
+    // (WebKit de Playwright sous Windows : aucun Web Audio, « new Context() » en erreur-js ; contexte factice de
+    // webkit-iphone.js, sans écran tactile : appareil « ordinateur » gardé)
+    if (page.context().browser()?.browserType().name() === 'webkit') await page.context().addInitScript(iphoneInit, { touch: false });
+    // (aucun réseau : tout vient du serveur local ; WebKit fait aussi passer ici les adresses blob: des textures,
+    // laissées passer comme dans iphone.spec.js et f15-postcombustion.spec.js : sinon chargement en échec sous WebKit)
+    await page.route('**/*', (route) => {
+        const url = new URL(route.request().url());
+        return !url.protocol.startsWith('http') || url.hostname === 'localhost' ? route.continue() : route.abort();
+    });
     await page.goto(`/?test=1${query}`);
     await waitStarted(page);
     await page.click('#mp-vol-libre');

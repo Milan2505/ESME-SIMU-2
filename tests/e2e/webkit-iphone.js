@@ -17,9 +17,10 @@ export const IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X)
 // (le test laisse passer les adresses blob: dans page.route : les textures des GLB en passent par là)
 export const iphoneUse = { ...devices['iPhone 13'], browserName: 'webkit', hasTouch: true, userAgent: IPHONE_UA };
 
-// Script injecté avant ceux de la page (context.addInitScript)
-export function iphoneInit() {
-    try { Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { get: () => 5, configurable: true }); } catch { /* déjà défini */ }
+// Script injecté avant ceux de la page (context.addInitScript) ; { touch: false } (WebKit ordinateur, anomalies-commun.js) :
+// Web Audio factice seulement, écran non tactile gardé
+export function iphoneInit({ touch = true } = {}) {
+    if (touch) try { Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { get: () => 5, configurable: true }); } catch { /* déjà défini */ }
     if (window.AudioContext || window.webkitAudioContext) return;
 
     const t0 = performance.now();
