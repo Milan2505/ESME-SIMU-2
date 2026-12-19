@@ -1039,6 +1039,10 @@ S8, S9 et la pire image au premier choix du F-15, 367 à 525 ms : « Reste » de
   sous le verrou ; toute affirmation « déjà là avant » cite la mesure sur la référence ; 11/12 : « occupe-toi seulement
   des nuages et leurs bugs visuels ».
 - Sources : consigne 01:5-71 ; relais/nuages-zero-defaut:4-60.
+- Décision de Milan du 19/12/2026 (ménage, US-035) : les captures du banc de `chantier/nuages-vs2` (540 fichiers de
+  `docs/captures/nuages-zero-defaut/`, ≈ 37 Mo) restent **hors de main**. Avant la fusion (US-016.16), les retirer de la
+  branche (elles restent dans l'étiquette `archive/nuages-zero-defaut` et les bundles de `sorties/sauvegardes/`) et ne
+  verser qu'un tableau et quelques images réduites. La branche n'a pas été touchée par le ménage.
 
 **US-016.1 — Banc de mesure, référence « avant » et cause 13 (précision relative à la caméra)** · Fait sur la branche
 (fe99e17, non fusionné) · — · D
@@ -1093,7 +1097,7 @@ règle d'un commit par cause) · Haute · 1 pt · E
 | US-016.13 | Cause 11 : exposition, coucher, nuit, tempête | pas de pompage d'exposition et des éclairs qui éclairent les nuages, afin d'un ciel cohérent | À faire | Basse | 5 | aucun pompage mesuré à l'entrée dans un nuage ; éclairs visibles de l'intérieur | consigne 01:56 |
 | US-016.14 | Cause 12 : iPhone et iPad sans TAA | un historique propre aux nuages sur iPhone, afin d'un rendu stable sans grain | À faire | Moyenne | 5 | 30 i/s en F-15 rapide ou bascule fondue vers « Léger » (ENF-2) ; grain sous seuil sur le profil iPhone | consigne 01:57 |
 | US-016.15 | Cause 14 : autres causes mesurées (canvas qui change de taille au changement de météo) | chaque autre cause prouvée avant correction, afin de ne rien corriger au hasard | À faire | Basse | 2 | preuve au journal des causes avant correction | consigne 01:59 |
-| US-016.16 | Validation, fusion et compte rendu | la matrice « après » sous tous les seuils, afin de livrer le chantier | À faire | Haute | 5 | 100 % des scénarios sous chaque seuil ; captures avant/après ; un test Node par cause ; e2e `nuages-zero-defaut` ; zéro fausse alerte du diagnostic nuages ; rebase, check:full et test:initiation verts ; `npm run fusion` ; compte rendu avec tableau avant/après | consigne 01:63-71 ; relais/nuages-zero-defaut:4-6, 14-15, 38-40 |
+| US-016.16 | Validation, fusion et compte rendu | la matrice « après » sous tous les seuils, afin de livrer le chantier | À faire | Haute | 5 | 100 % des scénarios sous chaque seuil ; captures avant/après réduites, captures du banc hors de main (décision du 19/12/2026) ; un test Node par cause ; e2e `nuages-zero-defaut` ; zéro fausse alerte du diagnostic nuages ; rebase, check:full et test:initiation verts ; `npm run fusion` ; compte rendu avec tableau avant/après | consigne 01:63-71 ; relais/nuages-zero-defaut:4-6, 14-15, 38-40 |
 
 #### US-017 — Nettoyer les copies de vérification et les branches abandonnées
 
