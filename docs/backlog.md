@@ -1326,7 +1326,15 @@ Inventaire : `docs/archive/feuille-de-route-inventaire.md` (points 7, 69, 79, 81
     détache et tombe, choc et rotor anticouple coupé au son, vibrations avant le contact (début et amplitude non relus) ;
   - hors du périmètre (cartes P3) : cas au sol (US-158), régime irréversible sous ~72 % (US-159) ; commentaires
     « non relu » de D41 inchangés.
-- État actuel : pales dans la poutre non modélisées ; le crash couvre l'issue.
+- État actuel : fait sur la branche (`chantier/US-153-pales-poutre`), corrections de la relecture du 19/12/2026 faites
+  (morceau qui tombe aussi à ×1, R44 des autres joueurs copiés entiers, son tiré à graine fixe et synthétisé par
+  morceaux, borne de l'aide et portes du contact prouvées par des tests, bandeau `role="alert"`). Défauts mineurs
+  connus, non corrigés : sur la carte Mer, le bout de la poutre arrachée reste posé à la surface de l'eau sans couler
+  (sol de la mer à 0 m) ; sur la carte Ville, il traverse les bâtiments (seuls le relief et le pont du porte-avions
+  l'arrêtent) ; les trois autres bandeaux d'alarme (DÉCROCHAGE, BANK ANGLE, SINK RATE / PULL UP) n'ont toujours ni
+  `role="alert"` ni `aria-live`. Décisions en attente de Milan : coup des pales `boomStrikeLoss` (5 % du régime, sans
+  source ; sans lui, lacet de 6,3 et 5,9°/s, critère relu tenu, plancher de 10°/s du jeu non tenu) ; appareil perdu
+  après le contact, le mode faible G de l'aide (D41) ramène encore 0,07 à 0,39 de la course en arrière (après la borne).
 - Sources : feuille-de-route:927 ; décisions de Milan du 16/12/2026 et du 19/12/2026 ;
   `docs/recherches/US-153-pales-poutre.md`.
 

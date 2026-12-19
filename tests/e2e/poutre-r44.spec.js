@@ -31,6 +31,7 @@ test('R44 : pales dans la poutre en temps réel (×1) : le bout de la poutre tom
     expect(detached.detached, 'morceau détaché').toBe(true);
     expect(detached.visible, 'morceau visible').toBe(true);
     await expect(page.locator('#alarme-poutre')).toHaveClass(/actif/);
+    await expect(page.getByRole('alert').filter({ hasText: 'POUTRE DE QUEUE COUPÉE' })).toBeVisible();
 
     // 2 s de chute : au moins 10 m plus bas (chute libre d'environ 20 m, coup vers le bas de 3 m/s en plus ; vitesse
     // verticale de l'appareil au contact proche de zéro)

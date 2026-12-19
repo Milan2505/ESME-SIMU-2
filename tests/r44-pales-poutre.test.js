@@ -319,15 +319,17 @@ test('US-153 : son du contact, même son qu\'avant à 1e-4 près, sans exponenti
 });
 
 // Message au joueur (au « vous », règle des textes du joueur) : bandeau de la page, allumé du contact au crash par
-// simulator.js (updateStallWarning) ; jamais ailleurs : tests/e2e/alarmes.spec.js
-test('US-153 : bandeau « poutre de queue coupée » de la page, au « vous »', async () => {
+// simulator.js (updateStallWarning) ; jamais ailleurs : tests/e2e/alarmes.spec.js. Annoncé par les lecteurs d'écran
+// (role="alert", relecture du 19/12/2026 ; allumé dans le vrai jeu : tests/e2e/poutre-r44.spec.js)
+test('US-153 : bandeau « poutre de queue coupée » de la page, au « vous », annoncé (role="alert")', async () => {
     const { readFile } = await import('node:fs/promises');
     const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
-    const banner = /<div id="alarme-poutre">([^]*?)<\/div>/.exec(html);
+    const banner = /<div id="alarme-poutre"([^>]*)>([^]*?)<\/div>/.exec(html);
     assert.ok(banner, 'bandeau absent');
-    assert.match(banner[1], /POUTRE DE QUEUE COUPÉE/);
-    assert.match(banner[1], /\bvous\b/);
-    assert.doesNotMatch(banner[1], /\b(tu|ton|ta|tes)\b/i);
+    assert.match(banner[1], /\brole="alert"/, 'bandeau non annoncé aux lecteurs d\'écran');
+    assert.match(banner[2], /POUTRE DE QUEUE COUPÉE/);
+    assert.match(banner[2], /\bvous\b/);
+    assert.doesNotMatch(banner[2], /\b(tu|ton|ta|tes)\b/i);
     const sim = await readFile(new URL('../simulator.js', import.meta.url), 'utf8');
     assert.match(sim, /tailboomAlarm\.classList\.toggle\('actif', allowed && aircraftType === 'r44' && heliModel\.tailboomCut && !controls\.isCrashed\(\)\)/);
     assert.match(sim, /recorder\.event\(flightClock, 'poutre'/);
