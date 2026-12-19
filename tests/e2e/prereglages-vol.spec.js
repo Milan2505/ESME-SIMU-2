@@ -79,6 +79,8 @@ test('F-15 sur Provence, préréglages changés en vol : aucune erreur WebGL, m�
             const codes = [];
             for (let code = gl.getError(); code && codes.length < 8; code = gl.getError()) codes.push(code);
             const scan = await sim.anomalies.scanImage();
+            // (vignette de la sonde de cette étape : groupe en cours relu, lu par groupes de 32 sinon, US-157)
+            await sim.anomalies.probeFlush();
             const m = sim.memory(), target = graphics.composer.renderTarget1, last = sim.anomalies.probe().derniere;
             return { etape: lab, preset: sim.preset, phase: sim.phase, gpu: (m.textures + m.geometries + m.renderTargets) / 1048576, cibles: m.renderTargets / 1048576,
                 taille: `${Math.floor(target.width)} x ${Math.floor(target.height)}`, rapport: renderer.getPixelRatio(), erreurs: codes,

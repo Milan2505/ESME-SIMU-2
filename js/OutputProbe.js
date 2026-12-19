@@ -96,7 +96,8 @@ class OutputProbePass extends Pass {
         this._buffer = new Uint8Array(BYTES);
         this._gl = null;               // contexte des tampons de lecture
         this._free = null;             // tampons de lecture libres (null : anneau à créer)
-        this._queue = [];              // relectures en cours, dans l'ordre : { buffer, sync, index, seen, meta }
+        this._queue = [];              // relectures en cours, dans l'ordre : { buffer, sync, index, seen, rows, meta, flushes }
+        this._flushes = [];            // attentes de flush() : groupe en cours terminé à l'image suivante
         this._collected = false;       // relectures déjà traitées pour cette image (beginFrame)
         this._onLost = () => this._dropReadback();
         this.skipped = 0;              // groupes sautés (anneau plein)
@@ -181,6 +182,15 @@ class OutputProbePass extends Pass {
         return { width, height, nan, inf, aberrant, peak: c / (1 - c), where, brightest };
     }
 
+    // Groupe en cours terminé à la prochaine image sondée (copie de ses seules lignes), puis attente de sa lecture : la
+    // promesse est tenue quand chaque image sondée jusque-là, et celle qui suit l'appel, est passée à onFrame (fin de
+    // parcours des tests de bout en bout : window.__sim.anomalies.probeFlush) ; tenue aussi si la relecture est abandonnée
+    // (contexte perdu, dispose) ; sonde coupée : tout de suite
+    flush() {
+        if (!this.onFrame) return Promise.resolve();
+        return new Promise((resolve) => this._flushes.push(resolve));
+    }
+
     // Début d'image (au début de Graphics.render, avant le dessin de la scène) : barrière la plus ancienne consultée, ou vignette
     // prête lue. Appelé aussi par la passe elle-même quand personne ne l'a fait pour cette image
     beginFrame(renderer) {
@@ -227,16 +237,18 @@ class OutputProbePass extends Pass {
         this.readMs += wait;
         if (!ok) {
             this.errors++;
+            for (const resolve of slot.flushes) resolve();
             return wait;
         }
         this.reads++;
         const start = performance.now();
-        for (let r = 0; r < GROUP; r++) {
+        for (let r = 0; r < slot.rows; r++) {
             const frame = { ...decode(this._buffer, r), ...slot.meta[r], apres: current - slot.meta[r].index };
             this.last = frame;
             this.framesRead++;
             this.onFrame?.(frame);
         }
+        for (const resolve of slot.flushes) resolve();
         return wait + performance.now() - start;
     }
 
@@ -258,9 +270,12 @@ class OutputProbePass extends Pass {
     }
 
     _dropReadback() {
+        const flushes = this._queue.flatMap((slot) => slot.flushes).concat(this._flushes);
         this._free = null;
         this._queue = [];
+        this._flushes = [];
         this._row = 0;
+        for (const resolve of flushes) resolve();
     }
 
     render(renderer, writeBuffer, readBuffer) {
@@ -301,10 +316,12 @@ class OutputProbePass extends Pass {
         renderer.setRenderTarget(this.target);
         this.quad.render(renderer);
         this._meta[this._row] = { index, turn, judged: this.judged(), at: this.stamp?.() ?? null };
-        if (++this._row < GROUP) {
+        // (groupe terminé : GROUP lignes, ou moins si flush() l'attend)
+        if (++this._row < GROUP && !this._flushes.length) {
             renderer.setRenderTarget(previous);
             return excluded;
         }
+        const rows = this._row;
         this._row = 0;
         // (copie dans le tampon de lecture, dans la file de la carte graphique : la cible peut resservir dès l'image
         // suivante ; tampon délié aussitôt, sinon toute lecture synchrone faite ensuite, readRenderTargetPixels du jeu ou
@@ -316,11 +333,11 @@ class OutputProbePass extends Pass {
         // back » à chaque barrière suivante ; 256 messages, puis plus aucun message WebGL sur la console pour la page,
         // mesuré le 19/12/2026. Redéfini seulement une fois lu : aucune relecture en cours sur ce tampon)
         gl.bufferData(gl.PIXEL_PACK_BUFFER, BYTES, gl.STREAM_READ);
-        gl.readPixels(0, 0, COLS, ROWS * GROUP, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+        gl.readPixels(0, 0, COLS, ROWS * rows, gl.RGBA, gl.UNSIGNED_BYTE, 0);
         gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
         renderer.setRenderTarget(previous);
         const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-        this._queue.push({ buffer, sync, index, seen: null, meta: this._meta.slice() });
+        this._queue.push({ buffer, sync, index, seen: null, rows, meta: this._meta.slice(0, rows), flushes: this._flushes.splice(0) });
         return excluded;
     }
 

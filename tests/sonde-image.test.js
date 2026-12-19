@@ -286,6 +286,56 @@ test('US-157 : contexte WebGL perdu puis rendu : relectures en cours abandonnée
     assert.equal(gl.live.syncs.size + gl.live.buffers.size, 0, 'dispose : tampons et barrières du contexte rendu supprimés');
 });
 
+// Fin de parcours des tests de bout en bout (US-157) : flush() termine le groupe en cours à l'image suivante et attend sa
+// lecture ; une fois la promesse tenue, chaque image sondée jusque-là (et celle qui suit l'appel) est passée à onFrame
+// (window.__sim.anomalies.probeFlush, tests/e2e/reflet-mer, f15-postcombustion, prereglages-vol)
+test('US-157 : flush() : groupe en cours terminé et relu, toutes les images sondées jusque-là passées aux détecteurs', async () => {
+    const gl = fakeGl({ lag: 2 });
+    const renderer = fakeRenderer(gl);
+    const probe = new OutputProbePass();
+    const seen = [];
+    probe.onFrame = (frame) => seen.push(frame.index);
+    const readBuffer = { texture: {}, width: 640, height: 360 };
+    let i = 0;
+    const frame = () => {
+        gl.frame = ++i;
+        gl.inFrame = true;
+        probe.beginFrame(renderer);
+        probe.render(renderer, null, readBuffer);
+        gl.inFrame = false;
+    };
+    try {
+        for (let k = 0; k < GROUP + 5; k++) frame();
+        let done = false;
+        const asked = i;
+        probe.flush().then(() => { done = true; });
+        for (let k = 0; k < 20 && !done; k++) {
+            frame();
+            await sleep(0);
+        }
+        assert.ok(done, 'flush tenu en quelques images');
+        assert.deepEqual(seen, Array.from({ length: asked + 1 }, (_, k) => k + 1), `images relues : ${seen.length}, sondées à l'appel : ${asked}`);
+        // (puis la sonde repart par groupes entiers, sans trou)
+        for (let k = 0; k < 3 * GROUP; k++) frame();
+        assert.deepEqual(seen.slice(0, asked + 1 + GROUP), Array.from({ length: asked + 1 + GROUP }, (_, k) => k + 1), 'groupes suivants consécutifs');
+        assert.equal(probe.errors, 0);
+        // (contexte perdu pendant l'attente : promesse tenue quand même, aucun test bloqué)
+        let after = false;
+        probe.flush().then(() => { after = true; });
+        gl.lose();
+        for (const f of gl.canvas.listeners.webglcontextlost ?? []) f();
+        await sleep(0);
+        assert.ok(after, 'flush tenu à la perte du contexte');
+    } finally {
+        gl.frame = 1e9;
+        probe.dispose();
+    }
+    // (sonde coupée, ?sonde=0 : rien à attendre)
+    const idle = new OutputProbePass();
+    await idle.flush();
+    idle.dispose();
+});
+
 // Coût (US-157) : l'attente de getBufferSubData (aller-retour au processus GPU, Chromium 160) est comptée à part (readMs),
 // jamais dans cpu (coût de la sonde côté processeur, borné par tests/e2e/anomalies.spec.js). Horloge factice : seule la
 // lecture prend du temps (7 ms)

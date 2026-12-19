@@ -493,6 +493,9 @@ export function installDiagnostic(S) {
         report: () => { const r = anomalyReportData(); return { ...r, instantanes: r.instantanes.length }; },
         // Balayage complet de la prochaine image (chaque point : NaN, infini, aberrant, luminance la plus forte)
         scanImage: () => S.graphics.probe.scan(),
+        // Groupe en cours de la sonde terminé et relu (vignette lue par groupes de 32 : US-157) : à attendre avant de lire
+        // les anomalies de la sonde ou probe().derniere en fin de parcours
+        probeFlush: () => S.graphics.probe.flush().then(() => true),
         probe: () => {
             const last = S.graphics.probe.last;
             return { lectures: S.graphics.probe.reads, imagesRelues: S.graphics.probe.framesRead, attenteMs: S.graphics.probe.readMs, erreurs: S.graphics.probe.errors, sautes: S.graphics.probe.skipped, images: S.graphics.probe.index, scintillement: S.anomalies.lastFlickerScore ?? null,

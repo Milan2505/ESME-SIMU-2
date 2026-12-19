@@ -55,6 +55,8 @@ test('F-15 en Ultra, postcombustion allumée : aucun point NaN ni infini dans l\
         expect(r.inf, `infini ${JSON.stringify(r.where ?? [])}`).toBe(0);
         expect(r.width * r.height, 'image entière balayée').toBeGreaterThan(100_000);
     }
+    // (dernières images de la sonde relues d'abord : vignette lue par groupes de 32, US-157)
+    await page.evaluate(() => window.__sim.anomalies.probeFlush());
     const output = await page.evaluate(() => window.__sim.anomalies.entries.filter((e) => e.type === 'sortie-nan'));
     expect(output.map((e) => e.type)).toEqual([]);
     expect(errors).toEqual([]);
