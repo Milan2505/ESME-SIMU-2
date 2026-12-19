@@ -210,8 +210,11 @@ const READ_BYTES = 1 << 20;   // octets relus d'affilée au plus (relecture des 
 
 // Relecture asynchrone d'une cible (WebGL 2 : tampon de lecture et barrière, comme readRenderTargetPixelsAsync de three.js,
 // mais tampon délié tout de suite et lecture comptée dans les tranches) : lancée dans l'image (contenu de cette image),
-// pixels lus quand la carte graphique a fini ; rend { w, h, half, raw }
-function readTargetAsync(renderer, target, clock) {
+// pixels lus quand la carte graphique a fini ; rend { w, h, half, raw }. Contexte perdu pendant la relecture (même rendu
+// depuis : tampon et barrière sont des objets de l'ancien contexte, que plus aucun appel ne doit toucher, ni pour les
+// libérer : INVALID_OPERATION « object does not belong to this context », relevée par le diagnostic ; relecture du
+// 19/12/2026) : relecture abandonnée
+export function readTargetAsync(renderer, target, clock) {
     const gl = renderer.getContext();
     const w = target.width, h = target.height, type = target.texture.type, half = type === HalfFloatType;
     // (lisible : 8 bits, ou demi-flottants avec l'extension qui les rend dessinables ; pas capabilities.textureTypeReadable
@@ -231,13 +234,23 @@ function readTargetAsync(renderer, target, clock) {
     renderer.state.bindFramebuffer(gl.FRAMEBUFFER, current ? renderer.properties.get(current).__webglFramebuffer : null);
     const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     gl.flush();
+    const canvas = renderer.domElement;
+    let lost = false;
+    const onLost = () => { lost = true; };
+    canvas?.addEventListener?.('webglcontextlost', onLost);
+    const alive = () => {
+        if (lost || gl.isContextLost()) {
+            lost = true;
+            throw new Error('contexte perdu pendant la relecture');
+        }
+    };
     return (async () => {
         try {
             // (barrière : la carte graphique a fini la copie)
             for (;;) {
                 await new Promise((resolve) => setTimeout(resolve, 4));
                 const status = clock.run('lecture', () => {
-                    if (gl.isContextLost()) throw new Error('contexte perdu pendant la relecture');
+                    alive();
                     return gl.clientWaitSync(sync, 0, 0);
                 });
                 if (status === gl.WAIT_FAILED) throw new Error('relecture des nuages impossible');
@@ -249,7 +262,7 @@ function readTargetAsync(renderer, target, clock) {
             for (let y = 0; y < h; y += rows) {
                 await frameBudget.nextSlice();
                 clock.run('lecture', () => {
-                    if (gl.isContextLost()) throw new Error('contexte perdu pendant la relecture');
+                    alive();
                     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
                     try { gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, y * w * 4 * bytes, raw, y * w * 4, Math.min(rows, h - y) * w * 4); } finally {
                         gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
@@ -258,7 +271,8 @@ function readTargetAsync(renderer, target, clock) {
             }
             return { w, h, half, raw };
         } finally {
-            if (!gl.isContextLost()) {
+            canvas?.removeEventListener?.('webglcontextlost', onLost);
+            if (!lost && !gl.isContextLost()) {
                 gl.deleteBuffer(buffer);
                 gl.deleteSync(sync);
             }
