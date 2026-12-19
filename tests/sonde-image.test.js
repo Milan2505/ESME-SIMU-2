@@ -11,7 +11,9 @@ import { OutputProbePass, COLS, ROWS, GROUP } from '../js/OutputProbe.js';
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // Faux contexte : constantes de WebGL 2, tampons, barrières, lecture des pixels de la cible liée (valeur d'une case =
-// numéro de l'image qui a dessiné cette ligne du groupe, modulo 200)
+// numéro de l'image qui a dessiné cette ligne du groupe, modulo 200). Perte du contexte (lose, puis restore) : comme
+// dans un navigateur, tampons et barrières créés avant la perte ne valent plus rien (barrière jamais SIGNALED, tampon
+// inutilisable) ; tout usage est noté dans stale. live : tampons et barrières créés et pas encore supprimés
 function fakeGl({ lag, nanFrames = new Set() }) {
     const calls = [];
     const gl = {
@@ -20,11 +22,34 @@ function fakeGl({ lag, nanFrames = new Set() }) {
         SYNC_FLUSH_COMMANDS_BIT: 0x1, ALREADY_SIGNALED: 0x911A, TIMEOUT_EXPIRED: 0x911B, CONDITION_SATISFIED: 0x911C,
         WAIT_FAILED: 0x911D,
         frame: 0, inFrame: false, lost: false, bound: null, renderer: null, calls,
+        generation: 0, stale: [], live: { buffers: new Set(), syncs: new Set() },
         canvas: { listeners: {}, addEventListener(type, f) { (this.listeners[type] ??= []).push(f); } },
         isContextLost() { return this.lost; },
-        createBuffer() { const b = { data: null }; calls.push({ op: 'createBuffer', inFrame: this.inFrame }); return b; },
-        deleteBuffer() { calls.push({ op: 'deleteBuffer' }); },
-        bindBuffer(target, buffer) { this.bound = buffer; },
+        lose() { this.lost = true; },
+        restore() {
+            this.lost = false;
+            this.generation++;
+            this.live.buffers.clear();
+            this.live.syncs.clear();
+            this.bound = null;
+        },
+        // (objet de l'ancien contexte : usage noté, sans effet)
+        _valid(object, op) {
+            if (!object || object.gen === this.generation) return true;
+            this.stale.push(op);
+            return false;
+        },
+        createBuffer() {
+            const b = { data: null, gen: this.generation };
+            this.live.buffers.add(b);
+            calls.push({ op: 'createBuffer', inFrame: this.inFrame });
+            return b;
+        },
+        deleteBuffer(buffer) {
+            calls.push({ op: 'deleteBuffer' });
+            if (this._valid(buffer, 'deleteBuffer')) this.live.buffers.delete(buffer);
+        },
+        bindBuffer(target, buffer) { if (this._valid(buffer, 'bindBuffer')) this.bound = buffer; },
         bufferData(target, size) {
             this.bound.data = new Uint8Array(size);
             this.bound.shadow = false;
@@ -54,7 +79,8 @@ function fakeGl({ lag, nanFrames = new Set() }) {
             this.unfenced.add(buffer);
         },
         fenceSync() {
-            const sync = { at: this.frame, seen: false, buffer: this.lastWritten };
+            const sync = { at: this.frame, seen: false, buffer: this.lastWritten, gen: this.generation };
+            this.live.syncs.add(sync);
             if (this.lastWritten) this.lastWritten.fence = sync;
             for (const b of this.unfenced) {
                 if (b.shadow) this.shadowWarnings++;
@@ -64,7 +90,7 @@ function fakeGl({ lag, nanFrames = new Set() }) {
             calls.push({ op: 'fenceSync', inFrame: this.inFrame });
             return sync;
         },
-        deleteSync() {},
+        deleteSync(sync) { if (this._valid(sync, 'deleteSync')) this.live.syncs.delete(sync); },
         _status(sync) {
             const done = this.frame - sync.at >= lag;
             if (done) sync.seen = true;
@@ -73,6 +99,7 @@ function fakeGl({ lag, nanFrames = new Set() }) {
         getSyncParameter(sync, pname) {
             assert.equal(pname, this.SYNC_STATUS);
             calls.push({ op: 'getSyncParameter', inFrame: this.inFrame });
+            if (!this._valid(sync, 'getSyncParameter')) return null;
             return this._status(sync) ? this.SIGNALED : this.UNSIGNALED;
         },
         clientWaitSync(sync, flags, timeout) {
@@ -185,6 +212,9 @@ test('US-157 : sonde de l\'image sans relecture bloquante (tampons réutilisés,
     assert.ok(of('bufferData').length <= reads.length + 4, `tampon redéfini une fois par copie : ${of('bufferData').length}`);
     assert.equal(of('flush').length, 0, 'aucun flush forcé par la sonde');
     assert.equal(gl.shadowWarnings, 0, 'aucun « READ-usage buffer was written, then fenced, but written again » (Chromium 160)');
+    // (créations et suppressions équilibrées : barrière supprimée à chaque lecture, tampons et barrières en cours au dispose)
+    assert.equal(gl.live.syncs.size, 0, `barrières jamais supprimées : ${gl.live.syncs.size}`);
+    assert.equal(gl.live.buffers.size, 0, `tampons jamais supprimés après dispose : ${gl.live.buffers.size}`);
     assert.ok(of('getSyncParameter').concat(of('clientWaitSync')).every((c) => c.inFrame), 'barrière consultée dans l\'image seulement');
     assert.ok(of('getSyncParameter').length + of('clientWaitSync').length <= FRAMES, 'au plus une consultation de barrière par image');
     // Détection intacte : chaque image sondée relue, dans l'ordre, avec sa propre vignette (aucun groupe sauté)
@@ -226,27 +256,61 @@ test('US-157 : contexte WebGL perdu puis rendu : relectures en cours abandonnée
         gl.inFrame = false;
     };
     try {
-        const L = 2 * GROUP + 4;
+        // (perte juste après la copie du deuxième groupe : sa relecture est en cours, barrière pas encore vue passée)
+        const L = 2 * GROUP + 1;
         for (let i = 1; i <= L; i++) frame(i);
         await sleep(20);
         const before = seen.length;
         assert.ok(before > 0);
-        gl.lost = true;
+        assert.ok(probe._queue.length > 0, 'relecture en cours au moment de la perte');
+        gl.lose();
         for (let i = L + 1; i <= L + 4; i++) frame(i);
         for (const f of gl.canvas.listeners.webglcontextlost ?? []) f();
-        gl.lost = false;
+        gl.restore();
         const created = gl.calls.filter((c) => c.op === 'createBuffer').length;
         for (let i = L + 5; i <= L + 4 * GROUP; i++) frame(i);
         assert.ok(gl.calls.filter((c) => c.op === 'createBuffer').length > created, 'anneau recréé après le retour du contexte');
         assert.ok(seen.length >= before + 2 * GROUP, `sonde repartie : ${seen.length - before} images relues après le retour`);
         assert.ok(gl.calls.filter((c) => c.op === 'getBufferSubData').every((r) => r.seenBefore));
         assert.equal(probe.errors, 0);
+        // (aucun tampon ni barrière de l'ancien contexte touché après son retour : une barrière de l'ancien contexte n'est
+        // jamais SIGNALED, la sonde attendrait sans fin)
+        assert.deepEqual(gl.stale, [], `objets de l'ancien contexte utilisés : ${gl.stale.join(', ')}`);
     } finally {
         // (barrières toutes passées : aucun minuteur d'attente laissé en vie après le test)
         gl.frame = 1e9;
         await sleep(20);
         probe.dispose();
     }
+    assert.deepEqual(gl.stale, [], `dispose : objets de l'ancien contexte utilisés : ${gl.stale.join(', ')}`);
+    assert.equal(gl.live.syncs.size + gl.live.buffers.size, 0, 'dispose : tampons et barrières du contexte rendu supprimés');
+});
+
+// Coût (US-157) : l'attente de getBufferSubData (aller-retour au processus GPU, Chromium 160) est comptée à part (readMs),
+// jamais dans cpu (coût de la sonde côté processeur, borné par tests/e2e/anomalies.spec.js). Horloge factice : seule la
+// lecture prend du temps (7 ms)
+test('US-157 : attente de la relecture comptée dans readMs, hors de cpu', async (t) => {
+    let clock = 1000;
+    t.mock.method(performance, 'now', () => clock);
+    const gl = fakeGl({ lag: 2 });
+    const read = gl.getBufferSubData;
+    gl.getBufferSubData = function (...args) { clock += 7; return read.apply(this, args); };
+    const renderer = fakeRenderer(gl);
+    const probe = new OutputProbePass();
+    probe.onFrame = () => {};
+    const readBuffer = { texture: {}, width: 640, height: 360 };
+    for (let i = 1; i <= 4 * GROUP; i++) {
+        gl.frame = i;
+        gl.inFrame = true;
+        probe.beginFrame(renderer);
+        probe.render(renderer, null, readBuffer);
+        gl.inFrame = false;
+    }
+    gl.frame = 1e9;
+    probe.dispose();
+    assert.ok(probe.reads >= 2, `relectures : ${probe.reads}`);
+    assert.equal(probe.readMs, 7 * probe.reads, 'attente de chaque lecture dans readMs');
+    assert.equal(probe.cpu, 0, `attente comptée dans cpu : ${probe.cpu} ms`);
 });
 
 // Datation (US-157) : une image fautive n'est relevée qu'à la lecture de son groupe, jusqu'à 34 images plus tard. L'entrée

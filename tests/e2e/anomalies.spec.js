@@ -38,6 +38,10 @@ test('coût mesuré, anomalies provoquées relevées, journal, instantané, voya
     // (US-157 : 32 images par relecture, 4 avant ; même exigence en images : 20 relectures de 4 images)
     expect(probe.imagesRelues, 'images relues par la sonde').toBeGreaterThan(80);
     expect(probe.erreurs, 'relectures en échec').toBe(0);
+    // (toutes les images sondées depuis le début de la partie : aucune image sautée, anneau jamais plein ; les deux
+    // derniers groupes au plus pas encore relus, 32 images chacun)
+    expect(probe.sautes, 'images sautées (anneau de lecture plein)').toBe(0);
+    expect(probe.imagesRelues, `images relues sur ${probe.images} sondées`).toBeGreaterThanOrEqual(probe.images - 2 * 32);
     expect(cost.total, 'ms par image').toBeLessThan(0.2);
     // Vol normal : aucune alerte depuis la mise en vol (images longues du banc chargé : simple information ; gels du banc
     // chargé laissés de côté, tests/helpers/anomalies.js)
