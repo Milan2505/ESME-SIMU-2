@@ -129,8 +129,11 @@ export function installWarmup(S) {
         return properties.programs ? [...properties.programs.values()] : [properties.currentProgram].filter(Boolean);
     }
     // Textures d'une matière pas encore envoyées à la carte graphique (image arrivée)
+    // (uniformes du programme aussi, US-149 : ceux qu'ajoute onBeforeCompile, que three.js garde dans les propriétés de la
+    // matière : table du relief, uniformes communs de l'atmosphère ; avant, envoyés à la première image du menu)
     function unsentTextures(material, into) {
-        for (const value of [...Object.values(material), ...Object.values(material.uniforms ?? {}).map((u) => u?.value)]) {
+        const program = S.renderer.properties.get(material).uniforms ?? {};
+        for (const value of [...Object.values(material), ...[material.uniforms ?? {}, program].flatMap((u) => Object.values(u).map((v) => v?.value))]) {
             if (!value?.isTexture || value.isRenderTargetTexture || value.version === 0) continue;
             if (S.renderer.properties.get(value).__version !== value.version) into.add(value);
         }
@@ -313,6 +316,8 @@ export function installWarmup(S) {
         };
         visit(S.scene);
         for (const material of passMaterials) check(material);
+        // (table du ciel : programme préparé hors des images, AtmosphereRenderer.prepare ; sa transmittance, envoyée ici)
+        if (S.graphics.atmosphere && S.graphics.atmosphere.level !== 'coupe') check(S.graphics.atmosphere.material);
         for (const texture of textures) {
             if (gateTried.has(texture)) textures.delete(texture);
             else gateTried.add(texture);
