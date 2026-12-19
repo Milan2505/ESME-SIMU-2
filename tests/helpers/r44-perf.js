@@ -1196,3 +1196,77 @@ export function vrsAutorotation({ massKg = 930, heightFt = 5000, seconds = 20 } 
     });
     return { vrsMax, vyMin, hMax, crashed: b.model.crashed };
 }
+
+// --- Pales dans la poutre de queue (US-153 ; docs/recherches/US-153-pales-poutre.md) ----------------------------------
+// Coupure moteur (clé sur OFF) depuis le palier à kt KIAS (heightFt au-dessus d'un sol plat, 20 s de palier) : collectif
+// tenu hold s (Infinity : tenu jusqu'au bout, SN-24), puis baissé à fond en lower s (essai Robinson / FAA de 1995, AAIB
+// 5/2005 p. 107-108 : 1,1 s puis 0,9 s) ; vitesse tenue au cyclique (holdSpeed ; aide en marche, comme le jeu), manche tiré
+// en plus de pull (part de la course) à partir de pullAt s après la coupure ; seconds s au plus (arrêt au crash).
+// Rend, tant que la poutre est entière : le régime mini (%), le battement vers l'arrière maxi (aftFlap, °) et vers le bas
+// au-dessus de la poutre maxi (boomFlap, °), l'instant (s après la coupure) du décrochage plein (rotorStall 1) et le régime
+// à cet instant (stallRotor, %), l'instant où la condition de contact (battement vers le bas ≥ boomStrikeAngle, sous 80 %,
+// en vol) est remplie la première fois (conditionAt) et les tours de rotor faits depuis jusqu'au contact (revsToContact) ; l'excès maxi de cyclique arrière de
+// l'aide rotor décroché (assistAft : cyclique au-delà de celui d'avant le décrochage plus ce que le pilote de test a tiré
+// en plus depuis, part de la course) ; le contact (instant, régime %, hauteur perdue depuis la coupure en ft, hauteur en
+// ft) ; la vitesse de lacet (°/s, valeur absolue) moyenne sur la seconde d'avant le contact et maxi après ; la poussée du
+// rotor anticouple maxi après (N) ; le crash (instant, raison, hauteur des patins en ft) ; les échantillons du carnet de
+// vols (10 par seconde, champs lus par le débriefing) et ses événements ('poutre' { rotor } au contact, comme simulator.js,
+// 'crash')
+export function tailboomCut({ massKg = 930, kt = 100, heightFt = 3000, hold = Infinity, lower = 0.9, pull = 0, pullAt = 0,
+    seconds = 40, assist = true, aircraft = R44_HELI } = {}) {
+    const b = bench({ massKg, heightFt, ktas: kt, aircraft, assist });
+    const m = b.model, c = m.controls, st = { base: 0.5 };
+    run(b, 20, () => { holdVs(b, 0, st); holdSpeed(b, kt, st); });
+    const coll = m.throttle, t0 = b.t, h0 = agl(b);
+    b.sys.setKey(0);
+    const r = { rotorMin: Infinity, aftFlapMax: 0, boomFlapMax: 0, stallAt: null, stallRotor: null, conditionAt: null, revsToContact: null,
+        assistAft: 0, contact: null, yawBefore: 0, yawAfter: 0, tailThrustAfter: 0, crashAt: null, crashReason: null, crashFt: null,
+        samples: [], events: [] };
+    const strike = deg(aircraft.boomStrikeAngle);
+    let revs = 0, next = 0, before = null, input = c.pitch;
+    const yaw = [];
+    m.addEventListener('tailboom', (e) => {
+        r.contact = { t: b.t - t0, rotor: e.rotor, lostFt: (h0 - agl(b)) / FT, ft: agl(b) / FT };
+        r.revsToContact = r.conditionAt === null ? null : revs;
+        r.yawBefore = mean(yaw);
+        r.events.push({ t: b.t - t0, kind: 'poutre', text: 'Pales dans la poutre de queue', rotor: e.rotor });
+    });
+    m.addEventListener('crash', (e) => {
+        r.crashAt = b.t - t0; r.crashReason = e.reason; r.crashFt = agl(b) / FT;
+        r.events.push({ t: b.t - t0, kind: 'crash', text: e.reason });
+    });
+    run(b, seconds, () => {
+        const t = b.t - t0;
+        m.throttle = t < hold ? coll : Math.max(0, coll * (1 - (t - hold) / lower));
+        holdSpeed(b, kt, st);
+        if (pull && t >= pullAt) c.pitch = Math.min(1, c.pitch + pull);
+        if (t >= next - 1e-9) {
+            next += 0.1;
+            r.samples.push({ t, agl: agl(b) / FT, ground: m.groundLoad > 0.05 ? 1 : 0, throttle: m.throttle, pitchIn: c.pitch,
+                rollIn: c.roll, load: m.loadFactor, ias: kias(b), vs: fpm(m.velocity.y), bank: bank(b), rpm: m.rotorPercent,
+                rotor: m.rotorPercent, stall: 0 });
+        }
+        if (m.tailboomCut) {
+            r.yawAfter = Math.max(r.yawAfter, Math.abs(deg(m._omega.y)));
+            r.tailThrustAfter = Math.max(r.tailThrustAfter, Math.abs(m.tailThrust));
+            return;
+        }
+        r.rotorMin = Math.min(r.rotorMin, m.rotorPercent);
+        r.aftFlapMax = Math.max(r.aftFlapMax, deg(m.aftFlap));
+        r.boomFlapMax = Math.max(r.boomFlapMax, deg(m.boomFlap));
+        if (r.stallAt === null && m.rotorStall >= 1) { r.stallAt = t; r.stallRotor = m.rotorPercent; }
+        if (m.groundLoad < 0.05 && m.rotorPercent < 80 && deg(m.boomFlap) >= strike) {
+            r.conditionAt ??= t;
+            revs += m.rotorSpeed * DT / (2 * Math.PI);
+        }
+        // (aide rotor décroché : cyclique et manche du pilote de test relevés au pas d'avant le décrochage)
+        if (m.rotorStall > 0) {
+            before ??= { cyclic: input, stick: c.pitch };
+            r.assistAft = Math.max(r.assistAft, m.cyclic.pitch - (before.cyclic + Math.max(0, c.pitch - before.stick)));
+        } else before = null;
+        input = m.cyclic.pitch;
+        yaw.push(Math.abs(deg(m._omega.y)));
+        if (yaw.length > 120) yaw.shift();
+    });
+    return { ...r, cut: m.tailboomCut, crashed: m.crashed };
+}

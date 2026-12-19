@@ -147,6 +147,6 @@ en mer, tout le bouton « Initiation » est désactivé).
 R44 confronté à son manuel (lot 14, `docs/lot-14-r44.md`) : `perf-r44.test.js` (performances contre le POH R44 II, banc
 `helpers/r44-perf.js` : plafonds, VH, autorotation, arrondi, décrochage du rotor, Vne et pale reculante, faible G, anneau,
 régulateur, alarmes, consommation, centrage ; à relancer en entier à chaque changement du modèle), `r44-limits.test.js`
-(plaque Vne p. 2-9 case par case), `r44-weight-balance.test.js` (exemple p. 6-6, enveloppe p. 2-4), `r44-cockpit.test.js`
+(plaque Vne p. 2-9 case par case), `r44-pales-poutre.test.js` (US-153 : pales dans la poutre de queue, rotor décroché à bas régime, essai Robinson sans contact, vol jusqu'au sol, débriefing ; banc `tailboomCut`), `r44-weight-balance.test.js` (exemple p. 6-6, enveloppe p. 2-4), `r44-cockpit.test.js`
 (voyants), `badin-r44.test.js` (US-040 : badin de la cabine du R44, arc jaune 110-130 et hachures à 100 du POH p. 2-7, GLB valide, graduations relevées sur l'image d'origine, pivot de l'aiguille mesuré sur le GLB, image rejouable par `tools/badin-r44.mjs`, pixels comparés), `tablet-registry.test.js` (registre de la tablette, tuiles R44), `e2e/masse-r44.spec.js` (page R44 de la fenêtre
 « Masse et centrage », masse en vol).

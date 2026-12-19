@@ -114,13 +114,29 @@ export const MAST_BUMPING_TEXT = 'Contact rotor-mât (mast bumping) : le rotor b
     + 'Sortie : cyclique en arrière doucement pour recharger le rotor, avant tout cyclique latéral (POH p. 2-5, SN-11). '
     + 'En turbulence forte, ralentir (SN-11 et SN-32 ; HFH p. 11-13).';
 
+// Pales dans la poutre de queue du R44, expliquées au débriefing (US-153, décision de Milan du 19/12/2026 ; sources :
+// docs/recherches/US-153-pales-poutre.md) : SN-24 et SN-10 (POH R44 II section 10), FAA HFH p. 11-16, POH p. 3-10 (LOW
+// RPM) et p. 4-11 (décrochage sous 80 % + 1 %/1 000 ft), AAIB Bulletin 5/2005 p. 107-108 (essais Robinson / FAA de 1995),
+// relus
+export const TAILBOOM_TEXT = 'Pales dans la poutre de queue : le régime du rotor est tombé trop bas, le rotor a décroché. '
+    + 'La pale reculante décroche la première, le disque bascule en arrière et les pales, souples à bas régime, coupent la '
+    + 'poutre ; les butées du balancier ne l\'empêchent pas. L\'appareil était déjà perdu avant le contact (SN-24, SN-10 ; '
+    + 'FAA HFH p. 11-16). Au klaxon LOW RPM (97 %), baissez le collectif tout de suite, gaz en grand et, en vol en avant, '
+    + 'cyclique en arrière doucement (POH p. 3-10) ; en essai, collectif baissé en 2 s après la coupure : régime au plus bas '
+    + '80 % (AAIB 5/2005, essais Robinson). Le décrochage est catastrophique sous 80 % plus 1 % par 1 000 ft (POH p. 4-11).';
+// Chronologie avant le contact (critères du jeu, non relus) : klaxon LOW RPM sous 97 % (R44Systems, POH p. 3-10, relu),
+// collectif « encore levé » au-dessus de 0,03 de sa course (butée basse du klaxon, R44Systems), cyclique « tiré » au-delà
+// de 0,2 de sa course
+const TAILBOOM = { lowRpm: 97, collectiveDown: 0.03, pulled: 0.2 };
+
 // Écarts relevés par appareil : le Cessna a tout ; F-15 seulement inclinaison basse, toucher, décrochage, crash ; R44 de
-// même plus la Vne du jour (lot 14, E4) et le faible facteur de charge (contact rotor-mât, D41)
+// même plus la Vne du jour (lot 14, E4), le faible facteur de charge (contact rotor-mât, D41) et les pales dans la poutre
+// (US-153)
 const CHECKS = {
     c172: new Set(['approach-speed', 'approach-sink', 'bank-low', 'touchdown-vs', 'touchdown-aim', 'ils', 'vfe', 'vne',
         'stall', 'load', 'throttle-touchdown', 'crash']),
     f15: new Set(['bank-low', 'touchdown-vs', 'stall', 'crash']),
-    r44: new Set(['bank-low', 'touchdown-vs', 'stall', 'crash', 'vne', 'low-g']),
+    r44: new Set(['bank-low', 'touchdown-vs', 'stall', 'crash', 'vne', 'low-g', 'tailboom']),
 };
 
 const round = (v, step = 1) => Math.round(v / step) * step;
@@ -456,11 +472,45 @@ function loads(samples, out) {
 // (R44, mât rompu : explication du contact rotor-mât, D41)
 const mastBroken = (e) => e.kind === 'crash' && /mast bumping/i.test(e.text ?? '');
 
+// (R44, pales dans la poutre : crash qui les nomme, contact relevé au carnet ; US-153)
+const boomCrash = (e) => e.kind === 'crash' && /poutre de queue/i.test(e.text ?? '');
+
 function crashes(events, out, aircraft) {
+    // (pales dans la poutre : explication au contact, ici seulement sans contact relevé au carnet)
+    const boomExplained = events.some((e) => e.kind === 'poutre');
     for (const e of events) {
         if (e.kind !== 'crash') continue;
-        const why = aircraft === 'r44' && mastBroken(e) ? ` ${MAST_BUMPING_TEXT}` : '';
+        const why = aircraft !== 'r44' ? '' : mastBroken(e) ? ` ${MAST_BUMPING_TEXT}` : boomCrash(e) && !boomExplained ? ` ${TAILBOOM_TEXT}` : '';
         out.push(finding('crash', { t0: e.t, t1: e.t }, 'severe', (e.text ? `Accident : ${e.text}` : 'Accident.') + why, null, null));
+    }
+}
+
+// R44 : pales dans la poutre de queue (événement 'poutre' { rotor } du carnet, au contact ; US-153) : chronologie relevée
+// dans les échantillons d'avant le contact (klaxon LOW RPM, collectif encore levé, régime au contact, cyclique tiré) et
+// explication
+const fmt = (v, step = 1) => round(v, step).toFixed(step < 1 ? 1 : 0).replace('.', ',');
+function tailboom(samples, events, out) {
+    const T = TAILBOOM;
+    for (const e of events) {
+        if (e.kind !== 'poutre') continue;
+        const before = samples.filter((s) => s.t <= e.t + 1e-9);
+        const last = before[before.length - 1];
+        const rotor = num(e.rotor) ? e.rotor : last?.rotor;
+        const parts = [`Pales dans la poutre de queue${num(last?.agl) ? ` à ${fmt(last.agl, 10)} ft du sol` : ''}`
+            + `${num(rotor) ? `, régime du rotor ${fmt(rotor)} %` : ''}`];
+        // (klaxon LOW RPM : début de la dernière suite d'échantillons sous 97 % qui mène au contact)
+        let i = before.length - 1;
+        while (i >= 0 && num(before[i].rotor) && before[i].rotor < T.lowRpm) i--;
+        const horn = i < before.length - 1 ? before[i + 1] : null;
+        if (horn) {
+            parts.push(`klaxon LOW RPM ${fmt(e.t - horn.t, 0.1)} s avant le contact`);
+            const coll = last?.throttle;
+            if (num(coll)) parts.push(coll > T.collectiveDown ? `collectif encore levé (${fmt(coll * 100)} % de sa course)`
+                : 'collectif baissé trop tard');
+            const pulled = Math.max(...before.slice(i + 1).map((s) => s.pitchIn).filter(num));
+            if (Number.isFinite(pulled) && pulled > T.pulled) parts.push(`cyclique tiré en arrière (${fmt(pulled * 100)} % de sa course)`);
+        }
+        out.push(finding('tailboom', { t0: e.t, t1: e.t }, 'severe', `${parts.join(' ; ')}. ${TAILBOOM_TEXT}`, rotor ?? null, null));
     }
 }
 
@@ -469,7 +519,9 @@ function crashes(events, out, aircraft) {
 function lowGR44(samples, events, out) {
     const L = THRESHOLDS.lowGR44;
     const explain = !events.some(mastBroken);
-    const low = (s) => airborne(s) && num(s.load) && s.load < L.load && (!num(s.agl) || s.agl > L.above);
+    // (pales dans la poutre, US-153 : après le contact, l'appareil est perdu, son faible G n'est plus un écart du pilote)
+    const cut = Math.min(...events.filter((e) => e.kind === 'poutre').map((e) => e.t));
+    const low = (s) => airborne(s) && s.t < cut && num(s.load) && s.load < L.load && (!num(s.agl) || s.agl > L.above);
     // (faible G venu du collectif baissé, sans poussée sur le cyclique : entrée en autorotation, pas une faute ; voir
     // THRESHOLDS.lowGR44)
     const fromCollective = (ep) => {
@@ -513,6 +565,7 @@ export function review(flight, context = {}) {
     if (checks.has('stall')) stalls(samples, out);
     if (checks.has('load')) loads(samples, out);
     if (checks.has('low-g')) lowGR44(samples, events, out);
+    if (checks.has('tailboom')) tailboom(samples, events, out);
     if (checks.has('crash')) crashes(events, out, flight?.meta?.aircraft);
     return out.sort((a, b) => a.t - b.t);
 }

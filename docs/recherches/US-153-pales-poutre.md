@@ -377,3 +377,56 @@ anticouple coupé au son, vibrations avant le contact.
    0,5 g) maintenant appuyés par E1 et E3.
 5. Points du récit : 5 estimés à la création ; avec image (poutre coupée dans le modèle 3D), son et débriefing, **8** paraît
    plus juste.
+
+## 7. Décisions de Milan du 19/12/2026
+
+1. **Option A, géométrique** : β = battement vers l'arrière du disque (borné par la butée) + K × part décrochée
+   (`rotorStall`) × ((Ω100/Ω)² - 1), **K = 7,75° « non relu »** ; contact quand β ≥ **15°** (AAIB 5/2005) ; jamais à
+   **80 %** de régime ou plus ; en vol seulement, rotor tournant ; contact **1,5 tour** de rotor après la condition
+   (« non relu »).
+2. **Après le contact : vol continué jusqu'au sol** (poutre coupée, rotor anticouple, dérive et stabilisateur perdus,
+   lacet et chute), puis crash au sol avec la raison « Les pales ont sectionné la poutre de queue (rotor décroché à bas
+   régime) » et l'explication du § 4.3 au débriefing, au « vous ».
+3. **Aide au pilotage** : elle n'empêche pas le contact (elle ne touche pas au collectif ; l'alarme LOW RPM avertit) ;
+   rotor décroché, elle n'ajoute pas de cyclique arrière au-delà de son recul propre.
+4. **Récit à 8 points**. Cas au sol (§ 4.5) et irréversibilité sous ~72 % (§ 3.4, § 4.6) : deux cartes P3 du backlog,
+   US-158 et US-159.
+5. Commentaires « non relu » de D41 (butée 10°, 0,5 g) : **inchangés** (hors périmètre).
+
+Critères Gherkin du § 5 repris dans la carte US-153 de `docs/backlog.md` (« relu par Milan le 19/12/2026 »), avec le
+scénario de l'aide (décision 3) et la fin du vol au sol (décision 2) ; tests : `tests/r44-pales-poutre.test.js`.
+
+### 7.1 Mise en œuvre (étape 1, physique et crash)
+
+- `js/HeliModel.js` (`R44_HELI.boomStrikeAngle`, `boomStrikeRpm`, `bladeFlex`, `boomStrikeRevs`, `boomYawDamping`,
+  `boomStrikeLoss` ; état `aftFlap`, `boomFlap`, `boomRevs`, `tailboomCut` ; `_cutTailboom`, événement `'tailboom'`) :
+  règle de la décision 1 ; poutre coupée : poussée et puissance du rotor anticouple nulles, dérive et stabilisateur sans
+  effet, amortissement en lacet réduit à sa part sans rotor anticouple (0,3 de `yawDamping`, non relu) ; masse et
+  centrage inchangés (non relus, § 4.7) ; crash au premier contact avec le sol (patins, pales, moyeu ou cabine) et toute
+  autre fin du vol après la coupe portent la raison de la décision 2.
+- **Coup des pales sur la poutre** (ajouté, non relu) : au contact, le rotor perd 5 % de son régime
+  (`boomStrikeLoss`) et ce moment cinétique passe au fuselage (lacet, nez à gauche : le rotor tourne en sens inverse
+  d'horloge vu de dessus). Sans lui, le lacet après la coupe restait de 3 à 5°/s (moteur coupé, le rotor anticouple ne
+  poussait presque plus) ; avec lui, ~30°/s, comme le « yawed sharply » de D-HTOP (E2, annexe B). Seule la
+  conservation du moment cinétique est physique ; la part perdue est un choix à relire par Milan.
+- Aide (décision 3) : rotor décroché, le cyclique en tangage de l'aide est borné par celui du début du décrochage plus
+  ce que le joueur tire en plus depuis. Au banc, l'aide poussait déjà le cyclique en avant pendant le décrochage
+  (cyclique de +0,07 à -0,85 à 100 KIAS) : rien ne change avant le contact ; la borne joue après le contact et dans des
+  décrochages par la charge (tiré-poussé, manche en rond), sans changer les tests ni l'empreinte du R44.
+- Débriefing (`js/FlightReview.js`) : constat « pales dans la poutre » au contact (événement `poutre` du carnet), avec
+  la chronologie (hauteur, régime au contact, klaxon LOW RPM, collectif encore levé, cyclique tiré) et le texte du
+  § 4.3 ; sans contact relevé au carnet, le texte va au crash ; pas d'écart de faible G après le contact.
+- Mesures au banc (`tests/helpers/r44-perf.js`, `tailboomCut`), 3 000 ft, aide en marche :
+
+| Vol | Contact | Régime au contact | Hauteur perdue | Lacet avant -> après |
+|---|---|---|---|---|
+| Essai Robinson 930 / 1 134 kg (régime mini 80,9 / 80,7 %, battement maxi 5,9 / 5,8°) | aucun | - | - | - |
+| Collectif tenu 1,5 s, 930 / 1 134 kg | aucun | - | - | - |
+| Collectif tenu 2 s, 930 / 1 134 kg | 3,8 / 4,5 s | 63,8 / 65,8 % | 42 / 67 ft | ~1 -> 32-33°/s |
+| SN-24 930 kg, 60 / 100 KIAS | 8,5 / 5,2 s | 64,1 / 63,1 % | 86 / 52 ft | 0,3 / 0 -> 31°/s |
+| SN-24 930 kg, 100 KIAS, manche tiré de 0,5 | 3,9 s | 55,7 % | (montée de 61 ft) | 0,1 -> 28°/s |
+| SN-24 1 134 kg, 60 KIAS (aide, et manche tiré) | aucun (β 12,0 / 14,1°) | - | - | - |
+| SN-24 1 134 kg, 100 KIAS (et manche tiré) | 6,3 (4,7) s | 64,0 (63,4) % | 103 (-21) ft | 0,2 -> 32°/s |
+
+  Contact 1,47 à 1,51 tour après que β a atteint 15°. Après le contact, collectif tenu, le régime remonte parfois en
+  descente (pas d'irréversibilité, US-159) : le crash au sol vient 19 à 62 s plus tard depuis 3 000 ft.

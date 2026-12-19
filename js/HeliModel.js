@@ -233,6 +233,32 @@ const R44_HELI = {
 	// réparation en vol) ; SN-11 et HFH p. 11-13 (relus) disent « mât rompu » sans nombre de coups : valeur choisie, non
 	// relue (D41) : ~0,45 s de contact au régime de vol, de quoi entendre et sentir les coups avant la rupture
 	mastBreakRevs: 3,
+	// Contact des pales avec la poutre de queue (US-153 ; option A, géométrique, décidée par Milan le 19/12/2026 ; sources et
+	// mesures : docs/recherches/US-153-pales-poutre.md). Rotor décroché à bas régime en vol en avant, la pale reculante
+	// décroche la première, le disque bascule en arrière, les pales souples fléchissent et coupent la poutre ; les butées
+	// du balancier ne l'empêchent pas (SN-24, SN-10, FAA HFH p. 11-16, relus). Battement vers le bas au-dessus de la poutre :
+	//   β = battement vers l'arrière du disque (borné par la butée, teeterStop) + bladeFlex × part décrochée (rotorStall)
+	//       × ((Ω100 / Ω)² - 1)
+	// (flexion en 1/Ω² : force centrifuge, Stepniewski NASA CR-3082 éq. 1.6-1.7, déduit ; nulle au régime normal et rotor
+	// non décroché). Contact quand β ≥ boomStrikeAngle (AAIB Bulletin 5/2005, G-OUEL, p. 107-108, relu : « approximately
+	// 15° » ; le modèle 3D donne 14,8° avec bladeDroop), en vol (patins sans appui), rotor tournant, jamais à boomStrikeRpm
+	// ou plus (même source : essais Robinson / FAA de 1995, régime au plus bas 80 %, aucun contact), après boomStrikeRevs
+	// tours de rotor de condition tenue
+	boomStrikeAngle: deg( 15 ),
+	boomStrikeRpm: 0.80,
+	// Flexion K : non relu (aucune source ne chiffre la flexion des pales du R44) ; calée pour que le disque sur la butée
+	// (10°) ne touche pas à 80 % ou plus (10 + 7,75 × 0,5625 = 14,4°) et que le recul du décrochage sans geste (~7,8°)
+	// touche vers 72 % (AAIB 5/2005 p. 108, « reportedly irreversible below about 72 % »)
+	bladeFlex: deg( 7.75 ),
+	// Délai du contact : non relu (NTSB SIR-96/03 p. 27, R22 : « un ou deux tours », moins de 0,5 s)
+	boomStrikeRevs: 1.5,
+	// Poutre coupée (non relu : aucune donnée de vol après coupure) : rotor anticouple, dérive et stabilisateur perdus,
+	// amortissement en lacet réduit à sa part sans rotor anticouple (boomYawDamping de yawDamping) ; masse et centrage
+	// inchangés (masse de l'empennage non publiée). Coup des pales : le rotor perd boomStrikeLoss de son régime et son
+	// moment cinétique passe au fuselage (lacet, nez à gauche : rotor qui tourne en sens inverse d'horloge vu de dessus ;
+	// NTSB SIR-96/03 annexe B, D-HTOP : « yawed sharply » ; part perdue non relue)
+	boomYawDamping: 0.3,
+	boomStrikeLoss: 0.05,
 	// Rotor anticouple (à gauche de la queue, poussant la queue vers la droite)
 	tailRotor: new Vector3( - 0.247, 0.395, 3.609 ),
 	tailThrust: 1350,                   // N, palonniers au neutre … (x tailPitch)
@@ -333,11 +359,16 @@ class HeliModel extends FlightModel {
 		this.mastBump = false;              // moyeu sur sa butée, rotor déchargé en vol : mast bumping (lot 14, E5)
 		this.mastContact = 0;               // avertissement de contact rotor-mât, 0 -> 1 (vibrations, bruit ; D41)
 		this.mastStrikes = 0;               // tours de rotor passés moyeu contre le mât (rupture à mastBreakRevs ; D41)
-		this._tiltBack = 0;                 // basculement du disque visé qui ne vient pas du cyclique (recul, décrochages ;
+		this.aftFlap = 0;                   // rad : battement vers l'arrière du disque (+ = bord arrière vers la poutre ; US-153)
+		this.boomFlap = 0;                  // rad : battement vers le bas au-dessus de la poutre, flexion comprise (US-153)
+		this.boomRevs = 0;                  // tours de rotor passés condition de contact remplie (contact à boomStrikeRevs)
+		this.tailboomCut = false;           // pales dans la poutre : poutre coupée, rotor anticouple et empennage perdus
+		this._tiltBack = 0;                // basculement du disque visé qui ne vient pas du cyclique (recul, décrochages ;
 		this._tiltLeft = 0;                 // rad, vers l'arrière et vers la gauche, repère du mât) : écart prévu par l'aide
 		this._lastQuaternion = new Quaternion();   // attitude à la fin du dernier pas (attitude imposée hors du calcul)
 		this._unload = 0;                   // aide : part du mode « faible G » (0 -> 1)
 		this._lowGRoll = null;              // aide : cyclique latéral gardé pendant un faible G
+		this._stallPitch = null;            // aide : cyclique en tangage et manche au début du décrochage du rotor (US-153)
 		this.assists.heliStability = true;  // aide au vol stationnaire (assiette tenue, cap tenu)
 		this._omega = new Vector3();        // vitesse angulaire (repère appareil) : x tangage, y lacet, z roulis
 		this._contact = 0;
@@ -411,8 +442,11 @@ class HeliModel extends FlightModel {
 		this.mastBump = false;
 		this.mastContact = 0;
 		this.mastStrikes = 0;
+		this.aftFlap = this.boomFlap = this.boomRevs = 0;
+		this.tailboomCut = false;
 		this._unload = 0;
 		this._lowGRoll = null;
+		this._stallPitch = null;
 		this._trimPitch = this._trimRoll = this._trimYaw = 0;
 		this._heading = this._currentHeading();
 		// Route et hauteur tenues par l'aide au pilotage reprises au premier pas (avant le 01/12/2026, la route du vol
@@ -554,6 +588,10 @@ class HeliModel extends FlightModel {
 				* ( 1 - MathUtils.smoothstep( this.loadFactor, A.unloadedLoad, A.mastWarnLoad ) )
 			: 0;
 		if ( this.mastContact > 0 ) this.buffet = Math.max( this.buffet, A.mastBuffet * this.mastContact );
+		// Battement vers l'arrière (US-153) : angle entre la normale au disque et le mât dans le plan longitudinal du mât (+ =
+		// disque basculé en arrière, son bord arrière vers la poutre ; borné par la butée comme l'écart)
+		_v.copy( this.disc ).applyQuaternion( _inverse );
+		this.aftFlap = Math.atan2( _v.y * Math.sin( A.mastTilt ) + _v.z * Math.cos( A.mastTilt ), _v.dot( _shaft ) );
 
 		// Écoulement : composante du vent relatif perpendiculaire au disque (montée : > 0), vitesse d'avancement
 		const climb = _air.dot( this.disc );         // vitesse le long de la normale du disque (montée : > 0)
@@ -589,6 +627,16 @@ class HeliModel extends FlightModel {
 		const ctFloor = ctMax * MathUtils.lerp( 1, Math.min( 1, ( rpmFraction / rpmFloor ) ** A.stallFloorExp ), floorShare );
 		const stall = Omega > 3 ? MathUtils.clamp( ( ctLinear / ctFloor - 1 ) / A.stallSpan, 0, 1 ) : 0;
 		this.rotorStall = stall;
+		// Pales dans la poutre de queue (US-153 ; voir R44_HELI.boomStrikeAngle) : battement vers le bas au-dessus de la poutre,
+		// flexion de la pale décrochée comprise ; contact après boomStrikeRevs tours de condition tenue (en vol, rotor
+		// tournant, sous boomStrikeRpm)
+		this.boomFlap = this.aftFlap + ( stall > 0 && Omega > 5
+			? A.bladeFlex * stall * Math.max( 0, ( omega100 / Omega ) ** 2 - 1 ) : 0 );
+		if ( ! this.tailboomCut && this.groundLoad < 0.05 && Omega > 5 && rpmFraction < A.boomStrikeRpm
+			&& this.boomFlap >= A.boomStrikeAngle ) {
+			this.boomRevs += Omega * dt / ( 2 * Math.PI );
+			if ( this.boomRevs >= A.boomStrikeRevs ) this._cutTailboom();
+		} else this.boomRevs = 0;
 		// Décrochage de pale reculante (lot 14, E4) : charge de la pale reculante (CT/σ du pas et de l'écoulement, borné par
 		// le décrochage à bas régime, plus la part de la vitesse d'avancement), installé en ~0,25 s
 		const retreating = ct / A.solidity + A.retreatingMu * muDisc;
@@ -636,12 +684,14 @@ class HeliModel extends FlightModel {
 		this.rotorTorque = Omega > 0.5 ? this.rotorPower / Omega : 0;
 
 		// --- Rotor anticouple ---
+		// (poutre coupée par les pales, US-153 : plus de rotor anticouple, ni poussée ni puissance)
+		const tail = this.tailboomCut ? 0 : 1;
 		const tailPitch = A.tailPitchZero + A.tailPitchPedal * this.pedal;
-		const tailThrust = A.tailThrust * tailPitch * rpmFraction * rpmFraction * ( rho / RHO0 )
+		const tailThrust = tail * A.tailThrust * tailPitch * rpmFraction * rpmFraction * ( rho / RHO0 )
 			// (vent de travers sur le rotor anticouple : sa poussée change, le nez part)
 			* ( 1 - 0.25 * MathUtils.clamp( _bodyAir.x / 15, - 1, 1 ) * Math.sign( tailPitch ) );
 		this.tailThrust = tailThrust;
-		const tailPower = Math.abs( tailThrust ) ** 1.5 / Math.sqrt( 2 * rho * Math.PI * A.tailRadius ** 2 ) + 0.02 * profile;
+		const tailPower = Math.abs( tailThrust ) ** 1.5 / Math.sqrt( 2 * rho * Math.PI * A.tailRadius ** 2 ) + tail * 0.02 * profile;
 		const tailTorque = Omega > 0.5 ? tailPower / Omega : 0;
 
 		// --- Régime du rotor : moteur (embrayage, roue libre), rotor, rotor anticouple, frottements, frein ---
@@ -683,11 +733,13 @@ class HeliModel extends FlightModel {
 		_moment.add( _w.crossVectors( _arm, _f.set( tailThrust, 0, 0 ) ) );
 		// Stabilité de route (dérive) et de tangage (stabilisateur) : pression dynamique × dérapage / incidence
 		const dyn = 0.5 * rho * speed * speed;
-		_moment.y += - A.finStability * dyn * this.beta;
-		_moment.x += - A.stabilizerStability * dyn * ( speed > 8 ? Math.atan2( - _bodyAir.y, - _bodyAir.z ) : 0 ) * 0.5;
+		// (poutre coupée, US-153 : dérive et stabilisateur perdus, amortissement en lacet réduit à sa part sans rotor
+		// anticouple ; non relu)
+		_moment.y += - tail * A.finStability * dyn * this.beta;
+		_moment.x += - tail * A.stabilizerStability * dyn * ( speed > 8 ? Math.atan2( - _bodyAir.y, - _bodyAir.z ) : 0 ) * 0.5;
 		// Amortissements
 		_moment.x -= A.pitchDamping * this._omega.x;
-		_moment.y -= A.yawDamping * this._omega.y * ( 0.3 + 0.7 * rpmFraction );
+		_moment.y -= A.yawDamping * this._omega.y * ( tail ? 0.3 + 0.7 * rpmFraction : A.boomYawDamping );
 		_moment.z -= A.rollDamping * this._omega.z;
 		// Anneaux tourbillonnaires : secousses
 		if ( this.vortexRing > 0.2 ) {
@@ -811,6 +863,14 @@ class HeliModel extends FlightModel {
 				// (cyclique latéral du joueur ajouté avant la borne : l'aide borne aussi son geste, D41)
 				cyclicRoll += u * ( 1 - rescue ) * input.roll;
 			} else this._lowGRoll = null;
+			// Rotor décroché (US-153, décision de Milan du 19/12/2026) : l'aide n'ajoute pas de cyclique arrière (SN-24, relu :
+			// le cyclique arrière précipite les pales dans la poutre) : cyclique en tangage borné par celui du début du
+			// décrochage, plus ce que le joueur tire en plus depuis (son geste passe) ; le disque garde son recul propre
+			// (décrochage, vitesse). L'aide n'empêche pas le contact : elle ne touche pas au collectif (l'alarme LOW RPM avertit)
+			if ( this.rotorStall > 0 ) {
+				this._stallPitch ??= { cyclic: this.cyclic.pitch, input: input.pitch };
+				cyclicPitch = Math.min( cyclicPitch, this._stallPitch.cyclic + Math.max( 0, input.pitch - this._stallPitch.input ) );
+			} else this._stallPitch = null;
 			// Rotor peu chargé : l'aide ne mène pas le disque près de la butée du balancier (lot 14, E5, D12) : écart établi
 			// prévu = cyclique demandé + basculement qui ne vient pas du cyclique (recul du disque avec la vitesse, décrochages ;
 			// pas précédent) - retard du battement sur la rotation du fuselage (vitesse de rotation × constante de temps du
@@ -906,6 +966,9 @@ class HeliModel extends FlightModel {
 			load += normalForce;
 		}
 		this.groundLoad = MathUtils.clamp( load / ( this.mass * G ), 0, 1 );
+		// Poutre coupée par les pales (US-153, décision de Milan du 19/12/2026 : vol continué jusqu'au sol) : l'appareil est
+		// perdu au premier contact avec le sol
+		if ( contacts && this.tailboomCut ) return this._crash( R44_TAILBOOM_CRASH );
 		// Patins touchés trop vite : ils cassent (et l'appareil avec)
 		if ( contacts && ! this.onGround && impact > A.crashSink ) {
 			return this._crash( `Atterrissage trop dur (${Math.round( impact / 0.3048 * 60 )} ft/min)` );
@@ -940,6 +1003,12 @@ class HeliModel extends FlightModel {
 		const object = this.object;
 		const q = object.quaternion;
 		_up.set( 0, 1, 0 ).applyQuaternion( q );
+		// Poutre coupée par les pales (US-153) : l'appareil tombe sans commande de lacet ; vol continué (lacet, roulis, sur le
+		// dos s'il le faut) jusqu'au sol, crash au premier contact : patins (_contactForces), pales, moyeu ou cabine
+		if ( this.tailboomCut ) {
+			if ( this._bodyNearGround( q ) ) return this._crash( R44_TAILBOOM_CRASH );
+			return;
+		}
 		// Sur le dos, ou trop penché sur les patins
 		if ( _up.y < 0 ) return this._crash( 'Hélicoptère sur le dos' );
 		// Renversement (dynamic rollover ; lot 14, E5) : en appui sur les patins, centre de gravité sorti du polygone d'appui
@@ -997,10 +1066,43 @@ class HeliModel extends FlightModel {
 		return false;
 	}
 
+	// Pales dans la poutre (US-153) : poutre coupée (rotor anticouple, dérive et stabilisateur perdus : _physics), coup des
+	// pales : le rotor perd boomStrikeLoss de son régime, son moment cinétique passe au fuselage (lacet, nez à gauche).
+	// Événement 'tailboom' { rotor } (régime en %, au contact) : son, image, carnet de vols
+	_cutTailboom() {
+		const A = this.aircraft;
+		this.tailboomCut = true;
+		this.boomRevs = 0;
+		const rotor = this.rotorPercent;
+		const loss = this.rotorSpeed * A.boomStrikeLoss;
+		this.rotorSpeed -= loss;
+		this._omega.y += A.rotorInertia * loss / this.inertia.y;
+		this.dispatchEvent( { type: 'tailboom', rotor } );
+	}
+
+	// Poutre coupée (US-153) : pales, moyeu ou centre de gravité au sol (les patins : _contactForces)
+	_bodyNearGround( q ) {
+		const A = this.aircraft, object = this.object;
+		_hub.copy( A.hub ).applyQuaternion( q ).add( object.position );
+		if ( _hub.y < this.groundHeight( _hub.x, _hub.z ) + 0.3 ) return true;
+		_cg.copy( this.cg ).applyQuaternion( q ).add( object.position );
+		if ( _cg.y < this.groundHeight( _cg.x, _cg.z ) + 0.5 ) return true;
+		// (bout de pale le plus bas du disque, rotor tournant)
+		if ( this.rotorSpeed <= 5 ) return false;
+		_w.copy( _down ).addScaledVector( this.disc, - _down.dot( this.disc ) );
+		if ( _w.lengthSq() < 1e-8 ) return false;
+		_point.copy( _hub ).addScaledVector( _w.normalize(), A.radius );
+		return _point.y < this.groundHeight( _point.x, _point.z ) + 0.1;
+	}
+
 	_crash( reason ) {
 		this._omega.set( 0, 0, 0 );
-		super._crash( reason );
+		// (poutre coupée : l'accident vient des pales dans la poutre, quoi que l'appareil touche ensuite ; US-153)
+		super._crash( this.tailboomCut ? R44_TAILBOOM_CRASH : reason );
 	}
 }
 
-export { HeliModel, R44_HELI };
+// Raison du crash après le contact des pales avec la poutre (US-153, décision de Milan du 19/12/2026)
+const R44_TAILBOOM_CRASH = 'Les pales ont sectionné la poutre de queue (rotor décroché à bas régime)';
+
+export { HeliModel, R44_HELI, R44_TAILBOOM_CRASH };
