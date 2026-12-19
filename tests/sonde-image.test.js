@@ -492,6 +492,11 @@ test('US-157 : « images sautées » (API de test, mesure-vol) ; mesure-vol : av
     assert.match(bench, /imagesSautees: \(p\.skippedFrames \?\? 0\) - p0\.skipped/);
     const handler = bench.slice(bench.indexOf("page.on('console'"), bench.indexOf("page.on('console'") + 300);
     assert.match(handler, /if \(!glWarnings\.on\) return;/, 'avertissements comptés pendant la mesure seulement');
+    // (compte ouvert au début de la mesure, fermé à sa fin, avant --essai-relecture : ses avertissements ne sont pas comptés)
+    const on = bench.indexOf('glWarnings.on = true;'), wait = bench.indexOf('await page.waitForTimeout(SECONDS * 1000);', on);
+    const off = bench.indexOf('glWarnings.on = false;', wait), essai = bench.indexOf("args.includes('--essai-relecture') ? await page.evaluate");
+    assert.ok(on > 0 && wait > on && essai > wait, 'mesure-vol : début de la mesure, attente, --essai-relecture');
+    assert.ok(off > wait && off < essai, 'avertissements WebGL plus comptés après la mesure (glWarnings.on = false avant --essai-relecture)');
     const write = bench.slice(bench.indexOf('const write = () => {'), bench.indexOf('const read = () => {'));
     assert.ok(write.includes('gl.bufferData(P, BYTES, gl.STREAM_READ);') && write.indexOf('gl.bufferData') < write.indexOf('gl.readPixels'),
         '--essai-relecture : tampon redéfini avant chaque copie');
