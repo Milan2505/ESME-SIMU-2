@@ -10,6 +10,12 @@
 import { THRESHOLDS, KINDS } from './AnomalyThresholds.js';
 
 const G = 9.80665;
+// Scintillement jugé sur une image sur 2 (US-157, 19/12/2026, tests/sonde-scintillement.test.js) : avant US-157, la sonde
+// relisait des groupes de 4 images et en sautait environ un sur 3 (relecture précédente pas finie), soit ~1 jugement pour
+// 2 images ; seuils (AnomalyThresholds.js, flicker : plus de 12 des 24 derniers jugements) réglés sur cet échantillonnage.
+// Depuis US-157, toutes les images sont relues, consécutives : toutes jugées, la plus courte salve alertée tombait de 23 à
+// 11 images (sensibilité doublée, fenêtre de 24 images au lieu de ~48). Une sur 2 : 23 images et 48 images, comme avant
+const FLICKER_EVERY = 2;
 const round = (x, n = 2) => (Number.isFinite(x) ? Math.round(x * 10 ** n) / 10 ** n : x);
 
 class AnomalyMonitor {
@@ -36,6 +42,9 @@ class AnomalyMonitor {
         // rendu
         this._frames = [];            // vignettes des dernières images consécutives (3 au plus)
         this._flicker = [];           // dernières images jugées : scintillement vu (booléens)
+        // (scintillement jugé sur l'image du milieu de numéro multiple de flickerEvery, voir FLICKER_EVERY ; 1 : chaque
+        // image, référence d'avant US-157 dans tests/sonde-scintillement.test.js)
+        this.flickerEvery = FLICKER_EVERY;
         // physique
         this._accelTicks = 0;
         this._underTime = 0;
@@ -255,6 +264,7 @@ class AnomalyMonitor {
         const fl = this.t.flicker;
         const [a, b, c] = f;
         if (b.turn > fl.turn || c.turn > fl.turn) return;
+        if (b.index % this.flickerEvery !== 0) return;
         let mean = 0, diff = 0, n = 0;
         for (let i = 0; i < b.luma.length; i++) {
             const x = b.luma[i], y = a.luma[i], z = c.luma[i];

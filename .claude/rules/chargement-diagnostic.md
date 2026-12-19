@@ -40,7 +40,7 @@ paths:
   relecture (4 avant), anneau de 3 tampons redéfinis avant chaque copie, barrière consultée au plus une fois par image
   au début de `Graphics.render` (`beginFrame`), tampon lu l'image d'après, jamais la relecture de three.js ; Chromium
   160 fait attendre le processus GPU à toute lecture `getBufferSubData` (régression corrigée par Chromium #1759706),
-  attente comptée à part (`readMs`) ; `?sonde=0` coupe la sonde ; `tests/sonde-image.test.js`, faux contexte WebGL ; scintillement = dérivée seconde de la luminance à caméra stable, rotation et défilement du sol sous 0,6° par image). Branchements dans simulator.js
+  attente comptée à part (`readMs`) ; `?sonde=0` coupe la sonde ; `tests/sonde-image.test.js`, faux contexte WebGL ; scintillement = dérivée seconde de la luminance à caméra stable, rotation et défilement du sol sous 0,6° par image, jugé une image sur 2 comme avant US-157 : `flickerEvery`, `tests/sonde-scintillement.test.js`). Branchements dans simulator.js
   (« Diagnostic en temps réel ») : physique dans beforeTick / afterTick, images et secondes dans drawFrame / updatePerf,
   mémoire avec le journal (en vol), Net.js (`reseau-fini` : durée), Multiplayer (`rejected`, `stateCounts`),
   RemotePlayers (`onStep`), VolumetricClouds (`onHistoryReset`, raison), Graphics (`onPixelRatio`, `temporalResetAt`),
