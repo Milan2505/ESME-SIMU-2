@@ -1332,9 +1332,10 @@ Inventaire : `docs/archive/feuille-de-route-inventaire.md` (points 7, 69, 79, 81
   connus, non corrigés : sur la carte Mer, le bout de la poutre arrachée reste posé à la surface de l'eau sans couler
   (sol de la mer à 0 m) ; sur la carte Ville, il traverse les bâtiments (seuls le relief et le pont du porte-avions
   l'arrêtent) ; les trois autres bandeaux d'alarme (DÉCROCHAGE, BANK ANGLE, SINK RATE / PULL UP) n'ont toujours ni
-  `role="alert"` ni `aria-live`. Décisions en attente de Milan : coup des pales `boomStrikeLoss` (5 % du régime, sans
-  source ; sans lui, lacet de 6,3 et 5,9°/s, critère relu tenu, plancher de 10°/s du jeu non tenu) ; appareil perdu
-  après le contact, le mode faible G de l'aide (D41) ramène encore 0,07 à 0,39 de la course en arrière (après la borne).
+  `role="alert"` ni `aria-live`. Coup des pales `boomStrikeLoss` : 5 % du régime gardé, « non relu » (décision de
+  Milan du 19/12/2026 : lacet du choc ~31°/s ; sans lui ~6°/s, plancher de 10°/s du jeu non tenu). Décision en attente
+  de Milan : appareil perdu après le contact, le mode faible G de l'aide (D41) ramène encore 0,07 à 0,39 de la course en
+  arrière (après la borne).
 - Sources : feuille-de-route:927 ; décisions de Milan du 16/12/2026 et du 19/12/2026 ;
   `docs/recherches/US-153-pales-poutre.md`.
 
@@ -2146,7 +2147,7 @@ revoir à la planification.
 | --- | --- |
 | Engagement proposé du sprint 1 | 33 (dont US-134, 5) |
 | Réserve du sprint 1 | 15 |
-| Priorité haute (hors sprint 1) | 3 + 12 + 2 + 5 + 40 + 59 + 1 + 1 + 8 + 3 + 2 + 16 + 3 + 15 = 170 |
+| Priorité haute (hors sprint 1) | 3 + 12 + 2 + 5 + 40 + 59 + 1 + 1 + 8 + 3 + 2 + 16 + 3 + 18 = 173 |
 | Priorité moyenne | 41 + 38 + 34 + 3 + 40 + 8 + 3 + 8 = 175 |
 | Priorité basse | 44 + 8 + 7 + 12 + 19 + 17 + 6 = 113 |
 

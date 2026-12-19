@@ -415,7 +415,8 @@ scénario de l'aide (décision 3) et la fin du vol au sol (décision 2) ; tests 
   (E2, annexe B). Le critère relu par Milan (lacet au moins 2 fois celui d'avant le contact, ~0,3 et 0°/s) passe sans
   lui ; seul le plancher de 10°/s choisi par le jeu (test « après le contact » de `tests/r44-pales-poutre.test.js`, qui le
   dit dans son titre) en dépend. Seule la conservation du moment cinétique est physique ; la part perdue (5 %, sans
-  source) est un choix en attente de la décision de Milan.
+  source) reste « non relue » : **décision de Milan du 19/12/2026 : gardée** pour le lacet du choc (~31°/s ; sans elle
+  ~6°/s).
 - Aide (décision 3) : rotor décroché, le cyclique en tangage de l'aide est borné par celui du début du décrochage plus
   ce que le joueur tire en plus depuis. Au banc, l'aide poussait déjà le cyclique en avant pendant le décrochage
   (cyclique de +0,07 à -0,85 à 100 KIAS) : rien ne change avant le contact. Mesures de la relecture du 19/12/2026 (borne

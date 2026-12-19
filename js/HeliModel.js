@@ -256,7 +256,8 @@ const R44_HELI = {
 	// amortissement en lacet réduit à sa part sans rotor anticouple (boomYawDamping de yawDamping) ; masse et centrage
 	// inchangés (masse de l'empennage non publiée). Coup des pales : le rotor perd boomStrikeLoss de son régime et son
 	// moment cinétique passe au fuselage (lacet, nez à gauche : rotor qui tourne en sens inverse d'horloge vu de dessus ;
-	// NTSB SIR-96/03 annexe B, D-HTOP : « yawed sharply » ; part perdue non relue)
+	// NTSB SIR-96/03 annexe B, D-HTOP : « yawed sharply »). boomStrikeLoss (5 %) : non relu, décision de Milan du
+	// 19/12/2026 : gardé pour le lacet du choc, ~31°/s ; sans lui ~6°/s
 	boomYawDamping: 0.3,
 	boomStrikeLoss: 0.05,
 	// Vibrations avant le contact (AAIB 5/2005 p. 108, relu : « extremely violent airframe vibration immediately

@@ -149,11 +149,11 @@ test('US-153 : porte « en vol » : au sol, moteur coupé, rotor qui ralentit so
 // Scénario : après le contact, l'appareil est perdu (SN-24 ; FAA HFH p. 11-16 ; SN-34 ; NTSB WPR24FA200 ; SIR-96/03 annexe B,
 // D-HTOP : « yawed sharply »). Lacet : au moins 2 fois celui d'avant le contact (critère relu par Milan) et au moins
 // 10°/s, pour que « part en lacet » ait un sens quand le lacet d'avant est nul (seuil du jeu, non relu). Le plancher de
-// 10°/s est le seul critère qui dépend du coup des pales (R44_HELI.boomStrikeLoss, 5 % du régime, non relu, décision de
-// Milan en attente) : sans lui, lacet maxi 6,3°/s à 60 KIAS et 5,9°/s à 100 KIAS (note § 7.1). Au sol : patins à
+// 10°/s est le seul critère qui dépend du coup des pales (R44_HELI.boomStrikeLoss, 5 % du régime, non relu, gardé par
+// Milan le 19/12/2026) : sans lui, lacet maxi 6,3°/s à 60 KIAS et 5,9°/s à 100 KIAS (note § 7.1). Au sol : patins à
 // moins de 30 ft (pales, moyeu ou cabine au sol, appareil couché ; non relu)
 for (const kt of [60, 100]) {
-    test(`US-153 : 930 kg, ${kt} KIAS, après le contact : rotor anticouple sans poussée, lacet (au moins 2 fois celui d'avant, et au moins 10°/s : plancher qui dépend de boomStrikeLoss, décision de Milan en attente), vol continué jusqu'au crash au sol, raison et débriefing des pales dans la poutre (SN-24, SN-10, HFH p. 11-16, POH p. 3-10, 4-11)`, () => {
+    test(`US-153 : 930 kg, ${kt} KIAS, après le contact : rotor anticouple sans poussée, lacet (au moins 2 fois celui d'avant, et au moins 10°/s : plancher qui dépend de boomStrikeLoss, non relu, gardé par Milan le 19/12/2026), vol continué jusqu'au crash au sol, raison et débriefing des pales dans la poutre (SN-24, SN-10, HFH p. 11-16, POH p. 3-10, 4-11)`, () => {
         const r = tailboomCut({ massKg: 930, kt, seconds: 180 });
         assert.ok(r.contact, 'pas de contact');
         assert.equal(r.tailThrustAfter, 0, 'poussée du rotor anticouple après le contact');
