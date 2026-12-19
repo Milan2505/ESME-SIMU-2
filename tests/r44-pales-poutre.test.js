@@ -120,10 +120,24 @@ test('US-153 : aide en marche, poutre coupée, rotor toujours décroché (930 et
     }
 });
 
+// Nouveau décrochage après un court répit du rotor (relecture du 19/12/2026 ; décision de Milan du 19/12/2026 : rotor
+// décroché, l'aide n'ajoute pas de cyclique arrière ; SN-24, relu). Poutre coupée, 60 KIAS, manche tiré de 0,5 : à 19,1 s
+// après la coupure (rotor 87 %), le rotor cesse de décrocher deux sous-pas de 1/240 s ; la borne oubliée, l'aide sautait
+// en un sous-pas de 0,27 à 0,59 de la course en arrière, le rotor décrochait de nouveau et la borne s'ancrait sur ce
+// cyclique déjà ramené en arrière : 0,323 de la course ajoutés (mesure d'avant la correction). Depuis : rotor qui ne
+// décroche plus, la borne se relâche à HELI_LOWG_AFT par seconde au lieu de disparaître d'un coup. 0,02 : pas du relevé
+test('US-153 : 930 kg, 60 KIAS, poutre coupée, manche tiré de 0,5 : nouveau décrochage après un court répit du rotor, pas de cyclique arrière ajouté par l\'aide (décision de Milan du 19/12/2026 ; SN-24)', () => {
+    const r = tailboomCut({ massKg: 930, kt: 60, pull: 0.5, seconds: 60 });
+    const what = `${r.restallsAfterCut} nouveaux décrochages après la coupe, cyclique arrière ajouté ${r.assistAftCut.toFixed(3)}`;
+    assert.ok(r.cut, `${what} : pas de contact`);
+    assert.ok(r.restallsAfterCut >= 1, `${what} : aucun nouveau décrochage`);
+    assert.ok(r.assistAftCut <= 0.02, what);
+});
+
 // Rotor décroché, poutre coupée, faible G (décision de Milan du 19/12/2026 : l'aide n'ajoute pas de cyclique arrière ;
-// SN-24, relu). Appareil perdu (facteur de charge ~0,1, rotor à ~26 %) : le mode faible G de l'aide (D41) garde le
-// cyclique latéral de l'aide ou remet les ailes à plat, et la borne du battement (rotor déchargé, ~8,5°) réduisait alors
-// l'avant du disque avec le latéral : cyclique ramené en arrière au-delà de la borne du rotor décroché. Mesure d'avant la
+// SN-24, relu). Appareil perdu (au plus bas des faibles G : facteur de charge ~0 à 0,2, rotor 7 à 34 %) : le mode faible G
+// de l'aide (D41) garde le cyclique latéral de l'aide ou remet les ailes à plat, et la borne du battement (rotor déchargé,
+// ~8,5°) réduisait alors l'avant du disque avec le latéral : cyclique ramené en arrière au-delà de la borne du rotor décroché. Mesure d'avant la
 // correction (banc tailboomCut, 100 KIAS, 60 s) : 930 kg 0,07 (manche lâché) et 0,17 (tiré de 0,3) de la course ;
 // 1 134 kg 0,00 et 0,39 ; 18 à 22 s et 11 à 17 s de faible G. Depuis : l'avant du disque gardé, le latéral réduit dans ce
 // qui reste sous la borne du battement. 0,02 : pas du relevé (comme plus haut). Fin du vol inchangée : crash au sol

@@ -880,13 +880,23 @@ class HeliModel extends FlightModel {
 			// Rotor décroché (US-153, décision de Milan du 19/12/2026) : l'aide n'ajoute pas de cyclique arrière (SN-24, relu :
 			// le cyclique arrière précipite les pales dans la poutre) : cyclique en tangage borné par celui du début du
 			// décrochage, plus ce que le joueur tire en plus depuis (son geste passe) ; le disque garde son recul propre
-			// (décrochage, vitesse). L'aide n'empêche pas le contact : elle ne touche pas au collectif (l'alarme LOW RPM avertit)
+			// (décrochage, vitesse). L'aide n'empêche pas le contact : elle ne touche pas au collectif (l'alarme LOW RPM avertit).
+			// Rotor qui ne décroche plus : la borne se relâche à HELI_LOWG_AFT de la course par seconde (comme le cyclique ramené
+			// en arrière du faible G), oubliée dès que l'aide ne la touche plus (relecture du 19/12/2026 : avant, oubliée d'un
+			// coup ; poutre coupée, 60 KIAS, manche tiré de 0,5, le rotor cessait de décrocher deux sous-pas, l'aide sautait
+			// de 0,27 à 0,59 de la course en arrière, le rotor décrochait de nouveau et la borne s'ancrait sur ce cyclique :
+			// 0,32 de la course ajoutés en arrière). Nouveau décrochage pendant le relâchement : la borne repart de là
 			let stallCap = Infinity;
-			if ( this.rotorStall > 0 ) {
-				this._stallPitch ??= { cyclic: this.cyclic.pitch, input: input.pitch };
+			if ( this.rotorStall > 0 ) this._stallPitch ??= { cyclic: this.cyclic.pitch, input: input.pitch };
+			else if ( this._stallPitch !== null ) this._stallPitch.cyclic += HELI_LOWG_AFT * dt;
+			if ( this._stallPitch !== null ) {
 				stallCap = this._stallPitch.cyclic + Math.max( 0, input.pitch - this._stallPitch.input );
-				cyclicPitch = Math.min( cyclicPitch, stallCap );
-			} else this._stallPitch = null;
+				if ( this.rotorStall > 0 || cyclicPitch > stallCap ) cyclicPitch = Math.min( cyclicPitch, stallCap );
+				else {
+					this._stallPitch = null;
+					stallCap = Infinity;
+				}
+			}
 			// Rotor peu chargé : l'aide ne mène pas le disque près de la butée du balancier (lot 14, E5, D12) : écart établi
 			// prévu = cyclique demandé + basculement qui ne vient pas du cyclique (recul du disque avec la vitesse, décrochages ;
 			// pas précédent) - retard du battement sur la rotation du fuselage (vitesse de rotation × constante de temps du
@@ -915,7 +925,11 @@ class HeliModel extends FlightModel {
 				// arrière, faible G compris) : la borne ne ramène pas le disque en arrière au-delà de la borne du rotor
 				// décroché (avant : disque penché en avant et latéral fort du mode faible G, D41, réduits ensemble, d'où jusqu'à
 				// 0,39 de la course en arrière, appareil perdu) ; l'avant du disque est gardé, le latéral réduit dans ce qui reste
-				// sous la borne. Avant la coupe : rien ne change (empreinte du R44)
+				// sous la borne. Avant la coupe : rien ne change (empreinte du R44). Écart longitudinal seul déjà au-delà de la
+				// borne du battement (|backCap| > limit) : la règle de Milan passe avant la borne du battement (cyclique en
+				// tangage laissé à la borne du rotor décroché, rien de ramené en arrière) et le latéral du disque est annulé
+				// (choix du 19/12/2026, note § 7.1 ; jamais vu au banc : |backCap| au plus 0,93 de la borne, tailboomCut 726 à
+				// 1 134 kg, 60 et 100 KIAS, manche lâché, tiré de 0,3 et de 0,5, 180 s)
 				if ( this.tailboomCut && cyclicPitch > stallCap ) {
 					cyclicPitch = stallCap;
 					const backCap = stallCap * A.cyclicPitch + otherBack;

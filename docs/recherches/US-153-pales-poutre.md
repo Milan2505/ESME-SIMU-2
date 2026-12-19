@@ -318,6 +318,7 @@ le souhaite.
 | Masse et centrage de l'empennage perdu | inchangés | masse de la poutre et de l'empennage non publiée (POH section 6, MM) |
 | Avertissement (vibrations) avant le contact | début et amplitude à choisir, comme D41 | seulement « extremely violent airframe vibration immediately preceded » (E1) |
 | 15° appliqué au modèle 3D (sans conicité calculée) | battement vers l'arrière seul, `bladeDroop` gardé pour le sol | conicité du R44 en vol : seulement « 1° » à l'essai (E1) |
+| Régime perdu au coup des pales sur la poutre (`boomStrikeLoss`) | 5 % (ajouté au § 7.1, gardé par Milan le 19/12/2026) | énergie absorbée par la coupe : aucune donnée (rapports E1, E2, E7, E8 : poutre coupée, sans chiffre) |
 
 ## 5. Critères d'acceptation proposés (Gherkin, à relire par Milan)
 
@@ -425,14 +426,27 @@ scénario de l'aide (décision 3) et la fin du vol au sol (décision 2) ; tests 
   décroché : 930 / 1 134 kg, 100 KIAS, manche tiré de 0,3, l'aide ajoutait sans elle jusqu'à 0,95 / 0,30 de la course
   en arrière, avec elle rien (test « poutre coupée, rotor toujours décroché » de `tests/r44-pales-poutre.test.js`).
   Faible G après la coupe (**décision de Milan du 19/12/2026 : rotor décroché, l'aide n'ajoute pas de cyclique
-  arrière**, faible G compris) : appareil perdu (facteur de charge ~0,1, rotor à ~26 %), le mode faible G de l'aide
+  arrière**, faible G compris) : appareil perdu (au plus bas des faibles G du banc : facteur de charge ~0 à 0,2, rotor 7 à 34 %), le mode faible G de l'aide
   (D41 : cyclique latéral de l'aide gardé, ou ailes remises à plat) et la borne du battement (rotor déchargé, ~8,5°)
   réduisaient ensemble le disque penché en avant et le latéral : 0,07 à 0,39 de la course ramenés en arrière au-delà de
   la borne du rotor décroché (100 KIAS, 60 s : 930 kg 0,07 manche lâché, 0,17 tiré de 0,3 ; 1 134 kg 0,00 et 0,39 ;
   11 à 22 s de faible G). Corrigé, poutre coupée seulement : l'avant du disque est gardé, le latéral réduit dans ce qui
   reste sous la borne du battement ; avant la coupe rien ne change (empreinte du R44 inchangée). Banc : `assistAftCut`
   compte aussi le faible G (`assistAftCutLowG`, `lowGAfterCut`) ; test « poutre coupée, rotor décroché, faible G de
-  l'aide » de `tests/r44-pales-poutre.test.js` (rouge avant : 0,068 et 0,393). Portes du contact prouvées par des tests qui rougissent sans elles : 80 % (banc au seuil abaissé à 4°, essai
+  l'aide » de `tests/r44-pales-poutre.test.js` (rouge avant : 0,068 et 0,393). Écart longitudinal seul déjà au-delà
+  de la borne du battement (`|backCap| > limit`, poutre coupée, rotor décroché) : **choix du 19/12/2026, la règle de
+  Milan passe avant la borne du battement** : cyclique en tangage laissé à la borne du rotor décroché (rien de ramené en
+  arrière), latéral du disque annulé ; jamais vu au banc (`|backCap|` au plus 0,93 de la borne, `tailboomCut` 726 à
+  1 134 kg, 60 et 100 KIAS, manche lâché, tiré de 0,3 et de 0,5, 180 s).
+  Nouveau décrochage après un court répit du rotor (relecture du 19/12/2026) : la borne du rotor décroché disparaissait
+  d'un coup dès que le rotor cessait de décrocher ; poutre coupée, 930 kg, 60 KIAS, manche tiré de 0,5, à 19,1 s (rotor
+  87 %), le rotor cessait de décrocher deux sous-pas de 1/240 s, l'aide sautait de 0,27 à 0,59 de la course en arrière,
+  le rotor décrochait de nouveau (`rotorStall` 0,0005) et la borne s'ancrait sur ce cyclique : 0,323 de la course
+  ajoutés en arrière. Corrigé : rotor qui ne décroche plus, la borne se relâche à `HELI_LOWG_AFT` (0,3 de la course par
+  seconde, non relu, comme le cyclique ramené en arrière du faible G) et n'est oubliée que quand l'aide ne la touche plus ;
+  nouveau décrochage pendant le relâchement, elle repart de là. Test « nouveau décrochage après un court répit du rotor »
+  (rouge avant : 0,323 ; après : 0,000 ; banc : `restallsAfterCut`, 3 nouveaux décrochages après la coupe) ; empreinte du
+  R44 inchangée. Portes du contact prouvées par des tests qui rougissent sans elles : 80 % (banc au seuil abaissé à 4°, essai
   de coupure de Robinson) et « en vol » (au sol, moteur coupé, collectif levé de 0,3, patins chargés : battement calculé
   au-delà de 15° pendant ~20 s, aucun contact).
 - Débriefing (`js/FlightReview.js`) : constat « pales dans la poutre » au contact (événement `poutre` du carnet), avec
