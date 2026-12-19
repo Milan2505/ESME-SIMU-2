@@ -1221,7 +1221,8 @@ Inventaire : `docs/archive/feuille-de-route-inventaire.md` (points 7, 69, 79, 81
   dans le rapport ; aucun envoi de canvas `tableau-*` dans un trou de plus de 100 ms (4 avant sous WebKit) ; table du
   ciel compilée hors image (première image du jeu 1 076 → 29 ms sous Chromium, navigateur neuf) ; première image 3D du
   menu sans texture envoyée ni programme neuf (Chromium 103,7 → 65-83 ms). Restent : ~1 s hors image pour compiler la
-  table du ciel au premier lancement sous Chromium (cause non cherchée), trous WebKit sans travail chronométré, rapport
+  table du ciel au premier lancement sous Chromium (cause non cherchée ; nommé « préchauffage table du ciel » dans les
+  parts depuis la relecture), trous WebKit sans travail chronométré, rapport
   d'un vrai iPad au même parcours. Mesures : `docs/recherches/US-149-acoups-chargement.md`.
 - Sources : feuille-de-route:820-821 ; `docs/diagnostics/2026-12-11.md` l. 113-114 ; décision de Milan du 16/12/2026.
 

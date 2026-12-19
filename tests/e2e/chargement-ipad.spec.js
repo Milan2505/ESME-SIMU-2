@@ -21,6 +21,7 @@ const IPAD_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605
 const IPAD = { viewport: { width: 1180, height: 788 }, deviceScaleFactor: 2, hasTouch: true, isMobile: false, userAgent: IPAD_UA };
 const FREEZE_MS = 100;   // à-coup noté par le jeu (FreezeRecorder.FREEZE_MS)
 const WORK_MS = 50;      // travail du jeu chronométré et nommé (OffFrameWork.WORK_MS)
+const SKY_WORK = 'préchauffage table du ciel';   // premier usage du programme de la table du ciel (AtmosphereRenderer.PREPARE_WORK)
 const LOAD_MS = 240_000; // menu affiché au plus tard (WebKit de ce poste : écran du lancement jusqu'à 8 s, images lentes)
 
 // Sonde du chargement (avant les scripts du jeu) : chaque rappel d'image chronométré ; premier rappel où le jeu met à jour
@@ -223,12 +224,27 @@ test.describe('US-149 : chargement de la page au profil iPad', () => {
             await menuShown(page);
             await page.waitForTimeout(3000);
             const m = await page.evaluate(() => window.__chargement);
+            const freezes = await page.evaluate(() => { const f = window.esmeFreezes(); return { aCoups: f.aCoups, travaux: f.travaux ?? [] }; });
             console.log(`première image du jeu : ${m.firstUpdate?.ms} ms (${m.firstUpdate?.firstUses} premiers usages, ${m.firstUpdate?.created} programmes créés) ; `
-                + `table du ciel, getProgramInfoLog : ${m.transmittance.map((t) => `${t.ms} ms ${t.dansImage ? 'dans une image' : 'hors image'}`).join(', ') || 'aucun'}`);
-            await testInfo.attach('chargement-ipad-ciel', { body: JSON.stringify({ premiere: m.firstUpdate, transmittance: m.transmittance }, null, 1), contentType: 'application/json' });
+                + `table du ciel, getProgramInfoLog : ${m.transmittance.map((t) => `${t.ms} ms ${t.dansImage ? 'dans une image' : 'hors image'}`).join(', ') || 'aucun'} ; `
+                + `travaux « ${SKY_WORK} » : ${freezes.travaux.filter((w) => w.nom === SKY_WORK).map((w) => `${w.ms} ms à ${w.debut}`).join(', ') || 'aucun'}`);
+            await testInfo.attach('chargement-ipad-ciel', { body: JSON.stringify({ premiere: m.firstUpdate, transmittance: m.transmittance, ...freezes }, null, 1), contentType: 'application/json' });
+            // Préparation hors image de la table du ciel chronométrée et nommée (relecture d'US-149 : getProgramInfoLog de
+            // ~1 s hors image, à-coup anonyme) : chaque getProgramInfoLog hors image de WORK_MS ou plus est dans le travail
+            // « préchauffage table du ciel », et l'à-coup hors image dont le trou le contient le nomme
+            const anonymous = [];
+            for (const t of m.transmittance.filter((t) => !t.dansImage && t.ms >= WORK_MS)) {
+                const end = t.at + t.ms;
+                if (!freezes.travaux.some((w) => w.nom === SKY_WORK && w.debut <= t.at + 1 && w.fin >= end - 1)) anonymous.push(`getProgramInfoLog de ${t.ms} ms à ${t.at} : hors du travail « ${SKY_WORK} »`);
+                for (const a of freezes.aCoups.filter((a) => a.horsImage >= FREEZE_MS && Number.isFinite(a.fin))) {
+                    const from = a.fin - a.image - a.horsImage, to = a.fin - a.image;
+                    if (t.at >= from && end <= to && !a.parts.some((p) => p.startsWith(`${SKY_WORK} `))) anonymous.push(`à-coup ${a.at} s (${a.horsImage} ms hors image) : table du ciel non nommée (${a.parts.join(', ') || '-'})`);
+                }
+            }
             expect(errors, 'aucune erreur de page').toEqual([]);
             expect(m.transmittance.length, 'programme de la table du ciel compilé').toBeGreaterThan(0);
             expect(m.transmittance.filter((t) => t.dansImage), 'aucun getProgramInfoLog de la table du ciel pendant une image').toEqual([]);
+            expect(anonymous, 'préparation hors image de la table du ciel chronométrée et nommée').toEqual([]);
             expect(m.firstUpdate, 'première image du jeu relevée').toBeTruthy();
             expect(m.firstUpdate.ms, 'première image du jeu sous 100 ms').toBeLessThanOrEqual(FREEZE_MS);
         } finally {

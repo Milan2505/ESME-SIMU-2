@@ -5,7 +5,8 @@
 // contient le nomme dans ses `parts` (« minuterie du journal 267 ms »), gardées dans le rapport envoyé.
 // Travaux chronométrés : minuterie du journal et envoi des canvas (FreezeRecorder), son (simulator.js : contexte audio),
 // préchauffage du menu et tranches de fond (FrameBudget : tranche de plus de WORK_MS, nommée d'après son appelant),
-// chargeurs (OBJ lus dans le fil principal : Utils3d ; décor ; construction des modèles).
+// chargeurs (OBJ lus dans le fil principal : Utils3d ; décor ; construction des modèles), premier usage du programme de la
+// table du ciel (AtmosphereRenderer.prepare : « préchauffage table du ciel »).
 // Un travail chronométré dans un autre n'est noté qu'une fois, sous le nom du premier (le plus large).
 // Classe pure (horloge fournie) : tests/acoups-chargement.test.js.
 import { frameBudget } from './FrameBudget.js';

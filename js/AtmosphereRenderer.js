@@ -32,9 +32,11 @@ import {
     WebGLRenderTarget
 } from 'three';
 import { EARTH, transmittanceTable, sunTransmittance, MULTIPLE_SCATTERING, MS_TINT } from './SkyAtmosphere.js';
+import { offFrameWork } from './OffFrameWork.js';
 
 export const ATMOSPHERE_LEVELS = { coupe: 0, leger: 1, complet: 2 };
 const PREPARE_MAX_MS = 8000;   // ms : attente au plus de la compilation du programme de la table du ciel (voir prepare)
+export const PREPARE_WORK = 'préchauffage table du ciel';   // nom du premier usage du programme (OffFrameWork, voir prepare)
 const SIZES = {
     leger: { transmittance: [64, 16], sky: [64, 40], steps: 12 },
     complet: { transmittance: [256, 64], sky: [192, 108], steps: 28 },
@@ -402,9 +404,13 @@ export class AtmosphereRenderer {
         const timeout = new Promise((resolve) => { timer = setTimeout(resolve, PREPARE_MAX_MS); });
         this._preparing = Promise.race([compiling, timeout]).then(() => {
             clearTimeout(timer);
-            const program = renderer.properties.get(this.material).currentProgram;
-            program?.getUniforms();
-            program?.getAttributes();
+            // (premier usage chronométré et nommé, PREPARE_WORK : l'à-coup hors image qu'il remplit le dit dans ses parts ;
+            // Chromium au profil iPad, navigateur neuf : getProgramInfoLog de 977 et 985 ms hors image, relecture d'US-149)
+            offFrameWork.run(PREPARE_WORK, () => {
+                const program = renderer.properties.get(this.material).currentProgram;
+                program?.getUniforms();
+                program?.getAttributes();
+            });
         }).catch(() => { /* erreur du shader : notée par three.js, la table est dessinée comme avant */ }).finally(() => {
             this.ready = true;
             this._preparing = null;

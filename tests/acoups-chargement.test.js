@@ -15,7 +15,7 @@ import { FrameBudget, SLICE_MS, CALM_GAP_MS } from '../js/FrameBudget.js';
 import { installFreezeRecorder } from '../js/sim/FreezeRecorder.js';
 import { relayBody } from '../js/ReportRelay.js';
 import { enableEagerUpload, releaseAfterUpload, uploadWaiting, waitingTextures, releasedTextures } from '../js/CanvasMemory.js';
-import { AtmosphereRenderer } from '../js/AtmosphereRenderer.js';
+import { AtmosphereRenderer, PREPARE_WORK } from '../js/AtmosphereRenderer.js';
 
 // Enregistreur installé sur un navigateur factice (comme tests/gel-boite-dialogue.test.js) ; horloge commune à
 // performance.now (OffFrameWork de la page la lit aussi)
@@ -225,6 +225,35 @@ test('US-149 : programme de la table du ciel compilé et utilisé hors des image
     c.atmosphere.update(100, { force: true });
     assert.equal(c.renderer.renders, 1);
     c.compiled();
+});
+
+test('US-149 : premier usage du programme de la table du ciel chronométré et nommé (à-coup hors image qu\'il remplit nommé)', async () => {
+    const b = atmosphereBench();
+    // (premier usage lent : getProgramInfoLog d'un navigateur neuf, 977 et 985 ms sous Chromium au profil iPad)
+    // (horloge de l'OffFrameWork de la page tenue par le test : premier usage de WORK_MS + 10 ms)
+    const slow = WORK_MS + 10;
+    const clock = { t: 1e6 };
+    const nowBefore = offFrameWork.now;
+    offFrameWork.now = () => clock.t;
+    b.program.getUniforms = function () {
+        this.firstUse++;
+        clock.t += slow;
+    };
+    const before = offFrameWork.works.length;
+    try {
+        b.atmosphere.setLevel('leger');
+        b.compiled();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+    } finally {
+        offFrameWork.now = nowBefore;
+    }
+    assert.equal(b.program.firstUse, 1);
+    const works = offFrameWork.works.slice(before).filter((w) => w.nom === PREPARE_WORK);
+    assert.equal(works.length, 1, 'premier usage gardé dans les travaux chronométrés');
+    assert.equal(PREPARE_WORK, 'préchauffage table du ciel');
+    assert.equal(works[0].ms, slow);
+    // L'à-coup dont le trou le contient le nomme (même chemin que les autres travaux : OffFrameWork.within)
+    assert.deepEqual(offFrameWork.within(works[0].debut - 5, works[0].fin + 5).map((w) => w.nom), [PREPARE_WORK]);
 });
 
 test('US-149 : page calme (FrameBudget.calmFor) : images d\'affilée à moins de CALM_GAP_MS, remise à zéro par un intervalle plus long', () => {
