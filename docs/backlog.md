@@ -1567,6 +1567,28 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
 - Liens : US-135 (même branchement, gel), US-134 et US-139 (iPad), US-140 (téléphone).
 - Sources : demande de Milan relayée le 16/12/2026 (récit « cadence-basse ») ; seuils validés le 16/12/2026.
 
+#### US-157 — Sonde de l'image du diagnostic sans relecture bloquante
+
+- Récit : En tant que joueur sur téléphone, je veux que le diagnostic qui surveille l'image ne ralentisse pas le jeu,
+  afin de garder la cadence que l'appareil permet.
+- Statut : À faire · Priorité : Haute (P1, accord de Milan le 16/12/2026) · Points : 3 · Niveau : A (rendu : la sonde
+  lit l'image à chaque vol ; check:full, test:anomalies) · ENF : ENF-4, ENF-8
+- Constat (rejeu US-155 du 16/12/2026, `docs/recherches/US-155-cadence-basse.md`) : la sonde de l'image
+  (`js/OutputProbe.js`) relit l'image par `getBufferSubData` toutes les 4 images, de façon synchrone ; sur le F-15 à
+  Provence, profil téléphone, carte graphique intégrée, elle prend 8,5 s par minute de vol ; sans elle, +27 % d'i/s et
+  8 images longues au lieu de 29.
+- Critères d'acceptation (relu par Milan le 16/12/2026) :
+  - Étant donné le F-15 sur Provence sur l'iPhone de Milan, quand la cadence est mesurée avec et sans la sonde, alors
+    les deux mesures sont notées dans le récit (avant et après la correction).
+  - Étant donné la sonde en marche après la correction, quand on vole une minute dans ce même cas, alors la cadence
+    est à 5 % au plus de celle mesurée sans la sonde.
+  - Étant donné une image avec des NaN, des valeurs aberrantes ou un scintillement, quand la sonde la lit, alors les
+    détecteurs la signalent comme avant (`tests/e2e/anomalies.spec.js`, `tests/e2e/reflet-mer.spec.js` verts).
+  - Étant donné 10 minutes de vol par carte et par préréglage, quand test:anomalies tourne, alors aucune fausse alerte
+    nouvelle ; check:full vert.
+- Liens : US-155 (piste chiffrée), US-140 (téléphone).
+- Sources : rejeu US-155 du 16/12/2026 ; décision de Milan du 16/12/2026 (« Oui, en P1 »).
+
 ### Priorité moyenne
 
 #### US-018 — Erreur WebGL 1281 (INVALID_VALUE) en Ultra après changements de hauteur du soleil
