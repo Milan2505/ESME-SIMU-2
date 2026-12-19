@@ -1860,10 +1860,14 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
 
 - Récit : En tant que Milan, je veux un inventaire du code mort du simulateur, afin de le supprimer en dernier chantier
   et réduire les effets de bord.
-- Statut : En cours : inventaire fait, décisions de Milan attendues (19/12/2026, `chantier/US-035-menage` ;
-  [docs/menage/inventaire-2026-12-19.md](menage/inventaire-2026-12-19.md) : tableau court en tête, une proposition
-  garder / ranger / archiver / supprimer par groupe ; ≈ 32,5 Go récupérables sur le poste, rien supprimé) · Priorité :
-  Moyenne (P2) · Points : 3 · Niveau : E
+- Statut : En cours : inventaire fait ([docs/menage/inventaire-2026-12-19.md](menage/inventaire-2026-12-19.md),
+  `chantier/US-035-menage`), contre-examiné, plan validé par Milan et **ménage du poste fait le 19/12/2026** (section
+  « Exécution du 19/12/2026 » : relevés rangés dans `sorties/mesures/`, 6 étiquettes `archive/*` de plus et bundle
+  `sorties/sauvegardes/archive-2026-12-19.bundle`, 82 copies et 101 branches locales supprimées, ≈ 33,4 Go rendus,
+  sorties anciennes zippées, planches de l'horizon dans `docs/maquettes/`). Reste : suppression des sorties zippées
+  (`sorties/sauvegardes/sorties-anciennes-2026-11.zip`) après confirmation de Milan qu'il est sur son Drive ; branches
+  distantes (16) à supprimer par Milan sur GitHub ; code mort au dernier chantier · Priorité : Moyenne (P2) · Points : 3
+  · Niveau : E
 - Élargi le 16/12/2026 : la demande de l'analyste (17:51, « ménage complet du dépôt » : fichiers suivis, branches et
   copies, sorties de tests, historique git) est fusionnée dans ce récit (décision de Milan, relais du 16/12 ~18:15).
   L'inventaire du code mort du 11/12 (`sorties/code-mort/inventaire.md`) y est revérifié sur main du 19/12.

@@ -2,7 +2,7 @@
 
 - **Lu sur** : main `06d6740` (v0.980), copie `ESME-SIMU-2-chantiers/US-035-menage` ; copies, branches, `sorties/` et
   `.git` commun relevés le 19/12/2026 entre 12:10 et 12:30.
-- **Rien n'a été supprimé, déplacé ni modifié** hors de la branche `chantier/US-035-menage` : aucune branche, copie,
+- **Au relevé, rien n'avait été supprimé, déplacé ni modifié** hors de la branche `chantier/US-035-menage` : aucune branche, copie,
   étiquette ni objet git touché ; aucun navigateur, aucun test de bout en bout.
 - **Demandes fusionnées ici** : US-035 (inventaire du code mort, 11/12) et la demande de l'analyste du 16/12/2026
   (17:51, « ménage complet du dépôt », relais `sorties/relais/session-unique.md`), dont la liste à couvrir reprend le
@@ -10,8 +10,87 @@
 - **Déjà fait ailleurs, repris sans le refaire** : `sorties/code-mort/inventaire.md` (code mort au 11/12, `0fb8c6c`),
   `docs/historique-git.md` (stratégie validée : clone partiel tout de suite, réécriture ciblée plus tard, pas de LFS),
   US-143 (14 vieilles branches supprimées ou archivées le 16/12), US-017 (copies `verif-*`), US-004.6 (historique).
-- **Décisions attendues de Milan** : chaque ligne « supprimer », « archiver » ou « ranger » ci-dessous. Rien ne part sans
-  son accord ; l'exécution suivra la règle « étiqueter ou déplacer les données avant toute suppression ».
+- **Décisions de Milan du 19/12/2026** : plan validé, exécuté le jour même (section suivante). Les tableaux plus bas
+  restent l'état relevé avant l'exécution, avec les chiffres d'origine ; les corrections du contre-examen sont dans
+  « Exécution du 19/12/2026 ».
+
+## Exécution du 19/12/2026
+
+Faite entre 12:45 et 13:10, toutes les commandes git depuis la copie `fusion` (HEAD = main `06d6740`). Relais de
+reprise et journaux : `sorties/relais/menage-2026-12-19.md`, `-copies.log`, `-branches.log`. Aucun navigateur, aucun
+`git push`, `merge`, `gc`, `prune` ni `fetch --prune`.
+
+**Contre-examen indépendant** (3 vérificateurs, en lecture seule, avant l'exécution). Corrections retenues :
+
+- Ligne 5 : **10 copies** avec un `mesures/` à ranger (pas 11 : celui de `fusion` reste en place), **46,1 Mo**
+  (46 120 128 octets, pas 52 Mo) ; `prechauffage-voix/mesures` a 6 sous-dossiers de plus que listés (`complet-3-` et
+  `complet-4-interrompu`, `sauve`, `sauve2`, `sous-verrou-ville-mer`, `tout-sous-verrou`) : rangé en entier.
+- Relevés hors `mesures/` que l'inventaire ne voyait pas : `v590-mesure/test-results/mesure-f15-cabine/` (20 fichiers,
+  cités par `docs/images-premier-vol.md:27`), `chargement-robuste.json` de `lot-08-poids` et `opt-lot02` (seuls relevés
+  de test:chargement des lots 2 et 8).
+- Ligne 7 : il ne manquait pas qu'un fichier de test : le commit `c93df02` entier (correction rejetée du 11/12, avec le
+  banc `tools/mesure-resolution-ipad.*`) n'était porté par aucune référence ni aucun reflog.
+- Ligne 13 : 4 têtes distantes n'étaient tenues que par `refs/remotes` (perdues au premier `fetch --prune`).
+- Lignes 16 et 17 : deux fichiers sont cités par `docs/backlog.md:530-535` : `sorties/volets-checkfull-2.log` et
+  `ESME-SIMU-2-chantiers/check-full-f15.log` ; gardés sur place.
+- Ligne 18 **réfutée** : `US-149-acoups-chargement/test-results/mesure-chargement-ipad/` contient des relevés cités par
+  la recherche d'US-149 et une **jonction** (`copies/618627f/node_modules` → `US-149/node_modules`) ; ne jamais vider
+  `test-results/` d'une copie par une suppression récursive. Règle de `npm run menage` : épargner `test-results/mesure-*/`
+  et retirer les jonctions d'abord.
+- `docs/hangar-enquete.md` l. 371-376 : 6 citations de code en chemins absolus dans la copie `hangar`, en plus des
+  l. 255 et 377.
+- § 4.1 : total publié (185 542 octets) juste, explication fausse : tous les `.m4a`/`.ogg` morts, `cessna.glb`, les `.glb`
+  des maisons, `light-square-cross` et `kenney_city_colormap.png` sont publiés. § 4.2 : `soundUrls`, `SOUND_FORMATS` et
+  `sceneTargetSamples` sont **vivants** (imports dynamiques des tests) : à retirer de la liste du code mort.
+- Reflogs des branches supprimées : versions d'avant rebase, sujets tous dans main ; rien d'utile perdu. 13 références
+  `refs/agents/*/checkpoints/turn/0` dans le `.git` commun : à examiner avant toute suppression (non touchées).
+- Perte déjà subie (16/12) : `sorties/relais/chantier-diagnostic-2026-12-11.md:64-65` cite des notes d'enquête de
+  copies retirées ce jour-là, introuvables.
+
+**Fait :**
+
+1. **Relevés mis à l'abri** dans `sorties/mesures/<copie>/` (`mesures/<x>` → `<copie>/<x>`, comme `US-131-rebonds` ;
+   autres relevés à leur chemin dans la copie), nombre de fichiers et octets comparés un à un : hangar 32 fichiers,
+   prechauffage-voix 83, lot-14-r44, diagnostic-2026-12-10, opt-lot10, diagnostic-2026-12-11, gel-qualite-vol,
+   US-040-badin-r44 24 chacune, f15-telephone 4, verif2-2026-12-11-1 4 ; `v590-mesure/test-results/mesure-f15-cabine/`
+   20 ; les 2 `chargement-robuste.json` ; les 4 `journal-lecon-*.txt` d'`US-154-pale-reculante` ; le test non suivi de
+   `verif-2026-12-11-2` (= `c93df02`) et son `.last-run.json` ; le patch `esmeDebug` de `reference`. Chemins corrigés
+   dans `docs/hangar-enquete.md` (l. 9-11, 255, 371-377 : code cité en `3e4f187:<chemin>`) et
+   `docs/images-premier-vol.md` (l. 27, 81).
+2. **Étiquettes locales** : `archive/diagnostic-2026-12-11-2` (`c93df02`), `archive/prechauffage-avant-regroupement`
+   (`8066ea9`), `archive/f15-telephone` (`943986d`), `archive/outillage-rapide` (`f811053`), `archive/lot-12-checklist`
+   (`5c3e088`), `archive/sauvegarde-f15-telephone-2026-12-06-soir` (`a957a72`, contient la tête de `-2026-12-06`).
+   Bundle `sorties/sauvegardes/archive-2026-12-19.bundle` (202 598 200 octets, SHA-256 `fbd8be49…2753b03a`) : les 9
+   étiquettes `archive/*` et `milan/consignes`, `git bundle verify` OK.
+3. **Copies** : 17 jonctions `node_modules` retirées par `rmdir` (lot-12-checklist et f15-telephone d'abord ;
+   `fusion/node_modules` : 122 entrées avant et après) ; aucune autre jonction dans les 82 copies ni dans leurs 62
+   `node_modules` réels. **82 copies supprimées** (§ 1.2, 1.3, 1.5, 1.6, 1.7 et `etiquette-programme`), chacune revérifiée à l'instant : tête dans main (ou `git cherry` sans « + »), état
+   propre (écarts connus des `verif-*` et de `reference` vérifiés identiques à main ou mis à l'abri), ignorés abrités,
+   aucun lien, aucun stash. Aucun refus, aucun reste. **Branches** : 95 supprimées par `git branch -d`, 6 par `-D`
+   (`opt-lot12`, `priorites`, `regles-verrou`, `v590-mesure`, `v590-pas`, `sauvegarde/prechauffage-avant-regroupement`
+   après son étiquette). Restent 11 copies et 9 branches locales (main, `milan/consignes`, US-035, 149, 153, 155, 157,
+   `nuages-vs2`, `nuages-zero-defaut`).
+4. **Zip** `sorties/sauvegardes/sorties-anciennes-2026-11.zip` (312 483 912 octets) : 1 069 fichiers, 318 663 775
+   octets (92 éléments de `sorties/` de la ligne 16, hors `volets-checkfull-2.log`, brouillon `methode/` compris ;
+   `outils/` 665 fichiers ; 24 fichiers épars des chantiers hors `check-full-f15.log` ; 6 du dossier parent), relu et
+   comparé fichier par fichier (taille et SHA-256). Liste : `sorties-anciennes-2026-11.liste.txt`. **Rien n'est
+   supprimé** : Milan confirme d'abord la copie sur son Drive.
+5. **Planches** `horizon_*.png` et `Maquette.png` : `git mv` vers `docs/maquettes/` (dessinées par Milan, `db07738`) ;
+   `EXCLUDED_FILES` de `tools/publication.mjs` allégé (docs/ n'est pas publié ; toujours 1 185 fichiers publiés).
+6. **Captures de `nuages-vs2`** : décision « hors de main » (carte US-016 et US-016.16 du backlog) ; leurs 540 objets
+   sont tous dans les étiquettes `archive/nuages-*`. Branche non touchée.
+
+**Gain mesuré** : 33,36 Go libres de plus sur C: (`df`, avant et après les suppressions, zip de 0,31 Go écrit entre
+les deux), soit ≈ 33,7 Go rendus par les copies (31,4 Gio).
+
+**Reste :**
+
+- Milan : confirmer le zip sur le Drive, puis supprimer les fichiers zippés (liste ci-dessus) ; supprimer sur GitHub les
+  16 branches distantes (§ 2.2) et, s'il le veut, y pousser les 9 étiquettes `archive/*` ; `git gc` et verrous
+  `stale-maintenance*` de `.git` ; copier `archive-2026-12-19.bundle` sur le Drive.
+- Non fait (hors du plan du 19/12) : `optimisation-notes/` (ligne 17, « ranger »), jonctions des `node_modules` des
+  copies gardées (ligne 19), `docs/captures/claude-chat-30-11/` et `docs/etat-des-lieux-nuages-2026-11-30.md` (§ 4.3).
+- Code mort (lignes 20 et 21) : dernier chantier, avec les corrections du contre-examen ci-dessus.
 
 ## Tableau court pour Milan
 
