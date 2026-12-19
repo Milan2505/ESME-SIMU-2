@@ -90,6 +90,9 @@ export function installWarmup(S) {
     const toCompile = [];                 // maillages retenus, programmes pas encore lancés
     const warmBatches = [];               // { meshes, programs, textures, started }
     let firstMenuMeshes = null;           // (maillages de la première image du menu, pas encore prêts)
+    let firstImageReady = false;          // (première image du menu vérifiée prête : voir firstImageGate)
+    let passMaterials = [];               // (matières du post-traitement, voir Graphics.precompilePasses)
+    const gateTried = new WeakSet();      // (textures déjà confiées par firstImageGate : une seule fois chacune)
     let warming = false;                  // (warmUp en cours)
     let frameRan = true;                  // (la dernière image a été faite ; faux : sautée par la limite d'images, voir drawFrame)
     // Reprise après une image que la limite d'images a sautée (menu : une sur deux) : l'intervalle qui suit n'a pas de dessin
@@ -258,7 +261,8 @@ export function installWarmup(S) {
             // (première image : programmes du post-traitement aussi, voir Graphics.precompilePasses)
             if (first) {
                 try {
-                    prepareMeshes([], S.graphics.precompilePasses());
+                    passMaterials = [...S.graphics.precompilePasses()];
+                    prepareMeshes([], passMaterials);
                 } catch (error) {
                     S.freezes.recordError('shaders', error);
                 }
@@ -270,7 +274,61 @@ export function installWarmup(S) {
         }
         // (première image : aussi le programme de la table du ciel, préparé hors des images ; dessiné avant, il serait
         // compilé et utilisé dans l'image, voir AtmosphereRenderer.prepare ; US-149)
-        return Boolean(firstMenuMeshes?.size) || Boolean(S.graphics.atmosphere?.pending);
+        const holding = Boolean(firstMenuMeshes?.size) || Boolean(S.graphics.atmosphere?.pending) || warmBatches.some((b) => b.gate);
+        if (holding) return true;
+        if (!firstImageReady && firstImageGate()) return true;
+        firstImageReady = true;
+        return false;
+    }
+    // Première image 3D du menu (US-149, 19/12/2026) : juste avant de la dessiner, tout ce qu'elle montre est vérifié
+    // prêt. Avant, au profil de l'iPad sous Chromium (joueur qui revient), elle coûtait 105 à 177 ms (4 lancements sur 6) :
+    // textures arrivées après la préparation de leur lot (images <img> de 1 024 px décodées et envoyées dans l'image, 52 ms)
+    // et premier usage des programmes de la passe d'ombre de maillages remis en place sans les attendre (aérodromes, 36 à
+    // 39 ms). Maillages visibles (hors calque caché) : programmes de leurs matières et de leur passe d'ombre pas encore
+    // utilisés une fois, textures pas encore envoyées ; matières du post-traitement de même. S'il en reste : un lot de plus
+    // pour warmUp (premier usage, envoi d'une texture par image sans dessin), image retenue jusqu'à sa fin ; maillage dont
+    // une matière n'a pas de programme : retenu et préparé (prepareMeshes). Chaque texture confiée une fois au plus (un
+    // envoi qui échoue ne retient pas l'image pour toujours ; un lot attend au plus 8 s ses programmes, voir warmUp)
+    function firstImageGate() {
+        const programs = new Set(), textures = new Set(), unprepared = [];
+        const shadows = S.renderer.shadowMap.enabled;
+        const check = (material) => {
+            for (const program of materialPrograms(material)) if (!usedPrograms.has(program)) programs.add(program);
+            unsentTextures(material, textures);
+        };
+        const visit = (o) => {
+            if (!o.visible || o.userData.transient) return;
+            if ((o.isMesh || o.isPoints || o.isLine || o.isSprite) && !heldMeshes.has(o) && o.layers.test(S.camera.layers)) {
+                for (const material of [o.material].flat()) {
+                    if (!material?.visible) continue;
+                    if (!materialPrograms(material).length) {
+                        unprepared.push(o);
+                        continue;
+                    }
+                    check(material);
+                    if (shadows && o.isMesh && o.castShadow) check(shadowMaterial(o, material));
+                }
+            }
+            for (const child of o.children) visit(child);
+        };
+        visit(S.scene);
+        for (const material of passMaterials) check(material);
+        for (const texture of textures) {
+            if (gateTried.has(texture)) textures.delete(texture);
+            else gateTried.add(texture);
+        }
+        if (unprepared.length) {
+            for (const mesh of new Set(unprepared)) holdMesh(mesh);
+            toCompile.push(...new Set(unprepared));
+        }
+        if (!programs.size && !textures.size && !unprepared.length) return false;
+        if (programs.size || textures.size) warmBatches.push({ meshes: [], programs, textures, started: performance.now(), gate: true });
+        warmLog.push({ at: Math.round(performance.now()), premiereImage: { programmes: programs.size, textures: textures.size, maillages: unprepared.length } });
+        if (!warming) {
+            warming = true;
+            setTimeout(warmUp, 0);
+        }
+        return true;
     }
     // Écran de chargement du lancement (voir menuCover) : vérifié à chaque image (time : instant de l'image, comme
     // requestAnimationFrame)

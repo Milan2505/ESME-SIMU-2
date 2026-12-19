@@ -175,7 +175,7 @@ try {
                 const parallel = Boolean(gl?.getExtension('KHR_parallel_shader_compile'));
                 const freezes = window.esmeFreezes?.();
                 return { frames: t.frames, beats: t.beats, phases: t.phases, notFirst: t.notFirst, probeFrames: images.frames, lents: images.lents,
-                    parallel, aCoups: freezes?.aCoups ?? [], journal: freezes?.journal?.enCours ?? null,
+                    parallel, aCoups: freezes?.aCoups ?? [], travaux: freezes?.travaux ?? null, journal: freezes?.journal?.enCours ?? null,
                     menuCover: window.esmeDebug?.menuCover?.() ?? null, warm: window.esmeDebug?.menuWarm?.() ?? [],
                     programmes: window.esmeDebug?.renderer?.info.programs.length ?? null, preset: document.documentElement.className };
             });
@@ -196,7 +196,7 @@ try {
                 lents: slowCallsIn(data.lents, f).sort((a, b) => b.ms - a.ms).slice(0, 6).map((c) => `${c.cat} ${c.ms} ms ${c.info ?? ''} ${nameOf.get(c.ref) ?? ''}`.trim()) }));
             const result = { run, navigateur: BROWSER, parallele: PARALLEL, extensionParallele: data.parallel, test: TEST, menuVuAvant: menuVu, menuAt: Math.round(menuAt), clicCarte: clickAt,
                 phases: data.phases.map(([at, p]) => [Math.round(at), p]), menuCover: data.menuCover, notFirst: data.notFirst,
-                images: data.frames.length, aCoups: data.aCoups, journal: data.journal, gaps, work, warm: data.warm, programmes: data.programmes, erreurs: errors };
+                images: data.frames.length, aCoups: data.aCoups, travaux: data.travaux, journal: data.journal, gaps, work, warm: data.warm, programmes: data.programmes, erreurs: errors };
             if (cdp) {
                 const { profile: cpu } = await cdp.send('Profiler.stop');
                 // (origine du profil : horloge du processus, pas performance.now ; décalage noté pour recaler les trous)
@@ -211,6 +211,8 @@ try {
             console.log(`\n=== ${NAME} lancement ${run} (${menuVu ? 'joueur qui revient' : 'première visite'}) : menu à ${Math.round(menuAt)} ms, ${data.frames.length} images, extension parallèle ${data.parallel ? 'oui' : 'non'}, ${data.programmes} programmes, sonde pas première ${data.notFirst} fois`);
             console.log(`écrans : ${result.phases.map(([at, p]) => `${p} ${at}`).join(' > ')} ; couverture : ${JSON.stringify(data.menuCover && { fin: Math.round(data.menuCover.end ?? 0), raison: data.menuCover.reason, premiere: Math.round(data.menuCover.firstDraw ?? 0) })}`);
             console.log(`à-coups du jeu : ${data.aCoups.map((a) => `${a.at} s image ${a.image} hors ${a.horsImage} (${a.parts.join(', ') || '-'})`).join(' ; ') || 'aucun'}`);
+            // (US-149 : travail du jeu de 50 ms ou plus chronométré hors des images, esmeFreezes().travaux)
+            console.log(`travaux du jeu : ${(data.travaux ?? []).map((w) => `${w.nom} ${w.ms} ms à ${w.debut}`).join(' ; ') || (data.travaux ? 'aucun' : 'non relevés (avant US-149)')}`);
             console.log(`trous > 100 ms (sonde) : ${gaps.filter((g) => before(g.at)).length} ; 10 plus longs :`);
             for (const g of [...gaps].sort((a, b) => b.ms - a.ms).slice(0, 10)) console.log(`  ${g.at} ms : ${g.ms} ms, fil occupé ${g.filOccupe} ms, ${g.ecran}`);
             console.log('intervalles longs (sonde des images), 10 plus longs :');

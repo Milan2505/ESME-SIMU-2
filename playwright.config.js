@@ -65,7 +65,8 @@ export default defineConfig({
     // (tests/e2e/webkit-iphone.js), le parcours iPhone seulement (mémoire sous le budget, voir iphone.spec.js), la
     // postcombustion du F-15, l'entrée dans la carte Mer sur iPad (entree-carte.spec.js, aussi sous Chromium) et la baisse
     // de qualité automatique en vol sur iPad (qualite-vol-ipad.spec.js, aussi sous Chromium), l'instantané d'une anomalie grave
-    // (instantane-ipad.spec.js : iPad sous Chromium, iPhone sous WebKit). Mêmes
+    // (instantane-ipad.spec.js : iPad sous Chromium, iPhone sous WebKit), le chargement de la page au profil iPad
+    // (chargement-ipad.spec.js, US-149, aussi sous Chromium). Mêmes
     // workers pour les deux projets
     projects: [
         { name: 'chromium', use: { browserName: 'chromium' }, testIgnore: ['**/initiation.spec.js', '**/initiation-provence.spec.js', '**/initiation-nuit.spec.js', '**/iphone.spec.js', '**/parcours-iphone.spec.js', '**/chargement-robuste.spec.js', '**/anomalies-vol.spec.js', '**/images-vol.spec.js', '**/pas-manques-mesure.spec.js', '**/fumee.spec.js'] },

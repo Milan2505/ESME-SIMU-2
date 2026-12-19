@@ -10,6 +10,7 @@ paths:
   - "js/Journal.js"
   - "js/Memory*.js"
   - "js/CanvasMemory.js"
+  - "js/OffFrameWork.js"
   - "js/Device.js"
   - "js/ReportSender.js"
   - "js/ReportRelay.js"
@@ -58,6 +59,7 @@ paths:
   Pannes programmables (lot 11) : une panne n'est pas une anomalie ; `tests/anomalies.test.js` nourrit le moniteur de
   chaque panne du C172 active tour à tour (instruments, Pitot, statique, volets) : aucune entrée, aucune lecture NaN ;
   `tests/e2e/pannes.spec.js` vérifie `__sim.anomalies.entries` vide après les pannes dans la vraie page.
+- À-coups « hors image » nommés (US-149, 19/12/2026) : `OffFrameWork.js` chronomètre le travail du jeu fait entre deux images (50 ms ou plus : minuterie du journal et envoi des canvas, son, chargeurs OBJ et décor, tranches de `FrameBudget` d'un seul tenant nommées d'après leur appelant : « préchauffage », « chargeur <fichier> <fonction> ») ; `FreezeRecorder` les nomme en tête des `parts` de l'à-coup dont le trou les contient (champ `fin` : fin de l'image), `esmeFreezes().travaux` ; gardés dans le rapport envoyé (`aCoups`). Tests : `tests/acoups-chargement.test.js`, `tests/e2e/chargement-ipad.spec.js`.
 - Relevé de diagnostic (F9, `Diagnostic.js`) : 8 s de données (poste, carte graphique, réglages, état du rendu dont la cible des nuages, images une par une, captures du jeu et des cibles brutes de la passe des nuages, journaux), enregistrées dans `esme-diagnostic-<version>-<date>.json` (dossier Téléchargements, rien sur le réseau) ; `tools/diagnostic.mjs lire` (dernier relevé du dossier Téléchargements : résumé et images dans `test-results/diagnostic/`) ou `essai` (relevé fait ici sur la vraie carte graphique) ; test `tests/e2e/diagnostic.spec.js`.
   Erreurs WebGL relevées par le diagnostic continu (gl.getError toutes les 5 s) même quand le soleil change souvent en
   Ultra : `tests/e2e/webgl-soleil.spec.js` (mer et campagne, INVALID_VALUE provoquée relevée, aucune due au jeu).
@@ -77,7 +79,7 @@ paths:
   allocation WebGL, canvas 2D, son décodé ; `IPHONE_BUDGET`), `MemoryWatch.js` (crochets sur le navigateur, importé en
   premier par simulator.js), `Journal.js` (pur : journal persistant localStorage `esme-journal`, étape, mémoire, pertes
   de contexte, arrêt brutal détecté au démarrage suivant ; panneau P et `esmeFreezes()`), `CanvasMemory.js` (canvas rendus
-  après envoi, `shrinkCanvas` ; retour du contexte WebGL : sur ordinateur, chaque texture libérée se redessine (`redraw`,
+  après envoi, `shrinkCanvas` ; sur `memoryLimited()`, envoyés par la minuterie du journal au début de l'intervalle qui suit une image, au plus le budget d'une tranche de `FrameBudget` par passage (US-149 : avant, tous d'un bloc, 254 à 284 ms sous WebKit) ; retour du contexte WebGL : sur ordinateur, chaque texture libérée se redessine (`redraw`,
   `restoreReleased` ; sans redraw, elle garde son canvas) et le vol continue (`restoreContext` dans simulator.js :
   restauration vérifiée, rechargement vers le menu seulement si elle échoue) ; sur `memoryLimited()`, rechargement
   propre vers le menu, comme avant). Sur `memoryLimited()`

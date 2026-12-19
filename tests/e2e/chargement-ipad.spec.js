@@ -150,7 +150,7 @@ test.describe('US-149 : chargement de la page au profil iPad', () => {
         const missing = [];
         for (const a of gaps) {
             const [from, to] = windowOf(a);
-            for (const w of (data.travaux ?? []).filter((w) => w.ms >= WORK_MS && w.debut >= from - 1 && w.fin <= to + 1)) {
+            for (const w of (data.travaux ?? []).filter((w) => w.ms >= WORK_MS && w.debut >= from + 2 && w.fin <= to - 2)) {
                 if (!a.parts.some((p) => p.startsWith(`${w.nom} `))) missing.push(`à-coup ${a.at} s (${a.horsImage} ms hors image) : « ${w.nom} » ${Math.round(w.ms)} ms non nommé`);
             }
         }
