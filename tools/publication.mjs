@@ -20,11 +20,11 @@ export const EXCLUDED_DIRS = [
     'asset/blender/',          // (sources Blender : modèles exportés en GLB à côté)
     'asset/airport/source/',   // (sources AC3D et leurs textures : modèles exportés en GLB dans asset/airport/)
 ];
-// Fichiers jamais publiés : outillage (package.json ne sert qu'aux vérifications), documentation, images de travail
-// (horizon_*.png, Maquette.png : planches de dessin de l'horizon, lues par aucun fichier du site)
+// Fichiers jamais publiés : outillage (package.json ne sert qu'aux vérifications), documentation (les planches de dessin
+// de l'horizon, horizon_*.png et Maquette.png, sont rangées dans docs/maquettes/ depuis le 19/12/2026)
 export const EXCLUDED_FILES = [
     'CLAUDE.md', 'README.md', 'package.json', 'package-lock.json', 'eslint.config.js', '.gitattributes', '.gitignore',
-    '.gitmessage', 'Maquette.png', 'horizon_back.png', 'horizon_circle.png', 'horizon_frame.png', 'horizon_mech.png',
+    '.gitmessage',
 ];
 const EXCLUDED_PATTERNS = [ /^playwright(\.[a-z]+)?\.config\.js$/ ];
 
