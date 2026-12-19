@@ -12,7 +12,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HeliModel, R44_HELI, R44_TAILBOOM_CRASH } from '../js/HeliModel.js';
 import { review, TAILBOOM_TEXT } from '../js/FlightReview.js';
-import { bench, run, tailboomCut, groundRundown, levelAt, flare, autorotationEntry, lowG, stickCircle, assisted, groundRun, liftoffRoll, rollover, LB }
+import { bench, run, tailboomCut, stallPull, groundRundown, levelAt, flare, autorotationEntry, lowG, stickCircle, assisted, groundRun, liftoffRoll, rollover, LB }
     from './helpers/r44-perf.js';
 
 const f1 = (v) => (Number.isFinite(v) ? v.toFixed(1) : String(v));
@@ -420,4 +420,43 @@ test('US-153 : borne de l\'aide rotor décroché oubliée au sol', () => {
     b.model._stallPitch = { cyclic: 0.4, input: 0 };   // (borne laissée par un décrochage qui a duré jusqu'au poser)
     run(b, 1 / 60, () => { b.model.throttle = 0; });
     assert.equal(b.model._stallPitch, null);
+});
+
+// Ancre gardée à la coupe (relecture du 19/12/2026 ; décision de Milan du 19/12/2026 : rotor décroché, l'aide n'ajoute pas
+// de cyclique arrière ; poutre coupée, borne gardée jusqu'au sol, celle du décrochage en cours à la coupe ; SN-24, relu).
+// Mutation qui oublie l'ancre à la coupe et la reprend au premier décrochage qui suit (le pas d'après : cyclique du
+// moment) : aucun autre test ne rougissait (manche du pilote de test qui ne repasse pas sous celui de la coupe). Manche
+// en rond (tour de 2 s, pilote de stickCircle) dès la coupure, collectif tenu jusqu'au contact et après : le manche va et
+// vient de part et d'autre de sa position au début du décrochage. Avec la mutation : contact à 10,78 s (60 KIAS) et
+// 0,70 s (120 KIAS), 1,037 et 1,131 de la course ajoutés en arrière ; sans : 0,000. Apport mesuré contre l'ancre relevée
+// sur le modèle au dernier pas avant la coupe (assistAftCutAnchor ; kept, reconstruit au pas du relevé, lit 0,068 et
+// 0,067 sur ces vols sans la mutation : manche trop rapide pour lui). 0,02 : pas du relevé (comme plus haut)
+test('US-153 : 930 kg, 60 et 120 KIAS, collectif tenu, manche en rond (tour de 2 s) dès la coupure : poutre coupée rotor décroché, ancre du décrochage en cours à la coupe gardée, pas de cyclique arrière ajouté par l\'aide jusqu\'à la fin du vol (décision de Milan du 19/12/2026 ; SN-24)', () => {
+    for (const kt of [60, 120]) {
+        const r = tailboomCut({ massKg: 930, kt, circle: 2, seconds: 60 });
+        const what = `${kt} KIAS : contact à ${f1(r.contact?.t)} s, rotor décroché à la coupe : ${r.stalledAtCut}, `
+            + `cyclique arrière ajouté ${r.assistAftCutAnchor.toFixed(3)}`;
+        assert.ok(r.cut, `${what} : pas de contact`);
+        assert.equal(r.stalledAtCut, true, what);
+        assert.ok(r.assistAftCutAnchor <= 0.02, what);
+    }
+});
+
+// Le geste du joueur passe (décision de Milan du 19/12/2026 : borne de l'aide rotor décroché = cyclique du début du
+// décrochage plus ce que le joueur tire en plus depuis). Mutation qui retire le terme du manche (borne = cyclique de
+// l'ancre seul) : aucun autre test ne rougissait. Rotor décroché, avant la coupe, 60 KIAS, collectif tenu : ancre posée,
+// manche tenu à celui de l'ancre 0,3 s, puis tiré de 0,3 en plus 0,9 s ; même ancre et rotor décroché tout du long.
+// Mesure : cyclique ramené en arrière de 0,266 (930 kg) et 0,248 (1 134 kg) au-delà de l'ancre ; avec la mutation, 0,000.
+// Au moins les deux tiers du geste (0,2) ; borne tenue à 0,02 près (pas du relevé)
+test('US-153 : rotor décroché, le geste du joueur passe (930 et 1 134 kg, 60 KIAS, manche tiré de 0,3 en plus après l\'ancre de l\'aide) : le cyclique suit son geste, borne de l\'aide tenue (décision de Milan du 19/12/2026)', () => {
+    for (const massKg of [930, HEAVY]) {
+        const r = stallPull({ massKg, kt: 60 });
+        const what = `${massKg.toFixed(0)} kg : ancre ${JSON.stringify(r.anchor)}, même ancre ${r.sameAnchor}, décroché ${r.stalled}, `
+            + `coupe ${r.cut}, cyclique au-delà de l'ancre manche tenu ${r.held.toFixed(3)}, tiré ${r.pulled.toFixed(3)}, `
+            + `au-delà de la borne ${r.capExcess.toFixed(3)}`;
+        assert.ok(r.anchor && r.sameAnchor && r.stalled && !r.cut, `${what} : vol hors du cas visé`);
+        assert.ok(r.held <= 0.02, `${what} : cyclique arrière ajouté manche tenu`);
+        assert.ok(r.pulled >= 0.2, `${what} : le geste ne passe pas`);
+        assert.ok(r.capExcess <= 0.02, `${what} : borne dépassée`);
+    }
 });

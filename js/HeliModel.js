@@ -926,8 +926,11 @@ class HeliModel extends FlightModel {
 				// sous la borne. Avant la coupe : rien ne change (empreinte du R44). Écart longitudinal seul déjà au-delà de la
 				// borne du battement (|backCap| > limit) : la règle de Milan passe avant la borne du battement (cyclique en
 				// tangage laissé à la borne du rotor décroché, rien de ramené en arrière) et le latéral du disque est annulé
-				// (choix du 19/12/2026, note § 7.1 ; jamais vu au banc : |backCap| au plus 0,93 de la borne, tailboomCut 726 à
-				// 1 134 kg, 60 et 100 KIAS, manche lâché, tiré de 0,3 et de 0,5, poussé à fond, 180 s, borne gardée après la coupe)
+				// (choix du 19/12/2026, note § 7.1). Cas vécu par l'ancien banc assisted (D12, 1 134 kg, 120 KIAS, mise en palier
+				// par holdVs, pales dans la poutre avant le geste) : |backCap| jusqu'à 1,54 de la borne. Depuis le passage de ce
+				// banc à holdVsMcp, aucun test ne joue ce cas (relevé sur tous les tests Node, relecture du 19/12/2026) ;
+				// tailboomCut 726 à 1 134 kg, 60 et 100 KIAS, manche lâché, tiré de 0,3 et de 0,5, poussé à fond, 180 s :
+				// |backCap| au plus 0,93 de la borne
 				if ( this.tailboomCut && cyclicPitch > stallCap ) {
 					cyclicPitch = stallCap;
 					const backCap = stallCap * A.cyclicPitch + otherBack;

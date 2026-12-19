@@ -436,9 +436,12 @@ scénario de l'aide (décision 3) et la fin du vol au sol (décision 2) ; tests 
   l'aide » de `tests/r44-pales-poutre.test.js` (rouge avant : 0,068 et 0,393). Écart longitudinal seul déjà au-delà
   de la borne du battement (`|backCap| > limit`, poutre coupée, rotor décroché) : **choix du 19/12/2026, la règle de
   Milan passe avant la borne du battement** : cyclique en tangage laissé à la borne du rotor décroché (rien de ramené en
-  arrière), latéral du disque annulé ; jamais vu au banc (`|backCap|` au plus 0,93 de la borne, `tailboomCut` 726 à
-  1 134 kg, 60 et 100 KIAS, manche lâché, tiré de 0,3 et de 0,5, 180 s ; remesuré avec la règle finale ci-dessous, manche
-  poussé à fond compris : 0,933 au plus).
+  arrière), latéral du disque annulé. Ce cas a été vécu par l'ancien banc `assisted` (D12, 1 134 kg, 120 KIAS, mise
+  en palier par `holdVs` : pales dans la poutre avant le geste, voir plus bas) : `|backCap|` jusqu'à 1,54 de la borne
+  (relecture du 19/12/2026). Depuis le passage de ce banc à `holdVsMcp`, **aucun test ne joue ce cas** (relevé sur
+  tous les tests Node : aucun pas avec `|backCap| > limit`) ; `tailboomCut` 726 à 1 134 kg, 60 et 100 KIAS, manche
+  lâché, tiré de 0,3 et de 0,5, 180 s : `|backCap|` au plus 0,93 de la borne (remesuré avec la règle finale ci-dessous,
+  manche poussé à fond compris : 0,933 au plus).
   **Borne du rotor décroché, règle finale** (relectures du 19/12/2026) : **avant la coupe, inchangée** (celle de
   736e48e : borne oubliée dès que le rotor ne décroche plus ; vol identique au bit près) ; **poutre coupée, borne gardée
   jusqu'au sol** (fin du vol), même pendant les répits du rotor, jamais réancrée (celle du décrochage en cours à la
@@ -465,12 +468,24 @@ scénario de l'aide (décision 3) et la fin du vol au sol (décision 2) ; tests 
   collectif retardé (726 / 930 / 1 134 kg, 60 / 100 KIAS, tenu 0,5, 1, 1,5, 2, 2,5, 3 et 4 s puis baissé en 0,9 s, manche
   0, +0,3, -0,3 ; 28 contacts) : chaque pas avant la coupe (position, attitude, vitesse, régime, cyclique, décrochage,
   battement, collectif) identique au bit près à 736e48e (b3a9401 : 1 vol sur 126 différent, celui du test). Empreinte du
-  R44 inchangée. Banc `assisted` (tiré-poussé de l'aide, D12) : à 120 KIAS, 726 et 1 134 kg, la mise en palier (`holdVs`
-  sans limite de puissance, artefact connu du § 4.2) levait le collectif à fond, rotor décroché sous 80 %, et les pales
-  coupaient la poutre avant le geste (5,8 et 7,8 s) ; le test D12 de `perf-r44` jugeait un appareil déjà perdu (vert par
-  hasard ; avec la borne gardée, écart rotor déchargé 9,11° > 9°). Corrigé dans le banc : mise en palier par `holdVsMcp`
-  (puissance maxi continue, comme `stickCircle`) : plus de contact, écart 8,49 à 8,58° à 120 KIAS ; 60 KIAS inchangé au
-  bit près, 100 KIAS et tempête changés de 0,005° au plus. Portes du contact prouvées par des tests qui rougissent sans elles : 80 % (banc au seuil abaissé à 4°, essai
+  R44 inchangée. **Pourquoi le banc `assisted` (tiré-poussé de l'aide, D12) est passé à `holdVsMcp`** : à 120 KIAS,
+  726 et 1 134 kg, sa mise en palier (`holdVs`, sans limite de puissance, artefact connu du § 4.2) levait le collectif
+  à fond ; rotor décroché sous 80 %, les pales coupaient la poutre **pendant la mise en palier**, avant le geste (5,8 et
+  7,8 s). Le test D12 de `perf-r44` (rotor déchargé, écart disque / mât) jugeait donc un appareil déjà perdu, poutre
+  coupée : il était vert par hasard, et avec la borne gardée jusqu'au sol il passait au rouge (écart rotor déchargé
+  9,11° > 9°) pour une raison étrangère à ce qu'il vérifie. Corrigé dans le banc, pas dans le jeu : mise en palier par
+  `holdVsMcp` (puissance maxi continue, comme `stickCircle`) : plus de contact, écart 8,49 à 8,58° à 120 KIAS ; 60 KIAS
+  inchangé au bit près, 100 KIAS et tempête changés de 0,005° au plus. Ce changement retire du même coup le seul vol des
+  tests qui menait au cas `|backCap| > limit` (plus haut). Mutations de la relecture indépendante du 19/12/2026 que
+  rien ne voyait, chacune couverte depuis par un test qui rougit avec elle : (M4) ancre oubliée à la coupe puis reprise
+  au premier décrochage qui suit : test « manche en rond (tour de 2 s) dès la coupure » (930 kg, 60 et 120 KIAS,
+  collectif tenu ; pilote `circle` de `tailboomCut`) : 1,037 et 1,131 de la course ajoutés en arrière avec la mutation
+  (contact à 10,78 et 0,70 s), 0,000 sans ; l'apport y est mesuré contre l'ancre relevée sur le modèle au dernier pas
+  avant la coupe (`assistAftCutAnchor`), l'ancre reconstruite au pas du relevé (`kept`) ne suivant pas un manche aussi
+  rapide (0,068 et 0,067 sur ces vols sans la mutation, au-delà du pas du relevé de 0,02) ; (M7) terme du manche retiré de la borne
+  (`stallCap = _stallPitch.cyclic`) : test « le geste du joueur passe » (banc `stallPull` : rotor décroché, avant la
+  coupe, 60 KIAS, manche tiré de 0,3 en plus après l'ancre) : cyclique ramené en arrière de 0,266 (930 kg) et 0,248
+  (1 134 kg) au-delà de l'ancre, 0,000 avec la mutation. Portes du contact prouvées par des tests qui rougissent sans elles : 80 % (banc au seuil abaissé à 4°, essai
   de coupure de Robinson) et « en vol » (au sol, moteur coupé, collectif levé de 0,3, patins chargés : battement calculé
   au-delà de 15° pendant ~20 s, aucun contact).
 - Débriefing (`js/FlightReview.js`) : constat « pales dans la poutre » au contact (événement `poutre` du carnet), avec
