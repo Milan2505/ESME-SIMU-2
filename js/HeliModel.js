@@ -881,9 +881,11 @@ class HeliModel extends FlightModel {
 			// le cyclique arrière précipite les pales dans la poutre) : cyclique en tangage borné par celui du début du
 			// décrochage, plus ce que le joueur tire en plus depuis (son geste passe) ; le disque garde son recul propre
 			// (décrochage, vitesse). L'aide n'empêche pas le contact : elle ne touche pas au collectif (l'alarme LOW RPM avertit)
+			let stallCap = Infinity;
 			if ( this.rotorStall > 0 ) {
 				this._stallPitch ??= { cyclic: this.cyclic.pitch, input: input.pitch };
-				cyclicPitch = Math.min( cyclicPitch, this._stallPitch.cyclic + Math.max( 0, input.pitch - this._stallPitch.input ) );
+				stallCap = this._stallPitch.cyclic + Math.max( 0, input.pitch - this._stallPitch.input );
+				cyclicPitch = Math.min( cyclicPitch, stallCap );
 			} else this._stallPitch = null;
 			// Rotor peu chargé : l'aide ne mène pas le disque près de la butée du balancier (lot 14, E5, D12) : écart établi
 			// prévu = cyclique demandé + basculement qui ne vient pas du cyclique (recul du disque avec la vitesse, décrochages ;
@@ -909,6 +911,16 @@ class HeliModel extends FlightModel {
 				}
 				cyclicPitch = ( backOut - otherBack ) / A.cyclicPitch;
 				cyclicRoll = ( leftOut - otherLeft ) / A.cyclicRoll;
+				// Poutre coupée, rotor décroché (US-153, décision de Milan du 19/12/2026 : l'aide n'ajoute pas de cyclique
+				// arrière, faible G compris) : la borne ne ramène pas le disque en arrière au-delà de la borne du rotor
+				// décroché (avant : disque penché en avant et latéral fort du mode faible G, D41, réduits ensemble, d'où jusqu'à
+				// 0,39 de la course en arrière, appareil perdu) ; l'avant du disque est gardé, le latéral réduit dans ce qui reste
+				// sous la borne. Avant la coupe : rien ne change (empreinte du R44)
+				if ( this.tailboomCut && cyclicPitch > stallCap ) {
+					cyclicPitch = stallCap;
+					const backCap = stallCap * A.cyclicPitch + otherBack;
+					cyclicRoll = ( Math.sign( left ) * Math.sqrt( Math.max( 0, limit * limit - backCap * backCap ) ) - otherLeft ) / A.cyclicRoll;
+				}
 			}
 		}
 		// Lacet : vitesse de lacet visée (palonniers : ±HELI_YAW_RATE), cap tenu palonniers lâchés

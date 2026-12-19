@@ -110,15 +110,36 @@ test('US-153 : aide en marche, rotor décroché (930 et 1 134 kg, 60 et 100 KIAS
 // La borne de l'aide agit (relecture du 19/12/2026 : sans elle, aucun test ne rougissait) : avant le contact, l'aide poussait
 // déjà le cyclique en avant ; après le contact, rotor toujours décroché, appareil qui part en lacet et en roulis, l'aide
 // voulait le cyclique en arrière. Mesure (930 / 1 134 kg, 100 KIAS, manche tiré de 0,3) : sans la borne, jusqu'à 0,95 /
-// 0,30 de la course ajoutés en arrière ; avec, rien. Hors mode faible G de l'aide (SN-11, D41 : cyclique ramené en arrière
-// avant tout cyclique latéral, après la borne), qui n'arrive qu'appareil perdu (facteur de charge ~0, rotor à ~8 %)
-test('US-153 : aide en marche, poutre coupée, rotor toujours décroché (930 et 1 134 kg, 100 KIAS, manche tiré) : pas de cyclique arrière ajouté par l\'aide (hors faible G)', () => {
+// 0,30 de la course ajoutés en arrière ; avec, rien. Mode faible G de l'aide compris depuis la décision de Milan du
+// 19/12/2026 (test suivant)
+test('US-153 : aide en marche, poutre coupée, rotor toujours décroché (930 et 1 134 kg, 100 KIAS, manche tiré) : pas de cyclique arrière ajouté par l\'aide', () => {
     for (const massKg of [930, HEAVY]) {
         const r = tailboomCut({ massKg, kt: 100, pull: 0.3, seconds: 60 });
         assert.ok(r.cut, `${massKg.toFixed(0)} kg : pas de contact`);
         assert.ok(r.assistAftCut <= 0.02, `${massKg.toFixed(0)} kg : cyclique arrière ajouté après le contact ${r.assistAftCut.toFixed(3)}`);
     }
 });
+
+// Rotor décroché, poutre coupée, faible G (décision de Milan du 19/12/2026 : l'aide n'ajoute pas de cyclique arrière ;
+// SN-24, relu). Appareil perdu (facteur de charge ~0,1, rotor à ~26 %) : le mode faible G de l'aide (D41) garde le
+// cyclique latéral de l'aide ou remet les ailes à plat, et la borne du battement (rotor déchargé, ~8,5°) réduisait alors
+// l'avant du disque avec le latéral : cyclique ramené en arrière au-delà de la borne du rotor décroché. Mesure d'avant la
+// correction (banc tailboomCut, 100 KIAS, 60 s) : 930 kg 0,07 (manche lâché) et 0,17 (tiré de 0,3) de la course ;
+// 1 134 kg 0,00 et 0,39 ; 18 à 22 s et 11 à 17 s de faible G. Depuis : l'avant du disque gardé, le latéral réduit dans ce
+// qui reste sous la borne du battement. 0,02 : pas du relevé (comme plus haut). Fin du vol inchangée : crash au sol
+for (const massKg of [930, HEAVY]) {
+    test(`US-153 : ${massKg.toFixed(0)} kg, 100 KIAS, poutre coupée, rotor décroché, faible G de l'aide (manche lâché et tiré de 0,3) : pas de cyclique arrière ajouté au-delà de la borne du rotor décroché ; crash au sol (décision de Milan du 19/12/2026 ; SN-24, D41)`, () => {
+        for (const pull of [0, 0.3]) {
+            const r = tailboomCut({ massKg, kt: 100, pull, seconds: 60 });
+            const what = `manche ${pull} : faible G ${r.lowGAfterCut.toFixed(1)} s, cyclique arrière ajouté ${r.assistAftCutLowG.toFixed(3)}`;
+            assert.ok(r.cut, `${what} : pas de contact`);
+            assert.ok(r.lowGAfterCut >= 5, `${what} : faible G non vécu après la coupe`);
+            assert.ok(r.assistAftCutLowG <= 0.02, what);
+            assert.equal(r.crashReason, R44_TAILBOOM_CRASH, what);
+            assert.ok(r.crashFt < 30, `${what} : crash à ${r.crashFt?.toFixed(1)} ft de patins`);
+        }
+    });
+}
 
 // Porte des 80 % (AAIB 5/2005 p. 107-108 : jamais de contact à 80 % ou plus) : avec la flexion du jeu, le battement vers
 // le bas reste sous 15° à 80 % ou plus (butée 10° + 7,75° × (1/0,8² - 1) = 14,4°) ; la porte se vérifie donc sur un

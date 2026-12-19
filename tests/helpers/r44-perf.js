@@ -1207,7 +1207,9 @@ export function vrsAutorotation({ massKg = 930, heightFt = 5000, seconds = 20 } 
 // à cet instant (stallRotor, %), l'instant où la condition de contact (battement vers le bas ≥ boomStrikeAngle, sous 80 %,
 // en vol) est remplie la première fois (conditionAt) et les tours de rotor faits depuis jusqu'au contact (revsToContact) ; l'excès maxi de cyclique arrière de
 // l'aide rotor décroché (assistAft : cyclique au-delà de celui d'avant le décrochage plus ce que le pilote de test a tiré
-// en plus depuis, part de la course ; assistAftCut : de même, poutre coupée, hors du mode faible G de l'aide) ; le contact (instant, régime %, hauteur perdue depuis la coupure en ft, hauteur en
+// en plus depuis, part de la course ; assistAftCut : de même, poutre coupée, mode faible G de l'aide compris ; dont
+// assistAftCutLowG : pendant le faible G (_unload > 0), et lowGAfterCut : s passées en faible G, rotor décroché, poutre
+// coupée) ; le contact (instant, régime %, hauteur perdue depuis la coupure en ft, hauteur en
 // ft) ; la vitesse de lacet (°/s, valeur absolue) moyenne sur la seconde d'avant le contact et maxi après ; la poussée du
 // rotor anticouple maxi après (N) ; les vibrations avant le contact (boomWarning, buffet : warnAt, instant où
 // l'avertissement passe 0,3 dans la dernière suite qui mène au contact ; warnMax, avertissement maxi ; buffetBefore, vibrations maxi avant le contact)
@@ -1222,7 +1224,7 @@ export function tailboomCut({ massKg = 930, kt = 100, heightFt = 3000, hold = In
     const coll = m.throttle, t0 = b.t, h0 = agl(b);
     b.sys.setKey(0);
     const r = { rotorMin: Infinity, aftFlapMax: 0, boomFlapMax: 0, stallAt: null, stallRotor: null, conditionAt: null, revsToContact: null,
-        assistAft: 0, assistAftCut: 0, warnAt: null, warnMax: 0, buffetBefore: 0, buffetAfter: 0, contact: null, yawBefore: 0, yawAfter: 0, tailThrustAfter: 0, crashAt: null, crashReason: null, crashFt: null,
+        assistAft: 0, assistAftCut: 0, assistAftCutLowG: 0, lowGAfterCut: 0, warnAt: null, warnMax: 0, buffetBefore: 0, buffetAfter: 0, contact: null, yawBefore: 0, yawAfter: 0, tailThrustAfter: 0, crashAt: null, crashReason: null, crashFt: null,
         samples: [], events: [] };
     const strike = deg(aircraft.boomStrikeAngle);
     let revs = 0, next = 0, before = null, input = c.pitch;
@@ -1249,12 +1251,15 @@ export function tailboomCut({ massKg = 930, kt = 100, heightFt = 3000, hold = In
                 rotor: m.rotorPercent, stall: 0 });
         }
         // (aide rotor décroché : cyclique et manche du pilote de test relevés au pas d'avant le décrochage ; avant le contact :
-        // assistAft, après : assistAftCut, hors du mode faible G de l'aide, _unload : cyclique ramené en arrière, SN-11, D41)
+        // assistAft, après : assistAftCut, mode faible G de l'aide compris (_unload : cyclique ramené en arrière, SN-11, D41 ;
+        // avant le 19/12/2026, laissé de côté) ; assistAftCutLowG, pendant le faible G seulement)
         if (m.rotorStall > 0) {
             before ??= { cyclic: input, stick: c.pitch };
             const excess = m.cyclic.pitch - (before.cyclic + Math.max(0, c.pitch - before.stick));
-            if (m.tailboomCut) { if (m._unload === 0) r.assistAftCut = Math.max(r.assistAftCut, excess); }
-            else r.assistAft = Math.max(r.assistAft, excess);
+            if (m.tailboomCut) {
+                r.assistAftCut = Math.max(r.assistAftCut, excess);
+                if (m._unload > 0) { r.assistAftCutLowG = Math.max(r.assistAftCutLowG, excess); r.lowGAfterCut += DT; }
+            } else r.assistAft = Math.max(r.assistAft, excess);
         } else before = null;
         input = m.cyclic.pitch;
         if (m.tailboomCut) {

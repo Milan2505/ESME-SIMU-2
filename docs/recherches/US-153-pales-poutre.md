@@ -424,9 +424,15 @@ scénario de l'aide (décision 3) et la fin du vol au sol (décision 2) ; tests 
   cyclique arrière, ni dans l'arrondi (vols identiques à 10 chiffres) ; elle agit après le contact, rotor toujours
   décroché : 930 / 1 134 kg, 100 KIAS, manche tiré de 0,3, l'aide ajoutait sans elle jusqu'à 0,95 / 0,30 de la course
   en arrière, avec elle rien (test « poutre coupée, rotor toujours décroché » de `tests/r44-pales-poutre.test.js`).
-  Reste (non corrigé, à décider) : appareil perdu, facteur de charge ~0 et rotor à ~8 %, le mode faible G de l'aide
-  (SN-11, D41 : cyclique arrière d'abord, appliqué après la borne) ramène encore jusqu'à 0,07 à 0,39 de la course en
-  arrière. Portes du contact prouvées par des tests qui rougissent sans elles : 80 % (banc au seuil abaissé à 4°, essai
+  Faible G après la coupe (**décision de Milan du 19/12/2026 : rotor décroché, l'aide n'ajoute pas de cyclique
+  arrière**, faible G compris) : appareil perdu (facteur de charge ~0,1, rotor à ~26 %), le mode faible G de l'aide
+  (D41 : cyclique latéral de l'aide gardé, ou ailes remises à plat) et la borne du battement (rotor déchargé, ~8,5°)
+  réduisaient ensemble le disque penché en avant et le latéral : 0,07 à 0,39 de la course ramenés en arrière au-delà de
+  la borne du rotor décroché (100 KIAS, 60 s : 930 kg 0,07 manche lâché, 0,17 tiré de 0,3 ; 1 134 kg 0,00 et 0,39 ;
+  11 à 22 s de faible G). Corrigé, poutre coupée seulement : l'avant du disque est gardé, le latéral réduit dans ce qui
+  reste sous la borne du battement ; avant la coupe rien ne change (empreinte du R44 inchangée). Banc : `assistAftCut`
+  compte aussi le faible G (`assistAftCutLowG`, `lowGAfterCut`) ; test « poutre coupée, rotor décroché, faible G de
+  l'aide » de `tests/r44-pales-poutre.test.js` (rouge avant : 0,068 et 0,393). Portes du contact prouvées par des tests qui rougissent sans elles : 80 % (banc au seuil abaissé à 4°, essai
   de coupure de Robinson) et « en vol » (au sol, moteur coupé, collectif levé de 0,3, patins chargés : battement calculé
   au-delà de 15° pendant ~20 s, aucun contact).
 - Débriefing (`js/FlightReview.js`) : constat « pales dans la poutre » au contact (événement `poutre` du carnet), avec

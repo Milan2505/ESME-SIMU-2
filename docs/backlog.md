@@ -1312,7 +1312,8 @@ Inventaire : `docs/archive/feuille-de-route-inventaire.md` (points 7, 69, 79, 81
     que sans le geste ;
   - scénario 5, l'aide au pilotage n'empêche pas le contact (décision de Milan du 19/12/2026 : elle ne touche pas au
     collectif, l'alarme LOW RPM avertit) : Étant donné l'aide en marche ; Quand le rotor est décroché ; Alors elle
-    n'ajoute pas de cyclique arrière au-delà de son recul propre (SN-24) ; Et le contact reste possible ;
+    n'ajoute pas de cyclique arrière au-delà de son recul propre (SN-24), poutre coupée et faible G compris (décision de
+    Milan du 19/12/2026) ; Et le contact reste possible ;
   - scénario 6, après le contact, vol continué jusqu'au sol (décision de Milan du 19/12/2026 ; SN-24 ; FAA HFH
     p. 11-16 ; SN-34 ; NTSB WPR24FA200 ; SIR-96/03 annexe B, D-HTOP) : Étant donné un contact des pales avec la poutre en
     vol ; Alors la poutre est coupée : poussée du rotor anticouple nulle, dérive et stabilisateur perdus ; Et l'appareil
@@ -1333,9 +1334,10 @@ Inventaire : `docs/archive/feuille-de-route-inventaire.md` (points 7, 69, 79, 81
   (sol de la mer à 0 m) ; sur la carte Ville, il traverse les bâtiments (seuls le relief et le pont du porte-avions
   l'arrêtent) ; les trois autres bandeaux d'alarme (DÉCROCHAGE, BANK ANGLE, SINK RATE / PULL UP) n'ont toujours ni
   `role="alert"` ni `aria-live`. Coup des pales `boomStrikeLoss` : 5 % du régime gardé, « non relu » (décision de
-  Milan du 19/12/2026 : lacet du choc ~31°/s ; sans lui ~6°/s, plancher de 10°/s du jeu non tenu). Décision en attente
-  de Milan : appareil perdu après le contact, le mode faible G de l'aide (D41) ramène encore 0,07 à 0,39 de la course en
-  arrière (après la borne).
+  Milan du 19/12/2026 : lacet du choc ~31°/s ; sans lui ~6°/s, plancher de 10°/s du jeu non tenu). Poutre coupée,
+  faible G (décision de Milan du 19/12/2026 : rotor décroché, l'aide n'ajoute pas de cyclique arrière) : le mode faible
+  G de l'aide (D41) et la borne du battement ramenaient encore 0,07 à 0,39 de la course en arrière ; corrigé (avant du
+  disque gardé, latéral réduit), rien de changé avant la coupe (empreinte du R44 inchangée).
 - Sources : feuille-de-route:927 ; décisions de Milan du 16/12/2026 et du 19/12/2026 ;
   `docs/recherches/US-153-pales-poutre.md`.
 
