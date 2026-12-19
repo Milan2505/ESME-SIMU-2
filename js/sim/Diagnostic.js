@@ -36,6 +36,8 @@ export function installDiagnostic(S) {
     // Playwright ; aucun joueur n'était touché
     const automated = Boolean(globalThis.navigator?.webdriver) && !S.TEST_MODE;
     const reportSender = new ReportSender({ brokers: S.multiplayer.offline || automated ? [] : S.multiplayer.brokers, version: VERSION });
+    // (carte graphique lue une fois ici, au chargement, pas pendant le premier instantané en vol : US-155)
+    try { posteInfo(S.renderer, S.graphics); } catch { /* contexte indisponible : lu plus tard */ }
 
     // Classe d'appareil (« ordinateur », « tablette iOS »…) : clé de regroupement des rapports
     const deviceClass = () => `${isPhone() ? 'téléphone' : isTablet() ? 'tablette' : 'ordinateur'}${isIOS() ? ' iOS' : ''}`;
@@ -57,16 +59,21 @@ export function installDiagnostic(S) {
     }
 
 
-    // Instantané d'une anomalie grave, juste après le dessin de l'image (voir drawFrame)
+    // Instantané d'une anomalie grave, juste après le dessin de l'image (voir drawFrame) : copie de l'image et relecture
+    // des nuages lancées dans l'image, encodage hors d'elle (US-155 : Diagnostic.js instantSnapshot) ; gardé, et noté au
+    // journal, une fois fini
     function takeAnomalySnapshot() {
         const entry = S.pendingSnapshot;
         S.pendingSnapshot = null;
+        const failed = (error) => S.journal.event('instantane-impossible', `${entry.type} : ${error?.message ?? error}`);
         try {
-            anomalySnapshots.push(instantSnapshot({ renderer: S.renderer, graphics: S.graphics, settings: S.settings }, entry, anomalyFrames.slice()));
-            if (anomalySnapshots.length > 3) anomalySnapshots.shift();
-            S.journal.event('instantane', entry.type);
+            instantSnapshot({ renderer: S.renderer, graphics: S.graphics, settings: S.settings }, entry, anomalyFrames.slice()).then((snapshot) => {
+                anomalySnapshots.push(snapshot);
+                if (anomalySnapshots.length > 3) anomalySnapshots.shift();
+                S.journal.event('instantane', entry.type);
+            }, failed);
         } catch (error) {
-            S.journal.event('instantane-impossible', `${entry.type} : ${error.message}`);
+            failed(error);
         }
     }
 
@@ -436,7 +443,10 @@ export function installDiagnostic(S) {
         memorySamples: () => S.anomalies._memory.slice(),
         summary: () => S.anomalies.summary(),
         cadenceMessages: () => cadenceMessages.slice(),
-        snapshots: () => anomalySnapshots.map((s) => ({ type: s.anomalie.type, image: s.capture.image.length, nuages: Boolean(s.capture.clouds), images: s.images.length, ms: s.ms })),
+        // (instantanés finis ; ms : travail sur le fil principal, tranche : la plus longue, duree : de la copie à la fin de
+        // l'encodage, debut et fin : performance.now, encodage : fil de calcul ou fil principal ; US-155)
+        snapshots: () => anomalySnapshots.map((s) => ({ type: s.anomalie.type, image: s.capture.image.length, nuages: Boolean(s.capture.clouds),
+            nuagesErreur: s.capture.cloudsError ?? null, images: s.images.length, ms: s.ms, tranche: s.tranche, duree: s.duree, debut: s.debut, fin: s.fin, encodage: s.encodage, parties: s.parties })),
         sent: () => reportSender.log.slice(),
         // Envoi au relais (?envoiRapport=1) : résultats, rapports en attente, renvoi de la file
         relay: () => ({ actif: relayEnabled, envois: relaySender.log.slice(), attente: relayQueue.items().map((x) => JSON.parse(x.body)) }),
@@ -461,6 +471,11 @@ export function installDiagnostic(S) {
             if (!S.TEST_MODE) return;
             S.anomalies.t = structuredClone(S.anomalies.t);
             for (const [key, value] of Object.entries(patch)) S.anomalies.t[key] = typeof value === 'object' && !Array.isArray(value) ? { ...S.anomalies.t[key], ...value } : value;
+        },
+        // Période de regroupement d'une clé oubliée (mode test) : la prochaine anomalie de cette clé est une entrée à elle
+        // (avec son instantané, si grave), même si le banc lent en a déjà noté une (US-155, instantane-ipad.spec.js)
+        forget(key) {
+            if (S.TEST_MODE) S.anomalies._last.delete(key);
         },
         provoke(kind, seconds = 2) {
             if (!S.TEST_MODE) return false;

@@ -125,12 +125,17 @@ test.describe('qualité automatique en vol', () => {
         await waitSimSeconds(page, 3);
         const to = await page.evaluate(() => performance.now());
 
-        const { created, frames } = await page.evaluate(() => ({ created: window.__qualite.created, frames: window.__qualite.frames }));
+        const { created, frames, anomalies, snapshots } = await page.evaluate(() => ({ created: window.__qualite.created, frames: window.__qualite.frames,
+            anomalies: window.__sim.anomalies.entries, snapshots: window.__sim.anomalies.snapshots() }));
         const inFlight = created.filter((c) => c.at >= from - 50 && c.at <= to);
         const long = frames.filter((f) => f.at >= from - 50 && f.at <= to).sort((a, b) => b.ms - a.ms);
         const lines = [`Qualité automatique Moyen -> Bas en vol (${testInfo.project.name}) : avant ${before} ; après ${afterCabin}`,
             `cible de la scène : avant ${JSON.stringify(targetBefore)} ; après ${JSON.stringify(targetAfter)}`,
             `plus longues images après la baisse : ${long.slice(0, 5).map((f) => `${f.ms} ms (+${Math.round(f.at - from)} ms)`).join(', ') || '-'}`,
+            // (diagnostic en temps réel : anomalies notées pendant la partie, instant par rapport à la baisse ; instantanés
+            // des graves. US-155, constat du 19/12/2026 : image de 3004 ms, puis 2384 ms juste après, sous charge)
+            `anomalies notées : ${anomalies.map((e) => `${e.type} ${e.gravite} (${e.t * 1000 - from >= 0 ? '+' : ''}${Math.round(e.t * 1000 - from)} ms${e.fois > 1 ? `, ×${e.fois}` : ''}${Number.isFinite(e.valeurs?.ms) ? `, ${e.valeurs.ms} ms` : ''}${Number.isFinite(e.valeurs?.ifs) ? `, ${e.valeurs.ifs} i/s` : ''})`).join(', ') || '-'}`,
+            `instantanés : ${snapshots.map((s) => JSON.stringify(s)).join(', ') || '-'}`,
             ...inFlight.map((c) => `programmes créés au rendu (+${Math.round(c.at - from)} ms, ${c.ms} ms, vue ${c.vue}, ${c.preset}) : ${c.programmes.length} : ${c.programmes.slice(0, 12).join(', ')}`)];
         console.log(lines.join('\n'));
         await testInfo.attach('qualite-vol', { body: lines.join('\n'), contentType: 'text/plain' });

@@ -43,7 +43,7 @@ paths:
   RemotePlayers (`onStep`), VolumetricClouds (`onHistoryReset`, raison), Graphics (`onPixelRatio`, `temporalResetAt`),
   CDN (`signalCdnFailure` : Scenery, RadioVoices ; gravité facultative du service). Aucun rapport envoyé par un navigateur piloté hors du mode test (`navigator.webdriver` : bancs de tools/). Performance jugée seulement en vol, page visible, temps réel (×1).
   Anomalie : `Journal.anomaly` (persistant), voyant `#anomalies-voyant` (réglage `anomalyIndicator`), liste du panneau P,
-  grave : instantané (`Diagnostic.instantSnapshot`, un par minute) ; « Envoyer le rapport » (fichier, et envoi sans les
+  grave : instantané (`Diagnostic.instantSnapshot`, un par minute ; US-155, 19/12/2026 : sans figer l'image : copie par `createImageBitmap` et relecture asynchrone des cibles des nuages lancées dans l'image, conversion (`SnapshotPixels.js`) et encodage PNG dans le fil de calcul `SnapshotWorker.js`, fil principal par tranches sans OffscreenCanvas ; gardé et noté au journal une fois fini ; `tests/e2e/instantane-ipad.spec.js`) ; « Envoyer le rapport » (fichier, et envoi sans les
   images au relais Cloudflare `relais/` -> issue du dépôt privé des rapports : `ReportRelay.js` (corps, file hors ligne
   bornée `esme-rapports-attente`, renvoi au retour du réseau et au lancement), `Turnstile.js` (script chargé au premier
   envoi, clé de test hors de milan2505.github.io) ; site publié seulement, mode test : `?envoiRapport=1` ; aussi bouton

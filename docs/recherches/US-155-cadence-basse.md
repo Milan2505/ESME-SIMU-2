@@ -155,3 +155,50 @@ message au joueur montré.
 
 Fichiers des relevés (non versionnés) : `test-results/mesure-vol/2026-12-16T17-03-51-730Z.json` (réglages du jeu),
 `2026-12-16T17-10-14-696Z.json` (RTX), `2026-12-16T17-14-25-900Z.json` (Intel), `2026-12-16T17-52-08-079Z.json` (processeur ×4), `2026-12-16T17-53-34-685Z.json` et `2026-12-16T18-23-50-469Z.json` (profils), `2026-12-16T18-28-43-454Z.json` et `2026-12-16T18-30-09-215Z.json` (sans et avec la sonde).
+
+## Instantané d'une anomalie grave qui figeait l'image (19/12/2026)
+
+Constat : check:full n° 1 de la branche (3afa912), `tests/e2e/qualite-vol-ipad.spec.js:44` (Chromium, iPad 1180 × 788
+en densité 2, F-15 en cabine sur Provence, Moyen puis Bas, temps réel, trois simulateurs à la fois, commandes disque
+lourdes en même temps sur le poste) : « plus longues images après la baisse : 3004 ms (+7378 ms), 2384 ms (+10382 ms),
+686 ms, 211 ms, 151 ms ». Vert rejoué seul.
+
+Lecture : 7378 + 3004 = 10382 : l'image de 2384 ms commence à la fin exacte de celle de 3004 ms. Une image de plus de 1 s
+en vol est un gel grave (US-135, `AnomalyThresholds.js` freeze) ; une anomalie grave demande un instantané, pris d'un bloc
+dans l'image suivante (`js/Diagnostic.js` instantSnapshot : `toDataURL` de l'image du jeu en pleine taille, cibles des
+nuages relues par `readRenderTargetPixels`, converties point par point en JavaScript, quatre `toDataURL`). La première
+image (3004 ms) vient de la charge du poste (pas de l'instantané) ; la seconde est l'instantané du gel. Ce n'était pas une
+« cadence-basse » : rejoué seul, le test ne note qu'un gel alerte au départ (1285 ms, avant le vol), aucune cadence-basse,
+aucun instantané ; la cadence-basse grave d'US-155 prend le même instantané, d'où la mesure ci-dessous.
+
+Envoi automatique (`js/ReportSender.js`) écarté : mode test sans relais (aucun envoi), et le rapport envoyé est l'entrée
+réduite à une liste fermée de champs (`AnomalyReport.js`, 4 Ko au plus, aucune image) ; les images ne partent qu'avec
+« Envoyer le rapport » (clic du joueur).
+
+Mesure : `tests/e2e/instantane-ipad.spec.js` (cadence-basse grave provoquée par les seuils du mode test, F-15 en cabine
+sur Provence, Moyen, nuages volumiques actifs, temps réel, lancé seul, RTX 5070 Ti ; sonde `requestAnimationFrame` comme
+qualite-vol-ipad). WebKit sous Windows : rendu logiciel à ~5-10 i/s, durées indicatives seulement.
+
+| Cas | Instantané (fil principal) | Plus longue tranche | Plus longue image autour | Durée jusqu'à la fin |
+| --- | --- | --- | --- | --- |
+| Avant, Chromium iPad (image 1770 × 1182, nuages 1180 × 788) | 531 ms d'un bloc (image 129, nuages 401) | 531 ms | 544 ms (médiane 17 ms) | 531 ms |
+| Avant, WebKit iPhone 13 (390 × 664, indicatif) | 283 ms d'un bloc (image 102, nuages 181) | 283 ms | 440 ms (médiane 199 ms) | 283 ms |
+| Avant, WebKit iPad de qualite-vol-ipad (cadence-basse grave du banc lent, indicatif) | 793 ms d'un bloc (image 305, nuages 488) | 793 ms | — | 793 ms |
+| Après, Chromium iPad | 94 ms en tout, réparti | 14,6 ms | 29 ms (médiane 17 ms) | 513 ms |
+| Après, Chromium iPad (second lancement, lot des e2e touchés) | 34 ms en tout, réparti | 3,3 ms | 30 ms (médiane 17 ms) | 613 ms |
+| Après, WebKit iPhone 13 (indicatif ; chemin de secours, pas d'OffscreenCanvas) | 332 ms en tout | 174 ms (canvas.toBlob, synchrone sous WebKit) | 247 ms (médiane ~190 ms) | 1 806 ms |
+
+Étapes de la correction (Chromium, plus longue tranche) : relecture asynchrone et fil de calcul seuls : 21,7 ms, mais
+contexte du poste lu dans l'image (gl.getParameter : attend la carte graphique) 22,5 à 34,9 ms, et getBufferSubData d'une
+cible entière (7,4 Mo) jusqu'à 36 ms ; contexte dans la tâche suivante, chaînes de la carte graphique lues une fois au
+chargement, relecture par morceaux de 1 Mo : 14,6 ms.
+
+WebKit de Playwright sous Windows n'a pas l'encodage hors du fil principal (OffscreenCanvas et convertToBlob absents :
+l'instantané y note `encodage : 'fil principal'`) : il prend le chemin de secours, dont le PNG (canvas.toBlob) reste
+synchrone sous WebKit. Safari 16.4 et plus (seuls admis par le jeu, index.html) ont OffscreenCanvas et convertToBlob dans
+un fil de calcul : chemin du fil de calcul attendu sur l'iPhone, **non vérifié sur un vrai iPhone** (à lire dans un
+rapport : `instantanes[].encodage`, `tranche`).
+
+Correction : voir `js/Diagnostic.js` (instantSnapshot), `js/SnapshotWorker.js`, `js/SnapshotPixels.js`. Même contenu
+qu'avant (image du jeu et cibles des nuages en PNG, adresses data:) ; l'instantané est gardé, et noté au journal, une fois
+fini (quelques centaines de ms plus tard).

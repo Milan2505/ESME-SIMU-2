@@ -12,8 +12,8 @@ export default [
         languageOptions: { ecmaVersion: 2024, sourceType: 'module', globals: { ...globals.browser } },
     },
     {
-        // Fil de calcul des voix radio (module worker)
-        files: ['js/VoiceWorker.js'],
+        // Fils de calcul (module worker) : voix radio, encodage des instantanés d'anomalie (US-155)
+        files: ['js/VoiceWorker.js', 'js/SnapshotWorker.js'],
         languageOptions: { globals: { ...globals.worker } },
     },
     {

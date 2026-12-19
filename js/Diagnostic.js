@@ -9,8 +9,10 @@
 //  - captures : image du jeu juste après son dessin (début, milieu, fin) et cibles brutes de la passe des nuages (marche
 //    et résolution temporelle, à leur taille réelle : leurs points et leurs bords sans agrandissement) ;
 //  - journaux : journal du jeu (Journal.js), réseau (Net.js), éléments de chargement en attente.
-import { DataUtils, HalfFloatType } from 'three';
+import { HalfFloatType, UnsignedByteType } from 'three';
 import { VERSION, VERSION_DATE } from './Version.js';
+import { targetRows } from './SnapshotPixels.js';
+import { frameBudget, SLICE_MS } from './FrameBudget.js';
 
 export const DURATION = 8;   // s
 
@@ -18,32 +20,22 @@ let running = false;
 export const diagnosticRunning = () => running;
 
 // Cible de rendu -> image PNG (data:) : couleur (demi-flottants ramenés en 8 bits, gamma 2,2) et, à part, canal alpha
+// (relevé F9 seulement : relecture et encodage synchrones, à la demande du joueur ; conversion : SnapshotPixels.js)
 function targetImages(renderer, target) {
     const w = target.width, h = target.height;
     const half = target.texture.type === HalfFloatType;
     const raw = half ? new Uint16Array(w * h * 4) : new Uint8Array(w * h * 4);
     renderer.readRenderTargetPixels(target, 0, 0, w, h, raw);
-    const value = half ? (i) => DataUtils.fromHalfFloat(raw[i]) : (i) => raw[i] / 255;
-    const make = (pick) => {
+    const color = new ImageData(w, h), alpha = new ImageData(w, h);
+    targetRows(raw, w, h, half, color.data, alpha.data);
+    const make = (image) => {
         const canvas = document.createElement('canvas');
         canvas.width = w;
         canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        const image = ctx.createImageData(w, h);
-        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-            const src = ((h - 1 - y) * w + x) * 4, dst = (y * w + x) * 4;   // (lignes de WebGL de bas en haut)
-            const [r, g, b] = pick(src);
-            image.data[dst] = r; image.data[dst + 1] = g; image.data[dst + 2] = b; image.data[dst + 3] = 255;
-        }
-        ctx.putImageData(image, 0, 0);
+        canvas.getContext('2d').putImageData(image, 0, 0);
         return canvas.toDataURL('image/png');
     };
-    const tone = (v) => Math.round(255 * Math.min(1, Math.max(0, v / (1 + v))) ** (1 / 2.2));
-    return {
-        size: [w, h],
-        color: make((i) => [tone(value(i)), tone(value(i + 1)), tone(value(i + 2))]),
-        alpha: make((i) => { const a = Math.round(255 * Math.min(1, Math.max(0, value(i + 3)))); return [a, a, a]; }),
-    };
+    return { size: [w, h], color: make(color), alpha: make(alpha) };
 }
 
 // Lance un relevé ; ctx : { renderer, graphics, settings, journal, state(), extra() } ; onMessage(texte) ; rend le nom
@@ -107,16 +99,23 @@ export function gpuName(renderer) {
     return info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
 }
 
+// (carte graphique et vendeur lus une fois par contexte : chaque gl.getParameter attend que le processus de la carte
+// graphique ait traité tout ce qui précède, jusqu'à 35 ms en vol sous Chromium le 19/12/2026 ; US-155, instantané)
+const gpuStrings = new WeakMap();
 export function posteInfo(renderer, graphics) {
     const gl = renderer.getContext();
-    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    let strings = gpuStrings.get(gl);
+    if (!strings) {
+        const info = gl.getExtension('WEBGL_debug_renderer_info');
+        strings = { carteGraphique: gpuName(renderer), vendeur: info ? gl.getParameter(info.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR) };
+        if (strings.carteGraphique) gpuStrings.set(gl, strings);
+    }
     return {
         userAgent: navigator.userAgent, platform: navigator.platform, memoireGo: navigator.deviceMemory ?? null, coeurs: navigator.hardwareConcurrency ?? null,
         ecran: { largeur: screen.width, hauteur: screen.height, densite: devicePixelRatio },
         fenetre: { largeur: innerWidth, hauteur: innerHeight }, pleinEcran: Boolean(document.fullscreenElement),
         zoomNavigateur: Math.round((outerWidth / innerWidth) * 100) / 100,
-        carteGraphique: gpuName(renderer),
-        vendeur: info ? gl.getParameter(info.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR),
+        carteGraphique: strings.carteGraphique, vendeur: strings.vendeur,
         webgl2: renderer.capabilities.isWebGL2, maxTexture: renderer.capabilities.maxTextureSize, maxSamples: graphics.maxSamples, demiFlottants: graphics.halfFloat,
     };
 }
@@ -132,20 +131,213 @@ export function renderInfo(renderer, graphics) {
 }
 
 // Instantané d'une anomalie grave (diagnostic en temps réel, AnomalyMonitor.js) : comme un relevé F9, mais d'une seule
-// image, pris juste après son dessin (même tâche : le canvas WebGL n'est pas encore effacé) ; images brutes comprises
-// (image du jeu, cibles de la passe des nuages). Gardé en mémoire et joint au rapport (« Envoyer le rapport »), jamais
-// envoyé sur le réseau (trop gros, et l'image du jeu montre le pseudo des autres joueurs)
+// image ; images brutes comprises (image du jeu, cibles de la passe des nuages). Gardé en mémoire et joint au rapport
+// (« Envoyer le rapport »), jamais envoyé sur le réseau (trop gros, et l'image du jeu montre le pseudo des autres joueurs).
+// Sans figer l'image (US-155, constat du 19/12/2026 : tests/e2e/instantane-ipad.spec.js) : avant, tout était fait d'un
+// bloc dans l'image (toDataURL de l'image du jeu en pleine taille, cibles des nuages relues de façon synchrone,
+// converties point par point puis encodées) : 531 ms d'un bloc (image du jeu 129 ms, nuages 401 ms), image de 544 ms,
+// iPad sous Chromium, RTX 5070 Ti, lancé seul ; 2 384 ms sous charge (check:full). Maintenant, dans l'image, juste après son
+// dessin (même tâche : le canvas WebGL n'est pas encore effacé) : copie de l'image (createImageBitmap) et relecture
+// asynchrone des deux cibles des nuages lancée (tampon de lecture et barrière, WebGL 2) ; ensuite, hors de l'image :
+// contexte (poste, réglages, rendu) dans la tâche suivante, pixels lus par morceaux quand la carte graphique a fini,
+// conversion et encodage PNG dans un fil de calcul (SnapshotWorker.js) ; sans OffscreenCanvas (navigateurs plus vieux
+// que ceux que le jeu admet ; WebKit de Playwright sous Windows) : sur le fil principal, conversion par tranches entre les
+// images (FrameBudget), PNG par canvas.toBlob (encodage synchrone sous WebKit). Même contenu qu'avant (adresses data: en PNG). Rend une promesse de l'instantané, avec : ms (travail
+// sur le fil principal, toutes tranches), tranche (la plus longue, ms), duree (de la copie à la fin de l'encodage, ms),
+// debut et fin (performance.now), encodage ('fil de calcul' ou 'fil principal'), parties (ms par étape). Lève une erreur si la copie de l'image est impossible.
 export function instantSnapshot({ renderer, graphics, settings }, entry, frames = []) {
-    const started = performance.now();
-    const shot = { image: renderer.domElement.toDataURL('image/png') };
-    try {
-        const clouds = graphics.clouds3d;
-        if (clouds?.enabled) shot.clouds = { march: targetImages(renderer, clouds.current), resolved: targetImages(renderer, clouds.targets[clouds._index]) };
-    } catch (error) { shot.cloudsError = String(error); }
+    const debut = performance.now(), clock = sliceClock();
+    const shot = {};
+    // (dans l'image : une seule tranche, ses parties relevées à part ; contexte du poste et du rendu dans la tâche
+    // suivante : ses lectures d'état de WebGL (gl.getParameter) attendaient que la carte graphique ait fini l'image,
+    // 22 ms sous Chromium le 19/12/2026)
+    const capture = clock.run('image', () => {
+        const image = clock.part('copie', () => createImageBitmap(renderer.domElement));
+        let clouds = null;
+        try {
+            const c = graphics.clouds3d;
+            if (c?.enabled) clouds = clock.part('relecture', () => [readTargetAsync(renderer, c.current, clock), readTargetAsync(renderer, c.targets[c._index], clock)]);
+        } catch (error) { shot.cloudsError = String(error?.message ?? error); }
+        return { image, clouds };
+    });
+    // (échecs traités plus loin, après la tâche suivante : pas d'« unhandledrejection » d'ici là, que le diagnostic noterait)
+    for (const job of [capture.image, ...(capture.clouds ?? [])]) job.catch(() => {});
+    const reglages = { preset: settings.preset, auto: settings.auto ?? null, valeurs: { ...settings.values } }, date = new Date().toISOString();
+    return (async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        const base = clock.run('contexte', () => ({ anomalie: entry, date, version: VERSION, poste: posteInfo(renderer, graphics), reglages,
+            rendu: renderInfo(renderer, graphics), images: frames }));
+        const encoder = snapshotEncoder(clock);
+        try {
+            const image = capture.image.then((bitmap) => encoder.run({ kind: 'image', bitmap }, [bitmap])).then((url) => { shot.image = url; });
+            const clouds = capture.clouds && Promise.all(capture.clouds.map((read) => read.then((t) => encoder.run({ kind: 'cible', ...t }, [t.raw.buffer]))))
+                .then(([march, resolved]) => { shot.clouds = { march, resolved }; }, (error) => { shot.cloudsError = String(error?.message ?? error); });
+            await Promise.all([image, clouds]);
+        } finally {
+            encoder.close();
+        }
+        const fin = performance.now();
+        return { ...base, capture: shot, ms: Math.round(clock.ms), tranche: Math.round(clock.max * 10) / 10, duree: Math.round(fin - debut),
+            debut: Math.round(debut), fin: Math.round(fin), encodage: encoder.mode, parties: Object.fromEntries(Object.entries(clock.parts).map(([k, v]) => [k, Math.round(v * 10) / 10])) };
+    })();
+}
+
+// Tranches de travail sur le fil principal : total et plus longue (ms) ; parts : ms par nom (tranches et parties d'une
+// tranche, part)
+function sliceClock() {
+    const clock = {
+        ms: 0, max: 0, parts: {},
+        part(name, fn) {
+            const start = performance.now();
+            try { return fn(); } finally { clock.parts[name] = (clock.parts[name] ?? 0) + performance.now() - start; }
+        },
+        run(name, fn) {
+            const start = performance.now();
+            try { return clock.part(name, fn); } finally {
+                const ms = performance.now() - start;
+                clock.ms += ms;
+                clock.max = Math.max(clock.max, ms);
+            }
+        },
+    };
+    return clock;
+}
+
+const READ_BYTES = 1 << 20;   // octets relus d'affilée au plus (relecture des cibles des nuages)
+
+// Relecture asynchrone d'une cible (WebGL 2 : tampon de lecture et barrière, comme readRenderTargetPixelsAsync de three.js,
+// mais tampon délié tout de suite et lecture comptée dans les tranches) : lancée dans l'image (contenu de cette image),
+// pixels lus quand la carte graphique a fini ; rend { w, h, half, raw }
+function readTargetAsync(renderer, target, clock) {
+    const gl = renderer.getContext();
+    const w = target.width, h = target.height, type = target.texture.type, half = type === HalfFloatType;
+    // (lisible : 8 bits, ou demi-flottants avec l'extension qui les rend dessinables ; pas capabilities.textureTypeReadable
+    // de three.js : son gl.getParameter attend la fin de l'image)
+    const ext = renderer.extensions;
+    if (!(type === UnsignedByteType || (half && (ext.has('EXT_color_buffer_half_float') || ext.has('EXT_color_buffer_float'))))) throw new Error(`cible illisible (type ${type})`);
+    const raw = half ? new Uint16Array(w * h * 4) : new Uint8Array(w * h * 4);
+    const framebuffer = renderer.properties.get(target).__webglFramebuffer;
+    if (!framebuffer) throw new Error('cible sans tampon');
+    const current = renderer.getRenderTarget();
+    renderer.state.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+    const buffer = gl.createBuffer();
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
+    gl.bufferData(gl.PIXEL_PACK_BUFFER, raw.byteLength, gl.STREAM_READ);
+    gl.readPixels(0, 0, w, h, gl.RGBA, half ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, 0);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    renderer.state.bindFramebuffer(gl.FRAMEBUFFER, current ? renderer.properties.get(current).__webglFramebuffer : null);
+    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+    return (async () => {
+        try {
+            // (barrière : la carte graphique a fini la copie)
+            for (;;) {
+                await new Promise((resolve) => setTimeout(resolve, 4));
+                const status = clock.run('lecture', () => {
+                    if (gl.isContextLost()) throw new Error('contexte perdu pendant la relecture');
+                    return gl.clientWaitSync(sync, 0, 0);
+                });
+                if (status === gl.WAIT_FAILED) throw new Error('relecture des nuages impossible');
+                if (status !== gl.TIMEOUT_EXPIRED) break;
+            }
+            // (pixels lus par morceaux de READ_BYTES au plus, chacun dans sa tâche, l'image suivante d'abord si elle est
+            // due : un getBufferSubData de toute la cible, 7,4 Mo, prenait jusqu'à 36 ms d'affilée sous Chromium)
+            const bytes = raw.BYTES_PER_ELEMENT, rows = Math.max(1, Math.floor(READ_BYTES / (w * 4 * bytes)));
+            for (let y = 0; y < h; y += rows) {
+                await frameBudget.nextSlice();
+                clock.run('lecture', () => {
+                    if (gl.isContextLost()) throw new Error('contexte perdu pendant la relecture');
+                    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
+                    try { gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, y * w * 4 * bytes, raw, y * w * 4, Math.min(rows, h - y) * w * 4); } finally {
+                        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+                    }
+                });
+            }
+            return { w, h, half, raw };
+        } finally {
+            if (!gl.isContextLost()) {
+                gl.deleteBuffer(buffer);
+                gl.deleteSync(sync);
+            }
+        }
+    })();
+}
+
+// Encodage des images de l'instantané : fil de calcul (SnapshotWorker.js) le temps d'un instantané ; sans
+// OffscreenCanvas (Safari avant 16.4) : fil principal, par tranches entre les images
+function snapshotEncoder(clock) {
+    if (typeof Worker !== 'function' || typeof OffscreenCanvas !== 'function' || !('convertToBlob' in OffscreenCanvas.prototype)) return mainEncoder(clock);
+    const worker = clock.run('fil', () => new Worker(new URL('./SnapshotWorker.js', import.meta.url), { type: 'module' }));
+    const waiting = new Map();
+    let next = 0;
+    worker.onmessage = ({ data }) => {
+        const job = waiting.get(data.id);
+        waiting.delete(data.id);
+        if (data.ok) job?.resolve(data.result);
+        else job?.reject(new Error(data.error));
+    };
+    worker.onerror = (event) => {
+        event.preventDefault?.();
+        for (const job of waiting.values()) job.reject(new Error(`fil de calcul des instantanés : ${event.message || 'erreur'}`));
+        waiting.clear();
+    };
     return {
-        anomalie: entry, date: new Date().toISOString(), version: VERSION,
-        poste: posteInfo(renderer, graphics), reglages: { preset: settings.preset, auto: settings.auto ?? null, valeurs: { ...settings.values } },
-        rendu: renderInfo(renderer, graphics), images: frames, capture: shot, ms: Math.round(performance.now() - started),
+        run(message, transfer) {
+            return new Promise((resolve, reject) => {
+                const id = ++next;
+                waiting.set(id, { resolve, reject });
+                clock.run('envoi', () => worker.postMessage({ ...message, id }, transfer));
+            });
+        },
+        mode: 'fil de calcul',
+        close: () => worker.terminate(),
+    };
+}
+
+function mainEncoder(clock) {
+    const dataUrl = (canvas) => new Promise((resolve, reject) => clock.run('png', () => canvas.toBlob((blob) => {
+        if (!blob) return reject(new Error('encodage PNG impossible'));
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(blob);
+    }, 'image/png')));
+    const canvasOf = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
+    return {
+        async run(message) {
+            if (message.kind === 'image') {
+                const { bitmap } = message;
+                const canvas = clock.run('dessin', () => {
+                    const c = canvasOf(bitmap.width, bitmap.height);
+                    c.getContext('2d').drawImage(bitmap, 0, 0);
+                    bitmap.close();
+                    return c;
+                });
+                return dataUrl(canvas);
+            }
+            const { w, h, half, raw } = message;
+            const color = new ImageData(w, h), alpha = new ImageData(w, h);
+            for (let y = 0; y < h;) {
+                // (lignes converties par tranches de SLICE_MS au plus, reprises entre les images)
+                clock.run('conversion', () => {
+                    const start = performance.now();
+                    while (y < h && performance.now() - start < SLICE_MS) {
+                        const end = Math.min(h, y + 16);
+                        targetRows(raw, w, h, half, color.data, alpha.data, y, end);
+                        y = end;
+                    }
+                });
+                await frameBudget.nextSlice();
+            }
+            const make = (image) => clock.run('conversion', () => {
+                const c = canvasOf(w, h);
+                c.getContext('2d').putImageData(image, 0, 0);
+                return c;
+            });
+            return { size: [w, h], color: await dataUrl(make(color)), alpha: await dataUrl(make(alpha)) };
+        },
+        mode: 'fil principal',
+        close() {},
     };
 }
 

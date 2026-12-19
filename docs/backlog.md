@@ -1564,6 +1564,12 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
   de vol du F-15 sur Provence (profil téléphone, carte graphique intégrée) ; sans elle, +27 % d'i/s et plus aucune
   image longue hors du JS du jeu. Récit séparé proposé dans la note (sonde sans relecture bloquante), à vérifier d'abord
   sur l'iPhone de Milan.
+- Instantané sans image figée (19/12/2026, check:full n° 1 de la branche rouge sur `qualite-vol-ipad.spec.js` : image
+  de 2384 ms juste après un gel de 3004 ms sous charge) : l'instantané d'une anomalie grave (gel, cadence-basse…) était
+  pris d'un bloc dans l'image (531 ms, image de 544 ms, iPad sous Chromium, lancé seul) ; maintenant copie et relecture
+  lancées dans l'image, encodage dans un fil de calcul : plus longue tranche 14,6 ms, plus longue image 29 ms, même
+  contenu (`docs/recherches/US-155-cadence-basse.md`, test `tests/e2e/instantane-ipad.spec.js`). Le relevé F9 reste
+  synchrone (demandé par le joueur).
 - Liens : US-135 (même branchement, gel), US-134 et US-139 (iPad), US-140 (téléphone).
 - Sources : demande de Milan relayée le 16/12/2026 (récit « cadence-basse ») ; seuils validés le 16/12/2026.
 
