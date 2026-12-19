@@ -170,12 +170,15 @@ test.describe('US-149 : chargement de la page au profil iPad', () => {
         const menuAt = await menuShown(page);
         // Toutes les textures dessinées sur canvas envoyées (CanvasMemory : aucune en attente) ; avant US-149 (pas de
         // compte des attentes) : 10 s de menu
+        let drained = null;
         const counted = await page.evaluate(async () => typeof (await import('/js/CanvasMemory.js')).waitingTextures === 'function');
         if (counted) {
-            await page.waitForFunction(async () => {
+            // (relu par page.evaluate : waitForFunction prendrait la promesse d'une fonction async pour une réponse vraie)
+            await expect.poll(() => page.evaluate(async () => {
                 const memory = await import('/js/CanvasMemory.js');
                 return memory.paintedTextures().length > 0 && memory.waitingTextures() === 0;
-            }, null, { timeout: LOAD_MS, polling: 500 });
+            }), { timeout: LOAD_MS, intervals: [500] }).toBe(true);
+            drained = await page.evaluate(() => performance.now());
         } else await page.waitForTimeout(10_000);
         await page.waitForTimeout(1500);
         const data = await page.evaluate(async () => {
@@ -193,7 +196,7 @@ test.describe('US-149 : chargement de la page au profil iPad', () => {
                 panel.push(`trou de ${Math.round(f.ms)} ms à ${Math.round(f.t - menuAt)} ms du menu : ${c.info} ${c.ms} ms ${nameOf.get(c.ref)}`);
             }
         }
-        console.log(`canvas : ${data.painted} confiés, ${data.released} rendus, ${data.waiting ?? '?'} en attente ; trous > 100 ms : ${long.length} ; avec un canvas du tableau : ${panel.length}\n  ${panel.join('\n  ')}`);
+        console.log(`canvas : ${data.painted} confiés${drained ? `, tous envoyés à ${Math.round(drained - menuAt)} ms du menu` : ''}, ${data.released} rendus, ${data.waiting ?? '?'} en attente ; trous > 100 ms : ${long.length} ; avec un canvas du tableau : ${panel.length}\n  ${panel.join('\n  ')}`);
         await testInfo.attach('chargement-ipad-canvas', { body: JSON.stringify({ menuAt, long: long.map((f) => ({ t: f.t, ms: f.ms, cause: f.cause, gl: f.gl })), panel }, null, 1), contentType: 'application/json' });
         expect(errors, 'aucune erreur de page').toEqual([]);
         expect(panel, 'aucun trou de plus de 100 ms avec l\'envoi d\'un canvas du tableau').toEqual([]);
