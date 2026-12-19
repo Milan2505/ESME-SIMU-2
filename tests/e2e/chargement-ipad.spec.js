@@ -180,20 +180,27 @@ test.describe('US-149 : chargement de la page au profil iPad', () => {
             }), { timeout: LOAD_MS, intervals: [500] }).toBe(true);
             drained = await page.evaluate(() => performance.now());
         } else await page.waitForTimeout(10_000);
-        await page.waitForTimeout(1500);
-        const data = await page.evaluate(async () => {
-            const memory = await import('/js/CanvasMemory.js');
-            return { frames: window.__images.frames, lents: window.__images.lents, painted: memory.paintedTextures().length,
-                released: memory.releasedTextures(), waiting: memory.waitingTextures?.() ?? null };
-        });
+        // (relevé 1,5 s plus tard ; des canvas créés entre-temps, livrée par exemple : relevé repris une fois tous envoyés)
+        let data = null;
+        for (const end = Date.now() + LOAD_MS; !data || (data.waiting && Date.now() < end);) {
+            await page.waitForTimeout(1500);
+            data = await page.evaluate(async () => {
+                const memory = await import('/js/CanvasMemory.js');
+                return { frames: window.__images.frames, lents: window.__images.lents, painted: memory.paintedTextures().length,
+                    released: memory.releasedTextures(), waiting: memory.waitingTextures?.() ?? null };
+            });
+            if (!counted) break;
+        }
         const long = longFrames(data.frames, FREEZE_MS);
-        const refs = [...new Set(long.flatMap((f) => slowCallsIn(data.lents, f).filter((c) => c.cat === 'textures').map((c) => c.ref)))];
+        const refs = [...new Set(long.flatMap((f) => slowCallsIn(data.lents, f).map((c) => c.ref)))];
         const names = await page.evaluate((indices) => window.__images.nommer(indices), refs);
         const nameOf = new Map(refs.map((ref, k) => [ref, names[k] ?? '']));
         const panel = [];
         for (const f of long) {
             for (const c of slowCallsIn(data.lents, f).filter((c) => c.cat === 'textures' && /^tableau-/.test(nameOf.get(c.ref)))) {
                 panel.push(`trou de ${Math.round(f.ms)} ms à ${Math.round(f.t - menuAt)} ms du menu : ${c.info} ${c.ms} ms ${nameOf.get(c.ref)}`);
+                // (ce qui a rempli le reste du trou : travail de la sonde, appels lents)
+                console.log(`  trou de ${Math.round(f.ms)} ms : cause ${f.cause}, travail ${f.travail} ms, ${JSON.stringify(f.gl)}\n    ${slowCallsIn(data.lents, f).sort((x, y) => y.ms - x.ms).slice(0, 8).map((x) => `${x.cat} ${x.ms} ms ${x.info ?? ''} ${nameOf.get(x.ref) ?? ''}`).join('\n    ')}`);
             }
         }
         console.log(`canvas : ${data.painted} confiés${drained ? `, tous envoyés à ${Math.round(drained - menuAt)} ms du menu` : ''}, ${data.released} rendus, ${data.waiting ?? '?'} en attente ; trous > 100 ms : ${long.length} ; avec un canvas du tableau : ${panel.length}\n  ${panel.join('\n  ')}`);

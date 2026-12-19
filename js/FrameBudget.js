@@ -10,6 +10,7 @@
 // Pur côté logique (horloge et attentes injectables) : voir tests/frame-budget.test.js
 const SLICE_MS = 5;     // ms de travail d'affilée au plus (une tranche)
 const FRAME_MS = 8;     // ms après le début d'une image : au-delà, la tranche suivante attend l'image d'après
+const CALM_GAP_MS = 50; // ms entre deux images : au-delà, la page n'est plus calme (voir calmFor ; choisi au banc, US-149)
 
 class FrameBudget {
     // now : horloge (ms) ; nextTask(fn) : fn dans une nouvelle tâche ; nextFrame(fn) : fn après la prochaine image ;
@@ -24,6 +25,7 @@ class FrameBudget {
         this.hidden = hidden;
         this.sliceStart = now();
         this.frameAt = -Infinity;   // début de la dernière image
+        this.calmSince = now();     // (voir calmFor)
         this.frames = 0;            // images vues (pour les tests)
         this._turns = [];           // (voir oneByFrame)
         this.spread = true;         // (voir oneByFrame, setSpread)
@@ -46,8 +48,16 @@ class FrameBudget {
 
     // Début d'une image (requestAnimationFrame)
     frame() {
-        this.frameAt = this.now();
+        const now = this.now();
+        if (now - this.frameAt >= CALM_GAP_MS) this.calmSince = now;
+        this.frameAt = now;
         this.frames++;
+    }
+
+    // Depuis combien de temps (ms) la page est calme : images d'affilée à moins de CALM_GAP_MS l'une de l'autre (US-149 :
+    // envoi des canvas par la minuterie du journal, pas pendant les rafales du chargement)
+    calmFor() {
+        return this.now() - this.calmSince;
     }
 
     // Vrai quand la tranche en cours a assez duré : la finir par await nextSlice()
@@ -185,4 +195,4 @@ function pageBudget() {
 
 const frameBudget = pageBudget();
 
-export { FrameBudget, frameBudget, SLICE_MS, FRAME_MS };
+export { FrameBudget, frameBudget, SLICE_MS, FRAME_MS, CALM_GAP_MS };

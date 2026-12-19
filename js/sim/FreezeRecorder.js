@@ -203,10 +203,20 @@ export function installFreezeRecorder(S) {
     // 284 ms d'un bloc vers 3,2 s, 8 lancements sur 8 (tableau du Cessna, sol des aérodromes : texSubImage2D 230 à 243 ms ;
     // un canvas passe sur iPad par des copies et un aller-retour entre processus, bug WebKit 234920). Maintenant, à chaque
     // passage de la minuterie : au début de l'intervalle qui suit une image, pas plus que le budget d'une tranche de
-    // FrameBudget (SLICE_MS ; un canvas au moins), le reste au passage suivant
-    let uploading = false;
+    // FrameBudget (SLICE_MS ; un canvas au moins), le reste au passage suivant ; et seulement page calme depuis CALM_MS
+    // (images d'affilée à moins de 50 ms l'une de l'autre : FrameBudget.calmFor), sinon au passage suivant, au plus
+    // MAX_SKIPPED fois de suite (la mémoire des canvas est rendue quand même). Sans cette attente, WebKit au profil de
+    // l'iPad : un envoi de 7 à 9 ms tombait 1,1 à 1,2 s après le menu dans un trou de 357 à 455 ms rempli par le chargement
+    // (tests/e2e/chargement-ipad.spec.js ; valeurs choisies au banc)
+    const CALM_MS = 1000, MAX_SKIPPED = 10;
+    let uploading = false, skipped = 0;
     function uploadPass() {
         if (uploading || !waitingTextures()) return;
+        if (frameBudget.calmFor() < CALM_MS && skipped < MAX_SKIPPED) {
+            skipped++;
+            return;
+        }
+        skipped = 0;
         uploading = true;
         frameBudget.afterFrame()
             .then(() => offFrameWork.run('minuterie du journal : envoi des canvas', () => uploadWaiting(S.renderer, { budgetMs: SLICE_MS })))

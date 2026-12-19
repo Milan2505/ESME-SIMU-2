@@ -11,7 +11,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { OffFrameWork, WORK_MS, offFrameWork, sliceName } from '../js/OffFrameWork.js';
-import { FrameBudget, SLICE_MS } from '../js/FrameBudget.js';
+import { FrameBudget, SLICE_MS, CALM_GAP_MS } from '../js/FrameBudget.js';
 import { installFreezeRecorder } from '../js/sim/FreezeRecorder.js';
 import { relayBody } from '../js/ReportRelay.js';
 import { enableEagerUpload, releaseAfterUpload, uploadWaiting, waitingTextures, releasedTextures } from '../js/CanvasMemory.js';
@@ -225,4 +225,17 @@ test('US-149 : programme de la table du ciel compilé et utilisé hors des image
     c.atmosphere.update(100, { force: true });
     assert.equal(c.renderer.renders, 1);
     c.compiled();
+});
+
+test('US-149 : page calme (FrameBudget.calmFor) : images d\'affilée à moins de CALM_GAP_MS, remise à zéro par un intervalle plus long', () => {
+    let now = 0;
+    const budget = new FrameBudget({ now: () => now, nextTask() {}, nextFrame() {} });
+    for (let i = 0; i < 60; i++) { now += 16; budget.frame(); }
+    assert.equal(budget.calmFor(), 59 * 16);   // (calme depuis la première image)
+    now += CALM_GAP_MS;   // (un intervalle de CALM_GAP_MS : le chargement tient le fil principal)
+    budget.frame();
+    assert.equal(budget.calmFor(), 0);
+    now += 16;
+    budget.frame();
+    assert.equal(budget.calmFor(), 16);
 });
