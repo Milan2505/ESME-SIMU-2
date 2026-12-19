@@ -409,9 +409,13 @@ scénario de l'aide (décision 3) et la fin du vol au sol (décision 2) ; tests 
   autre fin du vol après la coupe portent la raison de la décision 2.
 - **Coup des pales sur la poutre** (ajouté, non relu) : au contact, le rotor perd 5 % de son régime
   (`boomStrikeLoss`) et ce moment cinétique passe au fuselage (lacet, nez à gauche : le rotor tourne en sens inverse
-  d'horloge vu de dessus). Sans lui, le lacet après la coupe restait de 3 à 5°/s (moteur coupé, le rotor anticouple ne
-  poussait presque plus) ; avec lui, ~30°/s, comme le « yawed sharply » de D-HTOP (E2, annexe B). Seule la
-  conservation du moment cinétique est physique ; la part perdue est un choix à relire par Milan.
+  d'horloge vu de dessus). Mesure (relecture du 19/12/2026 ; 930 kg, moteur coupé, collectif tenu, lacet maxi après la
+  coupe) : sans lui, 6,3°/s à 60 KIAS et 5,9°/s à 100 KIAS (moteur coupé, le rotor anticouple ne poussait presque plus ;
+  crash à 72,0 et 38,1 s) ; avec lui, 31,5 et 31,1°/s (crash à 70,7 et 26,2 s), comme le « yawed sharply » de D-HTOP
+  (E2, annexe B). Le critère relu par Milan (lacet au moins 2 fois celui d'avant le contact, ~0,3 et 0°/s) passe sans
+  lui ; seul le plancher de 10°/s choisi par le jeu (test « après le contact » de `tests/r44-pales-poutre.test.js`, qui le
+  dit dans son titre) en dépend. Seule la conservation du moment cinétique est physique ; la part perdue (5 %, sans
+  source) est un choix en attente de la décision de Milan.
 - Aide (décision 3) : rotor décroché, le cyclique en tangage de l'aide est borné par celui du début du décrochage plus
   ce que le joueur tire en plus depuis. Au banc, l'aide poussait déjà le cyclique en avant pendant le décrochage
   (cyclique de +0,07 à -0,85 à 100 KIAS) : rien ne change avant le contact. Mesures de la relecture du 19/12/2026 (borne
