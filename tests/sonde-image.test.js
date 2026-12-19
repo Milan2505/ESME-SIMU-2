@@ -221,3 +221,14 @@ test('US-157 : contexte WebGL perdu puis rendu : relectures en cours abandonnée
         probe.dispose();
     }
 });
+
+// Mesure sur un vrai appareil (iPhone de Milan, critère de US-157 : cadence avec et sans la sonde) : ?sonde=0 coupe la
+// sonde pour toute la partie, hors mode test aussi ; Graphics.render lit la vignette prête avant le dessin de la scène
+test('US-157 : ?sonde=0 coupe la sonde (mesure sur l\'iPhone) ; vignette lue au début de Graphics.render', async () => {
+    const { readFileSync } = await import('node:fs');
+    const diagnostic = readFileSync(new URL('../js/sim/Diagnostic.js', import.meta.url), 'utf8');
+    assert.match(diagnostic, /if \(new URLSearchParams\(location\.search\)\.get\('sonde'\) !== '0'\) S\.graphics\.probe\.onFrame = /);
+    const graphics = readFileSync(new URL('../js/Graphics.js', import.meta.url), 'utf8');
+    const render = graphics.slice(graphics.indexOf('\n    render() {'));
+    assert.match(render.slice(0, 300), /this\.probe\.beginFrame\(this\.composer\.renderer\);/);
+});

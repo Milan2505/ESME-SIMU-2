@@ -210,7 +210,8 @@ export function installDiagnostic(S) {
     // Sonde de l'image : chaque vignette relue ; scintillement jugé en vol, caméra sans saut depuis 0,5 s
     S.graphics.probe.judged = () => S.gamePhase() === 'vol' && !S.replay && performance.now() - (S.graphics.temporalResetAt ?? -1e9) > 500;
     S.graphics.probe.groundHeight = (x, z) => S.controls.groundHeight(x, z);
-    S.graphics.probe.onFrame = (frame) => {
+    // (?sonde=0 : sonde coupée pour toute la partie, mesure de son coût sur un vrai appareil, iPhone compris : US-157)
+    if (new URLSearchParams(location.search).get('sonde') !== '0') S.graphics.probe.onFrame = (frame) => {
         const start = performance.now();
         S.anomalies.output(frame);
         anomalyCost.ms += performance.now() - start;
