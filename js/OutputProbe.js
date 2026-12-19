@@ -5,21 +5,26 @@
 // aberrante (luminance > ABERRANT ou infinie), plus forte luminance. GROUP images consécutives sont écrites l'une
 // au-dessus de l'autre dans la même cible, puis copiées d'un coup dans un tampon de lecture (readPixels vers un
 // PIXEL_PACK_BUFFER, suivi d'une barrière fenceSync) ; résultat lu quelques images plus tard.
-// Relecture sans attente (US-157, 19/12/2026) : la relecture de three.js (readRenderTargetPixelsAsync) coûtait ~3,1 ms
-// par vignette au F-15 sur Provence (Chromium, carte Intel : getBufferSubData, 8,5 s par minute de vol ; +27 % d'i/s
-// sans la sonde, docs/recherches/US-155-cadence-basse.md § 4) : nouveau tampon à chaque relecture, flush forcé,
-// barrière consultée toutes les 4 ms par un minuteur et lecture faite dans ce minuteur, entre deux images. Ici :
-// RING tampons créés une fois (anneau), aucun flush, barrière consultée au plus une fois par image, au début de
-// l'image (beginFrame, au début de Graphics.render), et tampon lu seulement à l'image qui suit celle où sa
-// barrière a été vue passée (Chromium : copie de lecture faite par le processus GPU au passage de la barrière,
-// getBufferSubData servi sans aller-retour ; WebKit : la carte graphique a fini, la lecture n'attend pas le rendu).
+// Relecture (US-157, 19/12/2026, docs/recherches/US-155-cadence-basse.md § 5) : la relecture de three.js
+// (readRenderTargetPixelsAsync, toutes les 4 images) coûtait ~3,1 ms par vignette au F-15 sur Provence (Chromium, carte
+// Intel : getBufferSubData, 8,5 s par minute de vol, US-155) : nouveau tampon à chaque relecture, flush forcé, barrière
+// consultée toutes les 4 ms par un minuteur, lecture dans ce minuteur. Chromium, de crrev 7cc1fc6 (main #1635266,
+// 22/05/2026) à crrev a5925e0 (#1759706, 02/12/2026), dont le Chromium 160 de Playwright, fait attendre le processus GPU
+// à TOUTE lecture getBufferSubData, barrière passée ou non (copie de lecture abandonnée, mesuré : ~1,6 à 3 ms par
+// lecture dans les deux cas) : le coût est un aller-retour par lecture, quelle que soit sa taille.
+// D'où : GROUP = 32 images par lecture (8 fois moins de lectures qu'avant, toutes les images sondées, consécutives) ;
+// RING tampons créés une fois (anneau), aucun flush ; barrière consultée au plus une fois par image, au début de l'image
+// (beginFrame, au début de Graphics.render) ; tampon lu à l'image qui suit celle où sa barrière a été vue passée
+// (Chromium corrigé : copie de lecture servie sans aller-retour ; WebKit : carte graphique déjà passée).
 // Anneau plein (carte graphique en retard) : le groupe suivant est sauté (images non consécutives : le scintillement
-// n'est pas jugé à travers). Coût : un dessin de 576 points par image et une lecture de 9 Ko toutes les GROUP images.
+// n'est pas jugé à travers). Coût : un dessin de 576 points par image et une lecture de 72 Ko toutes les GROUP images.
 import { Matrix4, RGBAFormat, ShaderMaterial, UnsignedByteType, Vector2, WebGLRenderTarget } from 'three';
 import { FullScreenQuad, Pass } from 'three/addons/postprocessing/Pass.js';
 import { THRESHOLDS } from './AnomalyThresholds.js';
 
-const COLS = 32, ROWS = 18, GROUP = 4;
+// (GROUP : 32 images par relecture, 4 avant US-157 : une relecture coûte le même aller-retour quelle que soit sa taille,
+// voir l'en-tête ; toutes les images restent sondées)
+const COLS = 32, ROWS = 18, GROUP = 32;
 const RING = 3;                       // tampons de lecture (un groupe toutes les GROUP images, barrière passée en 1 à 3)
 const BYTES = COLS * ROWS * GROUP * 4;
 const ABERRANT = THRESHOLDS.output.aberrant;
@@ -102,8 +107,10 @@ class OutputProbePass extends Pass {
         this.judged = () => true;      // scintillement jugé pour cette image (simulator.js : vol ou menu, sans saut de caméra)
         this.onFrame = null;           // ({ luma, nan, aberrant, peak, index, turn, judged }) pour chaque image relue
         this.reads = 0;
+        this.framesRead = 0;           // images relues (GROUP par relecture)
+        this.readMs = 0;               // ms passées dans getBufferSubData (attente du processus GPU, à part de cpu)
         this.errors = 0;
-        this.cpu = 0;                  // ms passées côté processeur (coût mesuré, tests/e2e/anomalies.spec.js)
+        this.cpu = 0;                  // ms passées côté processeur, hors relecture (coût mesuré, tests/e2e/anomalies.spec.js)
         this._scans = [];              // balayages complets demandés (scan), faits à l'image suivante
     }
 
@@ -176,15 +183,16 @@ class OutputProbePass extends Pass {
     beginFrame(renderer) {
         if (!this.onFrame) return;
         const start = performance.now();
-        let delivered = 0;
+        let excluded = 0;
         try {
-            delivered = this._collect(renderer.getContext());
+            excluded = this._collect(renderer.getContext());
         } finally {
-            this.cpu += performance.now() - start - delivered;
+            this.cpu += performance.now() - start - excluded;
         }
     }
 
-    // -> ms passées dans onFrame (détecteurs : comptés à part par Diagnostic.js)
+    // -> ms à ne pas compter dans cpu : onFrame (détecteurs, comptés à part par Diagnostic.js) et attente de la
+    // relecture (readMs)
     _collect(gl) {
         this._collected = true;
         const slot = this._queue[0];
@@ -199,6 +207,7 @@ class OutputProbePass extends Pass {
         if (this.index <= slot.seen) return 0;
         this._queue.shift();
         let ok = true;
+        const read = performance.now();
         try {
             gl.bindBuffer(gl.PIXEL_PACK_BUFFER, slot.buffer);
             gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, this._buffer);
@@ -210,18 +219,21 @@ class OutputProbePass extends Pass {
             slot.sync = null;
             this._free.push(slot.buffer);
         }
+        const wait = performance.now() - read;
+        this.readMs += wait;
         if (!ok) {
             this.errors++;
-            return 0;
+            return wait;
         }
         this.reads++;
         const start = performance.now();
         for (let r = 0; r < GROUP; r++) {
             const frame = { ...decode(this._buffer, r), ...slot.meta[r] };
             this.last = frame;
+            this.framesRead++;
             this.onFrame?.(frame);
         }
-        return performance.now() - start;
+        return wait + performance.now() - start;
     }
 
     // Anneau de tampons de lecture (créé une fois par contexte ; contexte perdu : tampons et barrières abandonnés)
@@ -254,11 +266,11 @@ class OutputProbePass extends Pass {
         }
         if (!this.onFrame) return;
         const start = performance.now();
-        let delivered = 0;
+        let excluded = 0;
         try {
-            delivered = this._probe(renderer, readBuffer);
+            excluded = this._probe(renderer, readBuffer);
         } finally {
-            this.cpu += performance.now() - start - delivered;
+            this.cpu += performance.now() - start - excluded;
         }
     }
 
@@ -266,16 +278,16 @@ class OutputProbePass extends Pass {
         const index = ++this.index;
         const turn = this._turn();
         const gl = renderer.getContext();
-        const delivered = this._collected ? 0 : this._collect(gl);
+        const excluded = this._collected ? 0 : this._collect(gl);
         this._collected = false;
         if (gl.isContextLost()) {
             this._row = 0;
-            return delivered;
+            return excluded;
         }
         const free = this._ring(gl);
         if (this._row === 0 && !free.length) {   // (anneau plein : groupe sauté)
             this.skipped++;
-            return delivered;
+            return excluded;
         }
         this.material.uniforms.tSource.value = readBuffer.texture;
         const previous = renderer.getRenderTarget();
@@ -287,7 +299,7 @@ class OutputProbePass extends Pass {
         this._meta[this._row] = { index, turn, judged: this.judged() };
         if (++this._row < GROUP) {
             renderer.setRenderTarget(previous);
-            return delivered;
+            return excluded;
         }
         this._row = 0;
         // (copie dans le tampon de lecture, dans la file de la carte graphique : la cible peut resservir dès l'image
@@ -300,7 +312,7 @@ class OutputProbePass extends Pass {
         renderer.setRenderTarget(previous);
         const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
         this._queue.push({ buffer, sync, index, seen: null, meta: this._meta.slice() });
-        return delivered;
+        return excluded;
     }
 
     dispose() {

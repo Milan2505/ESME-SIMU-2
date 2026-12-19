@@ -35,7 +35,8 @@ test('coût mesuré, anomalies provoquées relevées, journal, instantané, voya
     const probe = await page.evaluate(() => window.__sim.anomalies.probe());
     console.log(`coût du diagnostic : ${JSON.stringify(cost)} ; sonde : ${JSON.stringify(probe)}`);
     expect(cost.images, 'images mesurées').toBeGreaterThan(100);
-    expect(probe.lectures, 'vignettes relues').toBeGreaterThan(20);
+    // (US-157 : 32 images par relecture, 4 avant ; même exigence en images : 20 relectures de 4 images)
+    expect(probe.imagesRelues, 'images relues par la sonde').toBeGreaterThan(80);
     expect(probe.erreurs, 'relectures en échec').toBe(0);
     expect(cost.total, 'ms par image').toBeLessThan(0.2);
     // Vol normal : aucune alerte depuis la mise en vol (images longues du banc chargé : simple information ; gels du banc

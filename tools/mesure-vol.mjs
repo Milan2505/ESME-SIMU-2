@@ -33,7 +33,8 @@
 // de JS par image au panneau P, ~4 fois celui de ce poste). --sans-sonde : sonde de l'image du diagnostic coupée pendant la
 // mesure (OutputProbe.js : relecture getBufferSubData toutes les 4 images ; comparaison avec et sans elle).
 // Relevés de la sonde pendant la mesure (US-157) : vignettes relues, groupes sautés, et avertissements de performance de
-// WebGL écrits sur la console (Chromium : relecture qui a attendu le processus GPU).
+// WebGL écrits sur la console (Chromium : relecture qui a attendu le processus GPU) ; --essai-relecture : durée de
+// getBufferSubData selon la façon d'attendre la carte graphique (après la mesure, en vol).
 // Sans scénario : les six. Sortie : test-results/mesure-vol/<date>.json et tableau sur la console. À lancer seul sur la
 // machine (pas d'autre Playwright en même temps : verrou e2e des chantiers, voir CLAUDE.md).
 import { writeFileSync, mkdirSync } from 'node:fs';
@@ -102,7 +103,7 @@ async function measure(name) {
         // on a fence. This caused a graphics pipeline stall » : relecture qui attend le processus GPU)
         const glWarnings = { on: false, count: 0, texts: new Set() };
         page.on('console', (m) => {
-            if (!glWarnings.on || !/performance warning|pipeline stall|GL_INVALID|WebGL:/i.test(m.text())) return;
+            if (!/performance warning|pipeline stall|GL_INVALID|WebGL/i.test(m.text())) return;
             glWarnings.count++;
             if (glWarnings.texts.size < 4) glWarnings.texts.add(m.text().slice(0, 200));
         });
@@ -225,7 +226,7 @@ async function measure(name) {
         await page.evaluate(() => {
             const m = window.__bench;
             const probe = window.esmeDebug.graphics.probe;
-            m.probe0 = { reads: probe.reads, skipped: probe.skipped ?? 0, errors: probe.errors, index: probe.index };
+            m.probe0 = { reads: probe.reads, skipped: probe.skipped ?? 0, errors: probe.errors, index: probe.index, frames: probe.framesRead ?? 0, wait: probe.readMs ?? 0 };
             m.frames = []; m.gpu = []; m.on = true; m.t0 = performance.now();
             // (chaque seconde : rapport de pixels, préréglage, qualité automatique ; i/s du panneau P)
             m.seconds = [];
@@ -237,6 +238,59 @@ async function measure(name) {
         await page.waitForTimeout(SECONDS * 1000);
         const profile = cdp ? topFunctions((await cdp.send('Profiler.stop')).profile, PROFILE) : null;
         // --objets : objets de la scène par enfant direct (nom ou type) : objets, maillages visibles, matrices recalculées
+        // --essai-relecture (US-157) : en vol, après la mesure, durée de getBufferSubData sur un tampon de lecture de la
+        // taille de la vignette, selon la façon d'attendre la carte graphique (15 essais par cas, médiane et plus long) :
+        // barrière vue passée puis lecture à l'image suivante (comme OutputProbe.js), lecture dans la même tâche que la
+        // barrière vue passée, sans barrière (lecture 3 images après readPixels)
+        const essai = args.includes('--essai-relecture') ? await page.evaluate(async () => {
+            const renderer = window.esmeDebug.renderer, gl = renderer.getContext(), target = window.esmeDebug.graphics.probe.target;
+            const P = gl.PIXEL_PACK_BUFFER, BYTES = target.width * target.height * 4;
+            const frame = () => new Promise((r) => requestAnimationFrame(r));
+            const buffer = gl.createBuffer();
+            gl.bindBuffer(P, buffer);
+            gl.bufferData(P, BYTES, gl.STREAM_READ);
+            gl.bindBuffer(P, null);
+            const dst = new Uint8Array(BYTES);
+            const write = () => {
+                const previous = renderer.getRenderTarget();
+                renderer.setRenderTarget(target);
+                gl.bindBuffer(P, buffer);
+                gl.readPixels(0, 0, target.width, target.height, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+                gl.bindBuffer(P, null);
+                renderer.setRenderTarget(previous);
+            };
+            const read = () => {
+                gl.bindBuffer(P, buffer);
+                const t = performance.now();
+                gl.getBufferSubData(P, 0, dst);
+                const ms = performance.now() - t;
+                gl.bindBuffer(P, null);
+                return ms;
+            };
+            const cases = { barriereImageSuivante: [], barriereMemeTache: [], sansBarriere: [] };
+            for (let i = 0; i < 15; i++) {
+                for (const name of Object.keys(cases)) {
+                    await frame();
+                    write();
+                    if (name === 'sansBarriere') {
+                        for (let k = 0; k < 3; k++) await frame();
+                        cases[name].push(read());
+                        continue;
+                    }
+                    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+                    await frame();
+                    let n = 0;
+                    while (gl.getSyncParameter(sync, gl.SYNC_STATUS) !== gl.SIGNALED && n++ < 60) await frame();
+                    if (name === 'barriereImageSuivante') await frame();
+                    cases[name].push(read());
+                    gl.deleteSync(sync);
+                }
+            }
+            gl.deleteBuffer(buffer);
+            const sum = (a) => { const b = [...a].sort((x, y) => x - y); return { mediane: b[b.length >> 1], max: b.at(-1) }; };
+            return Object.fromEntries(Object.entries(cases).map(([k, v]) => [k, sum(v)]));
+        }) : null;
+        if (essai) console.log(`essai de relecture (ms) : ${JSON.stringify(essai)}`);
         const objects = OBJECTS ? await page.evaluate(() => {
             const rows = [];
             for (const child of window.esmeDebug.scene.children) {
@@ -258,7 +312,8 @@ async function measure(name) {
             clearInterval(m.timer);
             // (sonde de l'image pendant la mesure : vignettes relues, groupes sautés, relectures en échec, images sondées)
             const p = window.esmeDebug.graphics.probe, p0 = m.probe0;
-            const probe = { lectures: p.reads - p0.reads, sautes: (p.skipped ?? 0) - p0.skipped, erreurs: p.errors - p0.errors, images: p.index - p0.index };
+            const probe = { lectures: p.reads - p0.reads, sautes: (p.skipped ?? 0) - p0.skipped, erreurs: p.errors - p0.errors, images: p.index - p0.index,
+                imagesRelues: (p.framesRead ?? 0) - p0.frames, attenteMs: (p.readMs ?? 0) - p0.wait };
             const anomalies = (window.esmeDebug.anomalies?.entries ?? []).filter((e) => e.derniere * 1000 >= m.t0 && /cadence|chute|image-longue|gel/.test(e.type))
                 .map((e) => ({ type: e.type, gravite: e.gravite, fois: e.fois, valeurs: e.valeurs }));
             return { probe, frames: m.frames, gpu: m.gpu, ext: Boolean(m.ext), crashed: window.esmeDebug.controls.isCrashed(), crash: m.crash ?? null,
@@ -289,7 +344,7 @@ async function measure(name) {
             fps: (frames.length - 1) / (duration / 1000), low1: 1000 / mean(worst),
             long: { count: longFrames.length, ms: mean(longFrames.map((f) => f[0])), jsMs: mean(longFrames.map((f) => f[1])) },
             jsMs: mean(frames.map((f) => f[1])), gpuMs: raw.ext && raw.gpu.length ? mean(raw.gpu) : null,
-            drawCalls: mean(frames.map((f) => f[2])), frames: frames.length, profile, objects, crashed: raw.crashed, crash: raw.crash, errors,
+            drawCalls: mean(frames.map((f) => f[2])), frames: frames.length, profile, objects, essaiRelecture: essai, crashed: raw.crashed, crash: raw.crash, errors,
         };
     } finally {
         await browser.close();
@@ -360,9 +415,10 @@ for (let r = 0; r < REPEAT; r++) {
         const res = await measure(name);
         results.push(res);
         if (res.objects) console.log(res.objects.map((o) => `  ${String(o.all).padStart(6)} objets ${String(o.meshes).padStart(6)} maillages ${String(o.auto).padStart(6)} auto  ${o.name}`).join('\n'));
+        if (res.avertissementsGl.nombre) console.log(`  avertissements WebGL : ${res.avertissementsGl.textes.join(' | ')}`);
         if (res.profile) console.log(res.profile.map((p) => `  ${p.ms.toFixed(0).padStart(6)} ms  ${p.name}`).join('\n'));
         const card = res.gpu.includes('Intel') ? 'Intel' : res.gpu.includes('NVIDIA') ? 'NVIDIA' : res.gpu;
-        console.log(`[${res.preset}${res.set ? ` ${res.set}` : ''}${res.cpuLent > 1 ? ` cpu ÷${res.cpuLent}` : ''}${res.sansSonde ? ' sans sonde' : ''}, ${card}${res.distants ? `, ${res.remotesVisible}/${res.distants} distants` : ''}] ${res.scenario.padEnd(26)} ${res.fps.toFixed(1).padStart(6)} i/s  1 % low ${res.low1.toFixed(1).padStart(6)}  JS ${res.jsMs.toFixed(2)} ms  GPU ${res.gpuMs?.toFixed(2) ?? '—'} ms  ${res.drawCalls.toFixed(0)} appels  ${(res.triangles / 1000).toFixed(0)} k tri  ×${res.ratio.min.toFixed(2)}-${res.ratio.max.toFixed(2)} ${res.canvas.join('x')}  ${res.presets.join('>')}  ${res.long.count} img > 33 ms (${res.long.ms.toFixed(0)} ms dont JS ${res.long.jsMs.toFixed(0)})  sonde ${res.sonde.lectures} lectures ${res.sonde.sautes} sautés  avert. GL ${res.avertissementsGl.nombre}  (${res.view}${res.crashed ? `, CRASH ${JSON.stringify(res.crash)}` : ''}${res.errors.length ? `, ${res.errors.length} erreurs` : ''})`);
+        console.log(`[${res.preset}${res.set ? ` ${res.set}` : ''}${res.cpuLent > 1 ? ` cpu ÷${res.cpuLent}` : ''}${res.sansSonde ? ' sans sonde' : ''}, ${card}${res.distants ? `, ${res.remotesVisible}/${res.distants} distants` : ''}] ${res.scenario.padEnd(26)} ${res.fps.toFixed(1).padStart(6)} i/s  1 % low ${res.low1.toFixed(1).padStart(6)}  JS ${res.jsMs.toFixed(2)} ms  GPU ${res.gpuMs?.toFixed(2) ?? '—'} ms  ${res.drawCalls.toFixed(0)} appels  ${(res.triangles / 1000).toFixed(0)} k tri  ×${res.ratio.min.toFixed(2)}-${res.ratio.max.toFixed(2)} ${res.canvas.join('x')}  ${res.presets.join('>')}  ${res.long.count} img > 33 ms (${res.long.ms.toFixed(0)} ms dont JS ${res.long.jsMs.toFixed(0)})  sonde ${res.sonde.lectures} lectures (${res.sonde.imagesRelues || '?'} images, attente ${res.sonde.lectures && res.sonde.attenteMs ? (res.sonde.attenteMs / res.sonde.lectures).toFixed(2) : '?'} ms/lecture) ${res.sonde.sautes} sautés  avert. GL ${res.avertissementsGl.nombre}  (${res.view}${res.crashed ? `, CRASH ${JSON.stringify(res.crash)}` : ''}${res.errors.length ? `, ${res.errors.length} erreurs` : ''})`);
     }
 }
 const dir = resolve(ROOT, 'test-results/mesure-vol');

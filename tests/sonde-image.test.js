@@ -124,7 +124,7 @@ function fakeRenderer(gl) {
 }
 
 // Boucle de jeu simulée : à chaque image, début d'image (Graphics.render) puis passe de la sonde ; entre deux images,
-// le temps passe (minuteurs)
+// le temps passe (minuteurs, toutes les 4 images)
 async function fly(frames, { lag, gap = 6 }) {
     const gl = fakeGl({ lag });
     const renderer = fakeRenderer(gl);
@@ -138,7 +138,8 @@ async function fly(frames, { lag, gap = 6 }) {
         probe.beginFrame?.(renderer);
         probe.render(renderer, null, readBuffer);
         gl.inFrame = false;
-        await sleep(gap);
+        // (minuteurs entre les images : ceux de la relecture de three.js tournaient là)
+        if (gap && i % 4 === 0) await sleep(gap);
     }
     // (barrières toutes passées : aucun minuteur d'attente laissé en vie après le test)
     gl.frame = 1e9;
@@ -148,7 +149,7 @@ async function fly(frames, { lag, gap = 6 }) {
 }
 
 test('US-157 : sonde de l\'image sans relecture bloquante (tampons réutilisés, barrière vue passée une image avant la lecture, ni flush ni minuteur)', async () => {
-    const FRAMES = 80;
+    const FRAMES = 5 * GROUP;
     const { gl, probe, seen } = await fly(FRAMES, { lag: 2 });
     const of = (op) => gl.calls.filter((c) => c.op === op);
     const reads = of('getBufferSubData');
@@ -156,7 +157,9 @@ test('US-157 : sonde de l\'image sans relecture bloquante (tampons réutilisés,
         assert.ok(r.inFrame, 'getBufferSubData dans l\'image (début d\'image), jamais dans un minuteur entre deux images');
         assert.ok(r.fenced && r.seenBefore, 'getBufferSubData seulement sur un tampon dont la barrière a été vue passée à une image précédente');
     }
-    assert.ok(reads.length >= FRAMES / GROUP - 3, `relectures : ${reads.length}`);
+    assert.ok(reads.length >= FRAMES / GROUP - 1, `relectures : ${reads.length}`);
+    // (une relecture coûte un aller-retour quelle que soit sa taille, Chromium 160 : 32 images par relecture, 4 avant)
+    assert.ok(GROUP >= 32, `images par relecture : ${GROUP}`);
     assert.ok(of('createBuffer').length <= 4, `tampons de lecture créés une fois (anneau) : ${of('createBuffer').length}`);
     assert.ok(of('bufferData').length <= 4, `tampons de lecture alloués une fois : ${of('bufferData').length}`);
     assert.equal(of('flush').length, 0, 'aucun flush forcé par la sonde');
@@ -173,8 +176,9 @@ test('US-157 : sonde de l\'image sans relecture bloquante (tampons réutilisés,
     }
 });
 
-test('US-157 : barrière lente (carte graphique en retard de 9 images) : groupes sautés sans lecture bloquante, images relues dans l\'ordre', async () => {
-    const { gl, probe, seen } = await fly(60, { lag: 9, gap: 1 });
+test('US-157 : barrière lente (carte graphique en retard de 3 groupes) : groupes sautés sans lecture bloquante, images relues dans l\'ordre', async () => {
+    const { gl, probe, seen } = await fly(10 * GROUP, { lag: 3 * GROUP + 10, gap: 0 });
+    assert.ok(probe.skipped > 0, 'anneau plein : groupes sautés');
     const reads = gl.calls.filter((c) => c.op === 'getBufferSubData');
     assert.ok(reads.length > 0);
     assert.ok(reads.every((r) => r.inFrame && r.seenBefore));
@@ -200,18 +204,19 @@ test('US-157 : contexte WebGL perdu puis rendu : relectures en cours abandonnée
         gl.inFrame = false;
     };
     try {
-        for (let i = 1; i <= 10; i++) frame(i);
+        const L = 2 * GROUP + 4;
+        for (let i = 1; i <= L; i++) frame(i);
         await sleep(20);
         const before = seen.length;
         assert.ok(before > 0);
         gl.lost = true;
-        for (let i = 11; i <= 14; i++) frame(i);
+        for (let i = L + 1; i <= L + 4; i++) frame(i);
         for (const f of gl.canvas.listeners.webglcontextlost ?? []) f();
         gl.lost = false;
         const created = gl.calls.filter((c) => c.op === 'createBuffer').length;
-        for (let i = 15; i <= 40; i++) frame(i);
+        for (let i = L + 5; i <= L + 4 * GROUP; i++) frame(i);
         assert.ok(gl.calls.filter((c) => c.op === 'createBuffer').length > created, 'anneau recréé après le retour du contexte');
-        assert.ok(seen.length > before + 10, `sonde repartie : ${seen.length - before} images relues après le retour`);
+        assert.ok(seen.length >= before + 2 * GROUP, `sonde repartie : ${seen.length - before} images relues après le retour`);
         assert.ok(gl.calls.filter((c) => c.op === 'getBufferSubData').every((r) => r.seenBefore));
         assert.equal(probe.errors, 0);
     } finally {
