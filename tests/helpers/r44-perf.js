@@ -1207,7 +1207,7 @@ export function vrsAutorotation({ massKg = 930, heightFt = 5000, seconds = 20 } 
 // à cet instant (stallRotor, %), l'instant où la condition de contact (battement vers le bas ≥ boomStrikeAngle, sous 80 %,
 // en vol) est remplie la première fois (conditionAt) et les tours de rotor faits depuis jusqu'au contact (revsToContact) ; l'excès maxi de cyclique arrière de
 // l'aide rotor décroché (assistAft : cyclique au-delà de celui d'avant le décrochage plus ce que le pilote de test a tiré
-// en plus depuis, part de la course) ; le contact (instant, régime %, hauteur perdue depuis la coupure en ft, hauteur en
+// en plus depuis, part de la course ; assistAftCut : de même, poutre coupée, hors du mode faible G de l'aide) ; le contact (instant, régime %, hauteur perdue depuis la coupure en ft, hauteur en
 // ft) ; la vitesse de lacet (°/s, valeur absolue) moyenne sur la seconde d'avant le contact et maxi après ; la poussée du
 // rotor anticouple maxi après (N) ; les vibrations avant le contact (boomWarning, buffet : warnAt, instant où
 // l'avertissement passe 0,3 dans la dernière suite qui mène au contact ; warnMax, avertissement maxi ; buffetBefore, vibrations maxi avant le contact)
@@ -1222,7 +1222,7 @@ export function tailboomCut({ massKg = 930, kt = 100, heightFt = 3000, hold = In
     const coll = m.throttle, t0 = b.t, h0 = agl(b);
     b.sys.setKey(0);
     const r = { rotorMin: Infinity, aftFlapMax: 0, boomFlapMax: 0, stallAt: null, stallRotor: null, conditionAt: null, revsToContact: null,
-        assistAft: 0, warnAt: null, warnMax: 0, buffetBefore: 0, buffetAfter: 0, contact: null, yawBefore: 0, yawAfter: 0, tailThrustAfter: 0, crashAt: null, crashReason: null, crashFt: null,
+        assistAft: 0, assistAftCut: 0, warnAt: null, warnMax: 0, buffetBefore: 0, buffetAfter: 0, contact: null, yawBefore: 0, yawAfter: 0, tailThrustAfter: 0, crashAt: null, crashReason: null, crashFt: null,
         samples: [], events: [] };
     const strike = deg(aircraft.boomStrikeAngle);
     let revs = 0, next = 0, before = null, input = c.pitch;
@@ -1248,6 +1248,15 @@ export function tailboomCut({ massKg = 930, kt = 100, heightFt = 3000, hold = In
                 rollIn: c.roll, load: m.loadFactor, ias: kias(b), vs: fpm(m.velocity.y), bank: bank(b), rpm: m.rotorPercent,
                 rotor: m.rotorPercent, stall: 0 });
         }
+        // (aide rotor décroché : cyclique et manche du pilote de test relevés au pas d'avant le décrochage ; avant le contact :
+        // assistAft, après : assistAftCut, hors du mode faible G de l'aide, _unload : cyclique ramené en arrière, SN-11, D41)
+        if (m.rotorStall > 0) {
+            before ??= { cyclic: input, stick: c.pitch };
+            const excess = m.cyclic.pitch - (before.cyclic + Math.max(0, c.pitch - before.stick));
+            if (m.tailboomCut) { if (m._unload === 0) r.assistAftCut = Math.max(r.assistAftCut, excess); }
+            else r.assistAft = Math.max(r.assistAft, excess);
+        } else before = null;
+        input = m.cyclic.pitch;
         if (m.tailboomCut) {
             r.yawAfter = Math.max(r.yawAfter, Math.abs(deg(m._omega.y)));
             r.tailThrustAfter = Math.max(r.tailThrustAfter, Math.abs(m.tailThrust));
@@ -1266,14 +1275,30 @@ export function tailboomCut({ massKg = 930, kt = 100, heightFt = 3000, hold = In
             r.conditionAt ??= t;
             revs += m.rotorSpeed * DT / (2 * Math.PI);
         }
-        // (aide rotor décroché : cyclique et manche du pilote de test relevés au pas d'avant le décrochage)
-        if (m.rotorStall > 0) {
-            before ??= { cyclic: input, stick: c.pitch };
-            r.assistAft = Math.max(r.assistAft, m.cyclic.pitch - (before.cyclic + Math.max(0, c.pitch - before.stick)));
-        } else before = null;
-        input = m.cyclic.pitch;
         yaw.push(Math.abs(deg(m._omega.y)));
         if (yaw.length > 120) yaw.shift();
+    });
+    return { ...r, cut: m.tailboomCut, crashed: m.crashed };
+}
+
+// Arrêt au sol avec collectif levé (US-153, porte « en vol » du contact : patins chargés) : posé sur sol plat, rotor lancé
+// (5 s au ralenti), clé sur OFF, collectif tenu à collective (part de la course) pendant seconds s. Rend, rotor sous 80 %
+// et tournant (plus de 5 rad/s) : le battement vers le bas au-dessus de la poutre maxi (boomFlapMax, °), le temps passé
+// au-dessus de boomStrikeAngle (aboveStrike, s), l'appui des patins mini (groundLoadMin, part du poids) ; le contact
+// éventuel (cut) et le crash
+export function groundRundown({ massKg = 930, collective = 0.3, seconds = 60 } = {}) {
+    const b = bench({ massKg, onGround: true });
+    const m = b.model;
+    run(b, 5, () => { m.throttle = 0; });
+    b.sys.setKey(0);
+    const strike = deg(m.aircraft.boomStrikeAngle);
+    const r = { boomFlapMax: 0, aboveStrike: 0, groundLoadMin: 1 };
+    run(b, seconds, () => {
+        m.throttle = collective;
+        if (m.rotorPercent >= 80 || m.rotorSpeed <= 5) return;
+        r.boomFlapMax = Math.max(r.boomFlapMax, deg(m.boomFlap));
+        if (deg(m.boomFlap) >= strike) r.aboveStrike += DT;
+        r.groundLoadMin = Math.min(r.groundLoadMin, m.groundLoad);
     });
     return { ...r, cut: m.tailboomCut, crashed: m.crashed };
 }

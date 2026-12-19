@@ -10,9 +10,9 @@
 // cyclique, aide en marche comme le jeu). Les tolérances ne se desserrent pas (CLAUDE.md).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { HeliModel, R44_TAILBOOM_CRASH } from '../js/HeliModel.js';
+import { HeliModel, R44_HELI, R44_TAILBOOM_CRASH } from '../js/HeliModel.js';
 import { review, TAILBOOM_TEXT } from '../js/FlightReview.js';
-import { tailboomCut, levelAt, flare, autorotationEntry, lowG, stickCircle, assisted, groundRun, liftoffRoll, rollover, LB }
+import { tailboomCut, groundRundown, levelAt, flare, autorotationEntry, lowG, stickCircle, assisted, groundRun, liftoffRoll, rollover, LB }
     from './helpers/r44-perf.js';
 
 const f1 = (v) => (Number.isFinite(v) ? v.toFixed(1) : String(v));
@@ -105,6 +105,45 @@ test('US-153 : aide en marche, rotor décroché (930 et 1 134 kg, 60 et 100 KIAS
         assert.ok(r.assistAft <= 0.02, `${massKg.toFixed(0)} kg, ${kt} KIAS, manche ${pull} : cyclique arrière ajouté ${r.assistAft.toFixed(3)}`);
     }
     assert.ok(tailboomCut({ massKg: 930, kt: 100 }).cut, 'aide en marche : pas de contact');
+});
+
+// La borne de l'aide agit (relecture du 19/12/2026 : sans elle, aucun test ne rougissait) : avant le contact, l'aide poussait
+// déjà le cyclique en avant ; après le contact, rotor toujours décroché, appareil qui part en lacet et en roulis, l'aide
+// voulait le cyclique en arrière. Mesure (930 / 1 134 kg, 100 KIAS, manche tiré de 0,3) : sans la borne, jusqu'à 0,95 /
+// 0,30 de la course ajoutés en arrière ; avec, rien. Hors mode faible G de l'aide (SN-11, D41 : cyclique ramené en arrière
+// avant tout cyclique latéral, après la borne), qui n'arrive qu'appareil perdu (facteur de charge ~0, rotor à ~8 %)
+test('US-153 : aide en marche, poutre coupée, rotor toujours décroché (930 et 1 134 kg, 100 KIAS, manche tiré) : pas de cyclique arrière ajouté par l\'aide (hors faible G)', () => {
+    for (const massKg of [930, HEAVY]) {
+        const r = tailboomCut({ massKg, kt: 100, pull: 0.3, seconds: 60 });
+        assert.ok(r.cut, `${massKg.toFixed(0)} kg : pas de contact`);
+        assert.ok(r.assistAftCut <= 0.02, `${massKg.toFixed(0)} kg : cyclique arrière ajouté après le contact ${r.assistAftCut.toFixed(3)}`);
+    }
+});
+
+// Porte des 80 % (AAIB 5/2005 p. 107-108 : jamais de contact à 80 % ou plus) : avec la flexion du jeu, le battement vers
+// le bas reste sous 15° à 80 % ou plus (butée 10° + 7,75° × (1/0,8² - 1) = 14,4°) ; la porte se vérifie donc sur un
+// banc au seuil abaissé à 4° : essai de coupure de Robinson (régime mini 80,9 / 80,7 %, battement jusqu'à 5,9 / 5,8°,
+// au-dessus de 4° en croisière) : aucun contact
+test('US-153 : porte des 80 % : seuil de contact abaissé à 4° (banc), essai de coupure de Robinson au-dessus de 80 % : battement au-delà du seuil, aucun contact', () => {
+    const aircraft = { ...R44_HELI, boomStrikeAngle: 4 * Math.PI / 180 };
+    for (const massKg of [930, HEAVY]) {
+        const r = tailboomCut({ massKg, kt: 105, hold: 1.1, lower: 0.9, seconds: 15, aircraft });
+        const what = `${massKg.toFixed(0)} kg : régime mini ${f1(r.rotorMin)} %, battement vers le bas maxi ${f1(r.boomFlapMax)}°`;
+        assert.ok(r.rotorMin >= 80 && r.boomFlapMax >= 5, what);
+        assert.equal(r.cut, false, `${what} : pales dans la poutre`);
+    }
+});
+
+// Porte « en vol » (patins sans appui, groundLoad < 0,05) : au sol, rotor qui ralentit moteur coupé, collectif levé de 0,3
+// sans quitter le sol, la pale décrochée fléchit bien au-delà de 15° (calcul du battement sans limite : la flexion croît
+// en 1/Ω²) pendant ~20 s, patins chargés : aucun contact (le disque ne bascule pas vers la poutre posé sur ses patins ;
+// SN-24 et SN-10 parlent du vol)
+test('US-153 : porte « en vol » : au sol, moteur coupé, rotor qui ralentit sous 80 %, collectif levé, patins chargés : aucun contact', () => {
+    const r = groundRundown({ massKg: 930, collective: 0.3 });
+    const what = `battement maxi ${f1(r.boomFlapMax)}°, ${f1(r.aboveStrike)} s au-dessus de 15°, appui mini ${r.groundLoadMin.toFixed(2)}`;
+    assert.equal(r.cut, false, `${what} : pales dans la poutre`);
+    assert.ok(r.aboveStrike >= 5 && r.groundLoadMin >= 0.3, what);
+    assert.equal(r.crashed, false, what);
 });
 
 // Scénario : après le contact, l'appareil est perdu (SN-24 ; FAA HFH p. 11-16 ; SN-34 ; NTSB WPR24FA200 ; SIR-96/03 annexe B,

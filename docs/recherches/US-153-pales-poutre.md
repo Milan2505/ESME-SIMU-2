@@ -411,8 +411,16 @@ scénario de l'aide (décision 3) et la fin du vol au sol (décision 2) ; tests 
   conservation du moment cinétique est physique ; la part perdue est un choix à relire par Milan.
 - Aide (décision 3) : rotor décroché, le cyclique en tangage de l'aide est borné par celui du début du décrochage plus
   ce que le joueur tire en plus depuis. Au banc, l'aide poussait déjà le cyclique en avant pendant le décrochage
-  (cyclique de +0,07 à -0,85 à 100 KIAS) : rien ne change avant le contact ; la borne joue après le contact et dans des
-  décrochages par la charge (tiré-poussé, manche en rond), sans changer les tests ni l'empreinte du R44.
+  (cyclique de +0,07 à -0,85 à 100 KIAS) : rien ne change avant le contact. Mesures de la relecture du 19/12/2026 (borne
+  neutralisée au banc) : elle n'agit ni dans le tiré-poussé, ni dans le manche en rond, ni en tempête, ni dans le faible G
+  cyclique arrière, ni dans l'arrondi (vols identiques à 10 chiffres) ; elle agit après le contact, rotor toujours
+  décroché : 930 / 1 134 kg, 100 KIAS, manche tiré de 0,3, l'aide ajoutait sans elle jusqu'à 0,95 / 0,30 de la course
+  en arrière, avec elle rien (test « poutre coupée, rotor toujours décroché » de `tests/r44-pales-poutre.test.js`).
+  Reste (non corrigé, à décider) : appareil perdu, facteur de charge ~0 et rotor à ~8 %, le mode faible G de l'aide
+  (SN-11, D41 : cyclique arrière d'abord, appliqué après la borne) ramène encore jusqu'à 0,07 à 0,39 de la course en
+  arrière. Portes du contact prouvées par des tests qui rougissent sans elles : 80 % (banc au seuil abaissé à 4°, essai
+  de coupure de Robinson) et « en vol » (au sol, moteur coupé, collectif levé de 0,3, patins chargés : battement calculé
+  au-delà de 15° pendant ~20 s, aucun contact).
 - Débriefing (`js/FlightReview.js`) : constat « pales dans la poutre » au contact (événement `poutre` du carnet), avec
   la chronologie (hauteur, régime au contact, klaxon LOW RPM, collectif encore levé, cyclique tiré) et le texte du
   § 4.3 ; sans contact relevé au carnet, le texte va au crash ; pas d'écart de faible G après le contact.
