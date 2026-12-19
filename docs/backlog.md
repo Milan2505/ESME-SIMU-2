@@ -1617,8 +1617,15 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
     Attente de relecture : ~4 à 5 s par minute avant, 0,7 à 4,2 s après. **Critère des 5 % non atteint au banc
     (−18 %)** ; banc bruité (sans la sonde : 177 à 207 i/s). Arrêt après deux essais, comme demandé ; hypothèses
     (passe de la sonde à chaque image, lecture en début d'image non plafonnée) dans la note.
-  - Fusion seulement après check:full et test:anomalies (niveau A : sonde lue à chaque vol ; l'échantillonnage du
-    scintillement change : 24 images jugées consécutives au lieu d'environ 2 sur 3).
+  - Fusion seulement après check:full et test:anomalies (niveau A : sonde lue à chaque vol).
+  - Relecture indépendante (19/12/2026), corrigé (décision de Milan : garder les groupes de 32, critère des 5 % jugé
+    sur son iPhone après la fusion) : scintillement jugé une image sur 2 (`flickerEvery`), comme l'échantillonnage
+    d'avant, seuils inchangés (plus courte salve alertée : 23 images avant et après, 11 sans la correction,
+    `tests/sonde-scintillement.test.js`) ; anomalie de la sonde datée de l'image fautive (instant, phase, contexte,
+    `imagesApres`, note de l'instantané) ; `__sim.anomalies.probeFlush()` en fin de parcours des e2e (reflet-mer,
+    f15-postcombustion, prereglages-vol) ; faux contexte WebGL qui invalide l'ancien contexte, créations et
+    suppressions équilibrées, `readMs` hors de `cpu` ; e2e anomalies : aucune image sautée, toutes relues à 2 groupes
+    près ; « images sautées » (`skippedFrames`) ; mesure-vol : avertissements WebGL comptés pendant la mesure seulement.
   - Étape de Milan, sur l'iPhone 16 Pro (Safari), F-15 sur Provence, préréglage choisi par le jeu, 60 s de vol en
     ligne droite après le décollage de LFMA, i/s moyen lu au panneau P (touche P, ou relevé F9) :
     1. avant la fusion de US-157 : le site publié tel quel (sonde d'avant) ;
