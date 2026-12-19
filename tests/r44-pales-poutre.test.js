@@ -210,6 +210,73 @@ test('US-153 : son du contact, trois coups de pale puis sifflement qui s\'étein
     assert.equal(sets.filter(([k]) => k === 'mastKnock').pop()[1], 0);
 });
 
+// Coût du son du contact (relecture du 19/12/2026) : calculé d'un coup au chargement du R44, sur le fil principal (y
+// compris en vol, quand un R44 d'un autre joueur arrive), une exponentielle et un sinus par échantillon, par coup et par
+// partiel : ~85 ms à 48 kHz. Synthèse par récurrence (oscillateurs amortis), même son ; répartie sur les images,
+// BOOM_STRIKE.chunk s par image (R44Sound.update), finie tout de suite si le contact arrive avant
+test('US-153 : son du contact, même son qu\'avant à 1e-4 près, sans exponentielle ni sinus par échantillon, synthétisé par morceaux au fil des images', async () => {
+    globalThis.window ??= { addEventListener() {}, matchMedia: () => ({ matches: false }) };
+    globalThis.document ??= { addEventListener() {}, createElement: () => ({}) };
+    const { R44Sound, BOOM_STRIKE, boomStrikeBuffer, boomStrikeSynth } = await import('../js/R44Sound.js');
+    const { seededRandom } = await import('../js/Random.js');
+    const fake = (rate) => ({ sampleRate: rate, createBuffer: (channels, length) => { const data = new Float32Array(length); return { length, getChannelData: () => data }; } });
+    // (formule d'origine, échantillon par échantillon, même tirage)
+    const reference = (rate) => {
+        const random = seededRandom(BOOM_STRIKE.seed), length = Math.round(rate * BOOM_STRIKE.length), data = new Float64Array(length);
+        const { hits, partials, noise, whine, whineTime } = BOOM_STRIKE, tau = whineTime / Math.log(whine[0] / whine[1]);
+        for (let i = 0; i < length; i++) {
+            const t = i / rate;
+            let v = 0;
+            for (const [k, at] of hits.entries()) {
+                const u = t - at;
+                if (u < 0) continue;
+                const level = 1 - 0.2 * k;
+                v += level * Math.exp(-u / noise) * (random() * 2 - 1);
+                for (const [f, d] of partials) v += level * 0.35 * Math.exp(-u / d) * Math.sin(2 * Math.PI * f * u);
+            }
+            const phase = 2 * Math.PI * whine[0] * tau * (1 - Math.exp(-t / tau));
+            v += 0.3 * Math.max(0, 1 - t / whineTime) * Math.sign(Math.sin(phase)) * Math.min(1, t / 0.05);
+            data[i] = v / 3;
+        }
+        return data;
+    };
+    for (const rate of [8000, 44100]) {
+        const data = boomStrikeBuffer(fake(rate)).getChannelData(0), ref = reference(rate);
+        let worst = 0;
+        for (let i = 0; i < ref.length; i++) worst = Math.max(worst, Math.abs(data[i] - ref[i]));
+        assert.ok(worst < 1e-4, `${rate} Hz : écart à la formule d'origine ${worst.toExponential(2)}`);
+    }
+    // Exponentielles et sinus : quelques-uns au départ, aucun par échantillon (avant : ~33 par échantillon à 48 kHz)
+    const counted = { exp: Math.exp, sin: Math.sin }, calls = { exp: 0, sin: 0 };
+    Math.exp = (v) => { calls.exp++; return counted.exp(v); };
+    Math.sin = (v) => { calls.sin++; return counted.sin(v); };
+    try { boomStrikeBuffer(fake(48000)); } finally { Object.assign(Math, counted); }
+    assert.ok(calls.exp + calls.sin <= 100, `exponentielles ${calls.exp}, sinus ${calls.sin} pour ${48000 * BOOM_STRIKE.length} échantillons`);
+    // Par morceaux : même son ; R44Sound en fait un par image (update), le finit tout de suite au contact s'il ne l'est pas
+    const audio = fake(48000), whole = boomStrikeBuffer(audio).getChannelData(0);
+    const synth = boomStrikeSynth(audio), chunk = Math.ceil(BOOM_STRIKE.chunk * audio.sampleRate);
+    let steps = 1;
+    while (!synth.step(chunk)) steps++;
+    assert.equal(steps, Math.ceil(whole.length / chunk));
+    assert.ok(synth.buffer.getChannelData(0).every((v, i) => v === whole[i]), 'par morceaux : même son');
+    const sound = new R44Sound();
+    sound._audio = { ...audio, currentTime: 0, createBufferSource: () => ({ connect: (g) => g, start() {} }), createGain: () => { const g = { gain: { value: 1 }, connect: () => g }; return g; } };
+    sound._master = {};
+    sound._loops = new Proxy({}, { get: (loops, key) => (loops[key] ??= { set() {} }) });
+    sound._overspeed = { gain: { setTargetAtTime() {} } };
+    sound._boomSynth = boomStrikeSynth(audio);
+    const state = { engineRpm: 0, running: false, cranking: false, rotorRpm: 0, load: 0, slap: 0, speed: 0, horn: false, mast: 0 };
+    for (let i = 1; i < steps; i++) sound.update(state, 0);
+    assert.equal(sound._boomStrike, undefined, 'fini trop tôt');
+    sound.update(state, 0);
+    assert.ok(sound._boomStrike && sound._boomStrike.getChannelData(0).every((v, i) => v === whole[i]), 'fini en ' + steps + ' images');
+    // (contact avant la fin : fini tout de suite, joué)
+    const early = new R44Sound();
+    Object.assign(early, { _audio: sound._audio, _master: {}, _boomSynth: boomStrikeSynth(audio) });
+    early.boomStrike(1);
+    assert.ok(early._boomStrike && early._boomStrike.getChannelData(0).every((v, i) => v === whole[i]), 'contact avant la fin');
+});
+
 // Message au joueur (au « vous », règle des textes du joueur) : bandeau de la page, allumé du contact au crash par
 // simulator.js (updateStallWarning) ; jamais ailleurs : tests/e2e/alarmes.spec.js
 test('US-153 : bandeau « poutre de queue coupée » de la page, au « vous »', async () => {

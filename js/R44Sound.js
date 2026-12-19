@@ -36,9 +36,10 @@ const MAST_KNOCK = { frequency: 70, decay: 0.03, noise: 0.35, gain: 0.9 };
 // métallique (partiels, Hz, et leur amortissement, s), rotor anticouple arraché (sifflement de la boîte qui descend de
 // whine[0] à whine[1] Hz en whineTime s) ; volume du choc et des coups du rotor déséquilibré après (part de MAST_KNOCK.gain).
 // Valeurs non relues (aucun enregistrement, aucune source). Bruit tiré à graine fixe (seed) : même son à chaque chargement,
-// et tests/r44-pales-poutre.test.js qui ne dépend plus du hasard (avec Math.random, il échouait 5 fois sur 100)
+// et tests/r44-pales-poutre.test.js qui ne dépend plus du hasard (avec Math.random, il échouait 5 fois sur 100) ; son
+// synthétisé par morceaux de chunk s, un par image (boomStrikeSynth)
 const BOOM_STRIKE = { hits: [0, 0.117, 0.234], partials: [[180, 0.3], [410, 0.22], [1130, 0.15], [2370, 0.1], [3900, 0.06]],
-    noise: 0.08, whine: [420, 60], whineTime: 1.6, length: 2, gain: 1, unbalanced: 0.5, seed: 153 };
+    noise: 0.08, whine: [420, 60], whineTime: 1.6, length: 2, gain: 1, unbalanced: 0.5, seed: 153, chunk: 0.1 };
 
 // Boucle d'un tour de rotor (60 / ROTOR_REF s) qui commence par un coup sourd (contact rotor-mât)
 function mastKnockBuffer(audio) {
@@ -54,29 +55,84 @@ function mastKnockBuffer(audio) {
 }
 
 // Choc des pales dans la poutre (US-153) : coups de pale (bruit et partiels métalliques amortis), puis sifflement du rotor
-// anticouple arraché qui descend et s'éteint
-function boomStrikeBuffer(audio, random = seededRandom(BOOM_STRIKE.seed)) {
+// anticouple arraché qui descend et s'éteint. Synthèse par morceaux : step(n) calcule les n échantillons suivants et rend
+// vrai une fois le son fini (R44Sound la répartit sur les images, BOOM_STRIKE.chunk par image). Chaque partiel est un
+// oscillateur amorti du second ordre, y(n+1) = 2 r cos ω y(n) - r² y(n-1) (exact au calcul flottant près), commun aux
+// trois coups (somme de solutions de la même récurrence : chaque coup ajoute ses deux premières valeurs à son départ) ;
+// enveloppes par produit ; bruit d'un coup plus tiré une fois tombé sous 1e-7. Avant (relecture du 19/12/2026) : tout le
+// son d'un coup au chargement du R44, sur le fil principal (y compris en vol, quand un R44 d'un autre joueur arrive), une
+// exponentielle et un sinus par échantillon, par coup et par partiel : ~110 ms à 48 kHz. Même son (écart < 1e-4 :
+// tests/r44-pales-poutre.test.js)
+function boomStrikeSynth(audio, random = seededRandom(BOOM_STRIKE.seed)) {
     const rate = audio.sampleRate, length = Math.round(rate * BOOM_STRIKE.length);
     const buffer = audio.createBuffer(1, length, rate);
     const data = buffer.getChannelData(0);
     const { hits, partials, noise, whine, whineTime } = BOOM_STRIKE;
-    const tau = whineTime / Math.log(whine[0] / whine[1]);
-    for (let i = 0; i < length; i++) {
-        const t = i / rate;
-        let v = 0;
-        for (const [k, at] of hits.entries()) {
-            const u = t - at;
-            if (u < 0) continue;
-            const level = 1 - 0.2 * k;
-            v += level * Math.exp(-u / noise) * (random() * 2 - 1);
-            for (const [f, d] of partials) v += level * 0.35 * Math.exp(-u / d) * Math.sin(2 * Math.PI * f * u);
+    // Partiels : level 0,35 e^(-u/d) sin 2π f u pour chaque coup (u = t - at ; un coup sonne dès t ≥ at)
+    const count = partials.length, strikes = hits.length;
+    const c = new Float64Array(count), r2 = new Float64Array(count), previous = new Float64Array(count), current = new Float64Array(count);
+    partials.forEach(([f, d], j) => {
+        const r = Math.exp(-1 / (rate * d));
+        c[j] = 2 * r * Math.cos(2 * Math.PI * f / rate);
+        r2[j] = r * r;
+    });
+    const start = new Int32Array(strikes), envelope = new Float64Array(strikes);
+    hits.forEach((at, k) => {
+        let i = Math.max(0, Math.ceil(at * rate) - 1);
+        while (i / rate - at < 0) i++;
+        start[k] = i;
+    });
+    // (coup k qui commence à l'échantillon i : ses partiels ajoutés aux oscillateurs, son bruit)
+    const begin = (k, i) => {
+        const level = 1 - 0.2 * k, u0 = i / rate - hits[k];
+        envelope[k] = level * Math.exp(-u0 / noise);
+        partials.forEach(([f, d], j) => {
+            const value = (u) => level * 0.35 * Math.exp(-u / d) * Math.sin(2 * Math.PI * f * u);
+            previous[j] += value(u0 - 1 / rate);
+            current[j] += value(u0);
+        });
+    };
+    const noiseStep = Math.exp(-1 / (rate * noise));
+    // Sifflement : fréquence f0 e^(-t/τ), phase 2π f0 τ (1 - e^(-t/τ)) ; signe du sinus (onde carrée), éteint à whineTime
+    const tau = whineTime / Math.log(whine[0] / whine[1]), whineStep = Math.exp(-1 / (rate * tau)), whineTurns = whine[0] * tau;
+    const whineEnd = Math.min(length, Math.ceil(whineTime * rate));
+    let whineDecay = 1, next = 0;
+    const step = (samples) => {
+        const end = Math.min(length, next + samples);
+        for (let i = next; i < end; i++) {
+            let v = 0;
+            for (let k = 0; k < strikes; k++) {
+                if (i < start[k]) continue;
+                if (i === start[k]) begin(k, i);
+                const e = envelope[k];
+                if (e < 1e-7) continue;
+                v += e * (random() * 2 - 1);
+                envelope[k] = e * noiseStep;
+            }
+            for (let j = 0; j < count; j++) {
+                const y = current[j];
+                v += y;
+                current[j] = c[j] * y - r2[j] * previous[j];
+                previous[j] = y;
+            }
+            if (i < whineEnd) {
+                // (signe de sin(2π x), x = f0 τ (1 - e^(-t/τ)) ≥ 0 : + sur la première moitié de chaque tour, - sur la seconde)
+                const t = i / rate, turn = whineTurns * (1 - whineDecay), part = turn - Math.floor(turn);
+                v += 0.3 * (1 - t / whineTime) * (part === 0 || part === 0.5 ? 0 : part < 0.5 ? 1 : -1) * Math.min(1, t / 0.05);
+                whineDecay *= whineStep;
+            }
+            data[i] = v / 3;
         }
-        // (fréquence f0 e^(-t/τ) : phase 2π f0 τ (1 - e^(-t/τ)))
-        const phase = 2 * Math.PI * whine[0] * tau * (1 - Math.exp(-t / tau));
-        v += 0.3 * Math.max(0, 1 - t / whineTime) * Math.sign(Math.sin(phase)) * Math.min(1, t / 0.05);
-        data[i] = v / 3;
-    }
-    return buffer;
+        next = end;
+        return next >= length;
+    };
+    return { buffer, step };
+}
+// Tout le son d'un coup (tests, mesures)
+function boomStrikeBuffer(audio, random) {
+    const synth = boomStrikeSynth(audio, random);
+    synth.step(Infinity);
+    return synth.buffer;
 }
 
 class Loop {
@@ -206,7 +262,8 @@ class R44Sound {
             horn: new Loop(this._audio, b['low-rpm-horn'], this._alarm),
             mastKnock: new Loop(this._audio, mastKnockBuffer(this._audio), this._master),
         };
-        this._boomStrike = boomStrikeBuffer(this._audio);
+        // (choc des pales dans la poutre : synthétisé par morceaux aux images suivantes, voir update et _synthesizeBoomStrike)
+        this._boomSynth = boomStrikeSynth(this._audio);
     }
 
     setCabin(inside) {
@@ -236,7 +293,9 @@ class R44Sound {
 
     // Pales dans la poutre de queue (US-153) : choc et rotor anticouple arraché, une fois au contact ; volume 0 -> 1
     boomStrike(volume = 1) {
-        if (!this._boomStrike || volume <= 0) return;
+        if (volume <= 0) return;
+        this._synthesizeBoomStrike(Infinity);   // (pas encore fini : la fin tout de suite ; en pratique, fini bien avant)
+        if (!this._boomStrike) return;
         const source = this._audio.createBufferSource();
         const gain = this._audio.createGain();
         source.buffer = this._boomStrike;
@@ -248,8 +307,17 @@ class R44Sound {
     // state : { engineRpm, running, cranking, rotorRpm, load (0 -> 1), slap (0 -> 1), speed (m/s), horn, overspeed,
     // mast (contact rotor-mât, 0 -> 1), boom (poutre coupée : rotor déséquilibré, US-153) } ;
     // volume 0 -> 1
+    // Choc des pales dans la poutre : seconds s de son de plus synthétisées (boomStrikeSynth) ; prêt une fois fini
+    _synthesizeBoomStrike(seconds) {
+        if (!this._boomSynth) return;
+        if (!this._boomSynth.step(Math.ceil(seconds * this._audio.sampleRate))) return;
+        this._boomStrike = this._boomSynth.buffer;
+        this._boomSynth = null;
+    }
+
     update(state, volume = 1) {
         if (!this._loops) return;
+        this._synthesizeBoomStrike(BOOM_STRIKE.chunk);   // (un morceau par image, même muet)
         // Muet (hors du R44 : à chaque image, volume nul) : tous les gains visés sont nuls, les vitesses ne dépendent que
         // des régimes et de la vitesse (vent). Mêmes entrées qu'à l'appel muet précédent : mêmes cibles, rien à envoyer
         const quiet = this._quiet;
@@ -275,4 +343,4 @@ class R44Sound {
     }
 }
 
-export { R44Sound, BOOM_STRIKE, boomStrikeBuffer };
+export { R44Sound, BOOM_STRIKE, boomStrikeBuffer, boomStrikeSynth };
