@@ -859,6 +859,7 @@ class HeliModel extends FlightModel {
 		if ( onGround ) {
 			cyclicPitch = input.pitch * 0.7;
 			cyclicRoll = input.roll * 0.7;
+			this._stallPitch = null;   // (borne du rotor décroché oubliée au sol : US-153, voir plus bas)
 		} else {
 			// Faible G : sortie de SN-11 (relu) : cyclique ramené en arrière doucement depuis sa position, cyclique latéral de
 			// l'aide gardé où il était. Assiette au-delà de celles de l'aide (nez sous HELI_RESCUE_PITCH, inclinaison au-delà de

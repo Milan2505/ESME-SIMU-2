@@ -270,9 +270,12 @@ Ce que donneraient A et B **sans toucher au modèle** (relevé à chaque pas des
   > Pales dans la poutre de queue : le régime du rotor est tombé trop bas, le rotor a décroché. La pale reculante décroche
   > la première, le disque bascule en arrière et les pales, souples à bas régime, coupent la poutre ; les butées du
   > balancier ne l'empêchent pas. L'appareil était déjà perdu avant le contact (SN-24, SN-10 ; FAA HFH p. 11-16). Au klaxon
-  > LOW RPM (97 %), baissez le collectif tout de suite, gaz en grand et, en vol en avant, cyclique en arrière doucement
+  > LOW RPM (97 %), baissez le collectif tout de suite, gaz en grand et, en vol en avant, cyclique en arrière
   > (POH p. 3-10) ; en essai, collectif baissé en 2 s après la coupure : régime au plus bas 80 % (AAIB 5/2005, essais
   > Robinson). Le décrochage est catastrophique sous 80 % plus 1 % par 1 000 ft (POH p. 4-11).
+
+  (Relecture du 19/12/2026 : « doucement » retiré après « cyclique en arrière », absent du POH p. 3-10, « apply aft
+  cyclic ».)
 
 ### 4.4 Lien avec l'aide au pilotage (D41)
 

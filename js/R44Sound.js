@@ -12,7 +12,7 @@
 // - pales dans la poutre de queue (US-153, décision de Milan du 19/12/2026) : au contact, choc métallique (trois coups de
 //   pale, comme les trois marques de l'épave de G-OUEL, AAIB 5/2005 p. 108) et rotor anticouple arraché qui s'emballe
 //   puis se tait ; ensuite, rotor déséquilibré : coups sourds, un par tour (comme le contact rotor-mât) ; synthétisés ;
-// // - bruits ponctuels : déclic des interrupteurs, portes.
+// - bruits ponctuels : déclic des interrupteurs, portes.
 // Fournit aussi les R44 des autres joueurs, placés dans l'espace (distance, gauche/droite, Doppler).
 
 import { sharedAudioContext, audioOutput, loadSound } from './AudioUnlock.js';

@@ -12,7 +12,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HeliModel, R44_HELI, R44_TAILBOOM_CRASH } from '../js/HeliModel.js';
 import { review, TAILBOOM_TEXT } from '../js/FlightReview.js';
-import { tailboomCut, groundRundown, levelAt, flare, autorotationEntry, lowG, stickCircle, assisted, groundRun, liftoffRoll, rollover, LB }
+import { bench, run, tailboomCut, groundRundown, levelAt, flare, autorotationEntry, lowG, stickCircle, assisted, groundRun, liftoffRoll, rollover, LB }
     from './helpers/r44-perf.js';
 
 const f1 = (v) => (Number.isFinite(v) ? v.toFixed(1) : String(v));
@@ -164,7 +164,7 @@ for (const kt of [60, 100]) {
         assert.equal(boom.length, 1, JSON.stringify(findings));
         const text = boom[0].message;
         for (const word of ['SN-24', 'SN-10', 'HFH p. 11-16', 'POH p. 3-10', 'POH p. 4-11', 'baissez le collectif', 'klaxon LOW RPM',
-            'collectif encore levé', `régime du rotor ${Math.round(r.contact.rotor)} %`]) {
+            'collectif encore levé', 'cyclique en arrière (POH p. 3-10)', `régime du rotor ${Math.round(r.contact.rotor)} %`]) {
             assert.ok(text.includes(word), `« ${word} » absent : ${text}`);
         }
         assert.equal(boom[0].severity, 'severe');
@@ -329,4 +329,16 @@ test('US-153 : bandeau « poutre de queue coupée » de la page, au « vous »',
     const sim = await readFile(new URL('../simulator.js', import.meta.url), 'utf8');
     assert.match(sim, /tailboomAlarm\.classList\.toggle\('actif', allowed && aircraftType === 'r44' && heliModel\.tailboomCut && !controls\.isCrashed\(\)\)/);
     assert.match(sim, /recorder\.event\(flightClock, 'poutre'/);
+});
+
+// Borne de l'aide (cyclique du début du décrochage, _stallPitch) oubliée au sol (relecture du 19/12/2026) : avant, remise
+// à zéro seulement en vol, rotor non décroché ; un décrochage qui durait jusqu'au poser laissait une borne périmée au
+// décrochage suivant. Posé (appui > 0,5 : branche « au sol » de l'aide), elle est oubliée à chaque pas
+test('US-153 : borne de l\'aide rotor décroché oubliée au sol', () => {
+    const b = bench({ massKg: 930, onGround: true });
+    run(b, 1, () => { b.model.throttle = 0; });
+    assert.ok(b.model.groundLoad > 0.5, `appui ${b.model.groundLoad}`);
+    b.model._stallPitch = { cyclic: 0.4, input: 0 };   // (borne laissée par un décrochage qui a duré jusqu'au poser)
+    run(b, 1 / 60, () => { b.model.throttle = 0; });
+    assert.equal(b.model._stallPitch, null);
 });
