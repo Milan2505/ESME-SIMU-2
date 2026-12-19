@@ -173,6 +173,9 @@ test('US-153 : son du contact, trois coups de pale puis sifflement qui s\'étein
     const audio = { sampleRate: rate, createBuffer: (channels, length) => { const data = new Float32Array(length); return { length, getChannelData: () => data }; } };
     const data = boomStrikeBuffer(audio).getChannelData(0);
     assert.equal(data.length, Math.round(rate * BOOM_STRIKE.length));
+    // (bruit à graine fixe : même son à chaque fois, test indépendant du hasard ; avec Math.random, 5 échecs sur 100)
+    const again = boomStrikeBuffer(audio).getChannelData(0);
+    assert.ok(again.every((v, i) => v === data[i]), 'même son à chaque calcul');
     assert.ok(data.every(Number.isFinite), 'valeurs finies');
     const peak = (t0, t1) => Math.max(...data.slice(Math.round(t0 * rate), Math.round(t1 * rate)).map(Math.abs));
     // (chaque coup : énergie des 10 ms qui suivent au moins 1,4 fois celle des 10 ms d'avant, où sonnent encore les coups

@@ -17,6 +17,7 @@
 
 import { sharedAudioContext, audioOutput, loadSound } from './AudioUnlock.js';
 import { setTarget } from './AudioTarget.js';
+import { seededRandom } from './Random.js';
 
 const DIR = 'asset/sounds/r44/';
 const NAMES = ['engine', 'engine-internal', 'rotor', 'rotor-internal', 'starter-inside', 'starter-outside', 'low-rpm-horn',
@@ -34,9 +35,10 @@ const MAST_KNOCK = { frequency: 70, decay: 0.03, noise: 0.35, gain: 0.9 };
 // Pales dans la poutre (US-153) : coups de pale (instants, s ; un passage de pale à ~64 % de régime : 0,117 s), bruit
 // métallique (partiels, Hz, et leur amortissement, s), rotor anticouple arraché (sifflement de la boîte qui descend de
 // whine[0] à whine[1] Hz en whineTime s) ; volume du choc et des coups du rotor déséquilibré après (part de MAST_KNOCK.gain).
-// Valeurs non relues (aucun enregistrement, aucune source)
+// Valeurs non relues (aucun enregistrement, aucune source). Bruit tiré à graine fixe (seed) : même son à chaque chargement,
+// et tests/r44-pales-poutre.test.js qui ne dépend plus du hasard (avec Math.random, il échouait 5 fois sur 100)
 const BOOM_STRIKE = { hits: [0, 0.117, 0.234], partials: [[180, 0.3], [410, 0.22], [1130, 0.15], [2370, 0.1], [3900, 0.06]],
-    noise: 0.08, whine: [420, 60], whineTime: 1.6, length: 2, gain: 1, unbalanced: 0.5 };
+    noise: 0.08, whine: [420, 60], whineTime: 1.6, length: 2, gain: 1, unbalanced: 0.5, seed: 153 };
 
 // Boucle d'un tour de rotor (60 / ROTOR_REF s) qui commence par un coup sourd (contact rotor-mât)
 function mastKnockBuffer(audio) {
@@ -53,7 +55,7 @@ function mastKnockBuffer(audio) {
 
 // Choc des pales dans la poutre (US-153) : coups de pale (bruit et partiels métalliques amortis), puis sifflement du rotor
 // anticouple arraché qui descend et s'éteint
-function boomStrikeBuffer(audio) {
+function boomStrikeBuffer(audio, random = seededRandom(BOOM_STRIKE.seed)) {
     const rate = audio.sampleRate, length = Math.round(rate * BOOM_STRIKE.length);
     const buffer = audio.createBuffer(1, length, rate);
     const data = buffer.getChannelData(0);
@@ -66,7 +68,7 @@ function boomStrikeBuffer(audio) {
             const u = t - at;
             if (u < 0) continue;
             const level = 1 - 0.2 * k;
-            v += level * Math.exp(-u / noise) * (Math.random() * 2 - 1);
+            v += level * Math.exp(-u / noise) * (random() * 2 - 1);
             for (const [f, d] of partials) v += level * 0.35 * Math.exp(-u / d) * Math.sin(2 * Math.PI * f * u);
         }
         // (fréquence f0 e^(-t/τ) : phase 2π f0 τ (1 - e^(-t/τ)))
