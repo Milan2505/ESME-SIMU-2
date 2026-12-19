@@ -1280,21 +1280,55 @@ Inventaire : `docs/archive/feuille-de-route-inventaire.md` (points 7, 69, 79, 81
 
 - Récit : En tant que joueur en R44, je veux que des pales qui fléchissent jusqu'à la poutre de queue la touchent,
   avec ses conséquences, afin de comprendre pourquoi le rotor décroché ou le faible G sont mortels.
-- Statut : À faire : recherche de sources d'abord (décision de Milan du 16/12/2026 : vraie fonction à ajouter, pas
-  seulement une recherche) · Priorité : Haute (P1) · Points : 5 (à réestimer après la recherche) · Niveau : B (modèle
-  de vol) · ENF : aucune
-- Critères d'acceptation :
-  - recherche la plus poussée possible (Safety Notices SN-24, SN-11, SN-32, rapports d'accident NTSB et BEA du R44,
-    POH R44 II, FAA-H-8083-21, études), chaque source notée avec titre, page et ce qu'elle chiffre ou non (conditions
-    du contact : régime, flexion, cyclique, faible G) ;
-  - fonction ajoutée : contact des pales avec la poutre de queue dans les conditions établies par les sources, et ses
-    conséquences (rotor anticouple ou poutre perdus, lacet, perte de l'appareil), rendues à l'image, au son et au
-    débriefing ; test Node portant US-153 qui cite la source (Gherkin relu par Milan avant le code) ; `perf-r44`,
-    `failures-r44` et `lessons-autorotation` verts sans tolérance assouplie ;
-  - là où aucune source ne chiffre une condition, compte rendu à Milan de ce qui a été cherché avant de fixer la valeur
-    (marquée « non relu »).
+- Statut : En cours (branche `chantier/US-153-pales-poutre`) · Priorité : Haute (P1) · Points : 8 (réestimé après la
+  recherche, décision de Milan du 19/12/2026 : image de la poutre coupée, son, débriefing) · Niveau : B (modèle de vol) ·
+  ENF : aucune
+- Critères d'acceptation : relu par Milan le 19/12/2026 (recherche, sources, mesures et options :
+  `docs/recherches/US-153-pales-poutre.md` ; décisions du 19/12/2026 : option A géométrique, vol continué jusqu'au sol,
+  aide qui n'empêche pas le contact, 8 points ; tests `tests/r44-pales-poutre.test.js`) :
+  - règle du contact (option A) : battement vers le bas β = battement vers l'arrière du disque (borné par la butée) +
+    K × part décrochée × ((Ω100/Ω)² - 1), K = 7,75° (non relu) ; contact quand β ≥ 15° (AAIB Bulletin 5/2005 p. 107-108),
+    jamais à 80 % de régime ou plus (essais Robinson / FAA de 1995, même source), en vol seulement, rotor tournant,
+    1,5 tour de rotor après la condition (non relu ; NTSB SIR-96/03 p. 27 : « un ou deux tours ») ;
+  - scénario 1, l'essai de coupure de Robinson ne touche pas la poutre (AAIB 5/2005 p. 107-108) : Étant donné le R44 à
+    930 kg puis à 1 134 kg, en palier à 105 KIAS à 3 000 ft ; Quand le moteur est coupé, le collectif tenu 1,1 s puis
+    baissé à fond en 0,9 s, la vitesse tenue au cyclique ; Alors le régime du rotor ne descend pas sous 80 % - 3 (essai :
+    80 % au plus bas, masse non dite ; ±3 : tolérance du jeu, non relue) ; Et le battement vers l'arrière ne dépasse pas
+    7,2° (maximum de tous les essais) ; Et les pales ne touchent pas la poutre ;
+  - scénario 2, jamais de contact à 80 % de régime ou plus (AAIB 5/2005 p. 107-108 ; POH R44 II p. 4-11) : Étant donné le
+    R44 dans chacun des vols du banc : palier de 40 à 100 KIAS (726, 930, 1 134 kg), arrondi d'autorotation du POH,
+    entrées en autorotation (panne et entraînement), faible G (cyclique latéral, sortie du POH, rien), manche tourné en
+    rond à fond (aide en marche et coupée), tiré-poussé de l'aide, tempête de 120 s, mise en route, décollage, roulis
+    dynamique ; Quand le vol est joué ; Alors les pales ne touchent jamais la poutre ; Et le mast bumping reste la seule
+    rupture en faible G (D41 inchangée) ;
+  - scénario 3, rotor décroché en vol en avant, collectif tenu : les pales coupent la poutre (SN-24, SN-10 ; FAA HFH
+    p. 11-16 ; AAIB 5/2005 p. 108) : Étant donné le R44 à 930 kg en palier à 60 puis à 100 KIAS à 3 000 ft, aide en
+    marche ; Quand le moteur est coupé et le collectif tenu ; Alors le rotor décroche (part décrochée 1) sous la ligne de
+    80 % + 1 %/1 000 ft (déjà vérifié, E3 du lot 14) ; Et les pales touchent la poutre avant que l'appareil ait perdu
+    1 000 ft, régime du rotor sous 75 % ; Et le contact vient au plus 2 tours de rotor après que le battement vers le bas
+    a atteint 15° (NTSB SIR-96/03 p. 27) ;
+  - scénario 4, le cyclique arrière précipite le contact (SN-24) : Étant donné le même vol à 930 kg et 100 KIAS ; Quand
+    le joueur tire en plus le manche de 0,5 de sa course après la coupure ; Alors les pales touchent la poutre plus tôt
+    que sans le geste ;
+  - scénario 5, l'aide au pilotage n'empêche pas le contact (décision de Milan du 19/12/2026 : elle ne touche pas au
+    collectif, l'alarme LOW RPM avertit) : Étant donné l'aide en marche ; Quand le rotor est décroché ; Alors elle
+    n'ajoute pas de cyclique arrière au-delà de son recul propre (SN-24) ; Et le contact reste possible ;
+  - scénario 6, après le contact, vol continué jusqu'au sol (décision de Milan du 19/12/2026 ; SN-24 ; FAA HFH
+    p. 11-16 ; SN-34 ; NTSB WPR24FA200 ; SIR-96/03 annexe B, D-HTOP) : Étant donné un contact des pales avec la poutre en
+    vol ; Alors la poutre est coupée : poussée du rotor anticouple nulle, dérive et stabilisateur perdus ; Et l'appareil
+    part en lacet (vitesse de lacet au moins 2 fois celle d'avant le contact, seuil du jeu : non relu) ; Et le vol se
+    termine au sol par un crash de raison « Les pales ont sectionné la poutre de queue (rotor décroché à bas régime) » ;
+    Et le débriefing explique le contact avec SN-24, SN-10, HFH p. 11-16 et POH p. 3-10 / 4-11, au « vous » ;
+  - scénario 7, la fonction ne change pas les vols sans contact : Étant donné les tests `perf-r44`, `failures-r44`
+    (empreinte) et `lessons-autorotation` ; Quand ils sont joués avec la fonction ; Alors ils restent verts sans
+    tolérance assouplie et l'empreinte du R44 est inchangée ;
+  - image et son (vérifiés à l'œil, `check:full` et `test:images` par le train) : partie arrière de la poutre qui se
+    détache et tombe, choc et rotor anticouple coupé au son, vibrations avant le contact (début et amplitude non relus) ;
+  - hors du périmètre (cartes P3) : cas au sol (US-158), régime irréversible sous ~72 % (US-159) ; commentaires
+    « non relu » de D41 inchangés.
 - État actuel : pales dans la poutre non modélisées ; le crash couvre l'issue.
-- Sources : feuille-de-route:927 ; décision de Milan du 16/12/2026.
+- Sources : feuille-de-route:927 ; décisions de Milan du 16/12/2026 et du 19/12/2026 ;
+  `docs/recherches/US-153-pales-poutre.md`.
 
 #### US-154 — R44 : décrochage de la pale reculante sous 2 000 ft
 
@@ -2063,6 +2097,41 @@ revoir à la planification.
   - test Node portant US-147 : 100 à-coups notés, les plus anciens et les plus longs encore dans le rapport.
 - Sources : feuille-de-route:819-820 ; `docs/diagnostics/2026-12-11.md` l. 113-114.
 
+#### US-158 — R44 : pales dans la poutre au sol (cyclique arrière au toucher, atterrissage dur, arrêt du rotor)
+
+- Récit : En tant que joueur en R44, je veux que les pales puissent toucher la poutre au sol (cyclique arrière au toucher
+  ou en glissade, atterrissage dur, collectif levé pendant l'arrêt du rotor, vent fort à la mise en route), afin
+  d'apprendre les mises en garde du POH.
+- Statut : À faire (hors du périmètre d'US-153, décision de Milan du 19/12/2026) · Priorité : Basse (P3) · Points : 3 (à
+  réestimer après la recherche) · Niveau : B (modèle de vol) · ENF : aucune
+- Critères d'acceptation (Gherkin, à relire par Milan) :
+  - Étant donné le R44 posé ou en glissade, rotor tournant ; Quand le pilote tire le cyclique en arrière, pose dur ou
+    lève le collectif pendant l'arrêt du rotor ; Alors les pales touchent la poutre seulement dans des conditions qu'une
+    source chiffre (POH R44 II p. 3-1, p. 4-14 et conseil 14 p. 10-3, SB-5 ; FAA HFH p. 11-5, 11-9, 11-13 : aucune ne
+    chiffre l'angle ni le régime, `docs/recherches/US-153-pales-poutre.md` § 2, § 4.5) ; sinon compte rendu à Milan de
+    ce qui a été cherché ;
+  - Étant donné l'arrondi d'autorotation du POH (battement vers l'arrière jusqu'à 9,6° au banc) ; Quand il est joué ;
+    Alors pas de contact (la leçon « Autorotation » reste réussissable) ; `perf-r44`, `failures-r44` et
+    `lessons-autorotation` verts sans tolérance assouplie.
+- Sources : `docs/recherches/US-153-pales-poutre.md` (R9, R10, R16, F4, E10 F-GOLT, § 4.5) ; décision de Milan du
+  19/12/2026.
+
+#### US-159 — R44 : régime du rotor irréversible sous ~72 %
+
+- Récit : En tant que joueur en R44, je veux qu'un régime du rotor tombé sous ~72 % ne remonte plus, afin de comprendre
+  pourquoi le collectif doit baisser tout de suite au klaxon LOW RPM.
+- Statut : À faire (hors du périmètre d'US-153, décision de Milan du 19/12/2026) · Priorité : Basse (P3) · Points : 3 (à
+  réestimer après la recherche) · Niveau : B (modèle de vol) · ENF : aucune
+- Critères d'acceptation (Gherkin, à relire par Milan) :
+  - Étant donné le R44 en palier à 100 KIAS à 3 000 ft, moteur coupé, collectif tenu jusqu'à X % de régime puis baissé
+    en 0,5 s, vitesse tenue ; Quand X est sous ~72 % ; Alors le régime ne remonte pas au-dessus de 90 % (AAIB Bulletin
+    5/2005 p. 108 : « reportedly irreversible below about 72% », relu ; mesuré le 16/12/2026 : le modèle remonte
+    toujours, même depuis 52 %, `docs/recherches/US-153-pales-poutre.md` § 3.4) ; au-dessus de ~72 %, il remonte ;
+  - Étant donné l'essai Robinson (collectif tenu 1,1 s puis baissé en 0,9 s) ; Quand il est joué ; Alors le régime
+    remonte (80 % au plus bas, AAIB 5/2005 p. 107) ; `perf-r44`, `failures-r44`, `lessons-autorotation` et
+    `r44-pales-poutre` verts sans tolérance assouplie.
+- Sources : `docs/recherches/US-153-pales-poutre.md` (E1, § 3.4, § 4.6) ; décision de Milan du 19/12/2026.
+
 ### Récapitulatif des points (hors Fait)
 
 | Bloc | Points |
@@ -2071,11 +2140,11 @@ revoir à la planification.
 | Réserve du sprint 1 | 15 |
 | Priorité haute (hors sprint 1) | 3 + 12 + 2 + 5 + 40 + 59 + 1 + 1 + 8 + 3 + 2 + 16 + 3 + 15 = 170 |
 | Priorité moyenne | 41 + 38 + 34 + 3 + 40 + 8 + 3 + 8 = 175 |
-| Priorité basse | 44 + 8 + 7 + 12 + 19 + 17 = 107 |
+| Priorité basse | 44 + 8 + 7 + 12 + 19 + 17 + 6 = 113 |
 
 (Détail : haute = US-011, US-012 (dont US-012.1 en réserve du sprint 1), US-013, US-014, US-015, US-016 restant, US-017,
 US-004.2, US-005.16, US-005.13, US-005.12, US-006.3 à .6, US-135, US-149 à US-154 (US-148 fait) ; moyenne = US-018 à US-032, US-033, US-034, US-035,
-les suites US-004.3 à .6, US-005.14, .15, .17, .19, US-136 à US-139 et US-156 ; basse = tableau (dont US-005.18), US-036, US-045, US-055, US-056, US-144 à US-147.)
+les suites US-004.3 à .6, US-005.14, .15, .17, .19, US-136 à US-139 et US-156 ; basse = tableau (dont US-005.18), US-036, US-045, US-055, US-056, US-144 à US-147, US-158, US-159.)
 
 ---
 
