@@ -11,15 +11,18 @@
 // test (__sim.anomalies.configure : seuil grave au-dessus de la cadence réelle, plafond du joueur ignoré, instantané
 // permis tout de suite) : elle part par le vrai chemin (détecteur chaque seconde, entrée, instantané à l'image suivante),
 // les images restent celles du jeu.
-// Jugé : instantané complet (image du jeu en PNG, cibles des nuages) ; sous Chromium, aucune tranche de travail
-// synchrone de l'instantané de plus de MAX_SLICE_MS (relevée par le jeu : tranche ; parties : où passe le temps) et, banc
-// non chargé (lancé seul, carte graphique), aucune image de plus de MAX_FRAME_MS depuis la seconde de l'anomalie jusqu'à
-// la fin de l'instantané. Banc chargé (plusieurs simulateurs à la fois, SwiftShader : tests/helpers/anomalies.js) : images
-// écrites, non jugées (comme tests/e2e/images-vol.spec.js). WebKit sous Windows : rendu logiciel à ~10 i/s, et pas
+// Jugé : instantané complet (image du jeu en PNG, cibles des nuages) ; sous Chromium, encodé dans le fil de calcul et,
+// banc non chargé (lancé seul, carte graphique), aucune tranche de travail synchrone de l'instantané de plus de
+// MAX_SLICE_MS (relevée par le jeu : tranche ; parties : où passe le temps) ni aucune image de plus de MAX_FRAME_MS depuis
+// la seconde de l'anomalie jusqu'à la fin de l'instantané. Banc chargé (plusieurs simulateurs à la fois, SwiftShader :
+// tests/helpers/anomalies.js) : tranches et images écrites, non jugées (comme tests/e2e/images-vol.spec.js ; relecture du
+// 19/12/2026 : chaque morceau relu attend le processus de la carte graphique, que les autres simulateurs occupent). WebKit sous Windows : rendu logiciel à ~10 i/s, et pas
 // d'OffscreenCanvas (encodage par le chemin de secours, sur le fil principal, que Safari 16.4 et plus, seuls admis par le
 // jeu, ne prennent pas) : tranches et images écrites, non jugées.
 // Mesures du 19/12/2026 (RTX 5070 Ti, lancé seul) : avant, instantané de 531 ms d'un bloc (image du jeu 129 ms, nuages
-// 401 ms), image de 544 ms ; après, plus longue tranche 3 à 15 ms, plus longue image ~30 ms (médiane 17 ms).
+// 401 ms), image de 544 ms ; après (a0775a4), plus longue tranche 3 à 31,5 ms (relecture des nuages par morceaux, chacun
+// juste après l'image du jeu), plus longue image ~30 ms (médiane 17 ms) ; morceaux lus carte graphique au repos (relecture
+// du 19/12/2026), cinq lancements seuls de suite : tranche 2,5 / 2,8 / 5,3 / 2,9 / 2,6 ms, plus longue image 41 à 60 ms.
 import { test, expect } from '@playwright/test';
 import { LOADING, simWait, waitPhase, waitSimSeconds, waitStarted } from './sim-time.js';
 import { iphoneInit } from './webkit-iphone.js';
@@ -138,8 +141,8 @@ async function snapshotAroundGrave(page, testInfo, browserName, { offline = fals
     if (state.nuages !== 'coupés') expect(snapshot.nuages, `cibles des nuages de l'instantané\n${lines.join('\n')}`).toBe(true);
     if (browserName !== 'chromium') return;
     expect(snapshot.encodage, `encodage de l'instantané\n${lines.join('\n')}`).toBe('fil de calcul');
-    expect(snapshot.tranche, `plus longue tranche synchrone de l'instantané (ms)\n${lines.join('\n')}`).toBeLessThanOrEqual(MAX_SLICE_MS);
     if (!loaded(testInfo)) {
+        expect(snapshot.tranche, `plus longue tranche synchrone de l'instantané (ms)\n${lines.join('\n')}`).toBeLessThanOrEqual(MAX_SLICE_MS);
         expect(longest[0]?.ms ?? 0, `plus longue image autour de l'instantané\n${lines.join('\n')}`).toBeLessThanOrEqual(MAX_FRAME_MS);
     }
 }
@@ -164,5 +167,48 @@ test.describe('instantané d\'une anomalie grave, iPhone', () => {
     test('US-155 : iPhone (WebKit), F-15 en cabine sur Provence, Moyen : cadence-basse grave, instantané complet (durées écrites)', async ({ page, browserName }, testInfo) => {
         test.skip(browserName !== 'webkit', 'profil iPhone : WebKit (projet webkit-iphone)');
         await snapshotAroundGrave(page, testInfo, browserName);
+    });
+});
+
+// Mesure (ESME_INSTANTANE_MESURE=1, hors des vérifications : lancée seule, --workers=1) : taille des morceaux de la
+// relecture des cibles des nuages (READ_BYTES de js/Diagnostic.js) ; pour chaque taille, ESME_INSTANTANE_TOURS
+// instantanés (tailles alternées) : plus longue tranche, plus longue lecture d'un morceau (tranche quand la lecture la
+// donne), lecture au total, durée de l'instantané
+test.describe('mesure de la relecture par morceaux, iPad', () => {
+    test.use({ viewport: { width: 1180, height: 788 }, deviceScaleFactor: 2, hasTouch: true, isMobile: false, userAgent: IPAD_UA });
+    test('US-155 : tranche selon la taille des morceaux relus', async ({ page, browserName }, testInfo) => {
+        test.skip(browserName !== 'chromium' || process.env.ESME_INSTANTANE_MESURE !== '1', 'mesure : ESME_INSTANTANE_MESURE=1, Chromium');
+        test.setTimeout(20 * 60_000);
+        await flyF15(page);
+        // (taille en octets, lecture carte graphique au repos ou juste après l'image : variantes alternées)
+        const variants = (process.env.ESME_INSTANTANE_VARIANTES ?? '1048576:0,524288:0,2097152:1,1048576:1,524288:1').split(',')
+            .map((v) => { const [bytes, idle] = v.split(':'); return { bytes: Number(bytes), idle: idle === '1' }; });
+        const rounds = Number(process.env.ESME_INSTANTANE_TOURS ?? 4);
+        const rows = [];
+        for (let round = 0; round < rounds; round++) {
+            for (const variant of variants) {
+                const from = await page.evaluate((v) => {
+                    window.__sim.anomalies.snapshotRead(v);
+                    window.__sim.anomalies.configure({ cadence: { grave: 1e4, alerte: 1e4, capRatio: 1e4 }, snapshotEvery: 0 });
+                    window.__sim.anomalies.forget('cadence-basse-grave');
+                    return performance.now();
+                }, variant);
+                await expect.poll(() => page.evaluate((t) => window.__sim.anomalies.snapshots().some((s) => s.debut >= t), from), { timeout: 60_000 }).toBe(true);
+                const s = (await page.evaluate(() => window.__sim.anomalies.snapshots())).filter((x) => x.debut >= from)[0];
+                await page.evaluate(() => window.__sim.anomalies.configure({ cadence: { grave: 20, alerte: 30, capRatio: 0.9 }, snapshotEvery: 60 }));
+                // (plus longue image de la copie à la fin de l'instantané, sonde requestAnimationFrame)
+                const image = await page.evaluate(([a, b]) => Math.max(0, ...window.__instantane.frames.filter((f) => f.at + f.ms >= a && f.at <= b).map((f) => f.ms)), [s.debut - 20, s.fin + 50]);
+                rows.push({ cle: `${variant.bytes >> 10} Ko${variant.idle ? ', au repos' : ''}`, image, tranche: s.tranche, lecture: s.parties.lecture, barriere: s.parties.barriere ?? 0,
+                    ms: s.ms, duree: s.duree, encodage: s.encodage });
+                await waitSimSeconds(page, 2);
+            }
+        }
+        const lines = [...new Set(rows.map((r) => r.cle))].map((cle) => {
+            const of = rows.filter((r) => r.cle === cle);
+            const list = (k) => of.map((r) => r[k]).join(' / ');
+            return `${cle} : tranche ${list('tranche')} ms ; lecture au total ${list('lecture')} ms ; barrières ${list('barriere')} ms ; durée ${list('duree')} ms ; plus longue image ${list('image')} ms`;
+        });
+        console.log(lines.join('\n'));
+        await testInfo.attach('mesure-morceaux', { body: `${lines.join('\n')}\n${JSON.stringify(rows)}`, contentType: 'text/plain' });
     });
 });

@@ -206,7 +206,56 @@ function sliceClock() {
     return clock;
 }
 
-const READ_BYTES = 1 << 20;   // octets relus d'affilée au plus (relecture des cibles des nuages)
+// Octets relus d'affilée au plus (relecture des cibles des nuages), chaque morceau lu carte graphique au repos (gpuIdle).
+// Mesures du 19/12/2026 (iPad sous Chromium, RTX 5070 Ti, lancé seul, 4 instantanés par variante, alternées dans le même
+// vol : tests/e2e/instantane-ipad.spec.js ESME_INSTANTANE_MESURE) :
+//  - lu juste après l'image du jeu (reprise de FrameBudget) : plus longue tranche 8 à 17 ms en 1 Mo (27,7 ms vu par la
+//    relecture du 19/12/2026), 8,3 à 14,7 ms en 512 Ko, 8,9 à 14,8 ms en 256 Ko, 9,2 à 14,8 ms en 128 Ko, 12 à 15 ms en
+//    64 Ko (et 31,5 ms en 512 Ko, une fois sur cinq lancements seuls) : chaque getBufferSubData attend que le processus de
+//    la carte graphique ait traité l'image qui vient d'être envoyée, coût fixe que des morceaux plus petits ne réduisent
+//    pas (lecture au total 36 à 70 ms en 1 Mo, 302 à 566 ms en 64 Ko) ;
+//  - lu carte graphique au repos : 2,6 à 5,1 ms en 2 Mo, 1,5 à 2,1 ms en 1 Mo (13 ms une fois, après 3,2 s d'essais),
+//    1,6 à 4,4 ms en 512 Ko ; lecture au total ~20 ms en 1 Mo ; instantané fini en 0,4 s.
+let READ_BYTES = 1 << 20;
+let READ_IDLE = true;   // (morceau lu seulement carte graphique au repos : voir gpuIdle)
+// (mode test : taille des morceaux et attente du repos changées pour la mesure, tests/e2e/instantane-ipad.spec.js
+// ESME_INSTANTANE_MESURE)
+export function setSnapshotRead({ bytes = READ_BYTES, idle = READ_IDLE } = {}) {
+    READ_BYTES = Math.max(4096, bytes | 0);
+    READ_IDLE = Boolean(idle);
+}
+
+// Attente du repos de la carte graphique avant de lire un morceau : barrière posée maintenant (après tout ce qui a été
+// envoyé, image du jeu comprise), attendue sans bloquer, et aucune image commencée depuis ; sinon, nouvelle barrière
+// (4 essais au plus, puis lecture quand même). Un getBufferSubData attend que le processus de la carte graphique ait
+// traité tout ce qui le précède : lu juste après l'image du jeu (FrameBudget reprend après le dessin), il en payait le
+// traitement, 8 à 31,5 ms quelle que soit la taille du morceau (mesure du 19/12/2026, voir READ_BYTES)
+async function gpuIdle(gl, alive, clock) {
+    for (let tries = 0; tries < 4; tries++) {
+        await frameBudget.nextSlice();
+        const frames = frameBudget.frames;
+        const fence = clock.run('barriere', () => {
+            alive();
+            const f = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+            gl.flush();
+            return f;
+        });
+        for (;;) {
+            await new Promise((resolve) => setTimeout(resolve, 1));
+            const status = clock.run('barriere', () => {
+                alive();
+                return gl.clientWaitSync(fence, 0, 0);
+            });
+            if (status === gl.WAIT_FAILED) throw new Error('relecture des nuages impossible');
+            if (status !== gl.TIMEOUT_EXPIRED) break;
+        }
+        clock.run('barriere', () => {
+            alive();
+            gl.deleteSync(fence);
+        });
+        if (frameBudget.frames === frames) return;
+    }
+}
 
 // Relecture asynchrone d'une cible (WebGL 2 : tampon de lecture et barrière, comme readRenderTargetPixelsAsync de three.js,
 // mais tampon délié tout de suite et lecture comptée dans les tranches) : lancée dans l'image (contenu de cette image),
@@ -257,10 +306,11 @@ export function readTargetAsync(renderer, target, clock) {
                 if (status !== gl.TIMEOUT_EXPIRED) break;
             }
             // (pixels lus par morceaux de READ_BYTES au plus, chacun dans sa tâche, l'image suivante d'abord si elle est
-            // due : un getBufferSubData de toute la cible, 7,4 Mo, prenait jusqu'à 36 ms d'affilée sous Chromium)
+            // due : un getBufferSubData de toute la cible, 7,4 Mo, prenait jusqu'à 36 ms d'affilée sous Chromium ; taille : READ_BYTES)
             const bytes = raw.BYTES_PER_ELEMENT, rows = Math.max(1, Math.floor(READ_BYTES / (w * 4 * bytes)));
             for (let y = 0; y < h; y += rows) {
-                await frameBudget.nextSlice();
+                if (READ_IDLE) await gpuIdle(gl, alive, clock);
+                else await frameBudget.nextSlice();
                 clock.run('lecture', () => {
                     alive();
                     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);

@@ -20,7 +20,8 @@ function fakeRenderer() {
         createBuffer: () => ({ gen: gl.gen }),
         bindBuffer: (target, buffer) => gl.check('bindBuffer', buffer),
         bufferData() {}, readPixels() {}, flush() {},
-        fenceSync: () => ({ gen: gl.gen }),
+        syncs: 0,
+        fenceSync: () => { gl.syncs++; return { gen: gl.gen }; },
         clientWaitSync: (sync) => (gl.check('clientWaitSync', sync) ? (gl.signaled ? gl.CONDITION_SATISFIED : gl.TIMEOUT_EXPIRED) : gl.WAIT_FAILED),
         getBufferSubData() {},
         deleteBuffer: (buffer) => { gl.check('deleteBuffer', buffer); gl.deleted.push('buffer'); },
@@ -43,7 +44,9 @@ test('relecture normale : pixels rendus, tampon et barrière libérés', async (
     gl.signaled = true;
     const read = await readTargetAsync(renderer, target, clock);
     assert.equal(read.w, 64);
-    assert.deepEqual(gl.deleted.sort(), ['buffer', 'sync']);
+    // (tampon, barrière de la copie et barrières du repos de la carte graphique avant chaque morceau)
+    assert.equal(gl.deleted.filter((d) => d === 'buffer').length, 1);
+    assert.equal(gl.deleted.filter((d) => d === 'sync').length, gl.syncs);
     assert.deepEqual(gl.foreign, []);
 });
 

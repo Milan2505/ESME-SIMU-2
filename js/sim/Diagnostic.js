@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { isTablet, isPhone, isIOS } from '../Device.js';
 import { VERSION, VERSION_DATE } from '../Version.js';
-import { instantSnapshot, downloadJson, posteInfo, prepareSnapshotWorker, snapshotWorkerState } from '../Diagnostic.js';
+import { instantSnapshot, downloadJson, posteInfo, prepareSnapshotWorker, snapshotWorkerState, setSnapshotRead } from '../Diagnostic.js';
 import { SnapshotStore } from '../SnapshotStore.js';
 import { THRESHOLDS } from '../AnomalyThresholds.js';
 import { browserName } from '../AnomalyReport.js';
@@ -475,6 +475,9 @@ export function installDiagnostic(S) {
             nuages: Boolean(s.capture.clouds), nuagesErreur: s.capture.cloudsError ?? null, repli: s.repli ?? null, images: s.images.length, ms: s.ms, tranche: s.tranche, duree: s.duree, debut: s.debut, fin: s.fin, encodage: s.encodage, parties: s.parties })),
         // (fil de calcul des instantanés : { etat : attente, pret, echec ; raison } ; null sans OffscreenCanvas)
         snapshotWorker: () => snapshotWorkerState(),
+        // (relecture des cibles des nuages : { bytes : octets lus d'affilée au plus, idle : morceau lu carte graphique au
+        // repos } ; mesure du compromis, instantane-ipad.spec.js)
+        snapshotRead(options) { if (S.TEST_MODE) setSnapshotRead(options); },
         sent: () => reportSender.log.slice(),
         // Envoi au relais (?envoiRapport=1) : résultats, rapports en attente, renvoi de la file
         relay: () => ({ actif: relayEnabled, envois: relaySender.log.slice(), attente: relayQueue.items().map((x) => JSON.parse(x.body)) }),
