@@ -13,6 +13,7 @@ import { HalfFloatType, UnsignedByteType } from 'three';
 import { VERSION, VERSION_DATE } from './Version.js';
 import { targetRows } from './SnapshotPixels.js';
 import { frameBudget, SLICE_MS } from './FrameBudget.js';
+import { SnapshotChannel } from './SnapshotChannel.js';
 
 export const DURATION = 8;   // s
 
@@ -140,11 +141,14 @@ export function renderInfo(renderer, graphics) {
 // dessin (même tâche : le canvas WebGL n'est pas encore effacé) : copie de l'image (createImageBitmap) et relecture
 // asynchrone des deux cibles des nuages lancée (tampon de lecture et barrière, WebGL 2) ; ensuite, hors de l'image :
 // contexte (poste, réglages, rendu) dans la tâche suivante, pixels lus par morceaux quand la carte graphique a fini,
-// conversion et encodage PNG dans un fil de calcul (SnapshotWorker.js) ; sans OffscreenCanvas (navigateurs plus vieux
-// que ceux que le jeu admet ; WebKit de Playwright sous Windows) : sur le fil principal, conversion par tranches entre les
+// conversion et encodage PNG dans un fil de calcul (SnapshotWorker.js, créé une fois au chargement : rien n'est demandé au
+// réseau pendant l'instantané) ; sans OffscreenCanvas (navigateurs plus vieux que ceux que le jeu admet ; WebKit de
+// Playwright sous Windows) ou fil de calcul en échec : sur le fil principal, conversion par tranches entre les
 // images (FrameBudget), PNG par canvas.toBlob (encodage synchrone sous WebKit). Même contenu qu'avant (adresses data: en PNG). Rend une promesse de l'instantané, avec : ms (travail
 // sur le fil principal, toutes tranches), tranche (la plus longue, ms), duree (de la copie à la fin de l'encodage, ms),
-// debut et fin (performance.now), encodage ('fil de calcul' ou 'fil principal'), parties (ms par étape). Lève une erreur si la copie de l'image est impossible.
+// debut et fin (performance.now), encodage ('fil de calcul', 'fil principal', ou les deux après un repli), repli (raison,
+// ou null), parties (ms par étape). Partie en échec (image, nuages) : instantané gardé, erreur dans capture.imageError
+// ou capture.cloudsError. Lève une erreur si la copie de l'image ne peut même pas être lancée.
 export function instantSnapshot({ renderer, graphics, settings }, entry, frames = []) {
     const debut = performance.now(), clock = sliceClock();
     const shot = {};
@@ -168,17 +172,16 @@ export function instantSnapshot({ renderer, graphics, settings }, entry, frames 
         const base = clock.run('contexte', () => ({ anomalie: entry, date, version: VERSION, poste: posteInfo(renderer, graphics), reglages,
             rendu: renderInfo(renderer, graphics), images: frames }));
         const encoder = snapshotEncoder(clock);
-        try {
-            const image = capture.image.then((bitmap) => encoder.run({ kind: 'image', bitmap }, [bitmap])).then((url) => { shot.image = url; });
-            const clouds = capture.clouds && Promise.all(capture.clouds.map((read) => read.then((t) => encoder.run({ kind: 'cible', ...t }, [t.raw.buffer]))))
-                .then(([march, resolved]) => { shot.clouds = { march, resolved }; }, (error) => { shot.cloudsError = String(error?.message ?? error); });
-            await Promise.all([image, clouds]);
-        } finally {
-            encoder.close();
-        }
+        // (une partie en échec n'emporte pas les autres : instantané gardé avec son erreur)
+        const image = capture.image.then((bitmap) => encoder.run({ kind: 'image', bitmap }, [bitmap]))
+            .then((url) => { shot.image = url; }, (error) => { shot.imageError = String(error?.message ?? error); });
+        const clouds = capture.clouds && Promise.all(capture.clouds.map((read) => read.then((t) => encoder.run({ kind: 'cible', ...t }, [t.raw.buffer]))))
+            .then(([march, resolved]) => { shot.clouds = { march, resolved }; }, (error) => { shot.cloudsError = String(error?.message ?? error); });
+        await Promise.all([image, clouds]);
         const fin = performance.now();
         return { ...base, capture: shot, ms: Math.round(clock.ms), tranche: Math.round(clock.max * 10) / 10, duree: Math.round(fin - debut),
-            debut: Math.round(debut), fin: Math.round(fin), encodage: encoder.mode, parties: Object.fromEntries(Object.entries(clock.parts).map(([k, v]) => [k, Math.round(v * 10) / 10])) };
+            debut: Math.round(debut), fin: Math.round(fin), encodage: encoder.mode, repli: encoder.repli,
+            parties: Object.fromEntries(Object.entries(clock.parts).map(([k, v]) => [k, Math.round(v * 10) / 10])) };
     })();
 }
 
@@ -263,34 +266,50 @@ function readTargetAsync(renderer, target, clock) {
     })();
 }
 
-// Encodage des images de l'instantané : fil de calcul (SnapshotWorker.js) le temps d'un instantané ; sans
-// OffscreenCanvas (Safari avant 16.4) : fil principal, par tranches entre les images
+// Encodage des images de l'instantané : fil de calcul (SnapshotWorker.js), créé une seule fois au chargement de la page
+// (prepareSnapshotWorker, SnapshotChannel.js) ; fil pas prêt (essai en cours après WORKER_WAIT_MS, ou en échec :
+// création refusée, script illisible, onerror, contexte 2D refusé dans OffscreenCanvas) ou réponse d'erreur (données
+// rendues par le fil) : repli sur le fil principal, par tranches entre les images (mainEncoder), sans rien perdre ; sans
+// OffscreenCanvas (Safari avant 16.4, WebKit de Playwright sous Windows) : fil principal. mode : où les images ont été
+// encodées ; repli : raison du repli (null sans repli)
+const WORKER_WAIT_MS = 2000;
+let snapshotChannel = null;
+const offscreenPng = () => typeof Worker === 'function' && typeof OffscreenCanvas === 'function' && 'convertToBlob' in OffscreenCanvas.prototype;
+
+// Fil de calcul des instantanés, créé une fois, au chargement de la page (js/sim/Diagnostic.js) : son script et
+// SnapshotPixels.js sont chargés tant que le réseau est là (relecture du 19/12/2026 : créé à chaque anomalie, il ne se
+// chargeait pas hors ligne)
+export function prepareSnapshotWorker() {
+    if (!snapshotChannel && offscreenPng()) {
+        snapshotChannel = new SnapshotChannel(() => new Worker(new URL('./SnapshotWorker.js', import.meta.url), { type: 'module' }));
+    }
+    return snapshotChannel;
+}
+// État du fil (mode test) : { etat : attente, pret, echec ; raison } ; null sans fil (sans OffscreenCanvas)
+export const snapshotWorkerState = () => (snapshotChannel ? { etat: snapshotChannel.state, raison: snapshotChannel.reason } : null);
+
 function snapshotEncoder(clock) {
-    if (typeof Worker !== 'function' || typeof OffscreenCanvas !== 'function' || !('convertToBlob' in OffscreenCanvas.prototype)) return mainEncoder(clock);
-    const worker = clock.run('fil', () => new Worker(new URL('./SnapshotWorker.js', import.meta.url), { type: 'module' }));
-    const waiting = new Map();
-    let next = 0;
-    worker.onmessage = ({ data }) => {
-        const job = waiting.get(data.id);
-        waiting.delete(data.id);
-        if (data.ok) job?.resolve(data.result);
-        else job?.reject(new Error(data.error));
-    };
-    worker.onerror = (event) => {
-        event.preventDefault?.();
-        for (const job of waiting.values()) job.reject(new Error(`fil de calcul des instantanés : ${event.message || 'erreur'}`));
-        waiting.clear();
-    };
+    const main = mainEncoder(clock), channel = snapshotChannel;
+    const used = new Set();
+    let repli = null;
     return {
-        run(message, transfer) {
-            return new Promise((resolve, reject) => {
-                const id = ++next;
-                waiting.set(id, { resolve, reject });
-                clock.run('envoi', () => worker.postMessage({ ...message, id }, transfer));
-            });
+        async run(message, transfer) {
+            if (channel && await channel.usable(WORKER_WAIT_MS)) {
+                try {
+                    const result = await clock.run('envoi', () => channel.run(message, transfer));
+                    used.add('fil de calcul');
+                    return result;
+                } catch (error) {
+                    repli ??= String(error?.message ?? error);
+                    if (!error?.back) throw error;
+                    message = { ...message, ...error.back };
+                }
+            } else if (channel) repli ??= `fil de calcul des instantanés : ${channel.reason ?? 'pas prêt'}`;
+            used.add('fil principal');
+            return main.run(message);
         },
-        mode: 'fil de calcul',
-        close: () => worker.terminate(),
+        get mode() { return used.size ? [...used].join(' et ') : channel?.state === 'pret' ? 'fil de calcul' : 'fil principal'; },
+        get repli() { return repli; },
     };
 }
 
@@ -336,8 +355,6 @@ function mainEncoder(clock) {
             });
             return { size: [w, h], color: await dataUrl(make(color)), alpha: await dataUrl(make(alpha)) };
         },
-        mode: 'fil principal',
-        close() {},
     };
 }
 

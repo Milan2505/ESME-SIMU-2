@@ -87,10 +87,12 @@ async function flyF15(page) {
     await waitSimSeconds(page, 8);
 }
 
-async function snapshotAroundGrave(page, testInfo, browserName) {
+// offline : réseau coupé juste avant l'anomalie (4G perdue en vol) : l'instantané ne doit rien demander au réseau
+async function snapshotAroundGrave(page, testInfo, browserName, { offline = false } = {}) {
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await flyF15(page);
+    if (offline) await page.context().setOffline(true);
     const state = await page.evaluate(() => {
         const { graphics, renderer } = window.esmeDebug, clouds = graphics.clouds3d;
         return { preset: window.__sim.preset, image: `${renderer.domElement.width}x${renderer.domElement.height}`,
@@ -110,7 +112,11 @@ async function snapshotAroundGrave(page, testInfo, browserName) {
     const grave = await page.evaluate((t) => window.__sim.anomalies.entries.find((e) => e.type === 'cadence-basse' && e.gravite === 'grave' && e.t * 1000 >= t), from);
     // (instantané fini : image et cibles des nuages encodées)
     // (le sien : pris après la marque ; un banc lent a pu en prendre un pour sa propre cadence avant)
-    await expect.poll(() => page.evaluate((t) => window.__sim.anomalies.snapshots().some((s) => s.type === 'cadence-basse' && s.debut >= t), from), { timeout: 60_000 }).toBe(true);
+    // (ou instantané impossible, noté au journal : échec tout de suite, avec sa raison)
+    const impossible = () => page.evaluate(() => window.__sim.journal.current.evenements.filter((e) => e.type === 'instantane-impossible').map((e) => e.detail));
+    await expect.poll(async () => (await page.evaluate((t) => window.__sim.anomalies.snapshots().some((s) => s.type === 'cadence-basse' && s.debut >= t), from))
+        || (await impossible()).length > 0, { timeout: 60_000 }).toBe(true);
+    expect(await impossible(), 'instantané impossible (journal)').toEqual([]);
     // (seuils rendus, pour que rien d'autre ne parte pendant la fin de la mesure)
     await page.evaluate(() => window.__sim.anomalies.configure({ cadence: { grave: 20, alerte: 30, capRatio: 0.9 }, snapshotEvery: 60 }));
     await waitSimSeconds(page, 2);
@@ -143,6 +149,14 @@ test.describe('instantané d\'une anomalie grave, iPad', () => {
     test('US-155 : iPad, F-15 en cabine sur Provence, Moyen : cadence-basse grave, instantané complet sans image de plus de 100 ms', async ({ page, browserName }, testInfo) => {
         test.skip(browserName !== 'chromium', 'profil iPad : Chromium (WebKit : profil iPhone ci-dessous)');
         await snapshotAroundGrave(page, testInfo, browserName);
+    });
+    // Relecture du 19/12/2026 : le fil de calcul était créé à chaque anomalie ; hors ligne (sw.js revérifie js/ auprès du
+    // serveur, sans copie de secours), son chargement échouait et l'instantané entier était perdu (journal
+    // « instantane-impossible : fil de calcul des instantanés : erreur »), alors que l'instantané d'avant ne demandait rien
+    // au réseau
+    test('US-155 : iPad hors ligne (réseau coupé avant l\'anomalie) : instantané complet quand même', async ({ page, browserName }, testInfo) => {
+        test.skip(browserName !== 'chromium', 'profil iPad : Chromium');
+        await snapshotAroundGrave(page, testInfo, browserName, { offline: true });
     });
 });
 

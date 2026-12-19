@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { isTablet, isPhone, isIOS } from '../Device.js';
 import { VERSION, VERSION_DATE } from '../Version.js';
-import { instantSnapshot, downloadJson, posteInfo } from '../Diagnostic.js';
+import { instantSnapshot, downloadJson, posteInfo, prepareSnapshotWorker, snapshotWorkerState } from '../Diagnostic.js';
 import { THRESHOLDS } from '../AnomalyThresholds.js';
 import { browserName } from '../AnomalyReport.js';
 import { cadenceMessage } from '../AnomalyMonitor.js';
@@ -38,6 +38,9 @@ export function installDiagnostic(S) {
     const reportSender = new ReportSender({ brokers: S.multiplayer.offline || automated ? [] : S.multiplayer.brokers, version: VERSION });
     // (carte graphique lue une fois ici, au chargement, pas pendant le premier instantané en vol : US-155)
     try { posteInfo(S.renderer, S.graphics); } catch { /* contexte indisponible : lu plus tard */ }
+    // (fil de calcul des instantanés créé ici aussi, réseau présent : relecture du 19/12/2026, créé à chaque anomalie, il ne
+    // se chargeait pas hors ligne et l'instantané était perdu ; repli sur le fil principal s'il échoue)
+    try { prepareSnapshotWorker(); } catch { /* fil refusé : instantanés encodés sur le fil principal */ }
 
     // Classe d'appareil (« ordinateur », « tablette iOS »…) : clé de regroupement des rapports
     const deviceClass = () => `${isPhone() ? 'téléphone' : isTablet() ? 'tablette' : 'ordinateur'}${isIOS() ? ' iOS' : ''}`;
@@ -445,8 +448,10 @@ export function installDiagnostic(S) {
         cadenceMessages: () => cadenceMessages.slice(),
         // (instantanés finis ; ms : travail sur le fil principal, tranche : la plus longue, duree : de la copie à la fin de
         // l'encodage, debut et fin : performance.now, encodage : fil de calcul ou fil principal ; US-155)
-        snapshots: () => anomalySnapshots.map((s) => ({ type: s.anomalie.type, image: s.capture.image.length, nuages: Boolean(s.capture.clouds),
-            nuagesErreur: s.capture.cloudsError ?? null, images: s.images.length, ms: s.ms, tranche: s.tranche, duree: s.duree, debut: s.debut, fin: s.fin, encodage: s.encodage, parties: s.parties })),
+        snapshots: () => anomalySnapshots.map((s) => ({ type: s.anomalie.type, image: s.capture.image?.length ?? 0, imageErreur: s.capture.imageError ?? null,
+            nuages: Boolean(s.capture.clouds), nuagesErreur: s.capture.cloudsError ?? null, repli: s.repli ?? null, images: s.images.length, ms: s.ms, tranche: s.tranche, duree: s.duree, debut: s.debut, fin: s.fin, encodage: s.encodage, parties: s.parties })),
+        // (fil de calcul des instantanés : { etat : attente, pret, echec ; raison } ; null sans OffscreenCanvas)
+        snapshotWorker: () => snapshotWorkerState(),
         sent: () => reportSender.log.slice(),
         // Envoi au relais (?envoiRapport=1) : résultats, rapports en attente, renvoi de la file
         relay: () => ({ actif: relayEnabled, envois: relaySender.log.slice(), attente: relayQueue.items().map((x) => JSON.parse(x.body)) }),
