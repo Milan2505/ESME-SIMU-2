@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { isTablet, isPhone, isIOS } from '../Device.js';
 import { VERSION, VERSION_DATE } from '../Version.js';
 import { instantSnapshot, downloadJson, posteInfo, prepareSnapshotWorker, snapshotWorkerState } from '../Diagnostic.js';
+import { SnapshotStore } from '../SnapshotStore.js';
 import { THRESHOLDS } from '../AnomalyThresholds.js';
 import { browserName } from '../AnomalyReport.js';
 import { cadenceMessage } from '../AnomalyMonitor.js';
@@ -22,7 +23,10 @@ export function installDiagnostic(S) {
     // (panneau P) télécharge le tout ; envoi automatique et anonyme sur réglage (ReportSender.js, proposé une fois).
     // Coût mesuré (window.__sim.anomalies.cost()) : tests/e2e/anomalies.spec.js
     const anomalyCost = { ms: 0, frames: 0, physics: 0 };
-    const anomalySnapshots = [];          // instantanés des anomalies graves (3 derniers)
+    // (instantanés des anomalies graves : les 3 derniers commencés, rangés dans l'ordre où ils ont commencé ; ceux en cours
+    // attendus par « Envoyer le rapport », SnapshotStore.js)
+    const snapshotStore = new SnapshotStore({ keep: 3 });
+    const anomalySnapshots = snapshotStore.list;
     const anomalyFrames = [];             // 240 dernières images : [ms, kt, ft] (joints aux instantanés)
     const anomalyBefore = { p: [0, 0, 0], v: [0, 0, 0], valid: false };
     const anomalyTick = { dt: 0, aircraft: 'c172', before: anomalyBefore, p: [0, 0, 0], v: [0, 0, 0], load: 1, ground: 0, crashed: false, onGround: false };
@@ -70,9 +74,7 @@ export function installDiagnostic(S) {
         S.pendingSnapshot = null;
         const failed = (error) => S.journal.event('instantane-impossible', `${entry.type} : ${error?.message ?? error}`);
         try {
-            instantSnapshot({ renderer: S.renderer, graphics: S.graphics, settings: S.settings }, entry, anomalyFrames.slice()).then((snapshot) => {
-                anomalySnapshots.push(snapshot);
-                if (anomalySnapshots.length > 3) anomalySnapshots.shift();
+            snapshotStore.add(instantSnapshot({ renderer: S.renderer, graphics: S.graphics, settings: S.settings }, entry, anomalyFrames.slice())).then(() => {
                 S.journal.event('instantane', entry.type);
             }, failed);
         } catch (error) {
@@ -387,8 +389,24 @@ export function installDiagnostic(S) {
         }
     }
     const reportFileName = () => `esme-rapport-${VERSION}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.json`;
+    // Instantané d'une anomalie grave en cours d'encodage (0,5 s sous Chromium, 1,8 s sous WebKit) ou demandé pour l'image
+    // suivante : le rapport (fichier et envoi au relais) l'attend, SNAPSHOT_WAIT_MS au plus (US-155, relecture du
+    // 19/12/2026 : il partait sans lui) ; rien en cours : rapport fait tout de suite, dans le clic. wait() : affichage de
+    // l'attente, done() : fin. (L'envoi automatique anonyme, ReportSender.js, ne joint aucun instantané : il n'attend pas)
+    const SNAPSHOT_WAIT_MS = 3000;
+    function afterSnapshots(go, { wait = () => {}, done = () => {} } = {}) {
+        const requested = () => Boolean(S.pendingSnapshot);
+        if (!snapshotStore.busy(requested)) return go();
+        wait();
+        snapshotStore.settle(SNAPSHOT_WAIT_MS, requested).then(() => { done(); go(); });
+    }
     document.getElementById('perf-rapport').addEventListener('click', (event) => {
         const button = event.currentTarget;
+        if (button.disabled) return;
+        afterSnapshots(() => reportFromPanel(button), { wait: () => { button.disabled = true; button.textContent = 'Instantané en cours…'; },
+            done: () => { button.disabled = false; } });
+    });
+    function reportFromPanel(button) {
         const data = anomalyReportData();
         const name = downloadJson(reportFileName(), data);
         button.textContent = 'Rapport enregistré ✓';
@@ -400,12 +418,17 @@ export function installDiagnostic(S) {
             button.title = text;
             S.weaponHud.message(text, result.etat !== 'envoye');
         } });
-    });
+    }
     // Boîte d'erreur de l'écran de chargement (modale : le panneau P n'y est pas accessible, ni au doigt) : « Envoyer le
     // rapport » envoie le rapport avec le message affiché ; état écrit sous les boutons (#chargement-envoi-etat)
     const errorSend = document.getElementById('chargement-envoyer');
     const errorStatus = document.getElementById('chargement-envoi-etat');
     errorSend?.addEventListener('click', () => {
+        if (errorSend.disabled) return;
+        afterSnapshots(reportFromError, { wait: () => { errorSend.disabled = true; errorStatus.textContent = 'Instantané en cours…'; },
+            done: () => { errorSend.disabled = false; } });
+    });
+    function reportFromError() {
         const data = anomalyReportData();
         if (!relayEnabled) {
             errorStatus.textContent = `Rapport enregistré : ${downloadJson(reportFileName(), data)} (dossier Téléchargements)`;
@@ -418,7 +441,7 @@ export function installDiagnostic(S) {
             errorSend.disabled = false;
             if (result.etat === 'envoye') errorSend.textContent = `Rapport envoyé ✓${result.issue ? ` (n° ${result.issue})` : ''}`;
         } });
-    });
+    }
 
     // Envoi automatique proposé une fois (première alerte), jamais en mode test sauf ?proposer=1
     const reportProposal = document.getElementById('rapports-proposition');

@@ -103,6 +103,35 @@ test('coût mesuré, anomalies provoquées relevées, journal, instantané, voya
     expect(errors).toEqual([]);
 });
 
+// US-155 (relecture du 19/12/2026) : l'instantané d'une anomalie grave est encodé hors de l'image et gardé une fois fini
+// (0,5 s plus tard sous Chromium, 1,8 s sous WebKit) ; « Envoyer le rapport » cliqué entre-temps partait sans lui. Le
+// rapport attend maintenant les instantanés en cours (3 s au plus). Clic dans l'image même où l'anomalie est notée
+// (instantané demandé, pas encore fini)
+test('US-155 : rapport demandé pendant l\'encodage d\'un instantané : il l\'attend et le contient', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await startFlight(page);
+    await page.evaluate(() => window.__sim.anomalies.configure({ snapshotEvery: 0 }));
+    const download = page.waitForEvent('download');
+    const before = await page.evaluate(() => new Promise((resolve) => {
+        const count = () => window.__sim.anomalies.snapshots().filter((s) => s.type === 'sortie-nan').length;
+        window.__sim.anomalies.provoke('sortie-nan', 2);
+        const look = () => {
+            if (!window.__sim.anomalies.entries.some((e) => e.type === 'sortie-nan')) return requestAnimationFrame(look);
+            const n = count();
+            document.getElementById('perf-rapport').click();
+            resolve(n);
+        };
+        look();
+    }));
+    expect(before, 'instantané de sortie-nan pas encore fini au clic').toBe(0);
+    const report = JSON.parse(readFileSync(await (await download).path(), 'utf8'));
+    const shots = report.instantanes.filter((s) => s.anomalie.type === 'sortie-nan');
+    expect(shots, `instantanés du rapport : ${report.instantanes.map((s) => s.anomalie.type).join(', ') || 'aucun'}`).toHaveLength(1);
+    expect(shots[0].capture.image).toMatch(/^data:image\/png;base64,/);
+    expect(errors).toEqual([]);
+});
+
 // Rapport v590 (05/12/2026) : « pas-manques » (3,9 s perdues) juste après une réapparition suivant un crash. Une seule
 // image de 3 à 4 s (le détecteur se vide à chaque alerte, au-delà de 1 s) ; la réapparition elle-même ne dure rien (mesuré :
 // remise au départ 0 à 1 ms, image suivante 19 à 24 ms). Page cachée pendant l'écran du crash (autre fenêtre), réapparition
