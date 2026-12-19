@@ -307,6 +307,11 @@ class OutputProbePass extends Pass {
         // des tests, échouerait sans bruit et rendrait des zéros)
         const buffer = free.pop();
         gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
+        // (tampon redéfini avant chaque copie, comme three.js : Chromium 160 garde la copie de lecture d'un tampon lu par
+        // le chemin lent, puis écrit « READ-usage buffer was written, then fenced, but written again before being read
+        // back » à chaque barrière suivante ; 256 messages, puis plus aucun message WebGL sur la console pour la page,
+        // mesuré le 19/12/2026. Redéfini seulement une fois lu : aucune relecture en cours sur ce tampon)
+        gl.bufferData(gl.PIXEL_PACK_BUFFER, BYTES, gl.STREAM_READ);
         gl.readPixels(0, 0, COLS, ROWS * GROUP, gl.RGBA, gl.UNSIGNED_BYTE, 0);
         gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
         renderer.setRenderTarget(previous);

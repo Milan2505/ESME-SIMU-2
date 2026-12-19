@@ -25,7 +25,14 @@ function fakeGl({ lag }) {
         createBuffer() { const b = { data: null }; calls.push({ op: 'createBuffer', inFrame: this.inFrame }); return b; },
         deleteBuffer() { calls.push({ op: 'deleteBuffer' }); },
         bindBuffer(target, buffer) { this.bound = buffer; },
-        bufferData(target, size) { this.bound.data = new Uint8Array(size); calls.push({ op: 'bufferData', inFrame: this.inFrame }); },
+        bufferData(target, size) {
+            this.bound.data = new Uint8Array(size);
+            this.bound.shadow = false;
+            calls.push({ op: 'bufferData', inFrame: this.inFrame });
+        },
+        // (copies de lecture de Chromium 160 : allouée à la barrière qui suit une écriture, rendue seulement par bufferData,
+        // le chemin rapide de getBufferSubData étant perdu ; déjà allouée à une barrière : avertissement sur la console)
+        unfenced: new Set(), shadowWarnings: 0,
         flush() { calls.push({ op: 'flush', inFrame: this.inFrame }); },
         readPixels(x, y, w, h, format, type, offset) {
             assert.equal(offset, 0);
@@ -37,10 +44,16 @@ function fakeGl({ lag }) {
             buffer.snapshot = buffer.data.slice();
             calls.push({ op: 'readPixels', inFrame: this.inFrame });
             this.lastWritten = buffer;
+            this.unfenced.add(buffer);
         },
         fenceSync() {
             const sync = { at: this.frame, seen: false, buffer: this.lastWritten };
             if (this.lastWritten) this.lastWritten.fence = sync;
+            for (const b of this.unfenced) {
+                if (b.shadow) this.shadowWarnings++;
+                b.shadow = true;
+            }
+            this.unfenced.clear();
             calls.push({ op: 'fenceSync', inFrame: this.inFrame });
             return sync;
         },
@@ -161,8 +174,10 @@ test('US-157 : sonde de l\'image sans relecture bloquante (tampons réutilisés,
     // (une relecture coûte un aller-retour quelle que soit sa taille, Chromium 160 : 32 images par relecture, 4 avant)
     assert.ok(GROUP >= 32, `images par relecture : ${GROUP}`);
     assert.ok(of('createBuffer').length <= 4, `tampons de lecture créés une fois (anneau) : ${of('createBuffer').length}`);
-    assert.ok(of('bufferData').length <= 4, `tampons de lecture alloués une fois : ${of('bufferData').length}`);
+    // (tampon redéfini avant chaque copie : pas de copie de lecture gardée par Chromium d'une lecture à l'autre)
+    assert.ok(of('bufferData').length <= reads.length + 4, `tampon redéfini une fois par copie : ${of('bufferData').length}`);
     assert.equal(of('flush').length, 0, 'aucun flush forcé par la sonde');
+    assert.equal(gl.shadowWarnings, 0, 'aucun « READ-usage buffer was written, then fenced, but written again » (Chromium 160)');
     assert.ok(of('getSyncParameter').concat(of('clientWaitSync')).every((c) => c.inFrame), 'barrière consultée dans l\'image seulement');
     assert.ok(of('getSyncParameter').length + of('clientWaitSync').length <= FRAMES, 'au plus une consultation de barrière par image');
     // Détection intacte : chaque image sondée relue, dans l'ordre, avec sa propre vignette (aucun groupe sauté)
