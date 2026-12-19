@@ -191,8 +191,10 @@ async function fly(frames, { lag, gap = 6 }) {
     // (barrières toutes passées : aucun minuteur d'attente laissé en vie après le test)
     gl.frame = 1e9;
     await sleep(20);
+    // (images sondées pas encore relues : groupes en file et groupe en cours)
+    const pending = probe._queue.reduce((n, slot) => n + slot.rows, 0) + probe._row;
     probe.dispose();
-    return { gl, probe, seen };
+    return { gl, probe, seen, pending };
 }
 
 test('US-157 : sonde de l\'image sans relecture bloquante (tampons réutilisés, barrière vue passée une image avant la lecture, ni flush ni minuteur)', async () => {
@@ -228,16 +230,18 @@ test('US-157 : sonde de l\'image sans relecture bloquante (tampons réutilisés,
     }
 });
 
-test('US-157 : barrière lente (carte graphique en retard de 3 groupes) : groupes sautés sans lecture bloquante, images relues dans l\'ordre', async () => {
-    const { gl, probe, seen } = await fly(10 * GROUP, { lag: 3 * GROUP + 10, gap: 0 });
-    assert.ok(probe.skipped > 0, 'anneau plein : groupes sautés');
+test('US-157 : barrière lente (carte graphique en retard de 3 groupes) : images sautées sans lecture bloquante, images relues dans l\'ordre', async () => {
+    const { gl, probe, seen, pending } = await fly(10 * GROUP, { lag: 3 * GROUP + 10, gap: 0 });
+    // (compteur en images, pas en groupes : chaque image sondée est relue, sautée ou encore en attente)
+    assert.ok(probe.skippedFrames > 0, 'anneau plein : images sautées');
+    assert.equal(probe.framesRead + probe.skippedFrames + pending, probe.index, `images relues ${probe.framesRead}, sautées ${probe.skippedFrames}, en attente ${pending}, sondées ${probe.index}`);
     const reads = gl.calls.filter((c) => c.op === 'getBufferSubData');
     assert.ok(reads.length > 0);
     assert.ok(reads.every((r) => r.inFrame && r.seenBefore));
     assert.equal(probe.errors, 0);
     const indexes = seen.map((s) => s.index);
     assert.deepEqual(indexes, [...indexes].sort((a, b) => a - b));
-    // (groupes entiers : 4 images consécutives par vignette relue)
+    // (groupes entiers : GROUP images consécutives par vignette relue)
     for (let i = 0; i < indexes.length; i += GROUP) assert.equal(indexes[i + GROUP - 1] - indexes[i], GROUP - 1);
 });
 
@@ -415,6 +419,23 @@ test('US-157 : anomalie relevée après la lecture du groupe datée de l\'image 
     } finally {
         for (const [k, d] of Object.entries(saved)) { if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; }
     }
+});
+
+// Libellés et banc (relecteur de US-157) : compteur des images sautées nommé en images (API de test, banc mesure-vol) ;
+// tools/mesure-vol.mjs : avertissements WebGL comptés pendant la mesure seulement, --essai-relecture qui redéfinit son
+// tampon avant chaque copie (sinon Chromium 160 écrit l'avertissement que la sonde évite, 256 messages au plus par page)
+test('US-157 : « images sautées » (API de test, mesure-vol) ; mesure-vol : avertissements pendant la mesure, essai de relecture sans avertissement', async () => {
+    const { readFileSync } = await import('node:fs');
+    const diagnostic = readFileSync(new URL('../js/sim/Diagnostic.js', import.meta.url), 'utf8');
+    assert.match(diagnostic, /imagesSautees: S\.graphics\.probe\.skippedFrames/);
+    const bench = readFileSync(new URL('../tools/mesure-vol.mjs', import.meta.url), 'utf8');
+    assert.doesNotMatch(bench, /groupes sautés|\bsautés\b/, 'libellé « groupes sautés » : ce sont des images');
+    assert.match(bench, /imagesSautees: \(p\.skippedFrames \?\? 0\) - p0\.skipped/);
+    const handler = bench.slice(bench.indexOf("page.on('console'"), bench.indexOf("page.on('console'") + 300);
+    assert.match(handler, /if \(!glWarnings\.on\) return;/, 'avertissements comptés pendant la mesure seulement');
+    const write = bench.slice(bench.indexOf('const write = () => {'), bench.indexOf('const read = () => {'));
+    assert.ok(write.includes('gl.bufferData(P, BYTES, gl.STREAM_READ);') && write.indexOf('gl.bufferData') < write.indexOf('gl.readPixels'),
+        '--essai-relecture : tampon redéfini avant chaque copie');
 });
 
 // Mesure sur un vrai appareil (iPhone de Milan, critère de US-157 : cadence avec et sans la sonde) : ?sonde=0 coupe la

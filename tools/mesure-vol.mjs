@@ -32,8 +32,8 @@
 // Emulation.setCPUThrottlingRate, dès l'ouverture de la page) : JS d'un téléphone (15/12/2026, iPhone, carte Mer : 19 ms
 // de JS par image au panneau P, ~4 fois celui de ce poste). --sans-sonde : sonde de l'image du diagnostic coupée pendant la
 // mesure (OutputProbe.js : relecture getBufferSubData toutes les 4 images ; comparaison avec et sans elle).
-// Relevés de la sonde pendant la mesure (US-157) : vignettes relues, groupes sautés, et avertissements de performance de
-// WebGL écrits sur la console (Chromium : relecture qui a attendu le processus GPU) ; --essai-relecture : durée de
+// Relevés de la sonde pendant la mesure (US-157) : vignettes relues, images sautées, et avertissements de performance de
+// WebGL écrits sur la console pendant la mesure (Chromium : relecture qui a attendu le processus GPU) ; --essai-relecture : durée de
 // getBufferSubData selon la façon d'attendre la carte graphique (après la mesure, en vol).
 // Sans scénario : les six. Sortie : test-results/mesure-vol/<date>.json et tableau sur la console. À lancer seul sur la
 // machine (pas d'autre Playwright en même temps : verrou e2e des chantiers, voir CLAUDE.md).
@@ -103,6 +103,7 @@ async function measure(name) {
         // on a fence. This caused a graphics pipeline stall » : relecture qui attend le processus GPU)
         const glWarnings = { on: false, count: 0, texts: new Set() };
         page.on('console', (m) => {
+            if (!glWarnings.on) return;   // (pendant la mesure seulement : ni chargement ni --essai-relecture)
             if (!/performance warning|pipeline stall|GL_INVALID|WebGL/i.test(m.text())) return;
             glWarnings.count++;
             if (glWarnings.texts.size < 4) glWarnings.texts.add(m.text().slice(0, 200));
@@ -226,7 +227,7 @@ async function measure(name) {
         await page.evaluate(() => {
             const m = window.__bench;
             const probe = window.esmeDebug.graphics.probe;
-            m.probe0 = { reads: probe.reads, skipped: probe.skipped ?? 0, errors: probe.errors, index: probe.index, frames: probe.framesRead ?? 0, wait: probe.readMs ?? 0 };
+            m.probe0 = { reads: probe.reads, skipped: probe.skippedFrames ?? 0, errors: probe.errors, index: probe.index, frames: probe.framesRead ?? 0, wait: probe.readMs ?? 0 };
             m.frames = []; m.gpu = []; m.on = true; m.t0 = performance.now();
             // (chaque seconde : rapport de pixels, préréglage, qualité automatique ; i/s du panneau P)
             m.seconds = [];
@@ -236,6 +237,7 @@ async function measure(name) {
             }, 1000);
         });
         await page.waitForTimeout(SECONDS * 1000);
+        glWarnings.on = false;
         const profile = cdp ? topFunctions((await cdp.send('Profiler.stop')).profile, PROFILE) : null;
         // --objets : objets de la scène par enfant direct (nom ou type) : objets, maillages visibles, matrices recalculées
         // --essai-relecture (US-157) : en vol, après la mesure, durée de getBufferSubData sur un tampon de lecture de la
@@ -247,14 +249,14 @@ async function measure(name) {
             const P = gl.PIXEL_PACK_BUFFER, BYTES = target.width * target.height * 4;
             const frame = () => new Promise((r) => requestAnimationFrame(r));
             const buffer = gl.createBuffer();
-            gl.bindBuffer(P, buffer);
-            gl.bufferData(P, BYTES, gl.STREAM_READ);
-            gl.bindBuffer(P, null);
             const dst = new Uint8Array(BYTES);
             const write = () => {
                 const previous = renderer.getRenderTarget();
                 renderer.setRenderTarget(target);
                 gl.bindBuffer(P, buffer);
+                // (tampon redéfini avant chaque copie, comme OutputProbe.js : sinon Chromium 160 écrit « READ-usage buffer
+                // was written, then fenced, but written again before being read back », 256 messages au plus par page)
+                gl.bufferData(P, BYTES, gl.STREAM_READ);
                 gl.readPixels(0, 0, target.width, target.height, gl.RGBA, gl.UNSIGNED_BYTE, 0);
                 gl.bindBuffer(P, null);
                 renderer.setRenderTarget(previous);
@@ -310,9 +312,9 @@ async function measure(name) {
             const m = window.__bench;
             m.on = false;
             clearInterval(m.timer);
-            // (sonde de l'image pendant la mesure : vignettes relues, groupes sautés, relectures en échec, images sondées)
+            // (sonde de l'image pendant la mesure : vignettes relues, images sautées, relectures en échec, images sondées)
             const p = window.esmeDebug.graphics.probe, p0 = m.probe0;
-            const probe = { lectures: p.reads - p0.reads, sautes: (p.skipped ?? 0) - p0.skipped, erreurs: p.errors - p0.errors, images: p.index - p0.index,
+            const probe = { lectures: p.reads - p0.reads, imagesSautees: (p.skippedFrames ?? 0) - p0.skipped, erreurs: p.errors - p0.errors, images: p.index - p0.index,
                 imagesRelues: (p.framesRead ?? 0) - p0.frames, attenteMs: (p.readMs ?? 0) - p0.wait };
             const anomalies = (window.esmeDebug.anomalies?.entries ?? []).filter((e) => e.derniere * 1000 >= m.t0 && /cadence|chute|image-longue|gel/.test(e.type))
                 .map((e) => ({ type: e.type, gravite: e.gravite, fois: e.fois, valeurs: e.valeurs }));
@@ -418,7 +420,7 @@ for (let r = 0; r < REPEAT; r++) {
         if (res.avertissementsGl.nombre) console.log(`  avertissements WebGL : ${res.avertissementsGl.textes.join(' | ')}`);
         if (res.profile) console.log(res.profile.map((p) => `  ${p.ms.toFixed(0).padStart(6)} ms  ${p.name}`).join('\n'));
         const card = res.gpu.includes('Intel') ? 'Intel' : res.gpu.includes('NVIDIA') ? 'NVIDIA' : res.gpu;
-        console.log(`[${res.preset}${res.set ? ` ${res.set}` : ''}${res.cpuLent > 1 ? ` cpu ÷${res.cpuLent}` : ''}${res.sansSonde ? ' sans sonde' : ''}, ${card}${res.distants ? `, ${res.remotesVisible}/${res.distants} distants` : ''}] ${res.scenario.padEnd(26)} ${res.fps.toFixed(1).padStart(6)} i/s  1 % low ${res.low1.toFixed(1).padStart(6)}  JS ${res.jsMs.toFixed(2)} ms  GPU ${res.gpuMs?.toFixed(2) ?? '—'} ms  ${res.drawCalls.toFixed(0)} appels  ${(res.triangles / 1000).toFixed(0)} k tri  ×${res.ratio.min.toFixed(2)}-${res.ratio.max.toFixed(2)} ${res.canvas.join('x')}  ${res.presets.join('>')}  ${res.long.count} img > 33 ms (${res.long.ms.toFixed(0)} ms dont JS ${res.long.jsMs.toFixed(0)})  sonde ${res.sonde.lectures} lectures (${res.sonde.imagesRelues || '?'} images, attente ${res.sonde.lectures && res.sonde.attenteMs ? (res.sonde.attenteMs / res.sonde.lectures).toFixed(2) : '?'} ms/lecture) ${res.sonde.sautes} sautés  avert. GL ${res.avertissementsGl.nombre}  (${res.view}${res.crashed ? `, CRASH ${JSON.stringify(res.crash)}` : ''}${res.errors.length ? `, ${res.errors.length} erreurs` : ''})`);
+        console.log(`[${res.preset}${res.set ? ` ${res.set}` : ''}${res.cpuLent > 1 ? ` cpu ÷${res.cpuLent}` : ''}${res.sansSonde ? ' sans sonde' : ''}, ${card}${res.distants ? `, ${res.remotesVisible}/${res.distants} distants` : ''}] ${res.scenario.padEnd(26)} ${res.fps.toFixed(1).padStart(6)} i/s  1 % low ${res.low1.toFixed(1).padStart(6)}  JS ${res.jsMs.toFixed(2)} ms  GPU ${res.gpuMs?.toFixed(2) ?? '—'} ms  ${res.drawCalls.toFixed(0)} appels  ${(res.triangles / 1000).toFixed(0)} k tri  ×${res.ratio.min.toFixed(2)}-${res.ratio.max.toFixed(2)} ${res.canvas.join('x')}  ${res.presets.join('>')}  ${res.long.count} img > 33 ms (${res.long.ms.toFixed(0)} ms dont JS ${res.long.jsMs.toFixed(0)})  sonde ${res.sonde.lectures} lectures (${res.sonde.imagesRelues || '?'} images, attente ${res.sonde.lectures && res.sonde.attenteMs ? (res.sonde.attenteMs / res.sonde.lectures).toFixed(2) : '?'} ms/lecture) ${res.sonde.imagesSautees} images sautées  avert. GL ${res.avertissementsGl.nombre}  (${res.view}${res.crashed ? `, CRASH ${JSON.stringify(res.crash)}` : ''}${res.errors.length ? `, ${res.errors.length} erreurs` : ''})`);
     }
 }
 const dir = resolve(ROOT, 'test-results/mesure-vol');

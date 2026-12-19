@@ -16,8 +16,8 @@
 // RING tampons créés une fois (anneau), aucun flush ; barrière consultée au plus une fois par image, au début de l'image
 // (beginFrame, au début de Graphics.render) ; tampon lu à l'image qui suit celle où sa barrière a été vue passée
 // (Chromium corrigé : copie de lecture servie sans aller-retour ; WebKit : carte graphique déjà passée).
-// Anneau plein (carte graphique en retard) : le groupe suivant est sauté (images non consécutives : le scintillement
-// n'est pas jugé à travers). Coût : un dessin de 576 points par image et une lecture de 72 Ko toutes les GROUP images.
+// Anneau plein (carte graphique en retard) : chaque image est sautée tant qu'il l'est (skippedFrames ; images non
+// consécutives : le scintillement n'est pas jugé à travers). Coût : un dessin de 576 points par image et une lecture de 72 Ko toutes les GROUP images.
 import { Matrix4, RGBAFormat, ShaderMaterial, UnsignedByteType, Vector2, WebGLRenderTarget } from 'three';
 import { FullScreenQuad, Pass } from 'three/addons/postprocessing/Pass.js';
 import { THRESHOLDS } from './AnomalyThresholds.js';
@@ -100,7 +100,7 @@ class OutputProbePass extends Pass {
         this._flushes = [];            // attentes de flush() : groupe en cours terminé à l'image suivante
         this._collected = false;       // relectures déjà traitées pour cette image (beginFrame)
         this._onLost = () => this._dropReadback();
-        this.skipped = 0;              // groupes sautés (anneau plein)
+        this.skippedFrames = 0;        // images sautées, ni sondées ni relues (anneau plein : une par image tant qu'il l'est)
         this._lastCamera = new Matrix4();
         this._hasCamera = false;
         this.camera = null;            // caméra du jeu (rotation d'une image à l'autre)
@@ -204,8 +204,9 @@ class OutputProbePass extends Pass {
         }
     }
 
-    // -> ms à ne pas compter dans cpu : onFrame (détecteurs, comptés à part par Diagnostic.js) et attente de la
-    // relecture (readMs)
+    // -> ms à ne pas compter dans cpu : attente de la relecture (readMs), décodage des vignettes et onFrame (détecteurs,
+    // comptés à part par Diagnostic.js) ; le décodage n'est donc compté nulle part (comme avant US-157, où il se faisait
+    // dans le rappel de la relecture)
     // current : numéro de l'image en cours de dessin (apres)
     _collect(gl, current) {
         this._collected = true;
@@ -304,8 +305,8 @@ class OutputProbePass extends Pass {
             return excluded;
         }
         const free = this._ring(gl);
-        if (this._row === 0 && !free.length) {   // (anneau plein : groupe sauté)
-            this.skipped++;
+        if (this._row === 0 && !free.length) {   // (anneau plein : image sautée, le groupe suivant commence plus tard)
+            this.skippedFrames++;
             return excluded;
         }
         this.material.uniforms.tSource.value = readBuffer.texture;
