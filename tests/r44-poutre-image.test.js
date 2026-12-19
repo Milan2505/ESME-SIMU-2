@@ -234,3 +234,64 @@ test('US-153 : rotor anticouple du modèle 3D ralenti seul après la coupure (ar
     assert.match(sim, /tailboom\.sync\(cut, \{/);
     assert.match(sim, /heliCockpit\.tailboom\.restore\(\)/);
 });
+
+// R44 des autres joueurs (js/RemotePlayers.js) : copiés à la demande sur l'extérieur du R44 local (setHeliTemplate,
+// R44Model.cloneR44). Relecture du 19/12/2026 : une copie faite pendant que la poutre locale est coupée héritait du
+// fuselage coupé, sans dérive, patin de queue ni rotor anticouple (pièces alors sous le morceau, dans le monde), pour toute
+// la partie ; et la liste des ressources partagées avec le modèle local, remplie au premier départ d'un R44 distant, ne
+// contenait plus, si ce départ tombait pendant la coupe, ni la géométrie d'origine du fuselage ni les pièces emportées :
+// chaque départ suivant les libérait alors que le R44 local s'en sert. Copie faite sur la poutre entière, liste remplie
+// dès setHeliTemplate
+test('US-153 : R44 d\'un autre joueur copié pendant la coupe de la poutre locale : entier ; son départ ne libère rien du R44 local', async () => {
+    const { RemotePlayers } = await import('../js/RemotePlayers.js');
+    const { cloneR44, wireR44Data } = await import('../js/R44Model.js');
+    const data = wireR44Data(JSON.parse(readFileSync(new URL('../asset/r44/r44-anim.json', import.meta.url), 'utf8')));
+    for (const file of ['r44.glb', 'r44-mobile.glb']) {
+        const world = new Group();
+        const root = r44Exterior(file);
+        world.add(root);
+        const meshNames = (object) => {
+            const names = [];
+            object.traverse((o) => { if (o.isMesh) names.push(o.name); });
+            return names.sort();
+        };
+        const intact = meshNames(root);
+        // (géométries et matériaux du R44 local, avant toute coupe)
+        const local = new Map();   // ressource -> nom
+        root.traverse((o) => {
+            if (o.geometry) local.set(o.geometry, `géométrie de ${o.name}`);
+            for (const m of [o.material].flat()) if (m) local.set(m, `matériau ${m.name}`);
+        });
+        const tailboom = new R44Tailboom(root);
+        const remote = new RemotePlayers(new Group(), { addEventListener() {}, players: new Map() });
+        remote.setHeliTemplate(root, (group) => cloneR44(group, data));
+        tailboom.sync(true, { world, velocity: new Vector3(), delta: 0, groundAt: () => -1e4 });
+        assert.ok(tailboom.detached);
+        const fuselage = tailboom.split.find((s) => s.mesh.name === 'm0__fuselage');
+
+        // Copie faite pendant la coupe : toutes les pièces, poutre entière
+        const copy = remote.heliClone(remote.heliTemplate);
+        assert.deepEqual(meshNames(copy.group), intact, `${file} : pièces de la copie`);
+        for (const name of ['m0__derive', 'm0__pate', 'm71__rotortail', 'm72__blade', 'm73__blade']) {
+            assert.ok(copy.group.getObjectByName(name), `${file} : ${name} absent de la copie`);
+        }
+        assert.equal(copy.group.getObjectByName('m0__fuselage').geometry, fuselage.original, `${file} : fuselage de la copie coupé`);
+        assert.equal(copy.group.getObjectByName('m0__protection').geometry, tailboom.split.find((s) => s.mesh.name === 'm0__protection').original);
+        // (R44 local toujours coupé, morceau toujours dans le monde)
+        assert.notEqual(fuselage.mesh.geometry, fuselage.original, `${file} : R44 local recollé par la copie`);
+        assert.equal(root.getObjectByName('m0__derive'), undefined, `${file} : dérive revenue sur le R44 local`);
+        assert.equal(tailboom.pivot.parent, world);
+
+        // Départ de ce joueur pendant la coupe (premier départ d'un R44 distant) : rien du R44 local n'est libéré
+        // (géométries d'origine, morceaux coupés), seulement ce qui est propre à la copie
+        const disposed = [];
+        const spy = (resource, name) => { resource.dispose = () => disposed.push(name); };
+        for (const [resource, name] of local) spy(resource, name);
+        for (const s of tailboom.split) { spy(s.front, `${s.mesh.name} coupé, avant`); spy(s.rearMesh.geometry, `${s.mesh.name} coupé, arrière`); }
+        const group = new Group();
+        group.add(copy.group);
+        remote._release({ type: 'r44', group, model: copy.group });
+        assert.deepEqual(disposed, [], `${file} : ressources du R44 local libérées`);
+        tailboom.restore();
+    }
+});

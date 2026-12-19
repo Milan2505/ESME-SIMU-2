@@ -103,6 +103,7 @@ function splitAtZ(geometry, cut) {
 
 const _m = new Matrix4(), _t = new Matrix4(), _q = new Quaternion(), _axis = new Vector3(), _corner = new Vector3();
 const _box = new Box3();
+const _tailbooms = new WeakMap();   // extérieur du R44 -> sa poutre (voir withIntactTailboom)
 
 class R44Tailboom {
     // root : extérieur du R44 (scène du GLB, repère du modèle) ; cut : plan de coupe
@@ -133,6 +134,7 @@ class R44Tailboom {
         this.velocity = new Vector3();   // m/s, repère du monde
         this.spin = new Vector3();       // rad/s, repère du monde
         this._extent = new Box3();       // boîte du morceau autour de son centre (repère du morceau)
+        _tailbooms.set(root, this);
     }
 
     // Poutre coupée : le morceau part de là où il est, à la vitesse de l'appareil (velocity, repère du monde)
@@ -211,6 +213,21 @@ class R44Tailboom {
         return this.pivot.position.y + low;
     }
 
+    // fn() appelé l'appareil entier : poutre coupée, pièces remises sous leur parent et géométries d'origine le temps de fn,
+    // puis recoupée telle quelle (morceau, position et chute inchangés). Pour copier l'extérieur (R44 des autres joueurs,
+    // R44Model.cloneR44) : avant, une copie faite pendant la coupe héritait du fuselage coupé, sans dérive ni rotor anticouple
+    intact(fn) {
+        if (!this.detached) return fn();
+        for (const s of this.split) s.mesh.geometry = s.original;
+        for (const w of this.whole) w.parent.add(w.mesh);
+        try {
+            return fn();
+        } finally {
+            for (const s of this.split) s.mesh.geometry = s.front;
+            for (const w of this.whole) this.inner.add(w.mesh);
+        }
+    }
+
     // Poutre remise en place (nouveau départ, autre appareil)
     restore() {
         if (!this.detached) return;
@@ -234,4 +251,10 @@ class R44Tailboom {
     }
 }
 
-export { R44Tailboom, splitAtZ, R44_BOOM_CUT_Z, R44_BOOM_SPLIT, BOOM_DEBRIS };
+// fn() appelé sur l'extérieur root du R44 entier, même si sa poutre est coupée (R44Tailboom.intact) ; tout autre objet : tel quel
+function withIntactTailboom(root, fn) {
+    const tailboom = _tailbooms.get(root);
+    return tailboom ? tailboom.intact(fn) : fn();
+}
+
+export { R44Tailboom, withIntactTailboom, splitAtZ, R44_BOOM_CUT_Z, R44_BOOM_SPLIT, BOOM_DEBRIS };

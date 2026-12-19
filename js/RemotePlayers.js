@@ -173,10 +173,14 @@ class RemotePlayers extends EventTarget {
     }
 
     // R44 : modèle extérieur et fonction de copie (avec son animateur, voir R44Model.cloneR44)
+    // Ressources partagées avec le modèle d'origine relevées tout de suite (_sharedOf), modèle entier : sa poutre peut être
+    // coupée plus tard (pales dans la poutre, US-153 ; morceau sous le monde, fuselage recoupé), et une liste relevée à ce
+    // moment-là, au premier départ d'un R44 distant, laissait libérer au départ suivant ce que le R44 local utilise encore
     setHeliTemplate(model, clone) {
         this._dropSpares('r44');
         this.heliTemplate = model;
         this.heliClone = clone;
+        this._sharedOf(model);
         this._sync();
     }
 
@@ -465,19 +469,9 @@ class RemotePlayers extends EventTarget {
         if (plane.type === 'c172') releaseAircraft(plane.model);   // (textures peintes à son immatriculation)
         if (plane.type === 'r44') releaseR44(plane.model);        // (livrée plus portée : libérée)
         const templates = plane.type === 'f15' ? [this.jetTemplate, this.jetLowTemplate] : plane.type === 'r44' ? [this.heliTemplate] : [this.template];
-        this._shared ??= new WeakMap();
         const shared = new Set();
         for (const template of templates) {
-            if (!template) continue;
-            if (!this._shared.has(template)) {
-                const set = new Set();
-                template.traverse((o) => {
-                    if (o.geometry) set.add(o.geometry);
-                    for (const m of [o.material].flat()) if (m) set.add(m);
-                });
-                this._shared.set(template, set);
-            }
-            for (const item of this._shared.get(template)) shared.add(item);
+            if (template) for (const item of this._sharedOf(template)) shared.add(item);
         }
         const release = (o) => {
             if (o.isSkinnedMesh) o.skeleton?.dispose();
@@ -487,6 +481,20 @@ class RemotePlayers extends EventTarget {
         plane.group.traverse(release);
         if (plane.low && !plane.low.parent) plane.low.traverse(release);
         if (!plane.model.parent) plane.model.traverse(release);
+    }
+
+    // Géométries et matériaux d'un modèle d'origine (partagés avec ses copies : jamais libérés avec elles), relevés une fois
+    _sharedOf(template) {
+        this._shared ??= new WeakMap();
+        if (!this._shared.has(template)) {
+            const set = new Set();
+            template.traverse((o) => {
+                if (o.geometry) set.add(o.geometry);
+                for (const m of [o.material].flat()) if (m) set.add(m);
+            });
+            this._shared.set(template, set);
+        }
+        return this._shared.get(template);
     }
 
     // Crée / supprime les avions selon la liste des joueurs

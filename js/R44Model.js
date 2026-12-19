@@ -8,7 +8,7 @@ import { FGAnimator } from './FGAnimator.js';
 import { R44_KEY } from './R44Systems.js';
 import { R44_FUEL_MAIN, R44_FUEL_AUX } from './R44WeightBalance.js';
 import { isTablet } from './Device.js';
-import { R44Tailboom } from './R44Tailboom.js';
+import { R44Tailboom, withIntactTailboom } from './R44Tailboom.js';
 
 // Robinson R44 Raven II (modèle FlightGear d'Emmanuel Baranger, GPL-2.0, converti par asset/blender/build_r44.py) :
 // extérieur (r44.glb), cockpit (r44-cockpit.glb) et leurs animations (r44-anim.json), rejouées par FGAnimator avec
@@ -358,9 +358,11 @@ function armAngles(ik, value) {
     return [MathUtils.radToDeg(alpha), MathUtils.radToDeg(beta)];
 }
 
-// Copie de l'extérieur pour les autres joueurs : son propre animateur (rotors, cône, portes)
-function cloneR44(template) {
-    const group = template.clone(true);
+// Copie de l'extérieur pour les autres joueurs : son propre animateur (rotors, cône, portes) ; data : animations (celles
+// chargées par loadR44 ; les tests les lisent eux-mêmes)
+function cloneR44(template, data = animData) {
+    // (poutre entière, même si celle du R44 local est coupée : US-153)
+    const group = withIntactTailboom(template, () => template.clone(true));
     // Matériaux de la livrée propres à la copie (les autres restent partagés avec le modèle d'origine). Avant le
     // 01/12/2026, partagés : la dernière livrée peinte passait sur tous les R44 qui en venaient
     group.traverse((mesh) => {
@@ -368,7 +370,7 @@ function cloneR44(template) {
         const own = (m) => (LIVERY_MATERIAL.test(m.name) ? m.clone() : m);
         mesh.material = Array.isArray(mesh.material) ? mesh.material.map(own) : own(mesh.material);
     });
-    const animator = new FGAnimator(animData, [group]);
+    const animator = new FGAnimator(data, [group]);
     hideBladesWhenBlurred(animator, group);
     animator.assign(STATIC_PROPS);
     return { group, animator };
