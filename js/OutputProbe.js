@@ -184,10 +184,11 @@ class OutputProbePass extends Pass {
 
     // Groupe en cours terminé à la prochaine image sondée (copie de ses seules lignes), puis attente de sa lecture : la
     // promesse est tenue quand chaque image sondée jusque-là, et celle qui suit l'appel, est passée à onFrame (fin de
-    // parcours des tests de bout en bout : window.__sim.anomalies.probeFlush) ; tenue aussi si la relecture est abandonnée
-    // (contexte perdu, dispose) ; sonde coupée : tout de suite
+    // parcours des tests de bout en bout : window.__sim.anomalies.probeFlush) ; tenue aussi si la relecture échoue ou est
+    // abandonnée (contexte perdu pendant l'attente : à l'événement webglcontextlost ou à l'image suivante, dispose) ; sonde
+    // coupée ou contexte déjà perdu : tout de suite (rien ne sera relu avant son retour)
     flush() {
-        if (!this.onFrame) return Promise.resolve();
+        if (!this.onFrame || this._gl?.isContextLost()) return Promise.resolve();
         return new Promise((resolve) => this._flushes.push(resolve));
     }
 
@@ -301,7 +302,9 @@ class OutputProbePass extends Pass {
         const excluded = this._collected ? 0 : this._collect(gl, index);
         this._collected = false;
         if (gl.isContextLost()) {
+            // (groupe en cours perdu : attentes de flush() tenues, sans attendre l'événement webglcontextlost)
             this._row = 0;
+            for (const resolve of this._flushes.splice(0)) resolve();
             return excluded;
         }
         const free = this._ring(gl);

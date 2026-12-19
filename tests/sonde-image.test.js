@@ -340,6 +340,61 @@ test('US-157 : flush() : groupe en cours terminé et relu, toutes les images son
     idle.dispose();
 });
 
+// flush() jamais en attente sans fin (relecteur de US-157) : relecture en échec (getBufferSubData qui lève) : promesse tenue,
+// erreur comptée ; contexte déjà perdu à l'appel : tenue tout de suite, sans attendre son retour ni une image ; contexte
+// perdu après l'appel, avant l'événement webglcontextlost : tenue à l'image suivante
+test('US-157 : flush() tenu sur une relecture en échec, et tout de suite quand le contexte est perdu', async () => {
+    const gl = fakeGl({ lag: 2 });
+    const renderer = fakeRenderer(gl);
+    const probe = new OutputProbePass();
+    probe.onFrame = () => {};
+    const readBuffer = { texture: {}, width: 640, height: 360 };
+    let i = 0;
+    const frame = () => {
+        gl.frame = ++i;
+        gl.inFrame = true;
+        probe.beginFrame(renderer);
+        probe.render(renderer, null, readBuffer);
+        gl.inFrame = false;
+    };
+    const read = gl.getBufferSubData;
+    try {
+        for (let k = 0; k < 5; k++) frame();
+        // (relecture en échec)
+        gl.getBufferSubData = () => { throw new Error('lecture impossible'); };
+        let failed = false;
+        probe.flush().then(() => { failed = true; });
+        for (let k = 0; k < 10 && !failed; k++) {
+            frame();
+            await sleep(0);
+        }
+        assert.ok(failed, 'flush tenu sur une relecture en échec');
+        assert.equal(probe.errors, 1, 'relecture en échec comptée');
+        gl.getBufferSubData = read;
+        // (contexte perdu, événement reçu : flush demandé ensuite, tenu sans image ni retour du contexte)
+        for (let k = 0; k < 5; k++) frame();
+        gl.lose();
+        for (const f of gl.canvas.listeners.webglcontextlost ?? []) f();
+        let lost = false;
+        probe.flush().then(() => { lost = true; });
+        await sleep(0);
+        assert.ok(lost, 'flush demandé contexte perdu : tenu tout de suite');
+        // (contexte perdu après l'appel, événement pas encore reçu : tenu à l'image suivante)
+        gl.restore();
+        for (let k = 0; k < 5; k++) frame();
+        let later = false;
+        probe.flush().then(() => { later = true; });
+        gl.lose();
+        frame();
+        await sleep(0);
+        assert.ok(later, 'flush tenu à l\'image qui suit la perte, sans attendre l\'événement');
+    } finally {
+        gl.getBufferSubData = read;
+        gl.frame = 1e9;
+        probe.dispose();
+    }
+});
+
 // Coût (US-157) : l'attente de getBufferSubData (aller-retour au processus GPU, Chromium 160) est comptée à part (readMs),
 // jamais dans cpu (coût de la sonde côté processeur, borné par tests/e2e/anomalies.spec.js). Horloge factice : seule la
 // lecture prend du temps (7 ms)
