@@ -1337,7 +1337,13 @@ Inventaire : `docs/archive/feuille-de-route-inventaire.md` (points 7, 69, 79, 81
   Milan du 19/12/2026 : lacet du choc ~31°/s ; sans lui ~6°/s, plancher de 10°/s du jeu non tenu). Poutre coupée,
   faible G (décision de Milan du 19/12/2026 : rotor décroché, l'aide n'ajoute pas de cyclique arrière) : le mode faible
   G de l'aide (D41) et la borne du battement ramenaient encore 0,07 à 0,39 de la course en arrière ; corrigé (avant du
-  disque gardé, latéral réduit), rien de changé avant la coupe (empreinte du R44 inchangée).
+  disque gardé, latéral réduit), rien de changé avant la coupe (empreinte du R44 inchangée). Borne de l'aide rotor
+  décroché, règle finale (relectures du 19/12/2026, note § 7.1) : avant la coupe, inchangée (celle de 736e48e, borne
+  oubliée dès que le rotor ne décroche plus : vol identique au bit près, 126 vols collectif retardé) ; poutre coupée,
+  borne gardée jusqu'au sol, jamais réancrée (borne relâchée en douceur de b3a9401 : rotor presque arrêté, ~7 %, qui
+  décroche et se reprend, 0,39 de la course ajoutés en arrière, et vol changé avant la coupe ; depuis : 0,011 au plus) ;
+  banc `tailboomCut` à ancre gardée ; banc `assisted` mis en palier à la puissance maxi continue (à 120 KIAS, 726 et
+  1 134 kg, les pales coupaient la poutre avant le geste du test D12).
 - Sources : feuille-de-route:927 ; décisions de Milan du 16/12/2026 et du 19/12/2026 ;
   `docs/recherches/US-153-pales-poutre.md`.
 

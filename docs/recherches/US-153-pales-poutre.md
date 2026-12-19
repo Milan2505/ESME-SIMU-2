@@ -437,16 +437,40 @@ scénario de l'aide (décision 3) et la fin du vol au sol (décision 2) ; tests 
   de la borne du battement (`|backCap| > limit`, poutre coupée, rotor décroché) : **choix du 19/12/2026, la règle de
   Milan passe avant la borne du battement** : cyclique en tangage laissé à la borne du rotor décroché (rien de ramené en
   arrière), latéral du disque annulé ; jamais vu au banc (`|backCap|` au plus 0,93 de la borne, `tailboomCut` 726 à
-  1 134 kg, 60 et 100 KIAS, manche lâché, tiré de 0,3 et de 0,5, 180 s).
-  Nouveau décrochage après un court répit du rotor (relecture du 19/12/2026) : la borne du rotor décroché disparaissait
-  d'un coup dès que le rotor cessait de décrocher ; poutre coupée, 930 kg, 60 KIAS, manche tiré de 0,5, à 19,1 s (rotor
-  87 %), le rotor cessait de décrocher deux sous-pas de 1/240 s, l'aide sautait de 0,27 à 0,59 de la course en arrière,
-  le rotor décrochait de nouveau (`rotorStall` 0,0005) et la borne s'ancrait sur ce cyclique : 0,323 de la course
-  ajoutés en arrière. Corrigé : rotor qui ne décroche plus, la borne se relâche à `HELI_LOWG_AFT` (0,3 de la course par
-  seconde, non relu, comme le cyclique ramené en arrière du faible G) et n'est oubliée que quand l'aide ne la touche plus ;
-  nouveau décrochage pendant le relâchement, elle repart de là. Test « nouveau décrochage après un court répit du rotor »
-  (rouge avant : 0,323 ; après : 0,000 ; banc : `restallsAfterCut`, 3 nouveaux décrochages après la coupe) ; empreinte du
-  R44 inchangée. Portes du contact prouvées par des tests qui rougissent sans elles : 80 % (banc au seuil abaissé à 4°, essai
+  1 134 kg, 60 et 100 KIAS, manche lâché, tiré de 0,3 et de 0,5, 180 s ; remesuré avec la règle finale ci-dessous, manche
+  poussé à fond compris : 0,933 au plus).
+  **Borne du rotor décroché, règle finale** (relectures du 19/12/2026) : **avant la coupe, inchangée** (celle de
+  736e48e : borne oubliée dès que le rotor ne décroche plus ; vol identique au bit près) ; **poutre coupée, borne gardée
+  jusqu'au sol** (fin du vol), même pendant les répits du rotor, jamais réancrée (celle du décrochage en cours à la
+  coupe, sinon celle du premier décrochage qui suit). Historique : (1) borne oubliée au répit : poutre coupée, 930 kg,
+  60 KIAS, manche tiré de 0,5, à 19,1 s (rotor 87 %), le rotor cessait de décrocher deux sous-pas de 1/240 s, l'aide
+  sautait de 0,27 à 0,59 de la course en arrière, le rotor décrochait de nouveau (`rotorStall` 0,0005) et la borne
+  s'ancrait sur ce cyclique : 0,323 de la course ajoutés en arrière ; (2) premier correctif (b3a9401), borne relâchée à
+  `HELI_LOWG_AFT` (0,3 de la course par seconde) quand le rotor ne décroche plus : rotor presque arrêté (~7 %, sur le
+  seuil de 3 rad/s sous lequel `rotorStall` vaut 0), 930 kg, 100 KIAS, poutre coupée, manche poussé à fond par le pilote
+  de test : décrochage qui bascule d'un sous-pas à l'autre (~190 fois), borne relâchée à chaque répit puis réancrée :
+  0,39 de la course ajoutés, que le banc ne voyait pas (il réancrait aussi) ; et vol changé avant la coupe (930 kg,
+  100 KIAS, collectif tenu 2,5 s puis baissé en 0,9 s, manche tiré de 0,3 : contact à 7,72 s au lieu de 6,58 s, 222 ft
+  perdus au lieu de 98). Banc (`tailboomCut`) : après la coupe, `assistAftCut` est mesuré contre une ancre gardée
+  (même règle que le jeu), à chaque pas jusqu'à la fin du vol, rotor décroché ou non ; `rotorMinCut` : régime mini après
+  la coupe. Tests de `tests/r44-pales-poutre.test.js`, au banc à ancre gardée (736e48e / b3a9401 / règle finale) :
+  « nouveau décrochage après un court répit du rotor » 0,332 / 0,337 / 0,005 (`restallsAfterCut` : 3 / 2 / 5
+  nouveaux décrochages après la coupe) ; « rotor presque arrêté qui décroche et se reprend » (rotor mini 7,2 %,
+  56 nouveaux décrochages) : manche lâché (pilote du faible G, qui pousse à fond) 0,784 / 0,395 / 0,000, poussé à fond dès
+  la coupure 0,688 / 0,997 / 0,001 ; « poutre coupée, faible G de l'aide », 930 kg : 0,784 / 0,395 / 0,000 ; « vol avant
+  la coupe inchangé » : contact, régime, hauteur perdue, assiette, inclinaison et vitesse verticale de 736e48e au
+  millième (b3a9401 : contact à 7,725 s). Balayages (règle finale) : `tailboomCut` 726 / 930 / 1 134 kg × 60 / 100 KIAS ×
+  manche lâché, tiré de 0,3, de 0,5, poussé à fond dès la coupure et 1 s après le contact, 180 s (29 vols ; 1 134 kg à
+  60 KIAS : pas de contact) : apport arrière au plus 0,011 (736e48e : jusqu'à 1,293 ; b3a9401 : jusqu'à 1,172) ; 126 vols
+  collectif retardé (726 / 930 / 1 134 kg, 60 / 100 KIAS, tenu 0,5, 1, 1,5, 2, 2,5, 3 et 4 s puis baissé en 0,9 s, manche
+  0, +0,3, -0,3 ; 28 contacts) : chaque pas avant la coupe (position, attitude, vitesse, régime, cyclique, décrochage,
+  battement, collectif) identique au bit près à 736e48e (b3a9401 : 1 vol sur 126 différent, celui du test). Empreinte du
+  R44 inchangée. Banc `assisted` (tiré-poussé de l'aide, D12) : à 120 KIAS, 726 et 1 134 kg, la mise en palier (`holdVs`
+  sans limite de puissance, artefact connu du § 4.2) levait le collectif à fond, rotor décroché sous 80 %, et les pales
+  coupaient la poutre avant le geste (5,8 et 7,8 s) ; le test D12 de `perf-r44` jugeait un appareil déjà perdu (vert par
+  hasard ; avec la borne gardée, écart rotor déchargé 9,11° > 9°). Corrigé dans le banc : mise en palier par `holdVsMcp`
+  (puissance maxi continue, comme `stickCircle`) : plus de contact, écart 8,49 à 8,58° à 120 KIAS ; 60 KIAS inchangé au
+  bit près, 100 KIAS et tempête changés de 0,005° au plus. Portes du contact prouvées par des tests qui rougissent sans elles : 80 % (banc au seuil abaissé à 4°, essai
   de coupure de Robinson) et « en vol » (au sol, moteur coupé, collectif levé de 0,3, patins chargés : battement calculé
   au-delà de 15° pendant ~20 s, aucun contact).
 - Débriefing (`js/FlightReview.js`) : constat « pales dans la poutre » au contact (événement `poutre` du carnet), avec
