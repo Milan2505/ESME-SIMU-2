@@ -1692,6 +1692,25 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
 
 ### Priorité moyenne
 
+#### US-161 — Instantané d'une anomalie grave : réserves de la relecture d'US-155
+
+- Récit : En tant que joueur sur iPad ou iPhone, je veux que la prise de l'instantané d'une anomalie grave ne fasse
+  perdre aucune image visible et ne coûte pas de mémoire inutile, afin que le diagnostic ne gêne pas le vol qu'il
+  observe.
+- Statut : À faire · Priorité : Moyenne (P2) · Points : 3 · Niveau : A (rendu, mémoire iPhone) · ENF : ENF-3, ENF-4
+- Réserves laissées par la relecture indépendante d'US-155 (19/12/2026, « RETENUE avec réserves ») :
+  1. l'image qui suit l'instantané dure 30 à 56 ms au banc (18 à 24 ms sans instantané) : sous la limite de 100 ms,
+     mais 2 à 3 images perdues ;
+  2. l'image du jeu est perdue si le fil de calcul meurt pendant son travail (elle lui est transférée, pas copiée) ; le
+     reste de l'instantané est gardé ;
+  3. le repli sans fil de calcul fige une tranche de 45 à 53 ms, que rien ne juge ;
+  4. contexte WebGL perdu : « Envoyer le rapport » attend les 3 s entières ;
+  5. coût mémoire du fil de calcul, ouvert pendant toute la partie, non mesuré sur iPhone.
+- Critères d'acceptation : à écrire en Gherkin et à faire relire par Milan avant le code (niveau A) ; mesure d'abord
+  sur l'iPhone de Milan (`instantanes[].encodage`, `instantanes[].tranche`, mémoire avant et après l'ouverture du fil).
+- Liens : US-155 (instantané non bloquant), US-157 (sonde de l'image), US-135 (gel grave).
+- Sources : relecture d'US-155 du 19/12/2026 ; `docs/recherches/US-155-cadence-basse.md`.
+
 #### US-018 — Erreur WebGL 1281 (INVALID_VALUE) en Ultra après changements de hauteur du soleil
 
 - Récit : En tant que joueur en Ultra, je veux qu'aucune erreur WebGL ne survienne quand l'heure change, afin de ne
