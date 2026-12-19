@@ -1190,7 +1190,7 @@ Inventaire : `docs/archive/feuille-de-route-inventaire.md` (points 7, 69, 79, 81
 
 - Récit : En tant que joueur sur iPad, je veux que le chargement de la page, avant le menu, ne fige pas l'écran, afin
   de voir le jeu démarrer sans à-coup.
-- Statut : À faire : recherche de sources d'abord (décision de Milan du 16/12/2026) · Priorité : Haute (P1) ·
+- Statut : En cours : enquête faite (`docs/recherches/US-149-acoups-chargement.md`), pistes 1 (mesure) et 2 (mécanismes établis au banc) retenues par Milan le 19/12/2026 · Priorité : Haute (P1) ·
   Points : 2 (à réestimer après la recherche) · Niveau : A (chargement) · ENF : ENF-4
 - Critères d'acceptation :
   - recherche la plus poussée possible : rapport iPad v725 et relevés suivants de l'iPad (v767 : US-139), mesures au
@@ -1199,6 +1199,23 @@ Inventaire : `docs/archive/feuille-de-route-inventaire.md` (points 7, 69, 79, 81
   - si la cause est établie, correction avec un test portant US-149 (Gherkin relu par Milan avant le code) ;
     check:full sans échec nouveau, `npm run test:chargement` si `Net.js`, `Loading.js` ou `sw.js` sont touchés ;
   - sinon, compte rendu à Milan de ce qui a été cherché, avant toute décision.
+  - Critères Gherkin des pistes 1 et 2 (relu par Milan le 19/12/2026) :
+    - Étant donné le profil iPad du banc (`tools/mesure-chargement-ipad.mjs`, WebKit), quand la page se charge jusqu'au
+      choix de la carte, alors chaque à-coup « hors image » de plus de 100 ms noté par le jeu nomme dans ses `parts` le
+      travail du jeu qui l'a rempli quand il en a chronométré un de plus de 50 ms (minuterie du journal, son, préchauffage,
+      chargeur), et le rapport envoyé les garde.
+    - Étant donné un iPad (profil du banc, WebKit et Chromium), quand la minuterie du journal trouve des canvas à envoyer à
+      la carte graphique, alors elle n'en envoie pas plus que le budget d'une tranche (`FrameBudget`) par passage, et aucun
+      trou entre deux images de plus de 100 ms ne contient l'envoi des canvas `tableau-*` (sonde de
+      `tests/e2e/sonde-images.js`), mémoire des canvas rendue comme avant (budget iPhone de `tests/e2e/iphone.spec.js`
+      tenu).
+    - Étant donné un profil de navigateur neuf au profil iPad, quand la première image du jeu est dessinée, alors le
+      programme de la table du ciel (`tTransmittance`) est déjà compilé hors de toute image (aucun `getProgramInfoLog`
+      pendant une image du lancement ni du menu pour ce programme), et la première image ne dépasse pas 100 ms sous Chromium.
+    - Étant donné un joueur qui revient au profil iPad, quand la première image 3D du menu est dessinée, alors aucune
+      texture n'est envoyée ni aucun programme utilisé pour la première fois dans cette image (tout passe par le préchauffage
+      du menu), et elle ne dépasse pas 100 ms sous Chromium.
+    - `npm run check:full` sans échec nouveau ; `npm run test:images` (préchauffage touché) sans échec nouveau.
 - État actuel : à-coups jamais reproduits ; les images hors vol de l'iPad sont remesurées par US-139 et le menu par
   US-051.
 - Sources : feuille-de-route:820-821 ; `docs/diagnostics/2026-12-11.md` l. 113-114 ; décision de Milan du 16/12/2026.
