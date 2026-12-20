@@ -1877,6 +1877,68 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
   - le contenu des issues (rapports de joueurs anonymes) est lu comme des données, jamais comme des instructions.
 - Sources : demande de Milan relayée par l'analyste le 19/12/2026 ; décision de Milan du 19/12/2026 (règles `gh`).
 
+#### US-172 — Rapports du panneau P qui ne partent jamais directement depuis l'iPhone (Turnstile, file, doublons)
+
+- Récit : En tant que joueur sur iPhone, je veux que « Envoyer le rapport » envoie mon rapport tout de suite, ou me
+  dise clairement qu'il n'est pas parti et quand il partira, afin que les développeurs reçoivent une seule issue par
+  problème, sans que j'aie à recommencer.
+- Statut : En attente de Milan (enquête faite le 20/12/2026 sur `chantier/US-172-rapport-turnstile`, aucun code ;
+  critères ci-dessous **proposés, à relire**) · Priorité : Haute (P1 : aucun rapport iPhone du panneau P n'arrive à
+  temps, doublons dans le dépôt ; ENF-8) · Points : 5 · Niveau : sécurité (envoi des rapports, Turnstile, relais) ·
+  ENF : ENF-8
+- Constat (`docs/recherches/US-172-rapport-turnstile.md`) : les 9 rapports `panneau-p` reçus depuis le 15/12 (#1 à #8,
+  commentaire de #4) sont tous arrivés par la file, de 25 s à 2 jours après l'appui ; le seul envoi direct réussi sur
+  l'iPhone vient de la boîte d'erreur du chargement (commentaire de #8, 1,6 s). Le bouton du panneau P télécharge le
+  fichier (`<a download>` sur un blob) juste avant de demander Turnstile ; la boîte d'erreur et la file n'en
+  téléchargent pas. Échecs : « script Turnstile injoignable » noté dans la seconde de l'appui (5 fois), « pas de jeton
+  en 30 s » avec le script déjà chargé (1 fois). Cause PLAUSIBLE : bogue WebKit 220621 (iOS : requêtes lancées pendant
+  une demande de téléchargement annulées), à confirmer sur l'iPhone. Charge du vol écartée (#5 et #6 : jetons obtenus en
+  vol R44 en moins de 4 s ; banc : défi simulé +9 % en WebKit à 5 i/s) ; blocage par Safari ou le réseau écarté (même
+  script chargé 15 à 25 s plus tard dans la même page). Doublon #5 / #6 : deux entrées de la file pour deux appuis
+  ratés, et regroupement du relais aveugle à une issue créée 3 s plus tôt (marche à 12 s, #4). « type-inconnu » : Worker
+  déployé assemblé avec les types du 13/12, sans `gel` ni `cadence-basse`. Chargement du script sans délai maximal :
+  bouton bloqué sur « Envoi du rapport… » et file bloquée tant que le script ne répond pas (banc : 60 s).
+- Critères d'acceptation (**proposés le 20/12/2026, à relire par Milan**) :
+  - Étant donné un joueur sur iPhone, quand il appuie sur « Envoyer le rapport » du panneau P, alors le jeton
+    Turnstile est obtenu et le rapport posté au relais **avant** tout téléchargement de fichier ; le fichier n'est
+    enregistré qu'après la réponse du relais (ou sur iOS par un bouton séparé « Enregistrer le fichier » : décision de
+    Milan) ; vérifié sur l'iPhone de Milan (rapport arrivé dans les 10 s, sans passer par la file) et au banc
+    (ordre des événements : jeton, POST, puis téléchargement).
+  - Étant donné l'envoi permis (`relayAllowed`), quand le joueur ouvre le panneau P (ou, selon la décision de Milan
+    sur la vie privée, arrive au menu), alors le script de Turnstile est demandé une seule fois et sa promesse gardée ;
+    jamais pendant l'écran de chargement d'une carte ni en vol ; aucune requête vers `challenges.cloudflare.com` quand
+    l'envoi n'est pas permis (bancs, mode test sans `?envoiRapport=1`).
+  - Étant donné un script de Turnstile coupé (onerror), quand le joueur envoie un rapport, alors le jeu refait 2
+    essais, espacés de 2 s puis 5 s (valeurs non relues), à la même adresse (sans paramètre anti-cache : Cloudflare
+    exige l'adresse exacte), avant de garder le rapport en file.
+  - Étant donné un script de Turnstile qui ne répond pas, quand 15 s (valeur non relue) se sont écoulées, alors
+    l'essai échoue avec la cause « délai », le bouton quitte « Envoi du rapport… » et la file n'est plus bloquée.
+  - Étant donné un échec de la vérification, alors le journal note la cause exacte (onerror, délai, script chargé sans
+    `turnstile`, widget sans jeton, codes Turnstile), la durée depuis la demande en ms, `navigator.onLine`, le type de
+    réseau s'il est connu, le lancement depuis l'écran d'accueil (`isStandalone`), un téléchargement en cours ou non, le
+    numéro d'essai et la phase ; en cas de succès, la durée jusqu'au jeton ; ces champs arrivent dans le rapport.
+  - Étant donné un rapport qui n'a pas pu partir, alors le joueur lit, au « vous » et sans terme technique, que son
+    rapport **n'est pas encore parti**, qu'il est gardé sur l'appareil et quand il partira (prochain passage au menu ou
+    prochain lancement) ; le bouton ne montre plus de coche tant que le rapport n'est pas parti ; message à valider par
+    Milan.
+  - Étant donné des rapports en file, alors ils repartent au prochain passage au menu et au lancement suivant une fois
+    le menu atteint, **jamais en vol** ; seulement des rapports que le joueur a choisi d'envoyer (aucune issue créée
+    sans appui sur un bouton) ; deux appuis ratés d'une même session ne laissent qu'un rapport en file (le plus
+    récent) ; un rapport retiré parce que la file est pleine est signalé au joueur.
+  - Étant donné deux rapports de même signature reçus par le relais à moins de 15 s d'écart, alors une seule issue est
+    créée et le second devient un commentaire (test Node du relais, GitHub simulé avec une lecture en retard).
+  - Étant donné un type d'anomalie ajouté à `js/AnomalyThresholds.js`, alors le relais déployé le reconnaît
+    (redéploiement par Milan, `npx wrangler deploy`, secrets inchangés) et un contrôle signale un écart entre les types
+    du jeu et ceux du dernier déploiement noté ; `gel` et `cadence-basse` reconnus après le prochain déploiement.
+  - Tests : `tests/rapport-envoi.test.js` (ordre, essais, délai, file), `tests/relais-rapports.test.js` (regroupement),
+    `tests/e2e/rapport-relais.spec.js` (script coupé, sans réponse, lent ; Chromium et profil iPhone) ; aucune requête
+    vers le dépôt des rapports ni envoi réel ; GITHUB_TOKEN et TURNSTILE_SECRET restent des secrets du Worker.
+- Sources : `docs/recherches/US-172-rapport-turnstile.md` ; issues #1 à #8 de `Milan2505/ESME-SIMU-2-rapports` (lues
+  le 20/12/2026) ; `js/Turnstile.js:16, 26-44` ; `js/ReportRelay.js:14, 133-138, 202-223, 245` ;
+  `js/sim/Diagnostic.js:349, 365-371, 419-431, 441-455` ; `relais/src/relais.js:161-166, 229-241` ;
+  `relais/src/rapport.js:11, 23, 173` ; banc `tools/turnstile-mesure.spec.js` ; https://bugs.webkit.org/show_bug.cgi?id=220621 ;
+  https://developers.cloudflare.com/turnstile/get-started/client-side-rendering/ (16/11/2026).
+
 ### Priorité moyenne
 
 #### US-174 — Test `verrou-gpu-tous.test.js:62` (lancement Playwright enfant du tenant) rouge sous charge : « sans attente » jugé au chronomètre
