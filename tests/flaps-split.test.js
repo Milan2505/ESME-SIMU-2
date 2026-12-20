@@ -23,13 +23,16 @@ const RAD = 180 / Math.PI;
 // tard, les relever de nouveau (node -e "import('./tests/helpers/flaps-fingerprint.js').then((m) => console.log(
 // m.flightFingerprint('simplifie').digest, m.flightFingerprint('realiste').digest))") sur le commit d'avant ce changement
 // (Linux : relevées par la CI, voir tests/helpers/empreintes-systeme.js)
+// Réaliste, Windows : relevée de nouveau pour US-156 (20/12/2026 : modèle du décrochage changé volontairement, sources de
+// docs/recherches/US-162-sources-vrille.md ; décrochage du vol de l'empreinte) ; Linux : à relever par la CI (aucun Linux
+// sur le poste), l'ancienne valeur y reste jusque-là.
 const BEFORE = {
     simplifie: empreinteSysteme({
         win32: 'd29379d471b94b8c35cf0a982f14a1b129e8c54bfb0d00468b332f24530732f2',
         linux: 'd1bfa02ce73cf5846dc2c1d3baaddd5a36a7347b5e77ff6189df767477a56ee7',
     }),
     realiste: empreinteSysteme({
-        win32: '5a6547d058068c6f629e0a2df45e8365b2e01b287487352722f4405f478f768f',
+        win32: 'cd5afdcbb1e3a7c972719a00346260434e8493fe095a1edd01ed23aa4b27e553',
         linux: '8f6366418aa7fdf3cddf962821458b692038272f655759a2f0f2eefdc6146fd2',
     }),
 };

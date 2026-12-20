@@ -71,6 +71,13 @@ const STALL = {
 	// l'avion lace vite (r de 0,3 à 1 rad/s : vrille, gouvernée par les tables du c172p)
 	breakMoment: 0.25,
 	breakFade: [ 0.3, 1 ],
+	// Lacet des ailerons (Cnda) sur l'aile décollée : × (1 + (aileronYawStalled - 1) × part décollée moyenne), donc nul
+	// aile décrochée (US-156, étape 2, 20/12/2026). Sources (docs/recherches/US-162-sources-vrille.md §5) : NASA CR-3201
+	// fig. A13 (a), (b) p. A68-A69 comparée à A19 p. A92-A93 (aile haute, balance rotative) : ΔCn ≈ 0 ± 0,005 pour δa 15°
+	// de 8 à 35° ; NASA CR-2971 fig. 32 (c) à 34 (c) (aile basse, Re de vol) : ΔCn ≈ 0 ± 0,003 à 0,005 de 0 à 90° ;
+	// |Cn δa| ≲ 0,01 à 0,02 /rad, contre -0,053 du modèle (aile attachée). Contre-source : NACA TR-419 (aile seule, axes
+	// vent, sans fuselage ni empennage : lacet inverse plus fort que le roulis). Mesure : tools/mesure-us156.mjs
+	aileronYawStalled: 0,
 	// (Pas de roulis propre aux demi-ailes inégalement décollées : essayé le 26/11/2026, il amplifiait la moindre vitesse de
 	// roulis au décrochage moteur réduit, ailerons au neutre : 10°/s à la rupture -> 84° d'inclinaison en 3,5 s, contre
 	// 8° avant. Le roulis de l'aile décrochée vient des tables c172p, ClbStall et ClrStall, comme dans JSBSim ;
@@ -516,7 +523,7 @@ class RigidBodyModel extends FlightModel {
 		const elevatorMoment = D.Cmde * de * elevatorK * qbarTail * S * c;
 
 		// Lacet : dérivées, vrille à plat
-		let Cn = D.Cnb * beta + D.Cnp * pHat + D.Cnr * rHat + D.Cnda * da;
+		let Cn = D.Cnb * beta + D.Cnp * pHat + D.Cnr * rHat + D.Cnda * da * ( 1 + ( STALL.aileronYawStalled - 1 ) * stalledN );
 		// Volets dissymétriques : traînée du volet sorti (flapDrag, moitié par demi-aile) au centre de poussée des volets :
 		// le nez part du côté du volet sorti (AFH p. 18-11, relu, sens ; valeur non relue)
 		if ( sides ) Cn += A.flapDrag * ( sides[ 1 ] - sides[ 0 ] ) * A.flapSplitArm / ( 2 * b );
