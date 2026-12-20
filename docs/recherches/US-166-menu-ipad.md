@@ -136,7 +136,7 @@ Une attente « poste calme » ne le rendrait pas fiable non plus : la charge rel
 (série 1 : 105,6 ms à 36 % de charge, 81,5 ms à 57 %).
 
 Donc : correction dans le jeu (niveau A), critères proposés dans la carte US-166 de `docs/backlog.md`, à relire par
-Milan avant tout code. Rien n'est corrigé sur cette branche.
+Milan avant tout code. Rien n'était corrigé à la fin de l'enquête (correction : voir plus bas).
 
 ## Outil
 
@@ -146,4 +146,52 @@ Milan avant tout code. Rien n'est corrigé sur cette branche.
   (profil du processeur), `ESME_US166_COMPTE=1` (appels WebGL comptés), `ESME_US166_ETIQUETTE`.
 - `tools/mesure-menu-ipad-charge.sh` : boucle de `npm test` pour les variantes `charge-*`, à lancer à côté.
 - Relevés : `mesures/us166/` (non suivi) : `essai-*` (profils), `serie1-*`, `serie2-*`, journaux `serie1.log`,
-  `serie2.log`.
+  `serie2.log` ; correction : `correction-*`, journaux dans `correction/`.
+
+## Correction (20/12/2026, critères 1 à 5 relus par Milan)
+
+`js/Graphics.js` : `render` n'appelle plus `_checkSceneTarget`. Après le dessin, `_scheduleSceneTargetCheck` pose une
+minuterie (`setTimeout` 0), seulement quand la cible multi-échantillonnée du moment n'a pas encore été vérifiée (une
+par création de la cible : premier dessin, changement de taille, d'échantillonnage ou de profondeur, retour du contexte ;
+aucune par image). La minuterie fait `checkFramebufferStatus` hors image, chronométré et nommé par OffFrameWork
+(« vérification de la cible de la scène » : un trou hors image de plus de 100 ms qu'elle remplirait la nommerait). Si
+l'image suivante arrive avant la minuterie, la vérification est faite au début de cette image, avant son dessin : le
+repli est le même qu'avant (`sceneTargetFallback`, `maxSamples` 0, cible libérée et recréée sans MSAA au dessin
+suivant), une seule image au plus dessinée avec une cible refusée. Ce cas, dans un rappel d'image, n'a été vu dans aucun
+des 40 lancements sous Chromium ci-dessous (aucun `checkFramebufferStatus` dans une image).
+
+Tests (chacun rouge sur l'ancien `Graphics.js`, f56bae4, vert sur la correction) :
+- `tests/e2e/chargement-ipad.spec.js` (« première image 3D du menu du joueur qui revient », ligne 263) : sonde de
+  `checkFramebufferStatus` ; aucun dans la première image 3D du menu ni dans aucun rappel d'image, vérification hors
+  image relevée quand la cible est multi-échantillonnée. Ancien code : « checkFramebufferStatus dans l'image : 1, hors
+  image : aucun », rouge (`correction/rouge-ancien-code.log`).
+- `tests/msaa-format.test.js` : deux cas US-166 (vérification hors image une fois par création, aucune dans l'image ;
+  cible refusée : même repli, une seule image avec elle, minuterie passée ou dépassée par l'image suivante).
+
+Mesures, 20/12/2026 21:06-23:42, banc `tools/mesure-menu-ipad.spec.js` sous le verrou GPU (un simulateur, aucun autre
+banc relevé : 20 sur 20), puis le test :
+
+| Variante | Première image 3D du menu (ms) | min / médiane / max | vérification hors image | écart avant l'image suivante | images suivantes (médiane ; image juste après) |
+| --- | --- | --- | --- | --- | --- |
+| calme-sonde ×10 (charge 11 à 34 %) | 47,4 52,8 58,8 59 56,4 50,1 59,4 50,2 52 69,5 | 47,4 / 56,4 / 69,5 | 17,8 à 23,7 ms | 19 à 25 ms | 7,6 à 8,3 ; 8,5 à 12,2 |
+| charge-sonde ×10 (charge 22 à 46 %) | 55,3 50 66,7 58,4 54 71,5 68,6 57,2 63,1 58,4 | 50 / 58,4 / 71,5 | 17,3 à 33,8 ms | 18 à 35 ms | 7,9 à 8,9 ; 8,5 à 16,1 |
+| avant (série 2, calme-sonde) | 64,7 à 94,8 | 64,7 / 82,4 / 94,8 | - (17 à 38 dans l'image) | 1 à 9 ms | 7,8 à 8,3 ; 8,1 à 13,2 |
+| avant (série 1, charge-sonde) | 74,1 à 135,1 | 6 sur 10 > 100 ms | - (17 à 48 dans l'image) | - | 8,3 à 13,3 ; 9,7 à 18,3 |
+
+Aucun `checkFramebufferStatus` dans les 20 images suivantes (20 lancements sur 20), aucun programme créé dans la première
+image (20 sur 20).
+
+`npx playwright test tests/e2e/chargement-ipad.spec.js:263 --repeat-each=20 --workers=3` (projets chromium et
+webkit-iphone, `correction/rejeux-20.log`) : 39 sur 40.
+- WebKit : 20 sur 20 (48 à 69 ms, durées non jugées ; cible sans MSAA, aucune vérification).
+- Chromium : **19 sur 20**. Images de 45,5 à 80,5 ms (aucune au-dessus de 100 ms), aucun `checkFramebufferStatus` dans
+  une image (20 sur 20), vérification hors image de 24,6 à 63,5 ms (3 simulateurs en parallèle). Le rouge (répétition 3,
+  77 ms, `correction/rouge-programme-cree/`) : « aucun programme créé dans cette image » (1 programme créé, 1 premier
+  usage), assertion d'US-149 sans lien avec la vérification de la cible, faite après la fin de l'image (elle ne peut pas
+  changer ce que la première image dessine). Même rouge sans cette correction : check:full n°1 d'US-013 (base 9bb0880,
+  `sorties/chaine/logs/check-full-US-013-tas-js-1.log:1877`, 2 programmes) et son rejeu seul (`US-013-tas-js.log:74`,
+  1 programme). Jamais vu dans les 82 lancements du banc (un simulateur à la fois). Programme en cause non identifié
+  (la sonde du test ne le nomme pas).
+
+Critère 5 (20 sur 20) donc pas tenu au sens strict : arrêté là, sans relancer la série ni toucher à l'assertion, pour
+décision de Milan (carte pour le programme créé dans la première image du menu à 3 simulateurs, ou critère relu).

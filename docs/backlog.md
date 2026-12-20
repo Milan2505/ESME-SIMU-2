@@ -802,7 +802,9 @@ Ordre : priorité, puis valeur pour le joueur rapportée aux points.
 
 - Récit : En tant que mainteneur, je veux que `tests/e2e/chargement-ipad.spec.js:255` (US-149) reste vert dans un
   check:full, afin que le train ne s'arrête plus sur une branche qui n'y touche pas.
-- Statut : En cours (cause établie dans le jeu le 20/12/2026 ; critères relus par Milan le 20/12/2026) · Priorité :
+- Statut : Corrigé sur `chantier/US-166-menu-ipad`, arrêté avant le train (20/12/2026) : critères 1 à 4 tenus ; critère 5
+  à 19 sur 20 sous Chromium (le rouge : « aucun programme créé dans cette image », autre assertion d'US-149, déjà vue
+  sans cette correction ; voir « Correction ») : décision de Milan attendue · Priorité :
   Haute (a fait sortir du train une branche de documentation seule ; ENF-7) · Points : 2 · Niveau : A (le menu) ·
   ENF : ENF-4, ENF-7
 - Constat : check:full n°1 et n°2 de `backlog-statuts-2012` (20/12/2026, documentation seule) : image lue à 111,7 ms
@@ -842,6 +844,30 @@ Ordre : priorité, puis valeur pour le joueur rapportée aux points.
     20 fois à 3 simulateurs (`--repeat-each=20 --workers=3`) est vert 20 fois sur 20.
   - Hors de ce récit (Milan, 20/12/2026 : critères 1 à 5 seulement) : envoi des géométries et `firstImageGate` sortis de la première image (3 à 10 ms et
     ~13 ms : gain plus petit, travail plus gros).
+- Correction (20/12/2026, détail dans `docs/recherches/US-166-menu-ipad.md`, « Correction ») : `Graphics.render` ne
+  vérifie plus la cible de la scène ; une minuterie posée juste après l'image (`_scheduleSceneTargetCheck`, une par
+  création de la cible) fait `checkFramebufferStatus` hors image, chronométré et nommé (OffFrameWork) ; si l'image
+  suivante arrive avant elle, vérification au début de cette image, avant son dessin (repli inchangé).
+  - Critère 1 : test `chargement-ipad.spec.js` (« première image 3D du menu du joueur qui revient », ligne 263
+    depuis l'ajout) : aucun `checkFramebufferStatus` dans la première image ni dans aucun rappel d'image, vérification
+    hors image relevée. Rouge sur l'ancien `Graphics.js` (1 dans l'image, aucun hors image), vert sur la correction
+    (0 dans l'image : 40 lancements sous Chromium sur 40, banc et rejeux).
+  - Critère 2 : `tests/msaa-format.test.js`, deux cas US-166 (vérification hors image une fois par création ; cible
+    refusée : même repli, une seule image avec elle, aussi quand l'image suivante passe avant la minuterie), rouges sur
+    l'ancien code, verts sur la correction.
+  - Critère 3 : vérification hors image 17,3 à 33,8 ms au banc (1 simulateur), 24,6 à 63,5 ms dans les rejeux à 3
+    simulateurs ; écart avant l'image suivante 18 à 35 ms ; images suivantes : médiane 7,6 à 8,3 ms au calme (avant :
+    7,8 à 8,3), image juste après 8,5 à 12,2 ms (avant : 8,1 à 13,2), aucun `checkFramebufferStatus` dans les 20
+    suivantes.
+  - Critère 4 : `calme-sonde` ×10 : 47,4 à 69,5 ms (médiane 56,4), aucune au-dessus de 75 ms (avant : 64,7 à 94,8).
+  - Critère 5 : `charge-sonde` ×10 : 50 à 71,5 ms, 10 sur 10 sous 100 ms. Test rejoué 20 fois à 3 simulateurs
+    (projets chromium et webkit-iphone) : WebKit 20 sur 20 ; Chromium **19 sur 20**, images de 45,5 à 80,5 ms, aucune au-dessus de 100 ms,
+    aucun `checkFramebufferStatus` dans une image ; le rouge (77 ms) : « aucun programme créé dans cette image » (1
+    programme créé, 1 premier usage), assertion d'US-149 sans lien avec la vérification de la cible (faite après
+    l'image). Même rouge sans cette correction : check:full n°1 d'US-013 (`sorties/chaine/logs/check-full-US-013-tas-js-1.log:1877`,
+    2 programmes) et son rejeu seul (`US-013-tas-js.log:74`, 1 programme), base 9bb0880 ; jamais vu dans les 82
+    lancements du banc (1 simulateur). Non corrigé ici (hors des critères) : à décider par Milan (nouvelle carte ou
+    critère 5 relu).
 
 #### US-011 — Tests multijoueur instables sous charge
 
