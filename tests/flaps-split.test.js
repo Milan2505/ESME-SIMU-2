@@ -24,8 +24,8 @@ const RAD = 180 / Math.PI;
 // m.flightFingerprint('simplifie').digest, m.flightFingerprint('realiste').digest))") sur le commit d'avant ce changement
 // (Linux : relevées par la CI, voir tests/helpers/empreintes-systeme.js)
 // Réaliste, Windows : relevée de nouveau pour US-156 (20/12/2026 : modèle du décrochage changé volontairement, sources de
-// docs/recherches/US-162-sources-vrille.md ; décrochage du vol de l'empreinte) ; Linux : à relever par la CI (aucun Linux
-// sur le poste), l'ancienne valeur y reste jusque-là.
+// docs/recherches/US-162-sources-vrille.md ; décrochage du vol de l'empreinte) ; Linux : relevée par la CI
+// le 20/12/2026 sur c2226eb (branche poussée par npm run pousser).
 const BEFORE = {
     simplifie: empreinteSysteme({
         win32: 'd29379d471b94b8c35cf0a982f14a1b129e8c54bfb0d00468b332f24530732f2',
@@ -33,7 +33,7 @@ const BEFORE = {
     }),
     realiste: empreinteSysteme({
         win32: 'd2599058ee6a4ee862bbfd361fd560466d7c759f475a273d31259a68cb253877',
-        linux: '8f6366418aa7fdf3cddf962821458b692038272f655759a2f0f2eefdc6146fd2',
+        linux: '4fa420e01aabe0f6351f38034f67adfcce97835a15bf46e988adb52b50c525c1',
     }),
 };
 
