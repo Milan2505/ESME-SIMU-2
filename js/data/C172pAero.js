@@ -65,12 +65,48 @@ const C172P_AERO = {
 	ClbStall: [ [ 0.279, 1 ], [ 0.297, 1 ] ],
 	// Ailerons moins efficaces aile décrochée, puis inversés : [αJ, non décrochée, décrochée]
 	ClDaStall: [ [ 0, 1, 0.3 ], [ 0.279, 1, 0.3 ], [ 0.297, 0.3, 0.3 ], [ 0.611, - 0.1, - 0.1 ] ],
-	// Roulis dû au lacet, aile décrochée : multiplicateur selon αJ (lignes) et r en rad/s (colonnes) : c'est
-	// l'autorotation (l'aile extérieure, décrochée moins profondément, porte plus)
-	ClrStall: {
-		r: [ - 0.15, - 0.1, 0, 0.1, 0.15 ],
-		rows: [ [ 0.279, [ 1, 1, 1, 1, 1 ] ], [ 0.297, [ 35, 30, 1, 30, 35 ] ], [ 0.5, [ 5, 5, 1, 5, 5 ] ] ],
-	},
+	// Rotation autour du vecteur vitesse, aile décrochée (US-163, 20/12/2026) : à la place du roulis dû au lacet ×35
+	// (ClrStall) et du lacet de vrille (CnSpin) du c172p. Source : NASA CR-3097 (Bihrle et Hultberg, 1979), balance
+	// rotative de la maquette du même 172 (TP-1927 p. 2), fig. A1 (Cn) et A2 (Cl) p. A2 à A9 : avion complet en rotation
+	// autour du vecteur vitesse (p = Ω cos α, r = Ω sin α), β = 0, gouvernes au neutre, centrage 0,25 c̄, sans hélice,
+	// Re 1,19·10⁵ ; valeurs lues sur la figure (docs/recherches/US-162-sources-vrille.md §6, trois lectures, ±0,005 à
+	// ±0,01). Tables : lignes = incidence αJ en degrés (décrochage de la maquette 14 à 16°, aligné sur le 16° de αJ :
+	// choix non relu), colonnes = Ωb/2V ≥ 0 (impair : même valeur au signe près dans l'autre sens) ; Cl et Cn de la
+	// rotation seule, + = dans le sens de la rotation (moteur), - = amorti. Points marqués « nr » dans les commentaires
+	// des lignes : prolongements non relus (la figure ne les donne pas)
+	rotation: [ 0, 0.1, 0.2, 0.29, 0.4, 0.45, 0.55, 0.67, 0.78, 1 ],
+	ClRot: [
+		// α 8° : amorti, pente ~-0,45 près de 0, ~-0,05 à 0,1-0,18 ; au-delà de 0,2 nr (pente gardée)
+		[ 8, [ 0, - 0.045, - 0.055, - 0.08, - 0.11, - 0.125, - 0.15, - 0.18, - 0.21, - 0.27 ] ],
+		// α 16° : légèrement moteur, +0,01 à +0,02 de 0,1 à 0,2 ; au-delà de 0,2 nr (forme de la ligne 18-25°)
+		[ 16, [ 0, 0.01, 0.015, 0, - 0.03, - 0.05, - 0.1, - 0.15, - 0.22, - 0.35 ] ],
+		// α 18 à 25° : 0 à +0,013 sous 0,25-0,3, nul vers 0,28-0,30, puis -0,03 (0,4), -0,05 (0,45), -0,10 (0,55),
+		// -0,15 (0,67), -0,20 à -0,25 (0,75-0,8) ; à 1 : nr (pente gardée)
+		[ 18, [ 0, 0.008, 0.012, 0, - 0.03, - 0.05, - 0.1, - 0.15, - 0.22, - 0.35 ] ],
+		[ 25, [ 0, 0.008, 0.012, 0, - 0.03, - 0.05, - 0.1, - 0.15, - 0.22, - 0.35 ] ],
+		// α 30 à 50° : faiblement amorti, -0,003 (0,1), -0,02 à -0,025 (0,3-0,4), -0,06 à -0,1 (0,7-0,8) ; à 1 : nr
+		[ 30, [ 0, - 0.003, - 0.01, - 0.02, - 0.025, - 0.03, - 0.045, - 0.065, - 0.08, - 0.11 ] ],
+		[ 50, [ 0, - 0.003, - 0.01, - 0.02, - 0.025, - 0.03, - 0.045, - 0.065, - 0.08, - 0.11 ] ],
+		// α 55 à 90° : presque nul, légèrement moteur (+0,015) à 80-90° aux grandes rotations
+		[ 55, [ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 ] ],
+		[ 90, [ 0, 0, 0, 0, 0.005, 0.007, 0.01, 0.013, 0.015, 0.015 ] ],
+	],
+	CnRot: [
+		// α 8 à 16° : ~-0,005 (0,3), -0,02 (0,6), -0,03 (0,75) ; à 1 : nr
+		[ 8, [ 0, - 0.001, - 0.003, - 0.005, - 0.009, - 0.012, - 0.018, - 0.024, - 0.03, - 0.04 ] ],
+		[ 16, [ 0, - 0.001, - 0.003, - 0.005, - 0.009, - 0.012, - 0.018, - 0.024, - 0.03, - 0.04 ] ],
+		// α 18 à 25° : ~0 (jusqu'à +0,004 à 0,12) sous 0,2-0,25, puis -0,005 à -0,012 (0,3-0,38), -0,02 (0,45-0,47),
+		// -0,025 (0,56), -0,03 (0,65), -0,04 (0,8) ; à 1 : nr
+		[ 18, [ 0, 0.004, 0.001, - 0.006, - 0.014, - 0.02, - 0.025, - 0.03, - 0.038, - 0.05 ] ],
+		[ 25, [ 0, 0.004, 0.001, - 0.006, - 0.014, - 0.02, - 0.025, - 0.03, - 0.038, - 0.05 ] ],
+		// α 30 à 50° : ~0 sous 0,3 ; au-delà nr (forme de la ligne 18-25°)
+		[ 30, [ 0, 0, 0, 0, - 0.008, - 0.014, - 0.02, - 0.025, - 0.03, - 0.04 ] ],
+		[ 90, [ 0, 0, 0, 0, - 0.008, - 0.014, - 0.02, - 0.025, - 0.03, - 0.04 ] ],
+	],
+	// Tangage en rotation : la rotation rend Cm plus piqueur (CR-3097 fig. A3, lu ±0,03 : à α 25°, -0,49 sans rotation,
+	// -0,77 à Ωb/2V -0,85 et -0,90 à +0,85, soit -0,28 et -0,41) : ΔCm = CmRot × (Ωb/2V)², -0,48 = moyenne des deux
+	// sens à 0,85 (forme en carré et autres incidences : non relues)
+	CmRot: - 0.48,
 	// Clr de base selon αJ (avant le multiplicateur ci-dessus) [C172P] ; en vol normal, la valeur [UIUC] (Clr)
 	ClrBase: [ [ 0, 0.0798 ], [ 0.07, 0.2039 ], [ 0.09, 0.1869 ] ],
 	// Empennage horizontal qui décroche aux grandes incidences (vrille à plat) : multiplicateur de Cmα, α en degrés
@@ -79,11 +115,6 @@ const C172P_AERO = {
 	CmdeStall: {
 		alpha: [ 18, 25, 35, 45, 55, 65, 90 ],
 		rows: [ [ - 0.49, [ 1, 0.5, 0.2, 0.1, 0.1, 0.1, 0.1 ] ], [ 0, [ 1, 0.6, 0.3, 0.15, 0.1, 0.1, 0.1 ] ], [ 0.40, [ 1, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4 ] ] ],
-	},
-	// Vrille à plat : Cn supplémentaire (× b/2V) selon r (rad/s, lignes) et αJ (colonnes 0,279 et 0,4)
-	CnSpin: {
-		alphaJ: [ 0.279, 0.4 ],
-		rows: [ [ - 15, [ 0, 0 ] ], [ - 5, [ 0, 0 ] ], [ - 3, [ 0, - 0.25 ] ], [ - 1, [ 0, 0 ] ], [ 0, [ 0, 0 ] ], [ 1, [ 0, 0 ] ], [ 3, [ 0, 0.25 ] ], [ 5, [ 0, 0 ] ], [ 15, [ 0, 0 ] ] ],
 	},
 	// Portance et traînée au-delà du décrochage (aile décrochée) [C172P, CLwbh et CDwbh, colonne lisse] : α en radians
 	CLpost: [ [ 0.36, 1.15 ], [ 0.52, 1.47 ], [ 0.70, 1.65 ], [ 0.87, 1.47 ], [ 1.05, 1.17 ], [ 1.57, 0.01 ] ],

@@ -70,7 +70,10 @@ const STALL = {
 	// à 36°, nez à +27°, puis le nez tombait de 47° à la sortie. Ordre de grandeur estimé (non relu) ; s'efface quand
 	// l'avion lace vite (r de 0,3 à 1 rad/s : vrille, gouvernée par les tables du c172p)
 	breakMoment: 0.25,
-	breakFade: [ 0.3, 1 ],
+	rotaryBlend: 'avion',
+	slipstream: null,
+	residualRollDamping: 1,
+	asymmetricRoll: 0,
 	// Lacet des ailerons (Cnda) sur l'aile décollée : × (1 + (aileronYawStalled - 1) × part décollée moyenne), donc nul
 	// aile décrochée (US-156, étape 2, 20/12/2026). Sources (docs/recherches/US-162-sources-vrille.md §5) : NASA CR-3201
 	// fig. A13 (a), (b) p. A68-A69 comparée à A19 p. A92-A93 (aile haute, balance rotative) : ΔCn ≈ 0 ± 0,005 pour δa 15°
@@ -141,6 +144,7 @@ class RigidBodyModel extends FlightModel {
 		// Décrochage : part décollée de chaque demi-aile [gauche, droite] (0 attachée -> 1 décrochée), vibrations (buffet,
 		// 0 -> 1 : son et tremblement en cabine), avertisseur
 		this.separation = [ 0, 0 ];
+		this._separationAirplane = 0;   // part décollée à l'incidence de l'avion (balance rotative, US-163)
 		this.buffet = 0;
 		this.stallWarning = false;
 		this._calibrateTrim();
@@ -232,6 +236,7 @@ class RigidBodyModel extends FlightModel {
 		this.stalled = false;
 		this._stallBreak = 0;
 		this.separation[ 0 ] = this.separation[ 1 ] = 0;
+		this._separationAirplane = 0;
 		this.buffet = 0;
 		this.stallWarning = false;
 	}
@@ -436,7 +441,9 @@ class RigidBodyModel extends FlightModel {
 		const sep = this.separation;
 		if ( this.onGround ) {
 			sep[ 0 ] = sep[ 1 ] = 0;
+			this._separationAirplane = 0;
 		} else {
+			this._separationAirplane = this._separationStep( this._separationAirplane, alpha, stallAlpha, dt );
 			sep[ 0 ] = this._separationStep( sep[ 0 ], alphaL, sides ? this.stallAlpha( sides[ 0 ] ) : stallAlpha, dt );
 			sep[ 1 ] = this._separationStep( sep[ 1 ], alphaR, sides ? this.stallAlpha( sides[ 1 ] ) : stallAlpha, dt );
 		}
@@ -492,10 +499,23 @@ class RigidBodyModel extends FlightModel {
 		// Roulis
 		const stalledN = sepMean;
 		const clbK = lerpTable( D.ClbStall, alphaJ );
-		const clrK = this.stalled || alphaJ > D.stallJ ? lerpTable2( D.ClrStall.r, D.ClrStall.rows, alphaJ, r ) : 1;
 		const clr = alphaJ > D.stallJ ? lerpTable( D.ClrBase, 0.09 ) : D.Clr;
 		const daK = lerpTable( D.ClDaStall.map( ( [ x, free, stalled ] ) => [ x, free + ( stalled - free ) * stalledN ] ), alphaJ );
-		let Cl = D.Clb * beta * clbK + D.Clp * pHat + clr * rHat * clrK + D.Clda * da * daK + D.Cldr * dr;
+		// Rotation autour du vecteur vitesse (US-163) : Ω = (p cos α + r sin α) cos β + q sin β, Ω̂ = Ω b / 2V. Aile
+		// décollée, la part de p̂ et r̂ due à cette rotation ne suit plus les dérivées linéaires (Clp, Clr, Cnp, Cnr) mais la
+		// balance rotative de la maquette du 172 (C172pAero : ClRot, CnRot, CmRot ; NASA CR-3097 fig. A1 à A3), mélangée
+		// selon la part décollée moyenne ; le reste de la rotation (autour de l'axe de lacet aérodynamique) garde les
+		// dérivées linéaires (aucune mesure de l'avion décroché : non relu). Aile attachée : les dérivées linéaires seules
+		const ca = Math.cos( alpha ), sa = Math.sin( alpha );
+		const omegaHat = ( ( p * ca + r * sa ) * Math.cos( beta ) + q * Math.sin( beta ) ) * b * half;
+		const alphaJDeg = MathUtils.radToDeg( alphaJ ), omegaAbs = Math.abs( omegaHat ), omegaSign = Math.sign( omegaHat );
+		const rotary = ( table ) => omegaSign * lerpTable2( D.rotation, table, alphaJDeg, omegaAbs );
+		const rotN = STALL.rotaryBlend === 'moyenne' ? sepMean : this._separationAirplane;
+		const clRot = rotN > 0 ? rotN * ( rotary( D.ClRot ) - ( D.Clp * ca + clr * sa ) * omegaHat - ( 1 - STALL.residualRollDamping ) * D.Clp * ( pHat - omegaHat * ca ) ) : 0;
+		const cnRot = rotN > 0 ? rotN * ( rotary( D.CnRot ) - ( D.Cnp * ca + D.Cnr * sa ) * omegaHat ) : 0;
+		this.spinRate = omegaHat;   // (Ωb/2V : mesures, tools/mesure-us156.mjs)
+		let Cl = D.Clb * beta * clbK + D.Clp * pHat + clr * rHat + clRot + D.Clda * da * daK + D.Cldr * dr;
+		if ( STALL.asymmetricRoll && sep[ 0 ] !== sep[ 1 ] ) Cl += STALL.asymmetricRoll * 0.106 * ( this._liftCoefficient( alpha, sep[ 0 ], sides?.[ 0 ] ) - this._liftCoefficient( alpha, sep[ 1 ], sides?.[ 1 ] ) );
 		Cl += ( wingLift[ 1 ] - wingLift[ 0 ] ) * clWing / 8;   // aile endommagée : elle porte moins
 		if ( sides ) {
 			// Volets dissymétriques : différence de portance des deux demi-ailes due à leur volet et au décollement qu'il
@@ -516,19 +536,20 @@ class RigidBodyModel extends FlightModel {
 		const elevatorK = lerpTable2( D.CmdeStall.alpha, D.CmdeStall.rows, de, alphaDeg );
 		let Cm = this.cm0 + D.Cma * alpha * tail + D.Cmq * qHat + D.Cmadot * this._alphaDot * c * half
 			+ lerpTable( D.Cmdf, flapsDeg ) + CL * this.cgOffset / c
-			// Abattée de l'aile décollée (STALL.breakMoment)
-			- STALL.breakMoment * sepMean * ( 1 - MathUtils.smoothstep( Math.abs( r ), STALL.breakFade[ 0 ], STALL.breakFade[ 1 ] ) )
+			// Abattée de l'aile décollée (STALL.breakMoment) ; la rotation la rend plus piqueuse (CmRot, CR-3097 fig. A3)
+			+ D.CmRot * omegaHat * omegaHat * rotN - STALL.breakMoment * sepMean
 			// Effet de sol sur l'empennage : moins de déflexion, le nez pique un peu (FlightModel : groundEffectPitch)
 			+ D.Cma * A.groundEffectPitch * this.groundEffect;
-		const elevatorMoment = D.Cmde * de * elevatorK * qbarTail * S * c;
+		const qbarFree = 0.5 * rho * uAxial * uAxial;
+		const qbarSlip = STALL.slipstream ? qbarFree + lerpTable( STALL.slipstream, alphaDeg ) * ( qbarTail - qbarFree ) : qbarTail;
+		const elevatorMoment = D.Cmde * de * elevatorK * qbarSlip * S * c;
 
 		// Lacet : dérivées, vrille à plat
-		let Cn = D.Cnb * beta + D.Cnp * pHat + D.Cnr * rHat + D.Cnda * da * ( 1 + ( STALL.aileronYawStalled - 1 ) * stalledN );
+		let Cn = D.Cnb * beta + D.Cnp * pHat + D.Cnr * rHat + cnRot + D.Cnda * da * ( 1 + ( STALL.aileronYawStalled - 1 ) * stalledN );
 		// Volets dissymétriques : traînée du volet sorti (flapDrag, moitié par demi-aile) au centre de poussée des volets :
 		// le nez part du côté du volet sorti (AFH p. 18-11, relu, sens ; valeur non relue)
 		if ( sides ) Cn += A.flapDrag * ( sides[ 1 ] - sides[ 0 ] ) * A.flapSplitArm / ( 2 * b );
-		if ( alphaJ > D.stallJ ) Cn += lerpTable2( D.CnSpin.alphaJ, D.CnSpin.rows, r, alphaJ ) * b * half;
-		const rudderMoment = D.Cndr * dr * qbarTail * S * b;
+		const rudderMoment = D.Cndr * dr * qbarSlip * S * b;
 
 		// --- Forces (repère monde) ---
 		_force.set( 0, 0, 0 );

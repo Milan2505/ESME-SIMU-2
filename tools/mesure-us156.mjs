@@ -4,11 +4,15 @@
 // tests (copiés ici : les tests ne les exportent pas).
 // Lancement : node tools/mesure-us156.mjs [parties] ['{"STALL": {…}, "AERO": {…}}']
 //   parties : criteres, vrilles, robustesse, sensibilite-A, centrage, trace-A0 (direction au neutre), trace-A (direction
-//   3°), trace-B, trace-C, trace-C-arriere, trace-N (séparées par
+//   3°), trace-B, trace-C, trace-C-arriere, trace-N, trace-vrille (vrille du POH d'un tour, pas à pas, perte d'altitude),
+//   trace-vrille6 (séparées par
 //   des virgules ; défaut : criteres,vrilles). L'argument JSON remplace, le temps de l'essai, des constantes de STALL
 //   (js/RigidBodyModel.js) ou des tables de js/data/C172pAero.js. (Clés de STALL des essais du 20/12/2026 :
-//   autorotation, strips, washout, stripYaw… : code du commit c9fcde0 seulement ; note
-//   docs/recherches/US-156-autorotation-c172.md)
+//   autorotation, strips, washout, stripYaw… : code du commit c9fcde0 seulement ; essais d'US-163 (balance rotative
+//   ClRot, CnRot, CmRot, rotation ; STALL rotaryBlend, slipstream, residualRollDamping, asymmetricRoll) : code du
+//   commit de l'essai US-163 seulement ; note docs/recherches/US-156-autorotation-c172.md). Les traces affichent Ω̂
+//   (model.spinRate) et les termes de tangage (model._dbgCm) quand le modèle essayé les donne
+
 // Rien ne s'exécute ni ne se modifie quand le fichier est importé (lancé par node seulement) : un test ou un outil qui
 // l'importerait garderait STALL et C172P_AERO intacts (tests/mesure-us156-outil.test.js).
 import { pathToFileURL } from 'node:url';
@@ -96,7 +100,7 @@ function tracer(f, every = 0.25) {
         next += every;
         const { model } = f, a = attitude(f), w = model._angularVelocity;
         console.log(`  t ${fmt(t, 2)} α ${fmt(model.alpha * RAD)} β ${fmt(model.beta * RAD)} sép ${fmt(model.separation[0], 2)}/${fmt(model.separation[1], 2)} `
-            + `assiette ${fmt(a.pitch * RAD)} incl ${fmt(a.bank * RAD)} p ${fmt(-w.z * RAD)} q ${fmt(w.x * RAD)} r ${fmt(-w.y * RAD)} KCAS ${fmt(kcas(model))} ${extra}` + (model._dbg ? ` | Clβ ${fmt(model._dbg.clb, 3)} Clp ${fmt(model._dbg.clp, 3)} Clr ${fmt(model._dbg.clr, 3)} Clδa ${fmt(model._dbg.da, 3)}` : ""));
+            + `assiette ${fmt(a.pitch * RAD)} incl ${fmt(a.bank * RAD)} p ${fmt(-w.z * RAD)} q ${fmt(w.x * RAD)} r ${fmt(-w.y * RAD)} KCAS ${fmt(kcas(model))} ${extra}` + (model._dbgCm ? ` | Cm ${Object.entries(model._dbgCm).map(([k, v]) => k + " " + fmt(v, 3)).join(" ")}` : "") + (model._dbg ? ` | Clβ ${fmt(model._dbg.clb, 3)} Clp ${fmt(model._dbg.clp, 3)} Clr+rot ${fmt(model._dbg.clr, 3)} Clδa ${fmt(model._dbg.da, 3)} Ω̂ ${fmt(model.spinRate, 3)}` : ""));
     };
 }
 function nasaHold({ throttle, roll, yaw, hold, trace = false, cg = NASA.cg, mass = NASA.mass }) {
@@ -151,7 +155,7 @@ const ok = (c) => (c ? 'tenu' : 'MANQUÉ');
 // Vrille du POH (copie du banc de tests/flying-qualities.test.js)
 const UTILITY = { mass: 2100 * LB, cgForward: 36.5 * IN };
 const _omega = new Vector3();
-function spin({ side, turns: held, mass = UTILITY.mass, cg = UTILITY.cgForward }) {
+function spin({ side, turns: held, mass = UTILITY.mass, cg = UTILITY.cgForward, trace = false }) {
     const f = airborne(makeAircraft({ model: 'realiste' }), { altitude: 2500, speed: 65 * KT, throttle: 0 }), { model, object } = f;
     model.mass = mass;
     model.cgOffset = cg - 1.0;
@@ -159,8 +163,10 @@ function spin({ side, turns: held, mass = UTILITY.mass, cg = UTILITY.cgForward }
     const r = { perTurn: [], recoveryTurns: null, altitudeLost: null, maxLoad: 0, crashed: false, level: false };
     let phase = 'slow', stick = 0, turns = 0, tPare = null, turnsAtPare = 0, yEntry = null, current = null;
     const y0 = object.position.y;
+    const tr = trace ? tracer(f, trace === true ? 0.25 : trace) : null;
     run(f, 180, { pilot: (t) => {
         const c = model.controls, a = attitude(f);
+        if (phase !== 'slow') tr?.(t, `${phase} tours ${fmt(turns, 2)} Ω̂ ${fmt(model.spinRate, 2)} perte ${fmt((yEntry - object.position.y) / 0.3048, 0)} ft`);
         _omega.copy(model._angularVelocity).applyQuaternion(object.quaternion);
         turns += _omega.y * DT / (2 * Math.PI) * side;
         if (phase === 'slow') {
@@ -270,4 +276,7 @@ if (parts.includes('trace-B')) { console.log('trace B'); nasaSpinEntry({ aileron
 if (parts.includes('trace-C')) { console.log('trace C'); nasaSpinEntry({ aileron: 1, delay: 1, trace: true }); }
 // C 1 s au centrage arrière, 905 kg, palonnier 1° sous la butée (réserve 2 de la relecture du 20/12/2026) : trace fine
 if (parts.includes('trace-C-arriere')) { console.log('trace C 1 s, centrage arrière, direction 16,7°'); nasaSpinEntry({ aileron: 1, delay: 1, rudder: 16.7 / 17.7, cg: 'arriere', trace: 0.05 }); }
+// Vrille du POH, 1 tour à gauche (ou 6 : trace-vrille6), pas à pas
+if (parts.includes('trace-vrille')) { console.log('trace vrille 1 tour à gauche'); spin({ side: 1, turns: 1, trace: true }); }
+if (parts.includes('trace-vrille6')) { console.log('trace vrille 6 tours à gauche'); spin({ side: 1, turns: 6, trace: 0.5 }); }
 if (parts.includes('trace-N')) { console.log('trace neutre'); nasaSpinEntry({ aileron: 0, delay: 1, trace: true }); }
