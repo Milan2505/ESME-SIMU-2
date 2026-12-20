@@ -2255,6 +2255,39 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
 - Liens : US-156 (repassé « À faire »), US-148 (mesures NASA TP-1927).
 - Sources : décision de Milan du 20/12/2026 ; `docs/recherches/US-156-autorotation-c172.md`.
 
+#### US-175 — Choix « Auto (recommandé) » dans Paramètres > Qualité
+
+- Récit : En tant que joueur, surtout sur téléphone ou tablette, je veux pouvoir choisir (et reprendre) la qualité
+  automatique dans Paramètres > Qualité, et voir le préréglage qu'elle a choisi, afin de ne pas rester bloqué sur un
+  réglage trop lourd pour mon appareil.
+- Statut : À faire (critères relus par Milan le 20/12/2026) · Priorité : Haute (P1) · Points : 3 · Niveau : A
+  (interface, réglages) · ENF : ENF-4
+- Constat (20/12/2026, journaux iPhone 16 Pro de Milan relayés par l'analyste) : la qualité automatique existe
+  (`Settings.auto`, préréglage choisi d'après l'appareil par `QualityAuto.pickPreset`, baissé d'un cran en vol par
+  `FpsGovernor` si la cadence reste basse) mais se coupe dès que le joueur touche à un préréglage ou à un réglage de
+  qualité (`js/Settings.js:174`, `applyPreset(…, { auto: false })`), et aucun choix ne permet de la reprendre : Milan
+  était en « Personnalisé », `auto: false` (rapports #5 à #8 du dépôt de rapports), sans pouvoir revenir à l'automatique.
+- Critères d'acceptation (Gherkin, relus par Milan le 20/12/2026) :
+  - Étant donné Paramètres > Qualité, quand le joueur ouvre la liste, alors « Auto (recommandé) » est en tête, avant
+    Très bas à Ultra puis Personnalisé.
+  - Étant donné Auto choisi, quand la liste est affichée, alors la ligne indique le préréglage choisi par le jeu (par
+    exemple « Auto : Bas ») ; et quand la cadence reste basse en vol, alors le jeu baisse seul le préréglage, comme
+    aujourd'hui (`FpsGovernor`).
+  - Étant donné un premier lancement, sur téléphone, tablette ou ordinateur, quand le jeu démarre, alors Auto est actif.
+  - Étant donné un préréglage ou un réglage de qualité choisi par le joueur, quand il le choisit, alors Auto se coupe,
+    comme aujourd'hui, et le joueur peut le reprendre dans la liste.
+  - Étant donné un journal ou un rapport, quand il décrit les réglages, alors il dit en clair « qualité : auto (bas) »
+    ou « qualité : choisie (personnalisé) ».
+  - Étant donné un téléphone ou une tablette dont la sauvegarde a Auto éteint (préréglage choisi par le joueur), quand
+    le joueur lance pour la première fois la version qui apporte ce choix, alors Auto est remis une fois, avec un
+    message au « vous » qui dit comment revenir à Personnalisé ; les ordinateurs gardent leur choix ; aux lancements
+    suivants, le choix du joueur n'est plus jamais changé (décision de Milan du 20/12/2026 : « une fois, sur
+    téléphone »).
+  - Textes vus par le joueur au « vous » ; `tests/quality-auto.test.js` et les tests des réglages verts, cas ajoutés.
+- Hors de ce récit : Auto qui remonte d'un cran (non retenu le 20/12/2026) ; plafond du rapport de pixels et densité du
+  décor sur téléphone (enquête US-171).
+- Sources : décision de Milan du 20/12/2026 ; demande relayée par l'analyste le 20/12/2026 (20:43).
+
 #### US-161 — Instantané d'une anomalie grave : réserves de la relecture d'US-155
 
 - Récit : En tant que joueur sur iPad ou iPhone, je veux que la prise de l'instantané d'une anomalie grave ne fasse
