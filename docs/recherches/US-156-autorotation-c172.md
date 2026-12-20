@@ -184,7 +184,8 @@ où les étapes 3, 4 et 5 seraient reprises.
 
 Compte rendu d'arrêt (plafond d'essais : deux approches distinctes sans tenir la vrille d'un tour du POH). **Le modèle
 n'est pas changé** : code de l'essai dans le commit c418ee2 (branche `chantier/US-163-vrille-incidence`), annulé par le
-commit suivant ; les tests en todo « US-163 » de `tests/decrochage-realiste.test.js` restent en todo. Outil :
+commit suivant ; les tests en todo « US-163 » de `tests/decrochage-realiste.test.js` sont devenus des tests de constat
+à la clôture (voir « Clôture » en fin de section). Outil :
 `node tools/mesure-us156.mjs [parties] ['{"STALL": {…}, "AERO": {…}}']` ; nouvelles parties `trace-vrille` (vrille d'un
 tour du POH pas à pas, perte d'altitude, Ω̂) et `trace-vrille6`. Les clés d'essai ci-dessous n'existent que dans c418ee2.
 
@@ -267,3 +268,22 @@ robustesse (6 cas sur 18 contre 14).
   balance) : décision de garder ClrStall pour l'entrée et la balance pour la vrille établie, ou de clore sur l'écart ;
 - étapes 3 à 5 d'US-156 : 5 (souffle, TN D-7149) porte bien α max de A à 22,1° et tient C aux entrées de l'essai, mais
   ne sert qu'avec une vrille refaite ; 3 et 4 non reprises (la vrille du POH tombe dès l'étape de la balance).
+
+### Clôture (décision de Milan du 20/12/2026 : « Clore sur l'écart »)
+
+US-163 est clos sur l'écart mesuré : le modèle de main reste tel quel (ClrStall, CnSpin, breakFade du c172p), la vrille
+d'un tour du POH reste juste (1 160 ft, 1 250 au plus ; 6 tours 3 063 ft ; `tests/flying-qualities.test.js`), et les
+écarts ci-dessus restent écrits. Les 4 todo « US-163 » de `tests/decrochage-realiste.test.js` sont devenus des tests de
+constat (titre « US-163 (constat, écart à NASA TP-1927 accepté par Milan le 20/12/2026) : … ») qui figent le modèle :
+
+| Critère | Modèle figé (± 0,05) | NASA TP-1927 | Critère relu par Milan |
+|---|---|---|---|
+| A, direction au neutre (fig. 7 p. 34-35) | 37,67°, roulis 51,42°/s, cap 14,80°, sans retour sous 15° | 40°, ~30°/s, ~70°, retour vers 0° | 60°, 45°/s, 90°, retour : roulis et retour manqués |
+| B (fig. 16 p. 55-56) | Ω 392,08°/s, -5,56° à 3,8 s | 75°/s, ~30° à gauche | 100°/s, 45° : Ω manqué |
+| C, centrage arrière, palonnier 1° sous la butée (fig. 17 p. 57-58) | 176,58°, -23,30°/s à 2 s | ~150 à 160°, ~-100°/s | 120°, -80°/s : roulis à 2 s manqué |
+| D (texte p. 11) | 392,08 / 352,46 / 303,80°/s, décroissant | 75 / 200 / > 250°/s, croissant | ordre croissant : manqué |
+
+Marge ±0,05 (°, °/s) : dispersion numérique seulement, mesurée le 20/12/2026 en perturbant la masse et la vitesse
+initiale du banc d'un écart relatif de 1e-15 à 1e-9 (bien au-delà d'un écart d'arrondi entre plateformes) : 2e-6 au
+plus sur chaque valeur, sans saut ; 1e-5 : 0,012 au plus ; 1e-4 : 0,12 (A : 0,88). Un constat qui rougit signale un
+changement du vol décroché : écart à TP-1927 relevé de nouveau, valeur figée mise à jour avec l'accord de Milan.

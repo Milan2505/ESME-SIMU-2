@@ -1266,7 +1266,8 @@ Inventaire : `docs/archive/feuille-de-route-inventaire.md` (points 7, 69, 79, 81
     `tests/decrochage-realiste.test.js` verts sans tolérance assouplie ;
   - sinon, compte rendu à Milan de ce qui a été cherché, avant toute décision ;
   - critères A à D relus par Milan le 16/12/2026, tirés des essais en vol du Cessna 172 de la NASA (NASA TP-1927,
-    1982), reportés à US-156 (tests écrits en todo dans `tests/decrochage-realiste.test.js`) :
+    1982), reportés à US-156 (tests écrits en todo dans `tests/decrochage-realiste.test.js` ; A, B, D devenus tests de
+    constat à la clôture d'US-163 sur l'écart, décision de Milan du 20/12/2026) :
     - critère A (NASA TP-1927 fig. 7 p. 34-35, texte p. 7-8) : Étant donné le C172P du modèle réaliste à 905 kg, centrage 39,5 in, lisse, à 1 000 m en air calme, aides coupées, décroché ailes à plat à 1 kt/s, à pleine puissance, quand le pilote tient le
       manche en butée arrière 9 s, ailerons à 2° vers la gauche fixes et direction au neutre (décision de Milan du
       20/12/2026 : effets de l'hélice retirés le 22/11/2026, rien à compenser ; TP-1927 : direction à 3° vers la
@@ -1512,7 +1513,7 @@ Inventaire : `docs/archive/feuille-de-route-inventaire.md` (points 7, 69, 79, 81
   portance des demi-ailes décrochées (`clL` et `clR`, déjà calculées dans `js/RigidBodyModel.js`) au lieu du
   multiplicateur de lacet de JSBSim (ClrStall), revoir le tangage à pleine puissance manche tenu, puis recaler toutes
   les vrilles.
-- Statut : Fait en partie (décision de Milan du 20/12/2026 : étapes 1 et 2 fusionnées, A, B, D et C au centrage arrière repris par US-163 ; reprise sur les sources d'US-162 le 20/12/2026 : étapes 2 et 1 gardées,
+- Statut : Fait en partie (décision de Milan du 20/12/2026 : étapes 1 et 2 fusionnées, A, B, D et C au centrage arrière repris par US-163, clos sur l'écart le 20/12/2026 : todo devenus tests de constat ; reprise sur les sources d'US-162 le 20/12/2026 : étapes 2 et 1 gardées,
   C tenu aux entrées de l'essai aux deux centrages et sorti du todo, manqué au centrage arrière palonnier 1° sous la
   butée, en todo (14 cas sur 18 de la robustesse ; relecture du 20/12/2026) ; A, B et D manqués, étapes 3 à 5 mesurées
   et non gardées, arrêt au plafond d'essais ; avant : essais du 20/12/2026 arrêtés au plafond d'essais, recherche de sources en US-162, décision de Milan du
@@ -1536,7 +1537,7 @@ Inventaire : `docs/archive/feuille-de-route-inventaire.md` (points 7, 69, 79, 81
      Milan.
 - Critères d'acceptation :
   - critères A à D relus par Milan le 16/12/2026 (repris d'US-148 ; tests en todo « US-156 » dans
-    `tests/decrochage-realiste.test.js`, à passer au vert) :
+    `tests/decrochage-realiste.test.js`, à passer au vert ; A, B, D devenus tests de constat à la clôture d'US-163) :
     - critère A (NASA TP-1927 fig. 7 p. 34-35, texte p. 7-8) : Étant donné le C172P du modèle réaliste à 905 kg, centrage 39,5 in, lisse, à 1 000 m en air calme, aides coupées, décroché ailes à plat à 1 kt/s, à pleine puissance, quand le pilote tient le
       manche en butée arrière 9 s, ailerons à 2° vers la gauche et direction à 3° vers la droite (jouée au neutre : décision de Milan du 20/12/2026, le modèle n'a plus d'effets de l'hélice à compenser), fixes, alors
       l'inclinaison ne dépasse pas 60° (avion : 40°), le roulis 45°/s (avion : ~30°/s), le cap ne tourne pas de plus
@@ -1591,7 +1592,8 @@ Inventaire : `docs/archive/feuille-de-route-inventaire.md` (points 7, 69, 79, 81
     Milan : clore sur l'écart mesuré de A, B, D, ou ouvrir un récit « vrille du 172 à la bonne incidence » (Cl, Cn, Cm
     en rotation de CR-3097 à la place de ClrStall, CnSpin et breakFade), où reprendre les étapes 3 à 5 ;
   - tests : C (deux tests) sorti du todo, C au centrage arrière (deux tests, tenus) ajouté ; A, B, D et C au centrage
-    arrière palonnier 1° sous la butée en todo avec la mesure ; empreinte du vol réaliste de
+    arrière palonnier 1° sous la butée en todo avec la mesure (devenus tests de constat à la clôture d'US-163 sur
+    l'écart, décision de Milan du 20/12/2026) ; empreinte du vol réaliste de
     `tests/flaps-split.test.js` relevée de nouveau sous Windows (Linux : à relever par la CI).
 - Sources : `docs/recherches/US-162-sources-vrille.md` ; `docs/recherches/US-156-autorotation-c172.md` ;
   `docs/recherches/US-148-decrochage-ailerons.md` (section « Tentative de correction ») ; NASA TP-1927 fig. 7, 16, 17, 18 et p. 11 ; décision du 22/11/2026 (couple, facteur P
@@ -1882,13 +1884,13 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
   (`breakFade`) par les coefficients en rotation de la maquette du même avion (NASA CR-3097, fig. A1-A3, A7-A8, A21),
   puis reprendre les étapes 3 à 5 d'US-156 (valeurs écrites dans `docs/recherches/US-156-autorotation-c172.md` et
   `docs/recherches/US-162-sources-vrille.md`).
-- Statut : À faire (essais du 20/12/2026 arrêtés au plafond d'essais, modèle inchangé, décision demandée à Milan ;
-  récit : décision de Milan du 20/12/2026) · Priorité : Moyenne (P2) · Points : 13 · Niveau : B (modèle de
-  vol) · ENF : aucune
+- Statut : Fait (clos sur l'écart mesuré, décision de Milan du 20/12/2026 ; essais du 20/12/2026 arrêtés au plafond
+  d'essais, modèle inchangé ; récit : décision de Milan du 20/12/2026) · Priorité : Moyenne (P2) · Points : 13 ·
+  Niveau : B (modèle de vol) · ENF : aucune
 - Critères d'acceptation :
   - critères A (direction au neutre, décision de Milan du 20/12/2026), B et D d'US-156, relus par Milan le 16/12/2026,
-    au vert (tests en todo « US-163 » de `tests/decrochage-realiste.test.js`), ainsi que C au centrage arrière
-    palonnier 1° sous la butée ;
+    au vert (tests en todo « US-163 » de `tests/decrochage-realiste.test.js`, devenus tests de constat à la clôture),
+    ainsi que C au centrage arrière palonnier 1° sous la butée ;
   - vrille du modèle à une incidence de 22 à 28° et Ωb/2V de 0,35 à 0,4 (TP-1927 fig. 15 et 22, section vérifiée
     d'US-162) ;
   - vrilles du POH (`tests/flying-qualities.test.js`), `tests/perf-c172.test.js`, `tests/flight-regression.test.js`
@@ -1905,6 +1907,18 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
   cabrer au-delà du décrochage et de la limite d'effort au manche, sans source ; l'entrée en vrille de TP-1927 et du POH
   (1er tour ~4 s) est plus rapide que ce que donne la balance en rotation établie. Décision demandée : source de la
   profondeur à cabrer décrochée, cible d'incidence alignée sur le décrochage (αJ), ou ClrStall gardé pour l'entrée.
+- Clôture (décision de Milan du 20/12/2026 : « Clore sur l'écart ») : modèle de main gardé (ClrStall, vrille d'un tour du
+  POH à 1 160 ft tenue, `tests/flying-qualities.test.js`) ; écarts mesurés écrits dans la note (section US-163). Les 4
+  todo « US-163 » de `tests/decrochage-realiste.test.js` deviennent des **tests de constat** « US-163 (constat, écart à
+  NASA TP-1927 accepté par Milan le 20/12/2026) », qui figent le modèle à ±0,05 (dispersion numérique mesurée : 2·10⁻⁶
+  au plus pour un écart relatif de 10⁻⁹ de la masse ou de la vitesse du banc), la valeur de la NASA en commentaire :
+  - A (direction au neutre) : 37,67°, roulis 51,42°/s, cap 14,80°, sans retour sous 15° (TP-1927 fig. 7 : 40°,
+    ~30°/s, ~70°, retour) ;
+  - B : Ω 392,08°/s, -5,56° à 3,8 s (fig. 16 : 75°/s, ~30° à gauche) ;
+  - C au centrage arrière palonnier 1° sous la butée : 176,58°, -23,30°/s à 2 s (fig. 17 : ~150 à 160°, ~-100°/s) ;
+  - D : 392,08 / 352,46 / 303,80°/s, ordre inversé (p. 11 : 75, 200, plus de 250°/s).
+  Plus aucun test en todo dans le dépôt. Un constat qui rougit signale un changement du vol décroché : écart à TP-1927
+  relevé de nouveau, valeur figée mise à jour avec l'accord de Milan.
 - Liens : US-156 (2 étapes gardées), US-162 (sources), US-148 (mesures NASA).
 - Sources : décision de Milan du 20/12/2026 ; NASA CR-3097, TP-1927.
 
