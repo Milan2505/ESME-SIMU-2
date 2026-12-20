@@ -40,7 +40,7 @@ const LOAD_MS = 240_000;
 // Sonde du test (chargementProbe de tests/e2e/chargement-ipad.spec.js), plus : durées de Graphics.update / render et de
 // quelques mises à jour du monde dans chaque rappel, images dessinées gardées (première du menu, suivantes, précédente)
 function probe({ compte, differe }) {
-    const m = window.__chargement = { firstUpdate: null, firstMenuRender: null, transmittance: [], drawn: [] };
+    const m = window.__chargement = { firstUpdate: null, firstMenuRender: null, transmittance: [], drawn: [], cfsHors: [] };
     let current = null;
     const raf = window.requestAnimationFrame.bind(window);
     window.requestAnimationFrame = (callback) => raf((ts) => {
@@ -131,6 +131,8 @@ function probe({ compte, differe }) {
                 const t = performance.now();
                 try { return native.apply(this, args); } finally {
                     if (current) current.parts[`gl.${name}`] = (current.parts[`gl.${name}`] ?? 0) + performance.now() - t;
+                    // (checkFramebufferStatus hors image : vérification de la cible faite hors de l'image par le jeu, US-166)
+                    else if (name === 'checkFramebufferStatus') m.cfsHors.push({ at: t, ms: Math.round((performance.now() - t) * 10) / 10 });
                 }
             };
         }
@@ -266,6 +268,10 @@ for (const variante of VARIANTES) test(`US-166 : première image 3D du menu du j
         return {
             premiere: pick(m.firstMenuRender), avant: pick(m.drawn[i - 1]), ecartApres: m.drawn[i + 1] ? Math.round(m.drawn[i + 1].debut - m.firstMenuRender.fin) : null,
             differeMs: (m.differe ?? []).filter((x) => x >= 1).slice(0, 5), suivantes: m.drawn.slice(i + 1, i + 21).map(pick),
+            // (vérifications hors image entre la première image du menu et l'image dessinée suivante ; images suivantes
+            // avec un checkFramebufferStatus : US-166)
+            verifHors: m.cfsHors.filter((c) => c.at >= m.firstMenuRender.fin - 1 && (!m.drawn[i + 1] || c.at <= m.drawn[i + 1].debut + 1)).map((c) => c.ms),
+            cfsSuivantes: m.drawn.slice(i + 1, i + 21).filter((r) => r.parts['gl.checkFramebufferStatus'] !== undefined).length,
             nowAtEval: performance.now(), timeOrigin: performance.timeOrigin,
             sonde: sonde && { dessins: sonde.dessins, pendant: sonde.pendant, taille: sonde.taille },
             canvas: `${window.esmeDebug?.renderer?.domElement.width}x${window.esmeDebug?.renderer?.domElement.height}`,
@@ -305,6 +311,6 @@ for (const variante of VARIANTES) test(`US-166 : première image 3D du menu du j
     console.log(`[${ETIQUETTE} ${variante}] première image 3D du menu : ${p.ms} ms (render ${p.parts['Graphics.render']}, checkFramebufferStatus ${p.parts['gl.checkFramebufferStatus'] ?? '-'}, `
         + `bufferData ${p.parts['gl.bufferData'] ?? '-'}, hors render ${Math.round((p.ms - (p.parts['Graphics.render'] ?? 0)) * 10) / 10}${COMPTE ? `, ${p.draws} dessins, ${p.gl} appels WebGL` : ''}) ; `
         + `suivantes : médiane ${median(data.suivantes.map((s) => s.ms))} ms, max ${Math.max(...data.suivantes.map((s) => s.ms))} ms (render médian ${median(data.suivantes.map((s) => s.parts['Graphics.render']))}) ; `
-        + `écart après ${data.ecartApres} ms, image suivante ${data.suivantes[0]?.ms} ms${data.differeMs.length ? `, vérification différée ${data.differeMs.join("/")} ms` : ""} ; charge du poste ${charge} % (rechargement ${chargeRechargement} %), autres bancs : ${autresBancs.length}${profil?.ms ? ` ; profil : ${profil.ms} ms échantillonnés` : ''}`);
+        + `écart après ${data.ecartApres} ms, image suivante ${data.suivantes[0]?.ms} ms${data.differeMs.length ? `, vérification différée ${data.differeMs.join("/")} ms` : ""}${data.verifHors.length ? `, vérification hors image ${data.verifHors.join("/")} ms` : ""}, cFS dans les suivantes ${data.cfsSuivantes} ; charge du poste ${charge} % (rechargement ${chargeRechargement} %), autres bancs : ${autresBancs.length}${profil?.ms ? ` ; profil : ${profil.ms} ms échantillonnés` : ''}`);
     if (profil?.feuilles) console.log(`  feuilles : ${profil.feuilles.slice(0, 12).map(([k, v]) => `${k} ${v}`).join(' ; ')}\n  sous drawFrame : ${profil.sousDrawFrame.slice(0, 10).map(([k, v]) => `${k} ${v}`).join(' ; ')}\n  sous render : ${profil.sousRender.slice(0, 10).map(([k, v]) => `${k} ${v}`).join(' ; ')}`);
 });

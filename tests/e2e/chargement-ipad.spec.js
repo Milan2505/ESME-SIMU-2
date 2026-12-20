@@ -29,13 +29,14 @@ const LOAD_MS = 240_000; // menu affiché au plus tard (WebKit de ce poste : éc
 // image 3D du menu), avec ce qui s'y passe : textures envoyées (appel d'envoi avec une source : image, canvas, données ;
 // pas les cibles de rendu, sans source), programmes créés, premiers usages (getProgramInfoLog : three.js le lit au premier
 // usage d'un programme, onFirstUse) ; getProgramInfoLog du programme de la table du ciel (uniforme tTransmittance), dans
-// une image ou hors image.
+// une image ou hors image ; checkFramebufferStatus (vérification de la cible de la scène, Graphics._checkSceneTarget,
+// US-166) : comptés dans chaque image (`cfs`, m.cfsDansImage) ou notés hors image (m.cfsHorsImage : instant, durée).
 function chargementProbe() {
-    const m = window.__chargement = { firstUpdate: null, firstMenuRender: null, transmittance: [] };
+    const m = window.__chargement = { firstUpdate: null, firstMenuRender: null, transmittance: [], cfsDansImage: 0, cfsHorsImage: [] };
     let current = null;   // rappel d'image en cours
     const raf = window.requestAnimationFrame.bind(window);
     window.requestAnimationFrame = (callback) => raf((ts) => {
-        const rec = { debut: performance.now(), uploads: [], created: 0, firstUses: 0 };
+        const rec = { debut: performance.now(), uploads: [], created: 0, firstUses: 0, cfs: 0 };
         const previous = current;
         current = rec;
         try { return callback(ts); } finally {
@@ -80,6 +81,13 @@ function chargementProbe() {
         proto.createProgram = function (...args) {
             if (current) current.created++;
             return createProgram.apply(this, args);
+        };
+        const checkStatus = proto.checkFramebufferStatus;
+        proto.checkFramebufferStatus = function (...args) {
+            const start = performance.now();
+            try { return checkStatus.apply(this, args); } finally {
+                if (current) { current.cfs++; m.cfsDansImage++; } else m.cfsHorsImage.push({ at: Math.round(start), ms: Math.round((performance.now() - start) * 10) / 10 });
+            }
         };
         const infoLog = proto.getProgramInfoLog;
         proto.getProgramInfoLog = function (program) {
@@ -263,13 +271,25 @@ test.describe('US-149 : chargement de la page au profil iPad', () => {
         await page.reload();
         await menuShown(page);
         const image = await firstMenuImage();
+        // US-166 (critère 1 relu par Milan le 20/12/2026) : vérification de la cible multi-échantillonnée de la scène
+        // (checkFramebufferStatus, Graphics._checkSceneTarget) faite hors de tout rappel d'image ; attendue hors image
+        // après la première image tant que la cible est multi-échantillonnée (10 s au plus)
+        const check = await page.waitForFunction(() => {
+            const m = window.__chargement, samples = window.esmeDebug?.graphics?.composer.renderTarget1.samples ?? 0;
+            return m.cfsHorsImage.length || !samples ? { samples, horsImage: m.cfsHorsImage, dansImage: m.cfsDansImage } : false;
+        }, null, { timeout: 10_000, polling: 100 }).then((h) => h.jsonValue()).catch(() => page.evaluate(() => ({ samples: null, horsImage: window.__chargement.cfsHorsImage, dansImage: window.__chargement.cfsDansImage })));
         console.log(`première image 3D du menu (${browserName}) : ${image.ms} ms, textures envoyées : ${image.uploads.join(', ') || 'aucune'}, `
-            + `premiers usages : ${image.firstUses}, programmes créés : ${image.created}`);
-        await testInfo.attach('chargement-ipad-menu', { body: JSON.stringify(image, null, 1), contentType: 'application/json' });
+            + `premiers usages : ${image.firstUses}, programmes créés : ${image.created}, checkFramebufferStatus dans l'image : ${image.cfs}, `
+            + `hors image : ${check.horsImage.map((c) => `${c.ms} ms`).join(', ') || 'aucun'} (MSAA ${check.samples ?? '?'})`);
+        await testInfo.attach('chargement-ipad-menu', { body: JSON.stringify({ ...image, verification: check }, null, 1), contentType: 'application/json' });
         expect(errors, 'aucune erreur de page').toEqual([]);
         expect(image.uploads, 'aucune texture envoyée dans la première image 3D du menu').toEqual([]);
         expect(image.created, 'aucun programme créé dans cette image').toBe(0);
         expect(image.firstUses, 'aucun programme utilisé pour la première fois dans cette image').toBe(0);
+        expect(image.cfs, 'aucun checkFramebufferStatus dans la première image 3D du menu (US-166)').toBe(0);
+        expect(check.dansImage, 'aucun checkFramebufferStatus dans un rappel d\'image (US-166)').toBe(0);
+        if (check.samples) expect(check.horsImage.length, 'cible multi-échantillonnée vérifiée hors image (US-166)').toBeGreaterThan(0);
+        else expect(check.samples, 'cible de la scène sans multi-échantillonnage, ou vérification hors image relevée en 10 s').toBe(0);
         if (browserName === 'chromium') expect(image.ms, 'première image 3D du menu sous 100 ms').toBeLessThanOrEqual(FREEZE_MS);
     });
 });
