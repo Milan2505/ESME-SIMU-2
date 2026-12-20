@@ -798,6 +798,20 @@ Ordre : priorité, puis valeur pour le joueur rapportée aux points.
   `tests/service-worker.test.js` (3), `tests/version-mix.test.js` (4), `tests/chargement-bloque.test.js` (6, 7 ; sans
   navigateur), `tests/train.test.js` (train : conflit de rebase sur les lignes générées d'index.html résolu, empreintes refaites).
 - Niveau : A.
+#### US-166 — Test `chargement-ipad.spec.js:255` (première image 3D du menu sous 100 ms) rouge sous charge
+
+- Récit : En tant que mainteneur, je veux que `tests/e2e/chargement-ipad.spec.js:255` (US-149) reste vert dans un
+  check:full, afin que le train ne s'arrête plus sur une branche qui n'y touche pas.
+- Statut : Bug ouvert (candidat test instable) · Priorité : Haute (a fait sortir du train une branche de documentation
+  seule ; ENF-7) · Points : 2 · Niveau : E si c'est le banc, A si c'est le menu · ENF : ENF-4, ENF-7
+- Constat : check:full n°1 et n°2 de `backlog-statuts-2012` (20/12/2026, documentation seule) : image lue à 111,7 ms
+  puis 113 ms pour 100 ms (Chromium seulement ; WebKit vert) ; vert dans tous les check:full précédents depuis sa
+  fusion (US-149). Pendant ces deux passages, quatre agents lançaient en parallèle des tests Node et des rejeux
+  Playwright (accélération demandée par Milan le 20/12/2026) : charge du processeur probable, pas prouvée.
+- Critères d'acceptation : rejoué seul vert ; échec sur main vérifié ; si c'est la charge, mesure qui le montre et
+  attente du test corrigée (poste calme, ou image jugée hors charge) dans `tests/helpers/` ou le test, sans relever les
+  100 ms ; 20 rejeux à 3 simulateurs verts.
+- Sources : `sorties/chaine/logs/check-full-backlog-statuts-2012-1.log:1920-1934`, `-2.log:1897-1911`.
 
 #### US-011 — Tests multijoueur instables sous charge
 
