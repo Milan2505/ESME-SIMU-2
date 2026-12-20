@@ -188,6 +188,22 @@ export class HudPass extends Pass {
         if (this.composer) this.composer.readBuffer = writeBuffer;
     }
 
+    // Premier dessin de la copie fait d'avance (WorldLoading.drawOnce : hangar, écran de chargement), dans la petite cible
+    // du préchauffage (jamais montrée), source vide (la cible ne peut pas être lue et écrite à la fois). Compilée d'avance
+    // seulement (precompilePasses), elle était encore dessinée pour la première fois au premier passage en cabine du F-15
+    // (+30,6 s, Ville, ordinateur, Ultra ; US-014)
+    warm(renderer, target) {
+        if (!this.taa?.enabled) return;
+        const previous = renderer.getRenderTarget(), uniform = this._copy.material.uniforms.tDiffuse;
+        uniform.value = null;
+        renderer.setRenderTarget(target);
+        try {
+            this._copy.render(renderer);
+        } finally {
+            renderer.setRenderTarget(previous);
+        }
+    }
+
     dispose() {
         this._copy.dispose();
         this._copy.material.dispose();

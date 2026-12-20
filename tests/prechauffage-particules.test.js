@@ -68,6 +68,7 @@ function setup() {
     // enfants ; dessiné s'il est sur un calque de la caméra ; lot de particules sans instance : aucun appel de dessin)
     const properties = new WeakMap();
     const drawn = new Set();
+    const hudWarms = [];   // (cibles où HudPass.warm a dessiné sa copie)
     const renderer = {
         shadowMap: { enabled: true, type: THREE.PCFSoftShadowMap, autoUpdate: true, needsUpdate: false },
         info: { programs: [] },
@@ -87,7 +88,7 @@ function setup() {
     };
     const base = {
         scene, aircraft, renderer, camera, crashEffect,
-        graphics: { shadowsMasked: false, composer: { renderTarget1: new THREE.WebGLRenderTarget(4, 4) } },
+        graphics: { shadowsMasked: false, composer: { renderTarget1: new THREE.WebGLRenderTarget(4, 4) }, hud: { warm: (_renderer, target) => hudWarms.push(target) } },
         aircraftLights: { castLights: [], update() {} },
         weather: { night: 0 },
         shaderWarmup: false,
@@ -100,13 +101,13 @@ function setup() {
         get: (target, key) => (key in target ? target[key] : anything()),
         set: (target, key, value) => { target[key] = value; return true; },
     });
-    return { wl: installWorldLoading(S), aircraft, dust, crashEffect, drawn };
+    return { wl: installWorldLoading(S), aircraft, dust, crashEffect, drawn, hudWarms };
 }
 
 for (const iphone of [true, false]) {
     test(`US-014 : ${iphone ? 'iPhone (un objet par combinaison)' : 'ordinateur'}, appareil préparé au hangar : lots de particules cachés et explosion du crash dessinés une fois d'avance`, async () => {
         device(iphone);
-        const { wl, aircraft, dust, crashEffect, drawn } = setup();
+        const { wl, aircraft, dust, crashEffect, drawn, hudWarms } = setup();
         await wl.prepareAircraft([aircraft], 0, { night: false });
         assert.ok(drawn.has(dust), 'lot vide caché (impacts, fumées) dessiné le temps du premier dessin');
         assert.ok(drawn.has(crashEffect._smokeBatch) && drawn.has(crashEffect._fireBatch), 'explosion du crash dessinée (fumée et feu)');
@@ -115,5 +116,8 @@ for (const iphone of [true, false]) {
         assert.equal(dust.geometry.instanceCount, 0);
         assert.equal(crashEffect.group.visible, false);
         assert.equal(crashEffect._smokeBatch.geometry.instanceCount, 0);
+        // (copie de HudPass, dessinée en cabine du F-15 seulement : premier dessin fait ici aussi, dans la cible du
+        // préchauffage, de même format que celle du rendu ; voir tests/passes-precompilees.test.js)
+        assert.ok(hudWarms.length > 0 && hudWarms.every((t) => t?.isRenderTarget && t.width === 8), 'copie de HudPass dessinée dans la cible du préchauffage');
     });
 }

@@ -47,6 +47,27 @@ test('lissage temporel actif : copie de HudPass compilée d\'avance, pour la cib
     assert.ok(materials.has(hud._copy.material), 'rendue à warmUp : premier usage fait avant la première image');
 });
 
+// Compilée d'avance seulement, la copie était encore dessinée pour la première fois en vol (+30,6 s, Ville, ordinateur,
+// sonde de test:images : « programme créé 81,0 s avant ») : HudPass.warm la dessine une fois dans la cible du
+// préchauffage (appelé par WorldLoading.drawOnce, voir tests/prechauffage-particules.test.js)
+test('HudPass.warm : copie dessinée une fois dans la cible donnée, source vide, cible remise ; rien sans lissage temporel', async () => {
+    globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => ({}) }) };
+    const { HudPass } = await import('../js/Graphics.js');
+    const pass = new HudPass(new Scene(), new PerspectiveCamera());
+    const events = [], warmTarget = { name: 'préchauffage' }, current = { name: 'courante' };
+    let target = current;
+    const renderer = { getRenderTarget: () => target, setRenderTarget: (t) => { target = t; } };
+    pass._copy.material.uniforms.tDiffuse.value = { name: 'ancienne image' };
+    pass._copy.render = () => events.push(`copie de ${pass._copy.material.uniforms.tDiffuse.value?.name ?? 'rien'} dans ${target.name}`);
+    pass.taa = { enabled: false };
+    pass.warm(renderer, warmTarget);
+    assert.deepEqual(events, [], 'sans lissage temporel : HudPass ne dessine jamais');
+    pass.taa.enabled = true;
+    pass.warm(renderer, warmTarget);
+    assert.deepEqual(events, ['copie de rien dans préchauffage']);
+    assert.equal(target, current, 'cible remise');
+});
+
 test('sans lissage temporel : HudPass ne dessine rien, sa copie n\'est pas compilée', async () => {
     const { compiled, hud } = await precompiled({ taa: false });
     assert.ok(!compiled.some(([m]) => m === hud._copy.material));

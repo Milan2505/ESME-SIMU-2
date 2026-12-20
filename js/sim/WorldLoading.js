@@ -458,6 +458,8 @@ export function installWorldLoading(S) {
             camera.layers.set(WARM_LAYER);
             S.renderer.setRenderTarget(warmTarget);
             S.renderer.render(S.scene, camera);
+            // (passe dessinée dans certaines vues seulement : copie de HudPass, en cabine du F-15 avec le lissage temporel)
+            S.graphics.hud?.warm(S.renderer, warmTarget);
         } catch (error) {
             S.freezes.recordError('shaders', error);
         } finally {
