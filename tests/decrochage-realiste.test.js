@@ -409,14 +409,26 @@ test('joueur au clavier (douceur « Vive », palonnier automatique) : décrochag
 // ±20°, direction ±17,7°. Critère A joué direction au neutre (décision de Milan du 20/12/2026 : le modèle n'a plus
 // d'effets de l'hélice à compenser, retirés le 22/11/2026 ; seuils inchangés). US-156 (20/12/2026, sources
 // docs/recherches/US-162-sources-vrille.md) : C tenu au centrage avant à ±1° d'ailerons et de direction, et au centrage
-// arrière aux entrées de l'essai ; au centrage arrière, palonnier 1° sous la butée, C 1 s manqué (todo plus bas) : 14 cas
-// sur 18 de tools/mesure-us156.mjs robustesse ; A, B et D encore manqués, d'où leur todo avec la mesure : le roulis dû au lacet
-// de l'aile décrochée (ClrStall du c172p, ×35 juste au-delà du décrochage) l'emporte sur les ailerons, et le réduire vers
-// la balance rotative de NASA CR-3097 fait perdre la vrille d'un tour du POH (1 255 à 1 998 ft, 1 250 au plus :
-// docs/recherches/US-156-autorotation-c172.md, « Reprise sur sources »).
-const US156_A = 'US-163 (vrille à la bonne incidence) : manqué (20/12/2026 : 37,7° sans retour sous 15° ; direction ±1° : 179° ; roulis dû au lacet ClrStall, que la vrille du POH exige)';
-const US156_B = 'US-163 (vrille à la bonne incidence) : manqué (20/12/2026 : Ω 392°/s ; ClrStall ×35, que la vrille du POH exige, l\'emporte sur les ailerons)';
-const US156_D = 'US-163 (vrille à la bonne incidence) : manqué (20/12/2026 : 392 / 353 / 304°/s, ordre inversé ; ClrStall ×35, que la vrille du POH exige)';
+// arrière aux entrées de l'essai ; au centrage arrière, palonnier 1° sous la butée, C 1 s manqué : 14 cas sur 18 de
+// tools/mesure-us156.mjs robustesse ; A, B et D manqués : le roulis dû au lacet de l'aile décrochée (ClrStall du c172p,
+// ×35 juste au-delà du décrochage) l'emporte sur les ailerons, et le réduire vers la balance rotative de NASA CR-3097 fait
+// perdre la vrille d'un tour du POH (US-156 : 1 255 à 1 998 ft ; US-163 : 1 350 à 2 178 ft ; 1 250 au plus :
+// docs/recherches/US-156-autorotation-c172.md, « Reprise sur sources » et section US-163).
+//
+// US-163 clos sur l'écart mesuré (décision de Milan du 20/12/2026) : A, B, D et C au centrage arrière palonnier 1° sous la
+// butée sont des tests de constat. Ils figent le comportement du modèle de main (899da98, inchangé par US-163) et non le
+// critère de la NASA, rappelé en commentaire avec sa valeur : la vrille d'un tour du POH (tests/flying-qualities.test.js)
+// prime. Un constat qui rougit signale un changement du vol décroché : relever l'écart à TP-1927 de nouveau (meilleur ou
+// pire), puis mettre à jour la valeur figée avec l'accord de Milan.
+// Marge CONSTAT (±0,05 °, °/s) : dispersion numérique seulement. Mesurée le 20/12/2026 (Windows, Node du poste) en
+// perturbant la masse et la vitesse initiale du banc : écart relatif 1e-15 à 1e-9 (bien au-delà d'un écart d'arrondi
+// entre plateformes) -> 2e-6 au plus sur chaque valeur ; 1e-5 -> 0,012 au plus ; 1e-4 -> 0,12 (A : 0,88). Aucun saut
+// (les quatre cas varient continûment) : la marge vaut 25 000 fois la dispersion d'un écart de 1e-9 et reste sous ce que
+// donne un écart de 1e-4 ; tout changement du modèle qui touche au vol décroché la dépasse.
+const CONSTAT = 0.05;
+function constat(value, expected, label) {
+    assert.ok(Math.abs(value - expected) <= CONSTAT, `${label} : ${value.toFixed(3)} (figé : ${expected} ± ${CONSTAT})`);
+}
 const NASA = { mass: 905, cg: 'avant', aileron: 20, rudder: 17.7 };
 
 // Décrochage ailes à plat, manche amené en butée (1 course/s) et tenu `hold` s, ailerons et palonnier fixes (commandes
@@ -470,23 +482,33 @@ function nasaSpinEntry({ aileron, delay, rudder = 1, cg = NASA.cg, mass = NASA.m
 
 
 
-// (Direction au neutre au lieu des 3° à droite de TP-1927 : décision de Milan du 20/12/2026, voir plus haut)
-test('US-148 : décrochage à pleine puissance, manche tenu 9 s, ailerons 2° à gauche fixes, direction au neutre (décision de Milan du 20/12/2026) : inclinaison 60° au plus, roulis 45°/s au plus, cap 90° au plus, retour sous 15° (NASA TP-1927 fig. 7 p. 34-35, texte p. 7-8)', { todo: US156_A }, (t) => {
+// Critère A d'US-148 (direction au neutre au lieu des 3° à droite de TP-1927 : décision de Milan du 20/12/2026, voir plus
+// haut), constat d'US-163. NASA TP-1927 fig. 7 p. 34-35, texte p. 7-8 : inclinaison 40°, roulis ~30°/s, cap ~70°, retour
+// vers 0° (critère : 60°, 45°/s, 90° au plus, retour sous 15°). Modèle : 37,67°, 51,42°/s, cap 14,80°, pas de retour
+// (37,67° à la fin des 9 s) : roulis et retour manqués. Cause : roulis dû au lacet de l'aile décrochée (ClrStall ×35, que
+// la vrille d'un tour du POH exige), α max 26,5° (TP-1927 : 20-21°) ; la balance rotative de CR-3097 (fig. A1-A3) à sa
+// place donne 178 à 180° (spirale). Note : docs/recherches/US-156-autorotation-c172.md, section US-163, « Mesures » et
+// « Ce que les mesures montrent » 4.
+test('US-163 (constat, écart à NASA TP-1927 accepté par Milan le 20/12/2026) : critère A, décrochage à pleine puissance, manche tenu 9 s, ailerons 2° à gauche fixes, direction au neutre : 37,67°, roulis 51,42°/s, cap 14,80°, sans retour sous 15° (NASA fig. 7 : 40°, ~30°/s, ~70°, retour)', (t) => {
     const r = nasaHold({ throttle: 1, roll: 2 / NASA.aileron, yaw: 0, hold: 9 });
-    t.diagnostic(`inclinaison max ${fmt(r.maxBank)}° (à ${fmt(r.peakAt)} s), roulis max ${fmt(r.maxRollRate)}°/s, cap ${fmt(r.maxHeading)}°, fin ${fmt(r.endBank)}°, retour sous 15° ${r.backUnder15} (avion : 40°, ~30°/s, ~70°, retour vers 0°)`);
+    t.diagnostic(`inclinaison max ${fmt(r.maxBank, 3)}° (à ${fmt(r.peakAt)} s), roulis max ${fmt(r.maxRollRate, 3)}°/s, cap ${fmt(r.maxHeading, 3)}°, fin ${fmt(r.endBank)}°, retour sous 15° ${r.backUnder15} (avion : 40°, ~30°/s, ~70°, retour vers 0°)`);
     assert.ok(r.entered && !r.crashed, 'décroché, sans crash');
-    assert.ok(r.maxBank <= 60, `inclinaison ${r.maxBank.toFixed(1)}° (avion : 40°)`);
-    assert.ok(r.maxRollRate <= 45, `roulis ${r.maxRollRate.toFixed(1)}°/s (avion : ~30°/s)`);
-    assert.ok(r.maxHeading <= 90, `cap ${r.maxHeading.toFixed(1)}° (avion : ~70°)`);
-    assert.ok(r.backUnder15, 'pas de vrille : l\'inclinaison repasse sous 15° avant la fin des 9 s');
+    constat(r.maxBank, 37.67, 'inclinaison max (°)');
+    constat(r.maxRollRate, 51.42, 'roulis max (°/s)');
+    constat(r.maxHeading, 14.80, 'cap (°)');
+    assert.equal(r.backUnder15, false, 'constat : l\'inclinaison ne repasse pas sous 15° (NASA : retour vers 0°)');
 });
 
-test('US-148 : entrée en vrille à gauche, ailerons à fond contre la vrille 1 s après le palonnier : Ω 100°/s au plus, inclinaison 45° au plus à 3,8 s (NASA TP-1927 fig. 16 p. 55-56, texte p. 11)', { todo: US156_B }, (t) => {
+// Critère B d'US-148, constat d'US-163. NASA TP-1927 fig. 16 p. 55-56, texte p. 11 : Ω 75°/s, ~30° à gauche à 3,8 s
+// (critère : 100°/s, 45° au plus). Modèle : Ω 392,08°/s (manqué, ×5,2), -5,56° à 3,8 s (tenu). Cause : ClrStall ×35, que
+// la vrille d'un tour du POH exige, l'emporte sur les ailerons ; la balance rotative de CR-3097 (fig. A1-A2) à sa place
+// donne 114 à 171°/s mais perd la vrille du POH (1 350 à 2 178 ft, 1 250 au plus). Note : section US-163, « Mesures ».
+test('US-163 (constat, écart à NASA TP-1927 accepté par Milan le 20/12/2026) : critère B, entrée en vrille à gauche, ailerons à fond contre la vrille 1 s après le palonnier : Ω 392,08°/s, inclinaison -5,56° à 3,8 s (NASA fig. 16 : 75°/s, ~30° à gauche)', (t) => {
     const r = nasaSpinEntry({ aileron: -1, delay: 1 });
-    t.diagnostic(`Ω max ${fmt(r.maxOmega)}°/s, inclinaison à 3,8 s ${fmt(r.bank38)}° (+ = gauche) (avion : 75°/s, ~30° à gauche)`);
+    t.diagnostic(`Ω max ${fmt(r.maxOmega, 3)}°/s, inclinaison à 3,8 s ${fmt(r.bank38, 3)}° (+ = gauche) (avion : 75°/s, ~30° à gauche)`);
     assert.ok(r.entered && !r.crashed, 'décroché, sans crash');
-    assert.ok(r.maxOmega <= 100, `Ω ${r.maxOmega.toFixed(0)}°/s (avion : 75°/s)`);
-    assert.ok(Math.abs(r.bank38) <= 45, `inclinaison ${r.bank38.toFixed(0)}° à 3,8 s (avion : ~30°)`);
+    constat(r.maxOmega, 392.08, 'Ω max (°/s)');
+    constat(r.bank38, -5.56, 'inclinaison à 3,8 s (°, + = gauche)');
 });
 
 for (const delay of [0, 1]) {
@@ -517,17 +539,27 @@ for (const delay of [0, 1]) {
 // d'inclinaison, mais l'aile se recolle un instant vers 1,7 à 1,9 s (α 25° -> 6,7°) et le roulis retombe à -22°/s
 // pile à 2 s avant de repartir à -186°/s à 2,1 s (tools/mesure-us156.mjs trace-C-arriere) ; c45878c : -106°/s, tenu.
 // Même cause que A, B et D : vrille du modèle à 14° d'incidence, surtout en roulis (TP-1927 : 22 à 28°).
-const US156_C_ARRIERE = 'US-163 (vrille à la bonne incidence) : manqué (20/12/2026 : 176,6°, roulis -23°/s à 2 s ; 952,5 kg : -25°/s ; aile recollée vers 1,7 à 1,9 s)';
-test('US-156 : critère C au centrage arrière (47,3 in, 905 kg), palonnier 1° sous la butée, ailerons à fond avec la vrille 1 s après : 120° d\'inclinaison au moins en 3,5 s, roulis 80°/s au moins à 2 s (robustesse ±1° ; NASA TP-1927 fig. 17 p. 57-58)', { todo: US156_C_ARRIERE }, (t) => {
+// Constat d'US-163. NASA TP-1927 fig. 17 p. 57-58 : ~150 à 160° d'inclinaison, roulis ~-100°/s à 2 s (critère : 120° au
+// moins en 3,5 s, -80°/s au moins à 2 s). Modèle : 176,58° (tenu), -23,30°/s à 2 s (manqué ; 952,5 kg : -25°/s). Les
+// essais de la balance rotative de CR-3097 (fig. A1-A3) ne le tiennent pas mieux (6 cas sur 18 de la robustesse au lieu
+// de 14). Note : docs/recherches/US-156-autorotation-c172.md, « Reprise sur sources » et section US-163.
+test('US-163 (constat, écart à NASA TP-1927 accepté par Milan le 20/12/2026) : critère C au centrage arrière (47,3 in, 905 kg), palonnier 1° sous la butée, ailerons à fond avec la vrille 1 s après : 176,58° en 3,5 s, roulis -23,30°/s à 2 s (NASA fig. 17 : ~150 à 160°, ~-100°/s)', (t) => {
     const r = nasaSpinEntry({ aileron: 1, delay: 1, rudder: 16.7 / NASA.rudder, cg: 'arriere' });
-    t.diagnostic(`inclinaison à gauche max ${fmt(r.maxLeft)}° en 3,5 s, roulis à 2 s ${fmt(r.p2)}°/s`);
+    t.diagnostic(`inclinaison à gauche max ${fmt(r.maxLeft, 3)}° en 3,5 s, roulis à 2 s ${fmt(r.p2, 3)}°/s (avion : ~150 à 160°, ~-100°/s)`);
     assert.ok(r.entered && !r.crashed, 'décroché, sans crash');
-    assert.ok(r.maxLeft >= 120, `inclinaison à gauche ${r.maxLeft.toFixed(0)}°`);
-    assert.ok(r.p2 <= -80, `roulis ${r.p2.toFixed(0)}°/s à 2 s`);
+    constat(r.maxLeft, 176.58, 'inclinaison à gauche max en 3,5 s (°)');
+    constat(r.p2, -23.30, 'roulis à 2 s (°/s)');
 });
 
-test('US-148 : entrée en vrille, la vitesse angulaire croît dans l\'ordre ailerons contre, au neutre, avec la vrille (NASA TP-1927 texte p. 11 : 75, 200, plus de 250°/s)', { todo: US156_D }, (t) => {
+// Critère D d'US-148, constat d'US-163. NASA TP-1927 texte p. 11 : Ω max en 5 s 75 (ailerons contre), 200 (au neutre),
+// plus de 250°/s (avec la vrille), croissante. Modèle : 392,08 / 352,46 / 303,80°/s, ordre inversé (manqué). Cause : ClrStall
+// ×35, que la vrille d'un tour du POH exige ; la balance rotative de CR-3097 (fig. A1-A2) remet l'ordre (114 / 122 / 131
+// à 168 / 192 / 233°/s) mais perd la vrille du POH (1 350 à 2 178 ft). Note : section US-163, « Mesures ».
+test('US-163 (constat, écart à NASA TP-1927 accepté par Milan le 20/12/2026) : critère D, entrée en vrille, Ω max en 5 s ailerons contre, au neutre, avec la vrille : 392,08 / 352,46 / 303,80°/s, ordre inversé (NASA p. 11 : 75, 200, plus de 250°/s)', (t) => {
     const [against, neutral, pro] = [-1, 0, 1].map((aileron) => nasaSpinEntry({ aileron, delay: 1 }).maxOmega);
-    t.diagnostic(`Ω max en 5 s : contre ${fmt(against)}, neutre ${fmt(neutral)}, avec ${fmt(pro)}°/s (avion : 75, 200, plus de 250°/s)`);
-    assert.ok(against < neutral && neutral < pro, `contre ${against.toFixed(0)} < neutre ${neutral.toFixed(0)} < avec ${pro.toFixed(0)}°/s`);
+    t.diagnostic(`Ω max en 5 s : contre ${fmt(against, 3)}, neutre ${fmt(neutral, 3)}, avec ${fmt(pro, 3)}°/s (avion : 75, 200, plus de 250°/s)`);
+    constat(against, 392.08, 'Ω ailerons contre (°/s)');
+    constat(neutral, 352.46, 'Ω ailerons au neutre (°/s)');
+    constat(pro, 303.80, 'Ω ailerons avec la vrille (°/s)');
+    assert.ok(against > neutral && neutral > pro, 'constat : ordre inversé (NASA : croissant)');
 });
