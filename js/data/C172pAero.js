@@ -58,8 +58,11 @@ const C172P_AERO = {
 	// Décrochage et vrille [C172P] : tables indexées sur l'incidence de l'aile αJ (JSBSim : décrochage à 0,279 rad,
 	// aile décrochée à 0,297 ; voir RigidBodyModel : alignée sur l'incidence de décrochage de notre aile)
 	stallJ: 0.279,
-	// Effet de dièdre multiplié au décrochage (l'aile basse au vent tombe) : 1 -> 3,5
-	ClbStall: [ [ 0.279, 1 ], [ 0.297, 3.5 ] ],
+	// Effet de dièdre au décrochage : multiplicateur de Clb selon αJ. [C172P] : 1 -> 3,5 (« l'aile basse au vent tombe »,
+	// sans source) ; ramené à 1 (US-156, étape 1, 20/12/2026) : NASA CR-3097, maquette du même 172 (TP-1927 p. 2), fig. A7
+	// et A8 p. A26 à A33 : Cl β ≈ -0,06 à -0,14 /rad de 18 à 50°, soit ×0,7 à ×1,6 du Clb du modèle (-0,089), pas ×3,5
+	// (docs/recherches/US-162-sources-vrille.md §7 ; Re 1,2·10⁵, sans hélice)
+	ClbStall: [ [ 0.279, 1 ], [ 0.297, 1 ] ],
 	// Ailerons moins efficaces aile décrochée, puis inversés : [αJ, non décrochée, décrochée]
 	ClDaStall: [ [ 0, 1, 0.3 ], [ 0.279, 1, 0.3 ], [ 0.297, 0.3, 0.3 ], [ 0.611, - 0.1, - 0.1 ] ],
 	// Roulis dû au lacet, aile décrochée : multiplicateur selon αJ (lignes) et r en rad/s (colonnes) : c'est
