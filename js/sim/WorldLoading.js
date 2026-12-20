@@ -350,7 +350,11 @@ export function installWorldLoading(S) {
     // Décor caché selon la distance, montré le temps du premier dessin : objets très détaillés (kart, à moins de 600 m),
     // aérodromes hors de portée de vue (Airport.setVisibleFrom : l'autre aérodrome, vu pour la première fois en vol ;
     // ombre d'une de ses pièces dessinée pour la première fois à +9,7 s de vol, F-15 sur la Ville)
-    const hiddenByDistance = () => [...S.detailedObjects, ...(S.airport.list ?? []).map((field) => field.group).filter(Boolean)];
+    // Explosion du crash (CrashEffect, cachée hors d'un crash) montrée aussi : premier crash de la partie sans compilation
+    // (US-014 : C172 du banc de test:images écrasé à +34 s, profil iPhone, programme de ses particules dessiné pour la
+    // première fois à ce moment-là)
+    const hiddenByDistance = () => [...S.detailedObjects, ...(S.airport.list ?? []).map((field) => field.group).filter(Boolean),
+        S.crashEffect?.group].filter(Boolean);
     let warmTarget = null;
     // Combinaison qui donne un programme et une disposition des sommets (et une matière de profondeur pour l'ombre)
     function drawKey(object) {
@@ -397,9 +401,10 @@ export function installWorldLoading(S) {
         // (lots de particules vides, fumées et feux : Billboards.js, cachés tant qu'ils n'ont rien à dessiner ; une
         // particule le temps du rendu, de taille et d'opacité nulles)
         const emptied = [];
+        const emptyBatch = (object) => object.geometry?.isInstancedBufferGeometry && object.geometry.instanceCount === 0
+            && Object.values(object.geometry.attributes).every((a) => !a.isInstancedBufferAttribute || a.count > 0);
         const markDrawn = (object) => {
-            const empty = object.geometry?.isInstancedBufferGeometry && object.geometry.instanceCount === 0
-                && Object.values(object.geometry.attributes).every((a) => !a.isInstancedBufferAttribute || a.count > 0);
+            const empty = emptyBatch(object);
             if (empty) {
                 emptied.push(object.geometry);
                 object.geometry.instanceCount = 1;
@@ -412,17 +417,22 @@ export function installWorldLoading(S) {
             // programmes dessinés une fois, sans envoyer d'avance à la carte graphique la géométrie de tout le décor, champ
             // de la caméra et zone des ombres compris (carte Provence : 71 -> 243 Mo de géométrie dès le chargement, budget
             // iPhone dépassé au départ du F-15, tests/e2e/iphone.spec.js)
+            // (objets visibles, et lots de particules vides cachés comme dans le cas général : avant le 20/12/2026, sautés
+            // ici, leur programme était dessiné pour la première fois en vol sur iPhone et iPad, US-014)
             for (const object of extra) mark(object, true);
             const seen = new Set();
-            for (const root of roots) {
-                root.traverseVisible((object) => {
-                    if (object.isLight || !object.geometry || !object.material) return;
+            const visit = (object) => {
+                if (!object.visible && !emptyBatch(object)) return;
+                if (!object.isLight && object.geometry && object.material) {
                     const key = drawKey(object);
-                    if (seen.has(key)) return;
-                    seen.add(key);
-                    markDrawn(object);
-                });
-            }
+                    if (!seen.has(key)) {
+                        seen.add(key);
+                        markDrawn(object);
+                    }
+                }
+                for (const child of object.children) visit(child);
+            };
+            for (const root of roots) visit(root);
         } else {
             for (const root of roots) root.traverse((object) => { if (!object.isLight) markDrawn(object); });
             for (const object of extra) mark(object, true);
