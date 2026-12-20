@@ -1407,8 +1407,25 @@ Inventaire : `docs/archive/feuille-de-route-inventaire.md` (points 7, 69, 79, 81
   portance des demi-ailes décrochées (`clL` et `clR`, déjà calculées dans `js/RigidBodyModel.js`) au lieu du
   multiplicateur de lacet de JSBSim (ClrStall), revoir le tangage à pleine puissance manche tenu, puis recaler toutes
   les vrilles.
-- Statut : Bloqué (essais du 20/12/2026 arrêtés au plafond d’essais ; décision de Milan du 20/12/2026 : recherche de sources en US-162 ; récit de fond,
-  décision de Milan du 16/12/2026) · Priorité : Moyenne (P2) · Points : 8 · Niveau : B (modèle de vol) · ENF : aucune
+- Statut : À faire (sources trouvées par US-162 le 20/12/2026, démarche ci-dessous ; avant : bloqué, essais du
+  20/12/2026 arrêtés au plafond d’essais ; décision de Milan du 20/12/2026 : recherche de sources en US-162 ; récit de
+  fond, décision de Milan du 16/12/2026) · Priorité : Moyenne (P2) · Points : 8 · Niveau : B (modèle de vol) · ENF :
+  aucune
+- Démarche (`docs/recherches/US-162-sources-vrille.md`, une étape à la fois, chacune mesurée par
+  `tools/mesure-us156.mjs` et gardée seulement si les vrilles du POH tiennent) :
+  1. dièdre aile décrochée : ClbStall de ×3,5 vers ×1 (NASA CR-3097, maquette du même 172 : Cl β -0,06 à -0,14 /rad de
+     18 à 50°, fig. A7-A8 ; Cn β +0,06 /rad, concorde) ;
+  2. lacet des ailerons effacé aile décrochée (CR-3201 aile haute, CR-2971 aile basse au Re de vol : |Cn δa| ≲ 0,01 à
+     0,02 /rad au-delà du décrochage ; cause du sens inversé de D) ; contre-source : NACA TR-419, aile seule ;
+  3. roulis des ailerons gardé à 0,3-0,5 jusqu'à ~45°, sans l'inversion de ClDaStall à 35° (CR-3201 ~50 % de 18 à
+     35° ; CR-2971 25 à 35 % de 25 à 45°, 0 à 50° ; sens confirmé en vol : TP-1927 p. 12-13, EASA 2008/03 man. 5) ;
+  4. autorotation : ClrStall réduit vers l'ordre de grandeur de CR-3097 (Cl de rotation ≤ +0,01 à +0,02 de 16 à 25°,
+     contre ~0,78) tant que la vrille d'un tour tient ; la vrille du POH prime sur la balance à Re 1,2·10⁵ ;
+  5. tangage (A) : souffle sur l'empennage qui diminue avec α (TN D-7149, autre aile haute : q_t/q 1,73 → 1,38 de 0 à
+     16°, gain de Cm δe +58 % → +19 % à 20° ; NASA TM-80163, le 172 : Cm δe ×1,45 plein gaz), au-delà de 20° « non
+     relu » ; abattée STALL.breakMoment sourcée par la cassure de CR-3097 (-0,27 à -0,32 entre 14 et 18°, sans hélice) ;
+     direction de 3° non compensée : remettre un effet de l'hélice revient sur la décision du 22/11/2026, décision de
+     Milan.
 - Critères d'acceptation :
   - critères A à D relus par Milan le 16/12/2026 (repris d'US-148 ; tests en todo « US-156 » dans
     `tests/decrochage-realiste.test.js`, à passer au vert) :
@@ -1446,8 +1463,8 @@ Inventaire : `docs/archive/feuille-de-route-inventaire.md` (points 7, 69, 79, 81
   arrière, C à 0 s effondré (88,3°, -13,7°/s à 905 kg) et D désordonné (240 / 333 / 267°/s). Un critère A direction au
   neutre ne suffirait pas : 2° d'ailerons seuls donnent déjà 179,3°, 236°/s. Décision demandée : source de l'efficacité
   des ailerons du 172 aile décrochée (et tangage à pleine puissance), ou clôture sur l'écart mesuré.
-- Sources : `docs/recherches/US-156-autorotation-c172.md` ; `docs/recherches/US-148-decrochage-ailerons.md` (section
-  « Tentative de correction ») ; NASA TP-1927 fig. 7, 16, 17, 18 et p. 11 ; décision du 22/11/2026 (couple, facteur P
+- Sources : `docs/recherches/US-162-sources-vrille.md` ; `docs/recherches/US-156-autorotation-c172.md` ;
+  `docs/recherches/US-148-decrochage-ailerons.md` (section « Tentative de correction ») ; NASA TP-1927 fig. 7, 16, 17, 18 et p. 11 ; décision du 22/11/2026 (couple, facteur P
   et souffle hélicoïdal retirés du modèle réaliste, `js/RigidBodyModel.js`) ; décision de Milan du 16/12/2026 (récit de
   fond).
 
@@ -1732,8 +1749,11 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
 - Récit : En tant que mainteneur du modèle de vol, je veux des valeurs chiffrées et sourcées du moment de tangage du
   Cessna 172 à fort angle d'incidence moteur à pleine puissance, et de l'efficacité et du lacet des ailerons sur une aile
   décrochée, afin de reprendre US-156 sur des données et non sur des réglages « non relu ».
-- Statut : En cours (décision de Milan du 20/12/2026 : « Recherche de sources ») · Priorité : Moyenne (P2) · Points : 3 ·
-  Niveau : E (recherche, aucun changement du jeu) · ENF : aucune
+- Statut : Fait (recherche) : la maquette du 172 en balance rotative (NASA CR-3097, sans hélice, Re 1,2·10⁵) chiffre
+  Cm(α), Cl β, Cn β et la rotation au-delà du décrochage, deux autres avions les ailerons aile décrochée (25 à 70 % du
+  roulis, lacet nul), rien ne chiffre le tangage du 172 avec l'hélice au-delà de 20° (décision de Milan du 20/12/2026 :
+  « Recherche de sources ») · Priorité : Moyenne (P2) · Points : 3 · Niveau : E (recherche, aucun changement du jeu) ·
+  ENF : aucune
 - Critères d'acceptation :
   - recherche la plus poussée possible, chaque source notée avec ce qu'elle chiffre ou non : NASA (TP-1927 en entier et
     ses références ; autres essais de vrille et de décrochage de monomoteurs légers à aile haute ; soufflerie à fort
@@ -1744,7 +1764,9 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
     anti-amortis de l'aile décrochée), la valeur trouvée avec figure, page et conditions, ou « aucune source » ;
   - note `docs/recherches/US-162-sources-vrille.md` ; si des chiffres applicables existent, US-156 repasse « À faire »
     avec la démarche qu'ils permettent ; sinon compte rendu à Milan de ce qui a été cherché, avant toute décision.
-- Liens : US-156 (bloqué), US-148 (mesures NASA TP-1927).
+- Résultat : `docs/recherches/US-162-sources-vrille.md` (20 sources, grandeur par grandeur, ce qui manque, démarche pour
+  US-156).
+- Liens : US-156 (repassé « À faire »), US-148 (mesures NASA TP-1927).
 - Sources : décision de Milan du 20/12/2026 ; `docs/recherches/US-156-autorotation-c172.md`.
 
 #### US-161 — Instantané d'une anomalie grave : réserves de la relecture d'US-155
