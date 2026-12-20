@@ -27,6 +27,11 @@ const AVANT = arg('avant', '9459d4c'), APRES = arg('apres', '9bb0880');
 const NAVIGATEURS = arg('navigateur', 'tous') === 'tous' ? ['chromium', 'webkit'] : [arg('navigateur')];
 const SW = arg('sw', 'tous') === 'tous' ? [true, false] : [arg('sw') === 'oui'];
 const CAS = arg('cas', 'tous') === 'tous' ? ['long', 'court'] : [arg('cas')];
+// --calme=non (par défaut) : fenêtre ouverte entre les deux chargements (MainMenu.calmMoment faux, comme en vol) : la mise à
+// jour n'est pas installée d'elle-même, la version en ligne est relue toutes les minutes ; --calme=oui : menu laissé calme
+// (le jeu se recharge de lui-même dès qu'il voit la nouvelle version, vers location.pathname, donc sans ?test=1)
+const CALME = arg('calme', 'non') === 'oui';
+const REPETITIONS = Number(arg('repetitions', 1));
 const TIMINGS = { long: { deploy: 350 / 600, reload: 1525 / 600 }, court: { deploy: 0.25, reload: 0.6 } };
 
 // Fichiers qui diffèrent entre les deux versions : servis depuis git (le reste, identique, depuis cette copie)
@@ -40,6 +45,9 @@ for (const phase of ['A', 'B']) {
     }
 }
 
+const VERSION_APRES = Number(/VERSION\s*=\s*(\d+)/.exec(contents.get('B:js/Version.js')?.toString() ?? '')?.[1]);
+// (modules préchargés par index.html : <link rel="modulepreload">)
+const PRELOADED = new Set([...readFileSync(join(ROOT, 'index.html'), 'utf8').matchAll(/rel="modulepreload" href="(?:\.\/)?([^"]+)"/g)].map((m) => m[1]));
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
     '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp',
     '.glb': 'model/gltf-binary', '.bin': 'application/octet-stream', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4', '.wav': 'audio/wav',
@@ -138,6 +146,9 @@ async function run(browserName, sw, cas) {
         await waitMenu(page);
         const loadedAt = Date.now();
         const avant = await state(page);
+        // (pas calme : mise à jour marquée « déjà tentée » pour la version qui va sortir, MainMenu.triedRecently, 5 min réelles :
+        // la page relit la version en ligne chaque minute sans se recharger d'elle-même, comme en vol)
+        if (!CALME) await page.evaluate((v) => sessionStorage.setItem('esme-mise-a-jour-tentee', JSON.stringify({ v, le: Date.now() })), VERSION_APRES);
         // 2. Mise en ligne, puis rechargement de mise à jour (MainMenu.installUpdate : location.replace)
         const { deploy, reload } = TIMINGS[cas];
         await sleep(Math.max(0, loadedAt + deploy * MAX_AGE * 1000 - Date.now()));
@@ -149,8 +160,15 @@ async function run(browserName, sw, cas) {
         await waitMenu(page);
         const apres = await state(page);
         const requetes = log.filter((e) => e.t >= reloadT).filter((e) => /Graphics|WorldLoading|Version|index\.html|sw\.js|simulator/.test(e.path));
-        const melange = !(apres.graphicsWarm === apres.worldLoadingWarm && apres.worldLoadingWarm === (apres.version >= 1095));
-        return { navigateur: browserName, sw, cas, maxAge: MAX_AGE, deployT, reloadT, avant, apres, melange, erreurs: errors.slice(0, 5), requetes };
+        const melange = !(apres.graphicsWarm === apres.worldLoadingWarm && apres.worldLoadingWarm === (apres.version >= VERSION_APRES));
+        // Modules de js/ demandés au serveur par le rechargement, selon qu'ils sont préchargés (modulepreload) ou non
+        const premier = new Set(log.filter((e) => e.t >= loadedAt - t0 - 120_000 && e.t < loadedAt - t0 + 5_000 && e.path.endsWith('.js')).map((e) => e.path));
+        const redemandes = new Set(log.filter((e) => e.t >= reloadT && e.path.endsWith('.js')).map((e) => e.path));
+        const precharges = [...premier].filter((f) => PRELOADED.has(f)), autres = [...premier].filter((f) => !PRELOADED.has(f));
+        const modules = { precharges: precharges.length, prechargesRedemandes: precharges.filter((f) => redemandes.has(f)).length,
+            autres: autres.length, autresRedemandes: autres.filter((f) => redemandes.has(f)).length, indexRedemande: log.some((e) => e.t >= reloadT && e.path === 'index.html') };
+        const entre = log.filter((e) => e.t >= loadedAt - t0 && e.t < reloadT).map((e) => `${((e.t - (loadedAt - t0)) / 1000).toFixed(0)} s ${e.path} ${e.phase} ${e.status}`);
+        return { navigateur: browserName, sw, cas, calme: CALME, maxAge: MAX_AGE, deployT, reloadT, avant, apres, melange, modules, erreurs: errors.slice(0, 5), entre, requetes };
     } finally {
         await context.close();
         await browser.close();
@@ -162,11 +180,12 @@ const results = [];
 try {
     for (const browserName of NAVIGATEURS) {
         for (const sw of SW) {
-            for (const cas of CAS) {
+            for (const cas of CAS) for (let rep = 0; rep < REPETITIONS; rep++) {
                 const r = await run(browserName, sw, cas).catch((error) => ({ navigateur: browserName, sw, cas, erreur: String(error).slice(0, 400) }));
                 results.push(r);
                 console.log(`${browserName} sw=${sw ? 'oui' : 'non'} cas=${cas} : ${r.erreur ?? `version ${r.apres.version}, Graphics.warm ${r.apres.graphicsWarm}, `
-                    + `WorldLoading appel ${r.apres.worldLoadingWarm}, contrôleur ${r.apres.controleur}, mélange ${r.melange}, erreurs ${r.erreurs.length}`}`);
+                    + `WorldLoading appel ${r.apres.worldLoadingWarm}, contrôleur ${r.apres.controleur}, mélange ${r.melange}, modules ${JSON.stringify(r.modules)}, erreurs ${r.erreurs.length}`}`);
+                if (r.entre) console.log(`    entre les deux : ${r.entre.join(' ; ')}`);
                 if (r.requetes) for (const q of r.requetes) console.log(`    +${((q.t - r.reloadT) / 1000).toFixed(1)} s ${q.path} ${q.phase} ${q.status}${q.inm ? ` INM ${q.inm}` : ''}${q.ims ? ` IMS ${q.ims}` : ''}`);
             }
         }
@@ -176,5 +195,5 @@ try {
     server.close();
 }
 mkdirSync(join(ROOT, 'test-results'), { recursive: true });
-writeFileSync(join(ROOT, 'test-results', 'melange-versions.json'), JSON.stringify(results, null, 1));
+writeFileSync(join(ROOT, 'test-results', arg('sortie', 'melange-versions.json')), JSON.stringify(results, null, 1));
 console.log('relevé : test-results/melange-versions.json');
