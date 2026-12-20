@@ -684,6 +684,24 @@ Ordre : priorité, puis valeur pour le joueur rapportée aux points.
 
 ### Priorité haute
 
+#### US-164 — Épique : refonte complète du cockpit du F-15, élément par élément
+
+- Récit : En tant que joueur du F-15, je veux une cabine où chaque cadran, écran, voyant, interrupteur, manette et pièce
+  du modèle est juste (à sa place, animé d'après l'état réel du vol, sans pièce en double ni figée) et un radar que je
+  comprends d'un coup d'œil, au PC comme au tactile, afin de piloter et combattre en cabine comme dans un vrai F-15C.
+- Statut : En cours (phase 1 : inventaire) · Priorité : Haute (P1, demande de Milan du 20/12/2026) · Points : à
+  estimer après l'inventaire (épique, découpée en récits US-164.N par lots) · Niveau : A (cabine = rendu, mémoire
+  iPhone) et C (instruments) · ENF : ENF-1 (mémoire iPhone 400 Mo), ENF-2 (cadence téléphone, US-155), ENF-4
+  (première minute sans image de plus de 100 ms)
+- Constat de Milan : plein de bugs de modélisation, des choses qui ne marchent pas, radar pas intuitif, une entité
+  immobile en trop sur la manette des gaz ; tout le cockpit à retravailler le plus finement possible.
+- Phase 1 (analyse, aucune correction du jeu) : inventaire exhaustif, captures PC et téléphone, jour et nuit
+  (`tools/captures-cockpit-f15.mjs`), comparaison à un vrai F-15C d'après des sources publiques, ergonomie du radar,
+  découpage en lots ; note : `docs/recherches/US-164-cockpit-f15.md`.
+- Critères d'acceptation : à proposer en Gherkin à la fin de la phase 1 (note ci-dessus), relus par Milan avant tout
+  code.
+- Sources : demande de Milan du 20/12/2026 ; `js/F15Cockpit.js`, `js/F15Displays.js`, `asset/f15/f15-cockpit.glb`.
+
 #### US-011 — Tests multijoueur instables sous charge
 
 - Récit : En tant que mainteneur, je veux que `multijoueur-fluide.spec.js:57` et `pannes.spec.js:469` restent verts dans
