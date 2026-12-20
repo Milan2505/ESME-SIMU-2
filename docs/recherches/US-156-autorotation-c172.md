@@ -3,7 +3,7 @@
 Compte rendu d'arrêt (plafond d'essais du CLAUDE.md : deux approches distinctes sans progrès mesurable). **Le modèle
 n'est pas changé** par ces essais : les tests US-148 restent en `todo` « US-156 » dans `tests/decrochage-realiste.test.js`.
 Reprise du 20/12/2026 sur les sources d'US-162 (étapes 2 et 1 gardées, C sorti du todo) : section « Reprise sur
-sources » en fin de note.
+sources » ; US-163 (balance rotative de CR-3097, essai non retenu) : dernière section.
 
 Banc : `node tools/mesure-us156.mjs [parties] ['{"STALL": {…}, "AERO": {…}}']`, parties : `criteres`, `vrilles`,
 `robustesse`, `sensibilite-A`, `centrage`, `trace-A`, `trace-B`, `trace-C`, `trace-N`.
@@ -179,3 +179,91 @@ centrage avant, manqué au centrage arrière palonnier 1° sous la butée ; rien
 non-régression) et clore US-156 sur l'écart mesuré de A, B, D ; (b) ouvrir un récit « vrille du 172 à la bonne
 incidence » (CR-3097 complet : Cl, Cn, Cm en rotation selon α et Ωb/2V, à la place de ClrStall, CnSpin et breakFade),
 où les étapes 3, 4 et 5 seraient reprises.
+
+## US-163 : vrille à la bonne incidence par la balance rotative de CR-3097 (20/12/2026)
+
+Compte rendu d'arrêt (plafond d'essais : deux approches distinctes sans tenir la vrille d'un tour du POH). **Le modèle
+n'est pas changé** : code de l'essai dans le commit c418ee2 (branche `chantier/US-163-vrille-incidence`), annulé par le
+commit suivant ; les tests en todo « US-163 » de `tests/decrochage-realiste.test.js` restent en todo. Outil :
+`node tools/mesure-us156.mjs [parties] ['{"STALL": {…}, "AERO": {…}}']` ; nouvelles parties `trace-vrille` (vrille d'un
+tour du POH pas à pas, perte d'altitude, Ω̂) et `trace-vrille6`. Les clés d'essai ci-dessous n'existent que dans c418ee2.
+
+### Ce qui a été essayé
+
+Approche 1, **balance rotative seule** (c418ee2, réglage par défaut) :
+- rotation autour du vecteur vitesse Ω = (p cos α + r sin α) cos β + q sin β, Ω̂ = Ω b / 2V ; aile décollée, la part de
+  p̂ et r̂ due à cette rotation suit les tables de CR-3097 (Cl : fig. A2 ; Cn : fig. A1 ; valeurs de
+  `US-162-sources-vrille.md` §6, lignes αJ 8, 16, 18, 25, 30, 50, 55, 90°, colonnes Ω̂ 0 à 1, prolongements non relus
+  marqués) au lieu des dérivées linéaires ; le reste de la rotation (axe de lacet aérodynamique) garde Clp, Clr, Cnp, Cnr ;
+  aile attachée : exactement le modèle d'avant ; ClrStall (×35) et CnSpin retirés ;
+- tangage : breakFade retiré (contraire à CR-3097), rotation plus piqueuse ΔCm = -0,48 Ω̂² (fig. A3 : -0,28 et -0,41 à
+  Ω̂ ±0,85, α 25° ; forme en carré non relue) ;
+- mélange : d'abord selon la part décollée moyenne des demi-ailes (`rotaryBlend: 'moyenne'`) : l'aile extérieure recolle
+  pendant la rotation (incidence locale -7° par le roulis) et la vrille s'éteint (vrille de 6 tours : 7 077 ft, ×5,2) ;
+  puis selon une part décollée à l'incidence de l'avion (même hystérésis), retenue pour la suite (les tables de la balance
+  comprennent déjà le décrochage dissymétrique dû à la rotation) ;
+- variantes : étape 5 d'US-156 (`slipstream`, souffle de l'hélice sur l'empennage × 1 ; 0,82 ; 0,75 ; 0,52 ; 0,38 à
+  0, 8, 13, 16, 20° de αJ, TN D-7149, appliqué à la profondeur et à la direction) ; amortissement du roulis du reste de la
+  rotation retiré aile décollée (`residualRollDamping: 0`) ; Clr aile décrochée 0,096 au lieu de 0,187 ; ligne 18-25° de
+  ClRot sans autorotation sous Ω̂ 0,1 ; CmRot nul ; breakMoment 0,15 ; efficacité de la profondeur plate au-delà du
+  décrochage (CR-3097 fig. A21, à piquer, étendue à cabrer) ; profondeur sans limite d'effort (`forceElevator`, pour
+  mesure seulement).
+
+Approche 2, **balance recalée sur le vol et décrochage dissymétrique transitoire** :
+- axe Ω̂ de la balance ×1,3 et ×1,5 (zéro de Cl de 0,29 à 0,38 ou 0,44 : vrille de TP-1927 à 0,35-0,4, écart de Reynolds
+  de la maquette ; recalage non relu) ;
+- roulis de la différence de part décollée des deux demi-ailes, à l'incidence de l'avion (`asymmetricRoll` ×0,5, 1, 2 ;
+  bras 0,106 b de la charge elliptique ; non relu) : la part dynamique que la balance, en rotation établie, n'a pas.
+
+### Mesures (critère A direction au neutre ; vrilles à gauche, la droite donne les mêmes valeurs)
+
+| Essai | A (60°, 45°/s, cap 90°) | B (100°/s, 45° à 3,8 s) | C 0 s / 1 s (-80°/s à 2 s) | D | vrille 1 tour (≤ 1 250 ft, sortie < 0,25) | vrille 6 tours | Ω̂ et α, tours 2 à 5 |
+|---|---|---|---|---|---|---|---|
+| main (899da98) | 37,7°, 51°/s ; α max 26,5° | 392°/s, -6° | -108 / -213 tenu | 392 / 353 / 304 manqué | 1 160 ft, 0,15, 1er tour 4,1 s | 3 063 ft ×2,64 tenu | 0,40-0,49 ; 13-14° |
+| 1 : balance, mélange moyen | 180°, 106°/s | 114°/s, -80° | -82 / -80 (1 s manqué) | 114 / 122 / 131 tenu | 1 356 ft | 7 077 ft ×5,2 manqué (spirale dès le 2e tour) | 0,04-0,09 ; 4-14° |
+| 1 : balance (mélange à l'incidence de l'avion) | 179°, 108°/s | 115°/s, -78° | -85 / -80 manqué | 115 / 123 / 134 tenu | 2 178 ft, 0,20, 5,5 s | 5 409 ft ×2,48 tenu | 0,29 ; 14° (1er tour 17°) |
+| 1 + étape 5 (souffle) | 178,5°, 124°/s ; α max 22,1° | 116°/s, -83° | -86 / -83 tenu | 116 / 125 / 134 tenu | 2 178 ft | 5 409 ft tenu | 0,29 ; 14° |
+| 1 + étape 5, robustesse | A 0/9 ; C 6/18 (main 14/18) | | | | | | |
+| 1 + étape 5, profondeur sans limite d'effort | | | | | 1 350 ft | 3 044 ft ×2,25, pas de spirale, 4,3 g : manqué | 0,30 ; 18-19° |
+| 2 : Ω̂ ×1,3 | 179°, 178°/s | 148°/s, -56° | -105 / -100 tenu | 148 / 159 / 166 tenu | 1 653 ft, 0,29, 5,1 s | 3 958 ft ×2,39 tenu | 0,36-0,40 ; 13-18° |
+| 2 : Ω̂ ×1,3, robustesse | A 0/9 ; C 6/18 | | | | | | |
+| 2 : Ω̂ ×1,5 | 179°, 190°/s | 171°/s, -46° | tenu | 171 / 181 / 186 tenu | 1 503 ft, 0,34 | 3 109 ft ×2,07, pas de spirale : manqué | 0,40-0,48 ; 15-20° |
+| 2 : dissymétrie ×1 | 179°, 185°/s | 119°/s, -73° | tenu | 119 / 135 / 151 tenu | 1 758 ft, 5,3 s | 4 955 ft ×2,82 tenu | 0,34 ; 15° |
+| 2 : Ω̂ ×1,3 + dissymétrie ×1 | 180°, 222°/s | 159°/s, -45° | tenu | 159 / 175 / 194 tenu | 1 446 ft, 0,30 | 2 780 ft ×1,92 manqué | 0,40-0,51 ; 13-19° |
+| 2 : Ω̂ ×1,3 + dissymétrie ×2 | 179°, 252°/s | 168°/s, -33° | tenu | 168 / 192 / 233 tenu (NASA : 75 / 200 / > 250) | 1 371 ft, 0,27 | 3 139 ft, pas de spirale : manqué | 0,42-0,56 ; 12-19° |
+
+Aucune variante ne garde la vrille d'un tour du POH (1 250 ft au plus), aucune n'atteint l'incidence de la vrille de
+TP-1927 (22 à 28°) ; D est tenu partout (lacet des ailerons nul et autorotation de la balance faible), mais C perd sa
+robustesse (6 cas sur 18 contre 14).
+
+### Ce que les mesures montrent
+
+1. **Le tangage statique du modèle est déjà celui de la maquette** (incidence alignée sur le décrochage, αJ = α + 2,8°) :
+   Cm à profondeur nulle, centrage de référence, -0,17 / -0,49 / -0,47 aux incidences du modèle 10, 15 et 25°, contre
+   -0,18 / -0,47 à -0,52 / -0,49 à -0,51 pour CR-3097 fig. A3 (même cassure, même palier). La profondeur à cabrer du c172p
+   (CmdeStall, sans source : ×0,5 à αJ 25°, ×0,2 à 35°) donne +0,26 à α 25°, l'ordre de grandeur de A21 (à piquer,
+   -0,17 à -0,22 de 18 à 35°, ramené aux 28° à cabrer).
+2. **L'incidence de la vrille est tenue par le tangage, pas par le roulis** : à α 25°, Cm statique manche en butée
+   ≈ -0,26 et rotation ≈ -0,07 ; il faut +0,3 de couple d'inertie ((Iz - Ix) p r), soit Ω̂ ≈ 0,48, au-delà du zéro de Cl de
+   la balance (0,29). La vrille du modèle s'établit donc à α 14-19° et Ω̂ 0,29-0,32 : une rotation surtout en roulis
+   autour d'une trajectoire très plongeante (assiette -70 à -80°, inclinaison qui fait le tour). La limite d'effort de la
+   profondeur (15 psf / q, c172p) retire 30 à 55 % du braquage à 80-100 KCAS : sans elle, α 18-19°.
+3. **La vrille d'un tour du POH est perdue par l'entrée et la sortie** : la balance (Cl ≤ +0,012 sous Ω̂ 0,29) ne fait
+   pas partir la rotation vite (1er tour 5,0 à 5,6 s contre 4,1 s) et la rotation s'arrête nez à -76°, 95 KCAS (main :
+   -60°, 77 KCAS) : la ressource à 30 % de manche, sous la limite d'effort, coûte 1 800 ft. TP-1927 montre une entrée
+   bien plus rapide que la balance établie (200°/s en 5 s ailerons au neutre, soit Ω̂ ≈ 0,5 à la vitesse d'entrée, où la
+   balance amortit déjà, -0,1) : l'entrée relève d'effets dynamiques que la balance ne mesure pas.
+4. **A part en roulis à α 20-22°** même avec le souffle de l'étape 5 (α max 22,1°, TP-1927 : 20-21°) : la balance n'a
+   ni amortissement ni autorotation nets sous Ω̂ 0,29 de 18 à 25°, le dièdre (Clβ ×1) ne retient pas la spirale. Il
+   faudrait que le nez retombe vers 13-17° manche tenu (S7 fig. 23 (c)) ; le modèle garde 20° pendant 3 s.
+
+### Ce qui reste, décisions demandées à Milan
+
+- Une source de l'efficacité de la profondeur **à cabrer** au-delà du décrochage et de l'effort au manche en vrille (le
+  c172p n'en a pas, CR-3097 ne mesure que le braquage à piquer) : c'est ce qui fixe l'incidence de la vrille ;
+- ou une cible d'incidence alignée sur le décrochage : le modèle décroche à α 13,2° (simplifié 13°), le 172 vers 16-18°
+  (c172p 16°, TP-1927 fig. 7 : 20-21° en dynamique) ; αJ de 22 à 28° vaut α de 19,2 à 25,2° dans le modèle ;
+- l'entrée en vrille (1er tour en ~4 s) ne tient qu'avec un terme dynamique sans source (ClrStall, ou un recalage de la
+  balance) : décision de garder ClrStall pour l'entrée et la balance pour la vrille établie, ou de clore sur l'écart ;
+- étapes 3 à 5 d'US-156 : 5 (souffle, TN D-7149) porte bien α max de A à 22,1° et tient C aux entrées de l'essai, mais
+  ne sert qu'avec une vrille refaite ; 3 et 4 non reprises (la vrille du POH tombe dès l'étape de la balance).

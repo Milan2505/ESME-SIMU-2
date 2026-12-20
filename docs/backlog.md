@@ -1882,7 +1882,8 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
   (`breakFade`) par les coefficients en rotation de la maquette du même avion (NASA CR-3097, fig. A1-A3, A7-A8, A21),
   puis reprendre les étapes 3 à 5 d'US-156 (valeurs écrites dans `docs/recherches/US-156-autorotation-c172.md` et
   `docs/recherches/US-162-sources-vrille.md`).
-- Statut : À faire (décision de Milan du 20/12/2026) · Priorité : Moyenne (P2) · Points : 13 · Niveau : B (modèle de
+- Statut : À faire (essais du 20/12/2026 arrêtés au plafond d'essais, modèle inchangé, décision demandée à Milan ;
+  récit : décision de Milan du 20/12/2026) · Priorité : Moyenne (P2) · Points : 13 · Niveau : B (modèle de
   vol) · ENF : aucune
 - Critères d'acceptation :
   - critères A (direction au neutre, décision de Milan du 20/12/2026), B et D d'US-156, relus par Milan le 16/12/2026,
@@ -1893,6 +1894,17 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
   - vrilles du POH (`tests/flying-qualities.test.js`), `tests/perf-c172.test.js`, `tests/flight-regression.test.js`
     verts sans tolérance assouplie ; robustesse ±1° d'ailerons et de direction aux masses et centrages des tests ;
     `npm run test:initiation` vert ; effets d'hélice non remis (décision du 22/11/2026).
+- État (20/12/2026, `docs/recherches/US-156-autorotation-c172.md`, section US-163 ; essai dans le commit c418ee2, annulé) :
+  roulis et lacet de la rotation tirés de la balance rotative de CR-3097 (fig. A1, A2) à la place de ClrStall et CnSpin,
+  tangage en rotation (fig. A3), breakFade retiré ; puis, deuxième approche, balance recalée sur la vrille de TP-1927
+  (Ω̂ ×1,3 et ×1,5) et roulis du décrochage dissymétrique des demi-ailes. D tenu partout (114 / 122 / 131 à 168 / 192 /
+  233°/s), C tenu aux entrées de l'essai mais 6 cas sur 18 de la robustesse (14 avant) ; A (178 à 180°) et B (114 à
+  171°/s) manqués ; **vrille d'un tour du POH perdue dans toutes les variantes** (1 350 à 2 178 ft, 1 250 au plus) ;
+  vrille du modèle à α 13-19° et Ω̂ 0,29 à 0,5 (cible 22-28°, 0,35-0,4). Cause mesurée : le tangage statique du modèle
+  est déjà celui de la maquette (à 0,03 près) ; l'incidence de la vrille dépend de l'efficacité de la profondeur à
+  cabrer au-delà du décrochage et de la limite d'effort au manche, sans source ; l'entrée en vrille de TP-1927 et du POH
+  (1er tour ~4 s) est plus rapide que ce que donne la balance en rotation établie. Décision demandée : source de la
+  profondeur à cabrer décrochée, cible d'incidence alignée sur le décrochage (αJ), ou ClrStall gardé pour l'entrée.
 - Liens : US-156 (2 étapes gardées), US-162 (sources), US-148 (mesures NASA).
 - Sources : décision de Milan du 20/12/2026 ; NASA CR-3097, TP-1927.
 
