@@ -570,6 +570,9 @@ Moyenne · 5 pts · B · ENF : aucune
     `tests/e2e/anomalies-commun.js`) : à-coups et tâches longues relevés par le jeu autour de chaque pas-manques
     (« image » par partie = gel du jeu ; « hors image » sans tâche longue = page arrêtée par le poste), pour trancher
     la prochaine occurrence sans trace ; banc de mesure. Reste : 3 check:full de suite (critère 5).
+- Constat du 20/12/2026 : rapport #7 du dépôt de rapports (iPhone, v1089, R44 sur Provence, 20/12/2026) : alerte
+  pas-manques (1,06 pas perdus / 60 s) à 19:00:21Z, juste après un crash du R44 (19:00:24 au journal, reprise du vol
+  19:00:29) : fausse alerte possible autour d'un crash et d'une reprise, à vérifier par US-010.
 - Sources : feuille-de-route:753-755 ; relais/diagnostic-2026-12-11:39-44 ; relais/lot-08-poids:39-40 ; enquête du
   11/12/2026 (rejeu du moniteur) ; règle « test instable » de `CLAUDE.md` ; enquête du 15/12/2026 (ci-dessus).
 
@@ -1875,6 +1878,50 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
 - Sources : demande de Milan relayée par l'analyste le 19/12/2026 ; décision de Milan du 19/12/2026 (règles `gh`).
 
 ### Priorité moyenne
+
+#### US-174 — Test `verrou-gpu-tous.test.js:62` (lancement Playwright enfant du tenant) rouge sous charge : « sans attente » jugé au chronomètre
+
+- Récit : En tant que mainteneur, je veux que `tests/verrou-gpu-tous.test.js` (« lancement Playwright enfant du tenant :
+  verrou hérité, sans attente ») prouve l'héritage du verrou GPU sans dépendre de la vitesse du poste, afin que le train
+  ne fasse plus sortir une branche qui n'y touche pas, sans perdre ce que le test prouve.
+- Statut : Corrigé sur `chantier/US-174-verrou-minutage` (20/12/2026), pas fusionné · Priorité : Moyenne (P2 ; a fait
+  sortir du train US-013 et US-164 le 20/12/2026 ; ENF-7) · Points : 1 · Niveau : E (banc d'essai : le test seul,
+  `tools/verrou-gpu.mjs` inchangé) · ENF : ENF-7
+- Doublon : US-165 (carte écrite sur `chantier/backlog-statuts-2012`, pas encore fusionnée, même test, mêmes
+  occurrences) : US-174 la remplace.
+- Constat : check:full n°1 d'US-013 (20/12/2026 20:16) et `npm run check` d'US-164 (20:21) : « l'enfant a attendu
+  5340 ms » pour une borne de 4 000 ms (`r.pris - debut`), pendant que plusieurs agents démarraient ; rejoué seul :
+  vert 3 fois sur 3 (`sorties/chaine/logs/check-US-164-cockpit-f15.log:1405, 1519-1532` ;
+  `check-full-US-013-tas-js-1.log` réécrit par le check:full suivant d'US-013, 20:32, vert sur ce test).
+- Cause (mesurée le 20/12/2026, sans charge ajoutée, check:full d'US-013 en cours) : rouge 3 fois sur 3 (8 882,
+  5 316, 6 218 ms) **sans aucune attente du verrou** (message d'attente absent, verrou toujours au parent). Découpage
+  dans l'enfant (5 mesures) : lancement de Node 0,3 à 1,0 s, chargement des modules 12 à 19 ms, appel PowerShell de
+  `tenantMort` (heure de démarrage du tenant, `Get-Process`) 2,6 à 3,9 s, globalSetup entier 4,6 à 6,6 s (le
+  PowerShell de `keep-awake.js` démarre en même temps), de bout en bout 7,9 à 11,3 s ; avec en plus une boucle
+  `npm test` (5 mesures) : PowerShell 1,6 à 2,8 s, globalSetup 2,6 à 3,8 s, bout en bout 5,3 à 6,8 s, jamais
+  d'attente. La borne de 4 s chronométrait PowerShell, pas une attente.
+- Correction (test seul) : l'enfant est lancé avec `ESME_VERROU_GPU_ATTENTE=0` (aucune attente permise : sans héritage,
+  son premier tour écrit « attend la carte graphique » puis échoue aussitôt, quelle que soit la vitesse du poste) ;
+  jugé : pas de message d'attente, pas de « verrou mort repris », sortie à 0 avec `PRIS`, verrou toujours au parent.
+  Plus de borne en millisecondes (durée donnée dans le message d'échec).
+- Preuve dans les deux sens (copie de mutation `git worktree`, retirée, rien de commité) : héritage supprimé (M1),
+  héritage au second tour seulement, après un tour d'attente (M2), parent jugé mort (M3) : rouge 3 fois sur 3 ; code
+  inchangé : vert. L'ancien test, sur M1, aurait attendu 240 min (le parent ne rend le verrou qu'après l'enfant).
+- Sous charge (20/12/2026 20:48-20:51, check:full d'US-013 et une boucle `npm test` en parallèle) : **20 verts sur
+  20** (test entier 1,2 à 5,3 s).
+- Critères d'acceptation (Gherkin) :
+  - Étant donné un parent qui tient le verrou GPU et un enfant qui porte son jeton (`ESME_VERROU_GPU`) sans aucune
+    attente permise, quand l'enfant joue le globalSetup de Playwright, alors il le passe (sortie 0, `PRIS`), sans
+    message d'attente ni reprise de verrou mort, et le verrou reste au parent.
+  - Étant donné l'héritage cassé exprès (supprimé, ou accordé seulement après un tour d'attente, ou parent jugé mort),
+    quand le test tourne, alors il est rouge, sans attendre le parent.
+  - Étant donné un poste chargé (check:full du train et une boucle `npm test` en parallèle), quand le test est joué 20
+    fois, alors il est vert 20 fois.
+  - Étant donné le test corrigé, quand on le relit, alors aucune borne de durée ne juge « sans attente ».
+- Reste (décision de Milan) : l'héritage paie un appel PowerShell de 1,6 à 3,9 s à chaque lancement Playwright enfant
+  (vérification du pid réutilisé, `tenantMort`) ; à garder (sûreté) ou à sauter quand le jeton correspond (gain de
+  temps, risque : pid du tenant réutilisé pendant que l'enfant vit).
+- Sources : comptes rendus du train du 20/12/2026 ; mesures du 20/12/2026 (ci-dessus).
 
 #### US-163 — C172 : vrille à la bonne incidence, à partir des mesures en rotation de la maquette NASA
 
