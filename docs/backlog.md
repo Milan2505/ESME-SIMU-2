@@ -1896,6 +1896,15 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
   - vrilles du POH (`tests/flying-qualities.test.js`), `tests/perf-c172.test.js`, `tests/flight-regression.test.js`
     verts sans tolérance assouplie ; robustesse ±1° d'ailerons et de direction aux masses et centrages des tests ;
     `npm run test:initiation` vert ; effets d'hélice non remis (décision du 22/11/2026).
+  Critères de clôture (Gherkin, option « Clore sur l'écart » relue par Milan le 20/12/2026 : constats de l'état actuel,
+  écart à la NASA en commentaire, vrille du manuel juste) :
+  - Étant donné le modèle réaliste de main (899da98, inchangé), quand les essais A (direction au neutre), B, C au
+    centrage arrière et D de NASA TP-1927 sont rejoués par `tests/decrochage-realiste.test.js`, alors les 4 tests de
+    constat « US-163 » tiennent les valeurs figées à ±0,05, avec la valeur de la NASA en commentaire.
+  - Étant donné la vrille d'un tour du POH, quand `tests/flying-qualities.test.js` tourne, alors la perte d'altitude
+    reste sous 1 250 ft (1 160 ft) ; et `tests/perf-c172.test.js`, `tests/flight-regression.test.js` sont verts sans
+    tolérance assouplie.
+  - Étant donné le dépôt, quand `npm test` tourne, alors plus aucun test n'est en todo.
 - État (20/12/2026, `docs/recherches/US-156-autorotation-c172.md`, section US-163 ; essai dans le commit c418ee2, annulé) :
   roulis et lacet de la rotation tirés de la balance rotative de CR-3097 (fig. A1, A2) à la place de ClrStall et CnSpin,
   tangage en rotation (fig. A3), breakFade retiré ; puis, deuxième approche, balance recalée sur la vrille de TP-1927
