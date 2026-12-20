@@ -1417,12 +1417,13 @@ Inventaire : `docs/archive/feuille-de-route-inventaire.md` (points 7, 69, 79, 81
      18 à 50°, fig. A7-A8 ; Cn β +0,06 /rad, concorde) ;
   2. lacet des ailerons effacé aile décrochée (CR-3201 aile haute, CR-2971 aile basse au Re de vol : |Cn δa| ≲ 0,01 à
      0,02 /rad au-delà du décrochage ; cause du sens inversé de D) ; contre-source : NACA TR-419, aile seule ;
-  3. roulis des ailerons gardé à 0,3-0,5 jusqu'à ~45°, sans l'inversion de ClDaStall à 35° (CR-3201 ~50 % de 18 à
-     35° ; CR-2971 25 à 35 % de 25 à 45°, 0 à 50° ; sens confirmé en vol : TP-1927 p. 12-13, EASA 2008/03 man. 5) ;
+  3. roulis des ailerons gardé dans la plage des sources jusqu'à ~45° (0,3 actuel compris), sans l'inversion de
+     ClDaStall à 35° (CR-3201 30 à 50 % de 18 à 35° ; CR-2971 12 à 50 % de 25 à 45°, creux vers 30°, ~5 % à 50° ; sens confirmé en vol : TP-1927 p. 12-13, EASA 2008/03 man. 5) ;
   4. autorotation : ClrStall réduit vers l'ordre de grandeur de CR-3097 (Cl de rotation ≤ +0,01 à +0,02 de 16 à 25°,
-     contre ~0,78) tant que la vrille d'un tour tient ; la vrille du POH prime sur la balance à Re 1,2·10⁵ ;
+     contre ~0,78) tant que la vrille d'un tour tient ; la vrille du POH prime sur la balance à Re 1,2·10⁵, qui la rend
+     plausible (vrille de TP-1927 à Ωb/2V ≈ 0,35 à 0,4, juste au-delà du zéro de Cl de CR-3097) ;
   5. tangage (A) : souffle sur l'empennage qui diminue avec α (TN D-7149, autre aile haute : q_t/q 1,73 → 1,38 de 0 à
-     16°, gain de Cm δe +58 % → +19 % à 20° ; NASA TM-80163, le 172 : Cm δe ×1,45 plein gaz), au-delà de 20° « non
+     16°, gain de Cm δe +50 à +60 % → ~+20 % à 20° ; NASA TM-80163, le 172 : Cm δe ×1,4 plein gaz), au-delà de 20° « non
      relu » ; abattée STALL.breakMoment sourcée par la cassure de CR-3097 (-0,27 à -0,32 entre 14 et 18°, sans hélice) ;
      direction de 3° non compensée : remettre un effet de l'hélice revient sur la décision du 22/11/2026, décision de
      Milan.
@@ -1750,7 +1751,7 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
   Cessna 172 à fort angle d'incidence moteur à pleine puissance, et de l'efficacité et du lacet des ailerons sur une aile
   décrochée, afin de reprendre US-156 sur des données et non sur des réglages « non relu ».
 - Statut : Fait (recherche) : la maquette du 172 en balance rotative (NASA CR-3097, sans hélice, Re 1,2·10⁵) chiffre
-  Cm(α), Cl β, Cn β et la rotation au-delà du décrochage, deux autres avions les ailerons aile décrochée (25 à 70 % du
+  Cm(α), Cl β, Cn β et la rotation au-delà du décrochage, deux autres avions les ailerons aile décrochée (10 à 50 % du
   roulis, lacet nul), rien ne chiffre le tangage du 172 avec l'hélice au-delà de 20° (décision de Milan du 20/12/2026 :
   « Recherche de sources ») · Priorité : Moyenne (P2) · Points : 3 · Niveau : E (recherche, aucun changement du jeu) ·
   ENF : aucune
