@@ -1410,8 +1410,9 @@ Inventaire : `docs/archive/feuille-de-route-inventaire.md` (points 7, 69, 79, 81
   multiplicateur de lacet de JSBSim (ClrStall), revoir le tangage à pleine puissance manche tenu, puis recaler toutes
   les vrilles.
 - Statut : Bloqué, décision de Milan demandée (reprise sur les sources d'US-162 le 20/12/2026 : étapes 2 et 1 gardées,
-  C tenu partout et sorti du todo ; A, B et D manqués, étapes 3 à 5 mesurées et non gardées, arrêt au plafond d'essais ;
-  avant : essais du 20/12/2026 arrêtés au plafond d'essais, recherche de sources en US-162, décision de Milan du
+  C tenu aux entrées de l'essai aux deux centrages et sorti du todo, manqué au centrage arrière palonnier 1° sous la
+  butée, en todo (14 cas sur 18 de la robustesse ; relecture du 20/12/2026) ; A, B et D manqués, étapes 3 à 5 mesurées
+  et non gardées, arrêt au plafond d'essais ; avant : essais du 20/12/2026 arrêtés au plafond d'essais, recherche de sources en US-162, décision de Milan du
   20/12/2026 ; récit de fond, décision de Milan du 16/12/2026) · Priorité : Moyenne (P2) · Points : 8 · Niveau : B
   (modèle de vol) · ENF : aucune
 - Démarche (`docs/recherches/US-162-sources-vrille.md`, une étape à la fois, chacune mesurée par
@@ -1434,7 +1435,7 @@ Inventaire : `docs/archive/feuille-de-route-inventaire.md` (points 7, 69, 79, 81
   - critères A à D relus par Milan le 16/12/2026 (repris d'US-148 ; tests en todo « US-156 » dans
     `tests/decrochage-realiste.test.js`, à passer au vert) :
     - critère A (NASA TP-1927 fig. 7 p. 34-35, texte p. 7-8) : Étant donné le C172P du modèle réaliste à 905 kg, centrage 39,5 in, lisse, à 1 000 m en air calme, aides coupées, décroché ailes à plat à 1 kt/s, à pleine puissance, quand le pilote tient le
-      manche en butée arrière 9 s, ailerons à 2° vers la gauche et direction à 3° vers la droite, fixes, alors
+      manche en butée arrière 9 s, ailerons à 2° vers la gauche et direction à 3° vers la droite (jouée au neutre : décision de Milan du 20/12/2026, le modèle n'a plus d'effets de l'hélice à compenser), fixes, alors
       l'inclinaison ne dépasse pas 60° (avion : 40°), le roulis 45°/s (avion : ~30°/s), le cap ne tourne pas de plus
       de 90° (avion : ~70°) et l'inclinaison repasse sous 15° avant la fin des 9 s (pas de vrille) ;
     - critère B (fig. 16 p. 55-56, texte p. 11) : Étant donné le C172P du modèle réaliste à 905 kg, centrage 39,5 in, lisse, à 1 000 m en air calme, aides coupées, décroché ailes à plat à 1 kt/s, à la puissance du palier, quand le pilote met le palonnier
@@ -1476,14 +1477,18 @@ Inventaire : `docs/archive/feuille-de-route-inventaire.md` (points 7, 69, 79, 81
     TN D-7149 et breakMoment 0,3 CR-3097 : incidence de A 26,5° -> 21,2° comme TP-1927, mais roulis par ClrStall
     vers 17-21°, A tenu dans 0 cas au lieu de 4) ;
   - avant -> après : A direction au neutre 179,3° -> 37,7° sans retour sous 15° (manqué ; robustesse 1/9 -> 1/9,
-    centrages 0/4 -> 3/4) ; B Ω 426 -> 392°/s (manqué) ; C 0 s -109 -> -108°/s, C 1 s -86 -> -213°/s à 2 s (tenus ;
-    14 cas de robustesse et de centrage : 9 -> 14 tenus, dont le centrage arrière, 88° sur main) ; D 426 / 352 / 244
+    centrages 0/4 -> 3/4 ; compromis : l'étape 2 seule tenait A au point d'essai, 1,5°, l'étape 1 le porte à 37,7°, gardée
+    pour C au centrage arrière, A n'étant robuste ni avant ni après) ; B Ω 426 -> 392°/s (manqué) ; C 0 s -109 -> -108°/s,
+    C 1 s -86 -> -213°/s à 2 s (tenus ; centrage arrière aux entrées de l'essai : 88° -> 179°, tenu ; robustesse ±1° aux
+    centrages avant et arrière, 18 cas : 9 -> 14 tenus ; manqué : C 1 s au centrage arrière palonnier 1° sous la butée,
+    4 cas, -23 à -25°/s à 2 s, aile recollée un instant vers 1,7 à 1,9 s, tenus sur main à -98 à -109°/s) ; D 426 / 352 / 244
     -> 392 / 353 / 304°/s (inversé) ; vrilles du POH 1 163 -> 1 160 ft et 3 057 -> 3 063 ft (×2,64), tenues ;
   - blocage : la vrille du modèle tourne à 14° d'incidence et Ωb/2V 0,40 à 0,49, surtout en roulis (TP-1927 : 22 à
     28°, 0,35 à 0,4), tenue par ClrStall ×35 ; sans lui, plus de vrille d'un tour en 1 250 ft. Décision demandée à
     Milan : clore sur l'écart mesuré de A, B, D, ou ouvrir un récit « vrille du 172 à la bonne incidence » (Cl, Cn, Cm
     en rotation de CR-3097 à la place de ClrStall, CnSpin et breakFade), où reprendre les étapes 3 à 5 ;
-  - tests : C (deux tests) sorti du todo ; A, B, D en todo avec la mesure ; empreinte du vol réaliste de
+  - tests : C (deux tests) sorti du todo, C au centrage arrière (deux tests, tenus) ajouté ; A, B, D et C au centrage
+    arrière palonnier 1° sous la butée en todo avec la mesure ; empreinte du vol réaliste de
     `tests/flaps-split.test.js` relevée de nouveau sous Windows (Linux : à relever par la CI).
 - Sources : `docs/recherches/US-162-sources-vrille.md` ; `docs/recherches/US-156-autorotation-c172.md` ;
   `docs/recherches/US-148-decrochage-ailerons.md` (section « Tentative de correction ») ; NASA TP-1927 fig. 7, 16, 17, 18 et p. 11 ; décision du 22/11/2026 (couple, facteur P

@@ -123,7 +123,7 @@ inchangés), robustesse : ailerons 1 à 3°, direction -1 à +1°. Outil : Ωb/2
 | Étape (source) | Changement essayé | Gardée | Effet mesuré |
 |---|---|---|---|
 | 2 (CR-3201 fig. A13/A19, CR-2971 fig. 32-34) | lacet des ailerons Cnda × (1 - part décollée) : `STALL.aileronYawStalled` 0 | oui (1re) | A 179° -> 1,5° au point d'essai (direction ±1° : 179°) ; C manqué dans 5 -> 2 des 14 cas ; B 426 -> 392°/s ; D 426 / 352 / 244 -> 392 / 352 / 303 |
-| 1 (CR-3097 fig. A7-A8) | ClbStall 3,5 -> 1 | oui, après 2 | seule : C à 0 s perdu (-48°/s à 2 s) ; après 2 : C tenu dans les 14 cas ; A 1,5° -> 37,7° au point d'essai (jamais robuste) |
+| 1 (CR-3097 fig. A7-A8) | ClbStall 3,5 -> 1 | oui, après 2 | seule : C à 0 s perdu (-48°/s à 2 s) ; après 2 : C tenu dans les 14 cas de l'outil d'alors (robustesse au centrage avant seulement ; au centrage arrière, voir plus bas) ; A 1,5° -> 37,7° au point d'essai (jamais robuste) |
 | 3 (CR-3201, CR-2971) | ClDaStall sans inversion avant 50° : 0,3 jusqu'à 35°, 0,15 à 45°, 0,05 à 50°, 0 à 60° ; variante 0,3 -> 0,05 linéaire jusqu'à 50° | non | C perdu au centrage arrière (C à 0 s : -55 à -78°/s) ; A au centrage arrière 0,5° -> 45° : aux grandes incidences du décrochage profond, l'inversion du c172p rend les ailerons presque nuls, ce qui tient A |
 | 4 (CR-3097 fig. A2) | ClrStall réduit : ×35/30 -> ×20, ×10, ×7 uniformes ; profil tiré de CR-3097 (rotation nette Clp cos α + Clr·K sin α égale à la balance : ×10,7 à 16°, 7,7 à 20°, 6 à 25°, 3 à 35°) ; pointe ×35 gardée et ×7,7 à 15 au-delà de 20° | non | vrille d'un tour du POH perdue dans tous les cas : 1 233 (×20), 1 927 (×10), 1 929 ft (×7), 1 998 ft (profil CR-3097), 1 255 à 1 325 ft (pointe gardée) ; avec ×10 à ×10,7 seulement, D tenu de justesse (151 / 154 / 155°/s), B 151°/s |
 | 5 (TN D-7149 fig. 51-52, CR-3097 fig. A3) | souffle sur l'empennage × 1 ; 0,82 ; 0,75 ; 0,52 ; 0,38 à 0, 8, 13, 16, 20° ; breakMoment 0,25 -> 0,3 | non | incidence la plus forte de A 26,5° -> 21,2° et nez qui baisse (cible TP-1927 : 20 à 21°) ; mais l'avion reste décroché vers 17 à 21°, là où ClrStall vaut ×20 à ×30, et part en roulis : A tenu dans 1 + 3 cas -> 0 ; C toujours tenu dans les 14 cas ; vrille d'un tour 1 188 ft. Sans l'effacement de breakMoment par r (contraire à CR-3097) : vrille de 6 tours perdue (5 160 ft, ×3,9) |
@@ -135,12 +135,14 @@ Mesure de départ (c45878c) et mesure finale (étapes 2 et 1) :
 | Critère | Départ | Final |
 |---|---|---|
 | A, direction au neutre (60°, 45°/s, cap 90°, retour sous 15°) | 179,3°, 236°/s, cap 178° ; α max 26,5° | 37,7°, 51,4°/s, cap 14,8°, pas de retour sous 15° ; α max 26,5° : manqué |
+| A au point d'essai, étape 2 seule (compromis de l'étape 1) | 179,3° | 1,5° (tenu) ; l'étape 1, gardée pour C au centrage arrière, le porte à 37,7° (manqué) ; A n'est robuste ni avant ni après (direction ±1° : 179°) |
 | A, robustesse (ailerons 1 à 3°, direction -1 à +1°) | tenu 1/9 (2°, -1°) | tenu 1/9 (1°, 0°) |
 | A, centrages (avant 800 et 952,5 kg, arrière 905 et 952,5 kg) | 0/4 (178,7 ; 178,5 ; 134,4 ; 133,3°) | 3/4 (13,0 ; 63,5 ; 0,5 ; 0,5°) |
 | B (Ω 100°/s, 45° à 3,8 s) | 426,4°/s, 42,5° | 392,1°/s, -5,6° : manqué |
 | C 0 s (120° en 3,5 s, -80°/s à 2 s) | 177,5°, -109,2°/s | 177,0°, -107,6°/s : tenu |
 | C 1 s | 179,0°, -86,3°/s | 177,2°, -212,9°/s : tenu |
-| C, 14 cas de robustesse et de centrage | 9/14 (centrage arrière : 88,3°, -13,7°/s) | 14/14 (centrage arrière : -130 et -143°/s) |
+| C, 14 cas de robustesse (centrage avant) et de centrage (aux entrées de l'essai) | 9/14 (centrage arrière : 88,3°, -13,7°/s) | 14/14 (centrage arrière : -130 et -143°/s) |
+| C, robustesse ±1° aux centrages avant (905 kg) et arrière (905 et 952,5 kg), 18 cas (`robustesse`, depuis la relecture) | 9/18 (C 0 s manqué dans les 6 cas du centrage arrière, 52 à 118°) | 14/18 : C 1 s manqué au centrage arrière, palonnier 1° sous la butée (4 cas : 176,6 à 178,1°, mais -23 à -25°/s à 2 s ; c45878c : -98 à -109°/s, tenu) |
 | D (contre < neutre < avec) | 426 / 352 / 244°/s | 392 / 353 / 304°/s : manqué (inversé) |
 | vrille 1 tour (750 à 1 250 ft, sortie < 1/4 de tour) | 1 163 ft, 0,15 tour | 1 160 ft, 0,15 tour : tenu |
 | vrille 6 tours (×2 à ×3, spirale après 2-3 tours) | 3 057 ft (×2,63), 3,6 g | 3 063 ft (×2,64), 3,6 g : tenu |
@@ -160,7 +162,20 @@ Ce qui bloque (plafond d'essais : deux approches distinctes de l'étape 4 sans t
   du modèle à la bonne incidence (lacet de vrille, tangage en rotation : CR-3097 fig. A1 à A3), chantier plus large que
   les tables de l'aile décrochée.
 
-Proposition à Milan : (a) garder les étapes 2 et 1 (C tenu partout, rien de perdu sur les vrilles du POH, perf et
+Réserves de la relecture indépendante (20/12/2026), reprises :
+- C n'est pas « tenu partout » : au centrage arrière, palonnier 1° sous la butée, C à 1 s manque dans 4 cas sur 18 de
+  `robustesse` (18 sur 54 dans la grille ±2° de la relecture). L'inclinaison passe bien 175 à 178°, mais l'aile se
+  recolle un instant (`trace-C-arriere` : α 25° à 1,0 s, 6,7° à 1,7 s, 12,7° à 2,0 s) et le roulis retombe de -194°/s
+  (1,5 s) à -22°/s pile à 2,0 s, puis repart à -186°/s (2,1 s). Sur c45878c, ces 4 cas tenaient (-98 à -109°/s), mais C à
+  0 s manquait dans les 6 cas du centrage arrière. Test : `tests/decrochage-realiste.test.js`, C au centrage arrière
+  aux entrées de l'essai (tenu, manqué sur c45878c : 88,3°) et palonnier 1° sous la butée (todo US-156, même cause que
+  A, B et D : vrille du modèle à 14° d'incidence) ;
+- l'étape 1 coûte A au point d'essai (1,5° -> 37,7°, ligne ajoutée au tableau) : compromis gardé, A n'étant robuste ni
+  avant ni après ;
+- le message du commit cbfcf21 donne 178,7° pour C à 0 s : la mesure est 177,0° (tableau ci-dessus).
+
+Proposition à Milan : (a) garder les étapes 2 et 1 (C tenu aux entrées de l'essai aux deux centrages et à ±1° au
+centrage avant, manqué au centrage arrière palonnier 1° sous la butée ; rien de perdu sur les vrilles du POH, perf et
 non-régression) et clore US-156 sur l'écart mesuré de A, B, D ; (b) ouvrir un récit « vrille du 172 à la bonne
 incidence » (CR-3097 complet : Cl, Cn, Cm en rotation selon α et Ωb/2V, à la place de ClrStall, CnSpin et breakFade),
 où les étapes 3, 4 et 5 seraient reprises.

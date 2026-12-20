@@ -408,8 +408,9 @@ test('joueur au clavier (douceur « Vive », palonnier automatique) : décrochag
 // Marges des critères relues par Milan (avion mesuré entre parenthèses). Débattements de l'avion de la NASA : ailerons
 // ±20°, direction ±17,7°. Critère A joué direction au neutre (décision de Milan du 20/12/2026 : le modèle n'a plus
 // d'effets de l'hélice à compenser, retirés le 22/11/2026 ; seuils inchangés). US-156 (20/12/2026, sources
-// docs/recherches/US-162-sources-vrille.md) : C tenu, y compris à ±1° d'ailerons et de direction et aux centrages avant
-// et arrière (tools/mesure-us156.mjs) ; A, B et D encore manqués, d'où leur todo avec la mesure : le roulis dû au lacet
+// docs/recherches/US-162-sources-vrille.md) : C tenu au centrage avant à ±1° d'ailerons et de direction, et au centrage
+// arrière aux entrées de l'essai ; au centrage arrière, palonnier 1° sous la butée, C 1 s manqué (todo plus bas) : 14 cas
+// sur 18 de tools/mesure-us156.mjs robustesse ; A, B et D encore manqués, d'où leur todo avec la mesure : le roulis dû au lacet
 // de l'aile décrochée (ClrStall du c172p, ×35 juste au-delà du décrochage) l'emporte sur les ailerons, et le réduire vers
 // la balance rotative de NASA CR-3097 fait perdre la vrille d'un tour du POH (1 255 à 1 998 ft, 1 250 au plus :
 // docs/recherches/US-156-autorotation-c172.md, « Reprise sur sources »).
@@ -445,14 +446,15 @@ function nasaHold({ throttle, roll, yaw, hold }) {
 // Entrée en vrille à gauche (fig. 16 à 18) : décrochage ailes à plat à la puissance du palier (gaz 0,5), puis palonnier à
 // gauche à fond et manche en butée (2 courses/s), ailerons à fond `aileron` (+1 : à gauche, avec la vrille ; -1 : à
 // droite, contre) `delay` s après le palonnier, tenus 5 s. Mesures : vitesse angulaire totale Ω max, inclinaison à 3,8 s,
-// plus forte inclinaison à gauche jusqu'à 3,5 s, vitesse de roulis à 2 s (p + = à droite)
-function nasaSpinEntry({ aileron, delay }) {
-    const f = setup({ throttle: 0.5, cg: NASA.cg, mass: NASA.mass }), { model } = f;
+// plus forte inclinaison à gauche jusqu'à 3,5 s, vitesse de roulis à 2 s (p + = à droite). `rudder` (1 : à fond), `cg`
+// et `mass` : banc de la NASA par défaut ; autres valeurs pour la robustesse (centrage arrière, palonnier sous la butée)
+function nasaSpinEntry({ aileron, delay, rudder = 1, cg = NASA.cg, mass = NASA.mass }) {
+    const f = setup({ throttle: 0.5, cg, mass }), { model } = f;
     const entry = enter(f);
     const r = { entered: entry.stalled, maxOmega: 0, bank38: null, maxLeft: -Infinity, p2: null };
     let wrapped = false, previous = 0;
     run(f, 5, { pilot: (t) => {
-        Object.assign(model.controls, { yaw: 1, pitch: Math.min(1, model.controls.pitch + 2 * DT), roll: t >= delay ? aileron : 0 });
+        Object.assign(model.controls, { yaw: rudder, pitch: Math.min(1, model.controls.pitch + 2 * DT), roll: t >= delay ? aileron : 0 });
         const w = model._angularVelocity, bank = attitude(f).bank * RAD;
         r.maxOmega = Math.max(r.maxOmega, Math.hypot(w.x, w.y, w.z) * RAD);
         // (passage par ±180° : l'inclinaison à gauche n'est plus suivie ensuite)
@@ -496,6 +498,33 @@ for (const delay of [0, 1]) {
         assert.ok(r.p2 <= -80, `roulis ${r.p2.toFixed(0)}°/s à 2 s (avion : ~-100°/s)`);
     });
 }
+
+// Critère C au centrage arrière (TCDS 3A12 p. 13 : 47,3 in), même masse : C s'y effondrait sur main (c45878c : 88° et
+// -14°/s à 2 s), tenu depuis les étapes 2 et 1 d'US-156 (20/12/2026 : 179,1° et -129,9°/s à 0 s ; 175,2° et -177,7°/s
+// à 1 s ; tools/mesure-us156.mjs centrage). Mêmes seuils.
+for (const delay of [0, 1]) {
+    test(`US-156 : critère C au centrage arrière (47,3 in, 905 kg), ailerons à fond avec la vrille ${delay} s après le palonnier : 120° d'inclinaison au moins en 3,5 s, roulis 80°/s au moins à 2 s (NASA TP-1927 fig. ${delay ? '17 p. 57-58' : '18 p. 59-60'})`, (t) => {
+        const r = nasaSpinEntry({ aileron: 1, delay, cg: 'arriere' });
+        t.diagnostic(`inclinaison à gauche max ${fmt(r.maxLeft)}° en 3,5 s, roulis à 2 s ${fmt(r.p2)}°/s`);
+        assert.ok(r.entered && !r.crashed, 'décroché, sans crash');
+        assert.ok(r.maxLeft >= 120, `inclinaison à gauche ${r.maxLeft.toFixed(0)}°`);
+        assert.ok(r.p2 <= -80, `roulis ${r.p2.toFixed(0)}°/s à 2 s`);
+    });
+}
+
+// Robustesse de C (±1° autour des entrées) au centrage arrière : palonnier 1° sous la butée (16,7° sur 17,7°), ailerons
+// à fond 1 s après. Manqué (réserve 2 de la relecture d'US-156 du 20/12/2026) : l'avion passe bien 175 à 178°
+// d'inclinaison, mais l'aile se recolle un instant vers 1,7 à 1,9 s (α 25° -> 6,7°) et le roulis retombe à -22°/s
+// pile à 2 s avant de repartir à -186°/s à 2,1 s (tools/mesure-us156.mjs trace-C-arriere) ; c45878c : -106°/s, tenu.
+// Même cause que A, B et D : vrille du modèle à 14° d'incidence, surtout en roulis (TP-1927 : 22 à 28°).
+const US156_C_ARRIERE = 'US-156 : manqué (20/12/2026 : 176,6°, roulis -23°/s à 2 s ; 952,5 kg : -25°/s ; aile recollée vers 1,7 à 1,9 s)';
+test('US-156 : critère C au centrage arrière (47,3 in, 905 kg), palonnier 1° sous la butée, ailerons à fond avec la vrille 1 s après : 120° d\'inclinaison au moins en 3,5 s, roulis 80°/s au moins à 2 s (robustesse ±1° ; NASA TP-1927 fig. 17 p. 57-58)', { todo: US156_C_ARRIERE }, (t) => {
+    const r = nasaSpinEntry({ aileron: 1, delay: 1, rudder: 16.7 / NASA.rudder, cg: 'arriere' });
+    t.diagnostic(`inclinaison à gauche max ${fmt(r.maxLeft)}° en 3,5 s, roulis à 2 s ${fmt(r.p2)}°/s`);
+    assert.ok(r.entered && !r.crashed, 'décroché, sans crash');
+    assert.ok(r.maxLeft >= 120, `inclinaison à gauche ${r.maxLeft.toFixed(0)}°`);
+    assert.ok(r.p2 <= -80, `roulis ${r.p2.toFixed(0)}°/s à 2 s`);
+});
 
 test('US-148 : entrée en vrille, la vitesse angulaire croît dans l\'ordre ailerons contre, au neutre, avec la vrille (NASA TP-1927 texte p. 11 : 75, 200, plus de 250°/s)', { todo: US156_D }, (t) => {
     const [against, neutral, pro] = [-1, 0, 1].map((aileron) => nasaSpinEntry({ aileron, delay: 1 }).maxOmega);

@@ -4,7 +4,7 @@
 // tests (copiés ici : les tests ne les exportent pas).
 // Lancement : node tools/mesure-us156.mjs [parties] ['{"STALL": {…}, "AERO": {…}}']
 //   parties : criteres, vrilles, robustesse, sensibilite-A, centrage, trace-A0 (direction au neutre), trace-A (direction
-//   3°), trace-B, trace-C, trace-N (séparées par
+//   3°), trace-B, trace-C, trace-C-arriere, trace-N (séparées par
 //   des virgules ; défaut : criteres,vrilles). L'argument JSON remplace, le temps de l'essai, des constantes de STALL
 //   (js/RigidBodyModel.js) ou des tables de js/data/C172pAero.js. (Clés de STALL des essais du 20/12/2026 :
 //   autorotation, strips, washout, stripYaw… : code du commit c9fcde0 seulement ; note
@@ -129,7 +129,7 @@ function nasaSpinEntry({ aileron, delay, rudder = 1, trace = false, cg = NASA.cg
     const entry = enter(f);
     const r = { entered: entry.stalled, maxOmega: 0, bank38: null, maxLeft: -Infinity, p2: null };
     let wrapped = false, previous = 0;
-    const tr = trace ? tracer(f) : null;
+    const tr = trace ? tracer(f, trace === true ? 0.25 : trace) : null;
     run(f, 5, { pilot: (t) => {
         Object.assign(model.controls, { yaw: rudder, pitch: Math.min(1, model.controls.pitch + 2 * DT), roll: t >= delay ? aileron : 0 });
         const w = model._angularVelocity, bank = attitude(f).bank * RAD;
@@ -209,16 +209,23 @@ if (parts.includes('robustesse')) {
         const r = nasaHold({ throttle: 1, roll: ail / NASA.aileron, yaw: -rud / NASA.rudder, hold: 9 });
         console.log(`  A ailerons ${ail}°, direction ${rud}° : ${ok(r.ok)} ${fmt(r.maxBank)}°, ${fmt(r.maxRollRate)}°/s, cap ${fmt(r.maxHeading)}°, retour ${r.backUnder15}`);
     }
-    // B, C, D : ailerons à fond ±1° (19/20), palonnier à fond moins 1° (16,7/17,7 ; le palonnier est en butée)
-    for (const [ail, rud] of [[19 / 20, 1], [1, 16.7 / 17.7], [19 / 20, 16.7 / 17.7]]) {
-        const B = nasaSpinEntry({ aileron: -ail, delay: 1, rudder: rud });
-        const C0 = nasaSpinEntry({ aileron: ail, delay: 0, rudder: rud });
-        const C1 = nasaSpinEntry({ aileron: ail, delay: 1, rudder: rud });
-        const N = nasaSpinEntry({ aileron: 0, delay: 1, rudder: rud });
-        const D = B.maxOmega < N.maxOmega && N.maxOmega < C1.maxOmega;
-        console.log(`  ailerons ${fmt(ail * 20)}°, direction ${fmt(rud * 17.7)}° : B ${ok(okB(B))} (${fmt(B.maxOmega)}°/s, ${fmt(B.bank38)}°) ; `
-            + `C0 ${ok(okC(C0))} (${fmt(C0.maxLeft)}°, ${fmt(C0.p2)}°/s) ; C1 ${ok(okC(C1))} (${fmt(C1.maxLeft)}°, ${fmt(C1.p2)}°/s) ; D ${ok(D)} (${fmt(B.maxOmega)} / ${fmt(N.maxOmega)} / ${fmt(C1.maxOmega)})`);
+    // B, C, D : ailerons à fond ±1° (19/20), palonnier à fond moins 1° (16,7/17,7 ; le palonnier est en butée), au
+    // centrage du banc (avant, 905 kg) et au centrage arrière (905 et 952,5 kg : masses de la partie « centrage »), où C
+    // n'était joué qu'au point d'essai (réserve 2 de la relecture d'US-156 du 20/12/2026). Compte des cas de C tenus.
+    let cTenus = 0, cJoues = 0;
+    for (const [cg, mass] of [['avant', 905], ['arriere', 905], ['arriere', 952.5]]) {
+        for (const [ail, rud] of [[19 / 20, 1], [1, 16.7 / 17.7], [19 / 20, 16.7 / 17.7]]) {
+            const B = nasaSpinEntry({ aileron: -ail, delay: 1, rudder: rud, cg, mass });
+            const C0 = nasaSpinEntry({ aileron: ail, delay: 0, rudder: rud, cg, mass });
+            const C1 = nasaSpinEntry({ aileron: ail, delay: 1, rudder: rud, cg, mass });
+            const N = nasaSpinEntry({ aileron: 0, delay: 1, rudder: rud, cg, mass });
+            const D = B.maxOmega < N.maxOmega && N.maxOmega < C1.maxOmega;
+            cJoues += 2; cTenus += okC(C0) + okC(C1);
+            console.log(`  centrage ${cg}, ${mass} kg, ailerons ${fmt(ail * 20)}°, direction ${fmt(rud * 17.7)}° : B ${ok(okB(B))} (${fmt(B.maxOmega)}°/s, ${fmt(B.bank38)}°) ; `
+                + `C0 ${ok(okC(C0))} (${fmt(C0.maxLeft)}°, ${fmt(C0.p2)}°/s) ; C1 ${ok(okC(C1))} (${fmt(C1.maxLeft)}°, ${fmt(C1.p2)}°/s) ; D ${ok(D)} (${fmt(B.maxOmega)} / ${fmt(N.maxOmega)} / ${fmt(C1.maxOmega)})`);
+        }
     }
+    console.log(`  C (robustesse ±1°, centrages avant et arrière) : tenu dans ${cTenus} cas sur ${cJoues}`);
 }
 if (parts.includes('vrilles')) {
     const one = {};
@@ -261,4 +268,6 @@ if (parts.includes('trace-A0')) { console.log('trace A direction au neutre'); na
 if (parts.includes('trace-A')) { console.log('trace A'); nasaHold({ throttle: 1, roll: 2 / NASA.aileron, yaw: -3 / NASA.rudder, hold: 9, trace: true }); }
 if (parts.includes('trace-B')) { console.log('trace B'); nasaSpinEntry({ aileron: -1, delay: 1, trace: true }); }
 if (parts.includes('trace-C')) { console.log('trace C'); nasaSpinEntry({ aileron: 1, delay: 1, trace: true }); }
+// C 1 s au centrage arrière, 905 kg, palonnier 1° sous la butée (réserve 2 de la relecture du 20/12/2026) : trace fine
+if (parts.includes('trace-C-arriere')) { console.log('trace C 1 s, centrage arrière, direction 16,7°'); nasaSpinEntry({ aileron: 1, delay: 1, rudder: 16.7 / 17.7, cg: 'arriere', trace: 0.05 }); }
 if (parts.includes('trace-N')) { console.log('trace neutre'); nasaSpinEntry({ aileron: 0, delay: 1, trace: true }); }
