@@ -1409,7 +1409,7 @@ Inventaire : `docs/archive/feuille-de-route-inventaire.md` (points 7, 69, 79, 81
   portance des demi-ailes décrochées (`clL` et `clR`, déjà calculées dans `js/RigidBodyModel.js`) au lieu du
   multiplicateur de lacet de JSBSim (ClrStall), revoir le tangage à pleine puissance manche tenu, puis recaler toutes
   les vrilles.
-- Statut : Bloqué, décision de Milan demandée (reprise sur les sources d'US-162 le 20/12/2026 : étapes 2 et 1 gardées,
+- Statut : Fait en partie (décision de Milan du 20/12/2026 : étapes 1 et 2 fusionnées, A, B, D et C au centrage arrière repris par US-163 ; reprise sur les sources d'US-162 le 20/12/2026 : étapes 2 et 1 gardées,
   C tenu aux entrées de l'essai aux deux centrages et sorti du todo, manqué au centrage arrière palonnier 1° sous la
   butée, en todo (14 cas sur 18 de la robustesse ; relecture du 20/12/2026) ; A, B et D manqués, étapes 3 à 5 mesurées
   et non gardées, arrêt au plafond d'essais ; avant : essais du 20/12/2026 arrêtés au plafond d'essais, recherche de sources en US-162, décision de Milan du
@@ -1770,6 +1770,28 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
 - Sources : demande de Milan relayée par l'analyste le 19/12/2026 ; décision de Milan du 19/12/2026 (règles `gh`).
 
 ### Priorité moyenne
+
+#### US-163 — C172 : vrille à la bonne incidence, à partir des mesures en rotation de la maquette NASA
+
+- Récit : En tant que joueur en C172, je veux une vrille qui se fasse à l'incidence mesurée par la NASA (22 à 28°) et
+  des ailerons qui la freinent ou l'accélèrent comme sur l'avion, afin d'apprendre le vrai comportement du 172 en vrille.
+  Remplacer le roulis dû au lacet de JSBSim (`ClrStall` ×35), le lacet de vrille (`CnSpin`) et la cassure de tangage
+  (`breakFade`) par les coefficients en rotation de la maquette du même avion (NASA CR-3097, fig. A1-A3, A7-A8, A21),
+  puis reprendre les étapes 3 à 5 d'US-156 (valeurs écrites dans `docs/recherches/US-156-autorotation-c172.md` et
+  `docs/recherches/US-162-sources-vrille.md`).
+- Statut : À faire (décision de Milan du 20/12/2026) · Priorité : Moyenne (P2) · Points : 13 · Niveau : B (modèle de
+  vol) · ENF : aucune
+- Critères d'acceptation :
+  - critères A (direction au neutre, décision de Milan du 20/12/2026), B et D d'US-156, relus par Milan le 16/12/2026,
+    au vert (tests en todo « US-163 » de `tests/decrochage-realiste.test.js`), ainsi que C au centrage arrière
+    palonnier 1° sous la butée ;
+  - vrille du modèle à une incidence de 22 à 28° et Ωb/2V de 0,35 à 0,4 (TP-1927 fig. 15 et 22, section vérifiée
+    d'US-162) ;
+  - vrilles du POH (`tests/flying-qualities.test.js`), `tests/perf-c172.test.js`, `tests/flight-regression.test.js`
+    verts sans tolérance assouplie ; robustesse ±1° d'ailerons et de direction aux masses et centrages des tests ;
+    `npm run test:initiation` vert ; effets d'hélice non remis (décision du 22/11/2026).
+- Liens : US-156 (2 étapes gardées), US-162 (sources), US-148 (mesures NASA).
+- Sources : décision de Milan du 20/12/2026 ; NASA CR-3097, TP-1927.
 
 #### US-162 — C172 décroché : sources du tangage moteur à fort angle et des ailerons sur l'aile décrochée
 

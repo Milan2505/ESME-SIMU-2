@@ -414,9 +414,9 @@ test('joueur au clavier (douceur « Vive », palonnier automatique) : décrochag
 // de l'aile décrochée (ClrStall du c172p, ×35 juste au-delà du décrochage) l'emporte sur les ailerons, et le réduire vers
 // la balance rotative de NASA CR-3097 fait perdre la vrille d'un tour du POH (1 255 à 1 998 ft, 1 250 au plus :
 // docs/recherches/US-156-autorotation-c172.md, « Reprise sur sources »).
-const US156_A = 'US-156 : manqué (20/12/2026 : 37,7° sans retour sous 15° ; direction ±1° : 179° ; roulis dû au lacet ClrStall, que la vrille du POH exige)';
-const US156_B = 'US-156 : manqué (20/12/2026 : Ω 392°/s ; ClrStall ×35, que la vrille du POH exige, l\'emporte sur les ailerons)';
-const US156_D = 'US-156 : manqué (20/12/2026 : 392 / 353 / 304°/s, ordre inversé ; ClrStall ×35, que la vrille du POH exige)';
+const US156_A = 'US-163 (vrille à la bonne incidence) : manqué (20/12/2026 : 37,7° sans retour sous 15° ; direction ±1° : 179° ; roulis dû au lacet ClrStall, que la vrille du POH exige)';
+const US156_B = 'US-163 (vrille à la bonne incidence) : manqué (20/12/2026 : Ω 392°/s ; ClrStall ×35, que la vrille du POH exige, l\'emporte sur les ailerons)';
+const US156_D = 'US-163 (vrille à la bonne incidence) : manqué (20/12/2026 : 392 / 353 / 304°/s, ordre inversé ; ClrStall ×35, que la vrille du POH exige)';
 const NASA = { mass: 905, cg: 'avant', aileron: 20, rudder: 17.7 };
 
 // Décrochage ailes à plat, manche amené en butée (1 course/s) et tenu `hold` s, ailerons et palonnier fixes (commandes
@@ -517,7 +517,7 @@ for (const delay of [0, 1]) {
 // d'inclinaison, mais l'aile se recolle un instant vers 1,7 à 1,9 s (α 25° -> 6,7°) et le roulis retombe à -22°/s
 // pile à 2 s avant de repartir à -186°/s à 2,1 s (tools/mesure-us156.mjs trace-C-arriere) ; c45878c : -106°/s, tenu.
 // Même cause que A, B et D : vrille du modèle à 14° d'incidence, surtout en roulis (TP-1927 : 22 à 28°).
-const US156_C_ARRIERE = 'US-156 : manqué (20/12/2026 : 176,6°, roulis -23°/s à 2 s ; 952,5 kg : -25°/s ; aile recollée vers 1,7 à 1,9 s)';
+const US156_C_ARRIERE = 'US-163 (vrille à la bonne incidence) : manqué (20/12/2026 : 176,6°, roulis -23°/s à 2 s ; 952,5 kg : -25°/s ; aile recollée vers 1,7 à 1,9 s)';
 test('US-156 : critère C au centrage arrière (47,3 in, 905 kg), palonnier 1° sous la butée, ailerons à fond avec la vrille 1 s après : 120° d\'inclinaison au moins en 3,5 s, roulis 80°/s au moins à 2 s (robustesse ±1° ; NASA TP-1927 fig. 17 p. 57-58)', { todo: US156_C_ARRIERE }, (t) => {
     const r = nasaSpinEntry({ aileron: 1, delay: 1, rudder: 16.7 / NASA.rudder, cg: 'arriere' });
     t.diagnostic(`inclinaison à gauche max ${fmt(r.maxLeft)}° en 3,5 s, roulis à 2 s ${fmt(r.p2)}°/s`);
