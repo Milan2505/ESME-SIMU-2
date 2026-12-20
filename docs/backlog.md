@@ -802,14 +802,14 @@ Ordre : priorité, puis valeur pour le joueur rapportée aux points.
 
 - Récit : En tant que mainteneur, je veux que `tests/e2e/chargement-ipad.spec.js:255` (US-149) reste vert dans un
   check:full, afin que le train ne s'arrête plus sur une branche qui n'y touche pas.
-- Statut : Cause établie dans le jeu (20/12/2026), critères proposés à relire par Milan avant le code · Priorité :
+- Statut : En cours (cause établie dans le jeu le 20/12/2026 ; critères relus par Milan le 20/12/2026) · Priorité :
   Haute (a fait sortir du train une branche de documentation seule ; ENF-7) · Points : 2 · Niveau : A (le menu) ·
   ENF : ENF-4, ENF-7
 - Constat : check:full n°1 et n°2 de `backlog-statuts-2012` (20/12/2026, documentation seule) : image lue à 111,7 ms
   puis 113 ms pour 100 ms (Chromium seulement ; WebKit vert) ; vert dans tous les check:full précédents depuis sa
   fusion (US-149). Pendant ces deux passages, quatre agents lançaient en parallèle des tests Node et des rejeux
   Playwright (accélération demandée par Milan le 20/12/2026) : charge du processeur probable, pas prouvée.
-- Critères d'acceptation : rejoué seul vert ; échec sur main vérifié ; si c'est la charge, mesure qui le montre et
+- Attendu au départ (critères remplacés le 20/12/2026, cause dans le jeu) : rejoué seul vert ; échec sur main vérifié ; si c'est la charge, mesure qui le montre et
   attente du test corrigée (poste calme, ou image jugée hors charge) dans `tests/helpers/` ou le test, sans relever les
   100 ms ; 20 rejeux à 3 simulateurs verts.
 - Sources : `sorties/chaine/logs/check-full-backlog-statuts-2012-1.log:1920-1934`, `-2.log:1897-1911`.
@@ -823,7 +823,7 @@ Ordre : priorité, puis valeur pour le joueur rapportée aux points.
   banc (expérience, jeu inchangé) : image de 46,7 à 69,3 ms (médiane 53,4), vérification de 14 à 28 ms hors image,
   image suivante inchangée. Part du banc, secondaire : boucle de `npm test` +5 à 10 ms en médiane, sonde des images
   ~6 ms sous charge, rien au calme ; une attente « poste calme » ne sépare pas les rouges des verts.
-- Critères proposés (Gherkin, à relire par Milan avant le code) :
+- Critères d'acceptation (Gherkin, relus par Milan le 20/12/2026) :
   - Étant donné un joueur qui revient au profil iPad (Chromium, test `chargement-ipad.spec.js:255`), quand la première
     image 3D du menu est dessinée, alors la vérification de la cible multi-échantillonnée de la scène
     (`checkFramebufferStatus`) n'est faite dans aucun rappel d'image (faite hors image, juste après la première image
@@ -840,7 +840,7 @@ Ordre : priorité, puis valeur pour le joueur rapportée aux points.
   - Étant donné le poste chargé, quand la variante `charge-sonde` du banc (boucle de `npm test`) est lancée 10 fois,
     alors la première image 3D du menu reste sous 100 ms 10 fois sur 10 ; et `chargement-ipad.spec.js:255` rejoué
     20 fois à 3 simulateurs (`--repeat-each=20 --workers=3`) est vert 20 fois sur 20.
-  - Non proposé (à trancher) : envoi des géométries et `firstImageGate` sortis de la première image (3 à 10 ms et
+  - Hors de ce récit (Milan, 20/12/2026 : critères 1 à 5 seulement) : envoi des géométries et `firstImageGate` sortis de la première image (3 à 10 ms et
     ~13 ms : gain plus petit, travail plus gros).
 
 #### US-011 — Tests multijoueur instables sous charge
