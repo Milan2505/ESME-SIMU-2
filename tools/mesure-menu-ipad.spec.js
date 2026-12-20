@@ -39,7 +39,7 @@ const LOAD_MS = 240_000;
 
 // Sonde du test (chargementProbe de tests/e2e/chargement-ipad.spec.js), plus : durées de Graphics.update / render et de
 // quelques mises à jour du monde dans chaque rappel, images dessinées gardées (première du menu, suivantes, précédente)
-function probe({ compte }) {
+function probe({ compte, differe }) {
     const m = window.__chargement = { firstUpdate: null, firstMenuRender: null, transmittance: [], drawn: [] };
     let current = null;
     const raf = window.requestAnimationFrame.bind(window);
@@ -88,6 +88,15 @@ function probe({ compte }) {
                 const t = performance.now();
                 try { return render.apply(this, args); } finally { if (current) current.parts['Graphics.render'] = (current.parts['Graphics.render'] ?? 0) + performance.now() - t; }
             };
+            // (variante -differe, expérience du banc seulement : vérification de la cible de la scène (checkFramebufferStatus) faite
+            // hors de l'image, par une minuterie ; m.differe : sa durée)
+            if (differe && typeof graphics._checkSceneTarget === 'function') {
+                const check = graphics._checkSceneTarget;
+                m.differe = [];
+                graphics._checkSceneTarget = function () {
+                    setTimeout(() => { const t = performance.now(); check.call(this); m.differe.push(Math.round((performance.now() - t) * 10) / 10); }, 0);
+                };
+            }
             timed(value.terrain, 'update', 'Terrain.update');
             timed(value.airport, 'update', 'Airport.update');
             timed(value.clouds, 'update', 'nuages (clouds.update)');
@@ -204,7 +213,7 @@ for (const variante of VARIANTES) test(`US-166 : première image 3D du menu du j
     const SONDE = !/sans-sonde/.test(variante), CHARGE = /^charge/.test(variante);
     await page.addInitScript(iphoneInit);
     if (SONDE) await page.addInitScript(frameProbeInit, { parallel: true });
-    await page.addInitScript(probe, { compte: COMPTE });
+    await page.addInitScript(probe, { compte: COMPTE, differe: /differe/.test(variante) });
     await page.addInitScript(() => { try { localStorage.setItem('esme-menu-vu', '1'); } catch { /* stockage indisponible */ } });
     await page.route('**/*', (route) => {
         const url = new URL(route.request().url());
@@ -255,7 +264,8 @@ for (const variante of VARIANTES) test(`US-166 : première image 3D du menu du j
         const frames = window.__images?.frames ?? [];
         const sonde = frames.find((f) => Math.abs(f.t - m.firstMenuRender.debut) < 20 && f.t <= m.firstMenuRender.debut + 1) ?? null;
         return {
-            premiere: pick(m.firstMenuRender), avant: pick(m.drawn[i - 1]), suivantes: m.drawn.slice(i + 1, i + 21).map(pick),
+            premiere: pick(m.firstMenuRender), avant: pick(m.drawn[i - 1]), ecartApres: m.drawn[i + 1] ? Math.round(m.drawn[i + 1].debut - m.firstMenuRender.fin) : null,
+            differeMs: (m.differe ?? []).filter((x) => x >= 1).slice(0, 5), suivantes: m.drawn.slice(i + 1, i + 21).map(pick),
             nowAtEval: performance.now(), timeOrigin: performance.timeOrigin,
             sonde: sonde && { dessins: sonde.dessins, pendant: sonde.pendant, taille: sonde.taille },
             canvas: `${window.esmeDebug?.renderer?.domElement.width}x${window.esmeDebug?.renderer?.domElement.height}`,
@@ -295,6 +305,6 @@ for (const variante of VARIANTES) test(`US-166 : première image 3D du menu du j
     console.log(`[${ETIQUETTE} ${variante}] première image 3D du menu : ${p.ms} ms (render ${p.parts['Graphics.render']}, checkFramebufferStatus ${p.parts['gl.checkFramebufferStatus'] ?? '-'}, `
         + `bufferData ${p.parts['gl.bufferData'] ?? '-'}, hors render ${Math.round((p.ms - (p.parts['Graphics.render'] ?? 0)) * 10) / 10}${COMPTE ? `, ${p.draws} dessins, ${p.gl} appels WebGL` : ''}) ; `
         + `suivantes : médiane ${median(data.suivantes.map((s) => s.ms))} ms, max ${Math.max(...data.suivantes.map((s) => s.ms))} ms (render médian ${median(data.suivantes.map((s) => s.parts['Graphics.render']))}) ; `
-        + `charge du poste ${charge} % (rechargement ${chargeRechargement} %), autres bancs : ${autresBancs.length}${profil?.ms ? ` ; profil : ${profil.ms} ms échantillonnés` : ''}`);
+        + `écart après ${data.ecartApres} ms, image suivante ${data.suivantes[0]?.ms} ms${data.differeMs.length ? `, vérification différée ${data.differeMs.join("/")} ms` : ""} ; charge du poste ${charge} % (rechargement ${chargeRechargement} %), autres bancs : ${autresBancs.length}${profil?.ms ? ` ; profil : ${profil.ms} ms échantillonnés` : ''}`);
     if (profil?.feuilles) console.log(`  feuilles : ${profil.feuilles.slice(0, 12).map(([k, v]) => `${k} ${v}`).join(' ; ')}\n  sous drawFrame : ${profil.sousDrawFrame.slice(0, 10).map(([k, v]) => `${k} ${v}`).join(' ; ')}\n  sous render : ${profil.sousRender.slice(0, 10).map(([k, v]) => `${k} ${v}`).join(' ; ')}`);
 });

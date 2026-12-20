@@ -802,8 +802,9 @@ Ordre : priorité, puis valeur pour le joueur rapportée aux points.
 
 - Récit : En tant que mainteneur, je veux que `tests/e2e/chargement-ipad.spec.js:255` (US-149) reste vert dans un
   check:full, afin que le train ne s'arrête plus sur une branche qui n'y touche pas.
-- Statut : Bug ouvert (candidat test instable) · Priorité : Haute (a fait sortir du train une branche de documentation
-  seule ; ENF-7) · Points : 2 · Niveau : E si c'est le banc, A si c'est le menu · ENF : ENF-4, ENF-7
+- Statut : Cause établie dans le jeu (20/12/2026), critères proposés à relire par Milan avant le code · Priorité :
+  Haute (a fait sortir du train une branche de documentation seule ; ENF-7) · Points : 2 · Niveau : A (le menu) ·
+  ENF : ENF-4, ENF-7
 - Constat : check:full n°1 et n°2 de `backlog-statuts-2012` (20/12/2026, documentation seule) : image lue à 111,7 ms
   puis 113 ms pour 100 ms (Chromium seulement ; WebKit vert) ; vert dans tous les check:full précédents depuis sa
   fusion (US-149). Pendant ces deux passages, quatre agents lançaient en parallèle des tests Node et des rejeux
@@ -812,6 +813,35 @@ Ordre : priorité, puis valeur pour le joueur rapportée aux points.
   attente du test corrigée (poste calme, ou image jugée hors charge) dans `tests/helpers/` ou le test, sans relever les
   100 ms ; 20 rejeux à 3 simulateurs verts.
 - Sources : `sorties/chaine/logs/check-full-backlog-statuts-2012-1.log:1920-1934`, `-2.log:1897-1911`.
+- Enquête (20/12/2026, `docs/recherches/US-166-menu-ipad.md`, banc `tools/mesure-menu-ipad.spec.js`) : rouge aussi au
+  calme, sans aucun autre banc et sans la sonde des images (2 sur 10 : 105,6 et 104,5 ms) ; au calme le plus net, 64,7 à
+  94,8 ms (10 sur 10 verts, marge 5 à 35 ms). Cause : la première image 3D du menu fait d'un bloc le travail d'une
+  première image (cible de la scène multi-échantillonnée créée, géométries envoyées à leur premier dessin,
+  `firstImageGate` ~13 ms) et **attend la carte graphique** : `Graphics._checkSceneTarget` appelle
+  `checkFramebufferStatus` juste après le premier dessin de la cible, le fil principal attend que le fil de la carte
+  graphique ait traité toute l'image (17 à 60 ms, la part qui varie le plus). Même appel fait hors de l'image dans le
+  banc (expérience, jeu inchangé) : image de 46,7 à 69,3 ms (médiane 53,4), vérification de 14 à 28 ms hors image,
+  image suivante inchangée. Part du banc, secondaire : boucle de `npm test` +5 à 10 ms en médiane, sonde des images
+  ~6 ms sous charge, rien au calme ; une attente « poste calme » ne sépare pas les rouges des verts.
+- Critères proposés (Gherkin, à relire par Milan avant le code) :
+  - Étant donné un joueur qui revient au profil iPad (Chromium, test `chargement-ipad.spec.js:255`), quand la première
+    image 3D du menu est dessinée, alors la vérification de la cible multi-échantillonnée de la scène
+    (`checkFramebufferStatus`) n'est faite dans aucun rappel d'image (faite hors image, juste après la première image
+    ou pendant la préparation du menu), et le test le vérifie (aucun `checkFramebufferStatus` relevé dans cette image).
+  - Étant donné une cible de la scène refusée par le pilote (incomplète), quand elle est vérifiée hors de l'image,
+    alors le repli sans multi-échantillonnage est le même qu'aujourd'hui (`sceneTargetFallback`, cible recréée sans
+    MSAA à l'image suivante, une seule image dessinée avec la cible refusée au plus) : `tests/msaa-format.test.js` vert,
+    cas ajouté si la vérification change de place.
+  - Étant donné le même parcours, quand la vérification est faite hors image, alors le trou hors image qu'elle remplit
+    reste sous 100 ms (relevé au banc : 14 à 28 ms) et les images suivantes du menu ne s'allongent pas.
+  - Étant donné le poste calme (aucun autre banc), quand le banc `tools/mesure-menu-ipad.spec.js` (variante
+    `calme-sonde`) est lancé 10 fois, alors aucune première image 3D du menu ne dépasse 75 ms (relevé avec la
+    vérification hors image dans le banc : 69,3 ms au plus) ; seuil du test inchangé (100 ms).
+  - Étant donné le poste chargé, quand la variante `charge-sonde` du banc (boucle de `npm test`) est lancée 10 fois,
+    alors la première image 3D du menu reste sous 100 ms 10 fois sur 10 ; et `chargement-ipad.spec.js:255` rejoué
+    20 fois à 3 simulateurs (`--repeat-each=20 --workers=3`) est vert 20 fois sur 20.
+  - Non proposé (à trancher) : envoi des géométries et `firstImageGate` sortis de la première image (3 à 10 ms et
+    ~13 ms : gain plus petit, travail plus gros).
 
 #### US-011 — Tests multijoueur instables sous charge
 
