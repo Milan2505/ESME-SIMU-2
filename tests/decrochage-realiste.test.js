@@ -406,9 +406,16 @@ test('joueur au clavier (douceur « Vive », palonnier automatique) : décrochag
 // ~905 kg, centrage ~23 % de la corde moyenne (fig. 5 p. 31). Banc : 905 kg, centrage 39,5 in (≈ 23 % de la corde :
 // conversion non relue), lisse, 1 000 m (NASA : ~2 400 m), air calme, aides coupées, entrée ailes à plat à 1 kt/s.
 // Marges des critères relues par Milan (avion mesuré entre parenthèses). Débattements de l'avion de la NASA : ailerons
-// ±20°, direction ±17,7°. A, B et D sont manqués par le modèle actuel : correction reportée à US-156 (décision de Milan du
-// 16/12/2026, conflit avec les vrilles du POH : docs/recherches/US-148-decrochage-ailerons.md), d'où leur todo.
-const US156 = 'US-156 : autorotation au décrochage à refaire (critères relus par Milan le 16/12/2026, US-148)';
+// ±20°, direction ±17,7°. Critère A joué direction au neutre (décision de Milan du 20/12/2026 : le modèle n'a plus
+// d'effets de l'hélice à compenser, retirés le 22/11/2026 ; seuils inchangés). US-156 (20/12/2026, sources
+// docs/recherches/US-162-sources-vrille.md) : C tenu, y compris à ±1° d'ailerons et de direction et aux centrages avant
+// et arrière (tools/mesure-us156.mjs) ; A, B et D encore manqués, d'où leur todo avec la mesure : le roulis dû au lacet
+// de l'aile décrochée (ClrStall du c172p, ×35 juste au-delà du décrochage) l'emporte sur les ailerons, et le réduire vers
+// la balance rotative de NASA CR-3097 fait perdre la vrille d'un tour du POH (1 255 à 1 998 ft, 1 250 au plus :
+// docs/recherches/US-156-autorotation-c172.md, « Reprise sur sources »).
+const US156_A = 'US-156 : manqué (20/12/2026 : 37,7° sans retour sous 15° ; direction ±1° : 179° ; roulis dû au lacet ClrStall, que la vrille du POH exige)';
+const US156_B = 'US-156 : manqué (20/12/2026 : Ω 392°/s ; ClrStall ×35, que la vrille du POH exige, l\'emporte sur les ailerons)';
+const US156_D = 'US-156 : manqué (20/12/2026 : 392 / 353 / 304°/s, ordre inversé ; ClrStall ×35, que la vrille du POH exige)';
 const NASA = { mass: 905, cg: 'avant', aileron: 20, rudder: 17.7 };
 
 // Décrochage ailes à plat, manche amené en butée (1 course/s) et tenu `hold` s, ailerons et palonnier fixes (commandes
@@ -461,8 +468,9 @@ function nasaSpinEntry({ aileron, delay }) {
 
 
 
-test('US-148 : décrochage à pleine puissance, manche tenu 9 s, ailerons 2° à gauche et direction 3° à droite fixes : inclinaison 60° au plus, roulis 45°/s au plus, cap 90° au plus, retour sous 15° (NASA TP-1927 fig. 7 p. 34-35, texte p. 7-8)', { todo: US156 }, (t) => {
-    const r = nasaHold({ throttle: 1, roll: 2 / NASA.aileron, yaw: -3 / NASA.rudder, hold: 9 });
+// (Direction au neutre au lieu des 3° à droite de TP-1927 : décision de Milan du 20/12/2026, voir plus haut)
+test('US-148 : décrochage à pleine puissance, manche tenu 9 s, ailerons 2° à gauche fixes, direction au neutre (décision de Milan du 20/12/2026) : inclinaison 60° au plus, roulis 45°/s au plus, cap 90° au plus, retour sous 15° (NASA TP-1927 fig. 7 p. 34-35, texte p. 7-8)', { todo: US156_A }, (t) => {
+    const r = nasaHold({ throttle: 1, roll: 2 / NASA.aileron, yaw: 0, hold: 9 });
     t.diagnostic(`inclinaison max ${fmt(r.maxBank)}° (à ${fmt(r.peakAt)} s), roulis max ${fmt(r.maxRollRate)}°/s, cap ${fmt(r.maxHeading)}°, fin ${fmt(r.endBank)}°, retour sous 15° ${r.backUnder15} (avion : 40°, ~30°/s, ~70°, retour vers 0°)`);
     assert.ok(r.entered && !r.crashed, 'décroché, sans crash');
     assert.ok(r.maxBank <= 60, `inclinaison ${r.maxBank.toFixed(1)}° (avion : 40°)`);
@@ -471,7 +479,7 @@ test('US-148 : décrochage à pleine puissance, manche tenu 9 s, ailerons 2° à
     assert.ok(r.backUnder15, 'pas de vrille : l\'inclinaison repasse sous 15° avant la fin des 9 s');
 });
 
-test('US-148 : entrée en vrille à gauche, ailerons à fond contre la vrille 1 s après le palonnier : Ω 100°/s au plus, inclinaison 45° au plus à 3,8 s (NASA TP-1927 fig. 16 p. 55-56, texte p. 11)', { todo: US156 }, (t) => {
+test('US-148 : entrée en vrille à gauche, ailerons à fond contre la vrille 1 s après le palonnier : Ω 100°/s au plus, inclinaison 45° au plus à 3,8 s (NASA TP-1927 fig. 16 p. 55-56, texte p. 11)', { todo: US156_B }, (t) => {
     const r = nasaSpinEntry({ aileron: -1, delay: 1 });
     t.diagnostic(`Ω max ${fmt(r.maxOmega)}°/s, inclinaison à 3,8 s ${fmt(r.bank38)}° (+ = gauche) (avion : 75°/s, ~30° à gauche)`);
     assert.ok(r.entered && !r.crashed, 'décroché, sans crash');
@@ -480,7 +488,7 @@ test('US-148 : entrée en vrille à gauche, ailerons à fond contre la vrille 1 
 });
 
 for (const delay of [0, 1]) {
-    test(`US-148 : entrée en vrille à gauche, ailerons à fond avec la vrille ${delay} s après le palonnier : 120° d'inclinaison au moins en 3,5 s, roulis 80°/s au moins à 2 s (NASA TP-1927 fig. ${delay ? '17 p. 57-58' : '18 p. 59-60'})`, { todo: US156 }, (t) => {
+    test(`US-148 : entrée en vrille à gauche, ailerons à fond avec la vrille ${delay} s après le palonnier : 120° d'inclinaison au moins en 3,5 s, roulis 80°/s au moins à 2 s (NASA TP-1927 fig. ${delay ? '17 p. 57-58' : '18 p. 59-60'})`, (t) => {
         const r = nasaSpinEntry({ aileron: 1, delay });
         t.diagnostic(`inclinaison à gauche max ${fmt(r.maxLeft)}° en 3,5 s, roulis à 2 s ${fmt(r.p2)}°/s (avion : ~150 à 160°, ~-100°/s)`);
         assert.ok(r.entered && !r.crashed, 'décroché, sans crash');
@@ -489,7 +497,7 @@ for (const delay of [0, 1]) {
     });
 }
 
-test('US-148 : entrée en vrille, la vitesse angulaire croît dans l\'ordre ailerons contre, au neutre, avec la vrille (NASA TP-1927 texte p. 11 : 75, 200, plus de 250°/s)', { todo: US156 }, (t) => {
+test('US-148 : entrée en vrille, la vitesse angulaire croît dans l\'ordre ailerons contre, au neutre, avec la vrille (NASA TP-1927 texte p. 11 : 75, 200, plus de 250°/s)', { todo: US156_D }, (t) => {
     const [against, neutral, pro] = [-1, 0, 1].map((aileron) => nasaSpinEntry({ aileron, delay: 1 }).maxOmega);
     t.diagnostic(`Ω max en 5 s : contre ${fmt(against)}, neutre ${fmt(neutral)}, avec ${fmt(pro)}°/s (avion : 75, 200, plus de 250°/s)`);
     assert.ok(against < neutral && neutral < pro, `contre ${against.toFixed(0)} < neutre ${neutral.toFixed(0)} < avec ${pro.toFixed(0)}°/s`);
