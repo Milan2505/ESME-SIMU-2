@@ -405,3 +405,6 @@ Meilleurs essais avec ce lacet borné :
   les figures de la NASA et les vrilles du POH comme cibles. L'essai du 26/11/2026 amplifiait les petites vitesses de
   roulis (84° en 3,5 s moteur réduit) : gros chantier, toutes les vrilles du banc à recaler ;
 - d. **laisser le modèle et clore US-148** avec l'écart mesuré ci-dessus.
+
+Suite : essais d'US-156 du 20/12/2026 (autorotation par les demi-ailes, puis par bandes), arrêtés au plafond
+d'essais : `docs/recherches/US-156-autorotation-c172.md`.

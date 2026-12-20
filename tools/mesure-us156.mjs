@@ -5,7 +5,8 @@
 // Lancement : node tools/mesure-us156.mjs [parties] ['{"STALL": {…}, "AERO": {…}}']
 //   parties : criteres, vrilles, robustesse, trace-A, trace-B, trace-C, trace-N (séparées par des virgules ; défaut :
 //   criteres,vrilles). L'argument JSON remplace, le temps de l'essai, des constantes de STALL (js/RigidBodyModel.js) ou
-//   des tables de js/data/C172pAero.js.
+//   des tables de js/data/C172pAero.js. (Clés de STALL des essais du 20/12/2026 : autorotation, strips, washout,
+//   stripYaw… : code du commit c9fcde0 seulement ; note docs/recherches/US-156-autorotation-c172.md)
 import { Vector3 } from 'three';
 import { makeAircraft, airborne, run, attitude, bankHold, coordinate, KT, DT } from '../tests/helpers/flight.js';
 import { C172P_AERO } from '../js/data/C172pAero.js';

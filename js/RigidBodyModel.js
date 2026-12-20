@@ -71,15 +71,6 @@ const STALL = {
 	// l'avion lace vite (r de 0,3 à 1 rad/s : vrille, gouvernée par les tables du c172p)
 	breakMoment: 0.25,
 	breakFade: [ 0.3, 1 ],
-	autorotation: 1,
-	clrStall: false,
-	strips: 6,
-	washout: MathUtils.degToRad( 3 ),
-	elliptic: true,
-	aileronSpan: [ 0.45, 0.95 ],
-	yawFade: 1,
-	stripBeta: true,
-	stripYaw: 0.15,
 	// (Pas de roulis propre aux demi-ailes inégalement décollées : essayé le 26/11/2026, il amplifiait la moindre vitesse de
 	// roulis au décrochage moteur réduit, ailerons au neutre : 10°/s à la rupture -> 84° d'inclinaison en 3,5 s, contre
 	// 8° avant. Le roulis de l'aile décrochée vient des tables c172p, ClbStall et ClrStall, comme dans JSBSim ;
@@ -228,59 +219,6 @@ class RigidBodyModel extends FlightModel {
 		const time = target > share ? STALL.separateTime : STALL.reattachTime;
 		const next = share + ( target - share ) * Math.min( 1, dt / time );
 		return next < 1e-4 ? 0 : next;   // (recollée : exactement 0, buffet nul en vol normal)
-	}
-
-	// Roulis de l aile décrochée, bande par bande (théorie des bandes) : chaque demi-aile en STALL.strips bandes, chacune à
-	// son incidence locale (roulis, lacet, vrillage) et à sa pression dynamique locale, sur la courbe de portance sans
-	// hystérésis ; moment de l écart de portance à la droite de portance (celle que supposent Clp et Clr), réduit pour que la
-	// même somme, portance linéaire, redonne exactement Clp. Nul aile attachée
-	_stripRoll( u, w, p, r, da, beta, sides, attached = 1 ) {
-		const A = this.aircraft, D = this.data, b = D.span, n = STALL.strips;
-		const key = `${n} ${STALL.washout} ${STALL.elliptic} ${STALL.aileronSpan}`;
-		if ( this._strips?.key !== key ) {
-			const y = [], e = [], twist = [], aileron = [];
-			let sum = 0, mean = 0, second = 0, first = 0, lever = 0, total = 0;
-			for ( let j = 0; j < n; j ++ ) {
-				const eta = ( j + 0.5 ) / n;
-				y.push( eta * b / 2 );
-				e.push( STALL.elliptic ? Math.sqrt( 1 - eta * eta ) : 1 );
-				twist.push( STALL.washout * ( 0.5 - eta ) );
-				aileron.push( eta >= STALL.aileronSpan[ 0 ] && eta <= STALL.aileronSpan[ 1 ] ? 1 : 0 );
-				sum += e[ j ]; mean += e[ j ] * twist[ j ]; second += e[ j ] * y[ j ] * y[ j ]; first += aileron[ j ] * e[ j ] * y[ j ]; lever += e[ j ] * y[ j ]; total += e[ j ];
-			}
-			for ( let j = 0; j < n; j ++ ) twist[ j ] -= mean / sum;
-			const gain = - D.Clp * b / ( 4 * A.clAlpha * second );
-			this._strips = { key, y, e, twist, aileron, gain, aileronLift: D.Clda / ( 2 * gain * first ), slip: - D.Clb / ( 2 * gain * A.clAlpha * lever ), dragArm: 1 / ( 2 * b * total ) };
-		}
-		const { y, e, twist, aileron, gain, aileronLift, slip, dragArm } = this._strips;
-		const normal2 = Math.max( u * u + w * w, 1 );
-		let moment = 0, yaw = 0;
-		for ( let side = 0; side < 2; side ++ ) {
-			const sign = side === 0 ? - 1 : 1;   // gauche : -1
-			const flaps = sides ? sides[ side ] : this.flaps;
-			const peak = this.stallAlpha( flaps ), base = A.cl0 + A.flapLift * flaps;
-			for ( let j = 0; j < n; j ++ ) {
-				const uj = u - sign * r * y[ j ], wj = w + sign * p * y[ j ];
-				if ( uj <= 1 ) continue;
-				const a = Math.atan2( wj, uj ) + twist[ j ] + sign * slip * beta;
-				const share = MathUtils.smoothstep( a, peak + STALL.separate[ 0 ], peak + STALL.separate[ 1 ] );
-				let cl = this._liftCoefficient( a, share, flaps );
-				if ( share > 0 ) yaw += sign * share * lerpTable( D.CDpost, Math.min( Math.abs( a ), Math.PI - Math.abs( a ) ) ) * e[ j ] * y[ j ] * ( uj * uj + wj * wj ) / normal2;
-				// Aileron (bandes de l'aileron) : portance en plus ou en moins, efficacité selon le décollement de la bande
-				// (table ClDaStall du c172p à l'incidence locale)
-				if ( aileron[ j ] ) {
-					const aJ = a + D.stallJ - peak;
-					const k = lerpTable( D.ClDaStall.map( ( [ x, free, stalled ] ) => [ x, free + ( stalled - free ) * share ] ), aJ );
-					cl -= sign * aileronLift * da * k;
-				}
-				moment -= sign * cl * e[ j ] * y[ j ] * ( uj * uj + wj * wj ) / normal2;
-				// (moins la part du lacet sur l'aile attachée, déjà dans Clr)
-				const a0 = Math.atan2( w, uj ) + twist[ j ];
-				moment += attached * sign * Math.max( - 1, base + A.clAlpha * a0 ) * e[ j ] * y[ j ] * ( uj * uj + w * w ) / normal2;
-			}
-		}
-		this._stripYaw = STALL.stripYaw * yaw * dragArm;
-		return gain * moment;
 	}
 
 	_resetStall() {
@@ -486,13 +424,8 @@ class RigidBodyModel extends FlightModel {
 		// Chaque demi-aile décolle à l'incidence de son volet (le volet le plus sorti décroche le premier : flapStallAlpha)
 		const sides = this._flapSides();
 		const yWing = b * Math.sqrt( - D.Clp / ( 2 * A.clAlpha ) );
-		// Vitesse locale de chaque demi-aile (repère avion, au bras yWing) : le roulis change sa composante normale (l'aile
-		// qui descend voit plus d'incidence), le lacet sa composante vers l'avant (l'aile extérieure avance plus vite : plus
-		// de pression dynamique, moins d'incidence)
-		const wAxial = - _air.dot( _up );
-		const uL = u + r * yWing, uR = u - r * yWing, wL = wAxial - p * yWing, wR = wAxial + p * yWing;
-		const flowL = MathUtils.smoothstep( uL, 1, 6 ), flowR = MathUtils.smoothstep( uR, 1, 6 );
-		const alphaL = speed > 1 ? Math.atan2( wL, uL ) * flowL : 0, alphaR = speed > 1 ? Math.atan2( wR, uR ) * flowR : 0;
+		const rollAlpha = V > 1 ? Math.atan( p * yWing / V ) : 0;
+		const alphaL = alpha - rollAlpha, alphaR = alpha + rollAlpha;
 		const sep = this.separation;
 		if ( this.onGround ) {
 			sep[ 0 ] = sep[ 1 ] = 0;
@@ -552,17 +485,10 @@ class RigidBodyModel extends FlightModel {
 		// Roulis
 		const stalledN = sepMean;
 		const clbK = lerpTable( D.ClbStall, alphaJ );
-		const clrK = STALL.clrStall && ( this.stalled || alphaJ > D.stallJ ) ? lerpTable2( D.ClrStall.r, D.ClrStall.rows, alphaJ, r ) : 1;
+		const clrK = this.stalled || alphaJ > D.stallJ ? lerpTable2( D.ClrStall.r, D.ClrStall.rows, alphaJ, r ) : 1;
 		const clr = alphaJ > D.stallJ ? lerpTable( D.ClrBase, 0.09 ) : D.Clr;
 		const daK = lerpTable( D.ClDaStall.map( ( [ x, free, stalled ] ) => [ x, free + ( stalled - free ) * stalledN ] ), alphaJ );
-		const strips = STALL.autorotation > 0 && ! this.onGround;
-		let Cl = ( strips && STALL.stripBeta ? 0 : D.Clb * beta * clbK ) + ( strips ? 0 : D.Clp * pHat ) + clr * rHat * clrK * ( strips ? 1 - STALL.yawFade * sepMean : 1 ) + ( strips ? 0 : D.Clda * da * daK ) + D.Cldr * dr;
-		// Autorotation : écart de portance de chaque demi-aile à celle de l'aile attachée (droite de portance, celle que
-		// supposent Clp et Clr), à sa pression dynamique locale, au bras yWing. Nul aile attachée ; aile décrochée, la
-		// demi-aile qui descend (plus d'incidence) ou qui recule (lacet) porte moins que l'autre : le roulis s'entretient
-		const stripCl = strips ? this._stripRoll( u, wAxial, p, r, da, STALL.stripBeta ? beta : 0, sides, 1 - STALL.yawFade * sepMean ) : 0;
-		Cl += stripCl;
-		this._dbg = { clb: D.Clb * beta * clbK, strip: stripCl, clr: clr * rHat * clrK * ( strips ? 1 - STALL.yawFade * sepMean : 1 ), dr: D.Cldr * dr };
+		let Cl = D.Clb * beta * clbK + D.Clp * pHat + clr * rHat * clrK + D.Clda * da * daK + D.Cldr * dr;
 		Cl += ( wingLift[ 1 ] - wingLift[ 0 ] ) * clWing / 8;   // aile endommagée : elle porte moins
 		if ( sides ) {
 			// Volets dissymétriques : différence de portance des deux demi-ailes due à leur volet et au décollement qu'il
@@ -595,7 +521,6 @@ class RigidBodyModel extends FlightModel {
 		// le nez part du côté du volet sorti (AFH p. 18-11, relu, sens ; valeur non relue)
 		if ( sides ) Cn += A.flapDrag * ( sides[ 1 ] - sides[ 0 ] ) * A.flapSplitArm / ( 2 * b );
 		if ( alphaJ > D.stallJ ) Cn += lerpTable2( D.CnSpin.alphaJ, D.CnSpin.rows, r, alphaJ ) * b * half;
-		if ( strips ) Cn += this._stripYaw;
 		const rudderMoment = D.Cndr * dr * qbarTail * S * b;
 
 		// --- Forces (repère monde) ---
@@ -779,4 +704,4 @@ class RigidBodyModel extends FlightModel {
 	}
 }
 
-export { RigidBodyModel, STALL };
+export { RigidBodyModel, STALL };   // (STALL : mesures, tools/mesure-us156.mjs)
