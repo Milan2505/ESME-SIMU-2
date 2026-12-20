@@ -141,6 +141,101 @@ test('contexte perdu ou statut sans valeur : aucun repli, vérifiée au retour',
     assert.equal(g.maxSamples, 4);
 });
 
+// Image dessinée par Graphics.render (US-166) : même banc, dessin de la scène simulé (three.js crée le framebuffer
+// multi-échantillonné de la cible à son premier dessin) ; images notées avec l'échantillonnage de la cible et le nombre de
+// checkFramebufferStatus faits pendant le dessin. Minuterie de la vérification : celle de Node (setTimeout)
+async function renderBench(gl) {
+    const b = await bench(gl);
+    const { g, target } = b;
+    const frames = [];
+    Object.assign(g, {
+        probe: { beginFrame() {} }, atmosphere: { ready: true }, clouds3d: { enabled: false }, lightingLevel: 'coupe',
+        hud: {}, overlay: {}, taa: { enabled: false, jitterCamera() {}, restoreCamera() {} },
+    });
+    Object.assign(g.composer, {
+        readBuffer: target,
+        render() {
+            const props = g.renderer.properties.get(target);
+            if (target.samples > 0) props.__webglMultisampledFramebuffer ??= { id: Math.random() };
+            frames.push({ samples: target.samples, checksBefore: gl.checks });
+        },
+    });
+    // Une image : rappel d'image entier (Graphics.render), checkFramebufferStatus comptés pendant ce rappel
+    const frame = () => {
+        const before = gl.checks;
+        g.render();
+        frames.at(-1).checksInFrame = gl.checks - before;
+    };
+    return { ...b, frames, frame };
+}
+const afterTimers = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+test('US-166 : aucune vérification de la cible dans l\'image, faite juste après, hors image, une fois par création', async () => {
+    const gl = fakeGl();
+    const { g, target, frames, frame, freed } = await renderBench(gl);
+    // Première image (première image 3D du menu du joueur qui revient : cible créée à son premier dessin)
+    frame();
+    assert.equal(frames[0].checksInFrame, 0, 'aucun checkFramebufferStatus dans le rappel d\'image');
+    assert.equal(gl.checks, 0);
+    await afterTimers();
+    assert.equal(gl.checks, 1, 'vérifiée hors image, juste après');
+    // Images suivantes : même cible, rien à vérifier, aucune minuterie posée
+    for (let i = 0; i < 10; i++) {
+        frame();
+        assert.equal(g._sceneCheckTimer, null, 'cible déjà vérifiée : pas de minuterie');
+    }
+    await afterTimers();
+    assert.equal(gl.checks, 1);
+    assert.ok(frames.every((f) => f.checksInFrame === 0));
+    assert.equal(target.samples, 4);
+    assert.equal(freed(), 0);
+    // Cible recréée (taille, échantillonnage, retour du contexte) : vérifiée de nouveau, hors image
+    g._resetSceneTarget();
+    frame();
+    assert.equal(frames.at(-1).checksInFrame, 0);
+    await afterTimers();
+    assert.equal(gl.checks, 2);
+    assert.equal(target.samples, 4);
+});
+
+test('US-166 : cible refusée vérifiée hors image : même repli sans MSAA, une seule image dessinée avec elle', async () => {
+    const warn = console.warn;
+    const warnings = [];
+    console.warn = (...args) => warnings.push(args.join(' '));
+    try {
+        // Cas ordinaire : minuterie passée avant l'image suivante
+        let gl = fakeGl({ status: GL.FRAMEBUFFER_INCOMPLETE_MULTISAMPLE });
+        let b = await renderBench(gl);
+        b.frame();
+        assert.equal(b.frames[0].checksInFrame, 0);
+        await afterTimers();
+        assert.equal(b.target.samples, 0);
+        assert.equal(b.g.maxSamples, 0);
+        assert.equal(b.freed(), 1, 'cible libérée : three.js la recrée sans MSAA à la prochaine image');
+        assert.match(b.g.sceneTargetFallback, /MSAA 4 refusé \(0x8d56\)/);
+        for (let i = 0; i < 5; i++) b.frame();
+        await afterTimers();
+        assert.deepEqual(b.frames.map((f) => f.samples), [4, 0, 0, 0, 0, 0], 'une seule image avec la cible refusée');
+        assert.equal(gl.checks, 1);
+        b.g.setAntialias(4);
+        assert.equal(b.target.samples, 0, 'préréglage qui redemande 4 échantillons : reste à 0');
+        // Image suivante arrivée avant la minuterie : vérification faite au début de cette image, avant son dessin
+        gl = fakeGl({ status: GL.FRAMEBUFFER_INCOMPLETE_MULTISAMPLE });
+        b = await renderBench(gl);
+        b.frame();
+        b.frame();
+        assert.equal(b.frames[0].checksInFrame, 0);
+        assert.equal(b.frames[1].checksBefore, 1, 'vérifiée avant le dessin de la deuxième image');
+        assert.deepEqual(b.frames.map((f) => f.samples), [4, 0], 'une seule image avec la cible refusée');
+        assert.equal(b.g._sceneCheckTimer, null, 'minuterie retirée');
+        await afterTimers();
+        assert.equal(gl.checks, 1, 'pas de seconde vérification');
+        assert.equal(warnings.length, 2);
+    } finally {
+        console.warn = warn;
+    }
+});
+
 test('cartes d\'ombres au plus MAX_TEXTURE_SIZE ; 4096 gardé là où la carte graphique le permet', async () => {
     const { Graphics } = await load();
     const light = () => ({ castShadow: true, visible: true, userData: { shadowSize: 100 }, shadow: { mapSize: new Vector2(2048, 2048), map: null } });

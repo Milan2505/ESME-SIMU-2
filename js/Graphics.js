@@ -38,6 +38,7 @@ import { SkyEnvironment, AutoExposurePass, AOPass, AO_APPLY_GLSL } from './Light
 import { blueNoise } from './BlueNoise.js';
 import { VolumetricCloudsPass } from './VolumetricClouds.js';
 import { TemporalAAPass } from './TemporalAA.js';
+import { offFrameWork } from './OffFrameWork.js';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { OVERLAY_LAYER, overlayRoots, isHud, HUD_UNIFORMS } from './Overlay.js';
 import { OutputProbePass } from './OutputProbe.js';
@@ -604,6 +605,9 @@ export function sceneTargetSamples(gl, halfFloat, requested) {
     if (!counts) return requested;   // (contexte perdu : réponse nulle, plafond gardé)
     return Math.min(requested, counts.length ? Math.max(...counts) : 0);
 }
+
+// Nom de la vérification de la cible de la scène hors image (OffFrameWork, voir Graphics._runSceneTargetCheck)
+export const SCENE_CHECK_WORK = 'vérification de la cible de la scène';
 
 // Ciel atmosphérique, ombres portées et post-traitement
 class Graphics {
@@ -1375,6 +1379,9 @@ class Graphics {
     render() {
         // (sonde de l'image du diagnostic : vignette prête lue avant le dessin de la scène, US-157)
         this.probe.beginFrame(this.composer.renderer);
+        // (vérification de la cible de la scène encore en attente, minuterie pas encore passée : faite avant le dessin,
+        // au plus une image dessinée avec une cible refusée, voir _scheduleSceneTargetCheck)
+        if (this._sceneCheckTimer) this._runSceneTargetCheck();
         // (table du ciel pas encore dessinée, son programme encore en préparation hors des images : dessinée ici, comme
         // avant US-149, pour ne jamais montrer un ciel sans elle ; voir AtmosphereRenderer.prepare)
         if (!this.atmosphere.ready) this.atmosphere.update(this.camera.position.y, { force: true });
@@ -1406,7 +1413,37 @@ class Graphics {
             this.taa.restoreCamera();
             this.composer.readBuffer = sceneTarget;
         }
-        this._checkSceneTarget();
+        this._scheduleSceneTargetCheck();
+    }
+
+    // Vérification de la cible de la scène (voir _checkSceneTarget) faite hors de l'image, par une minuterie posée juste
+    // après le dessin (US-166, 20/12/2026). checkFramebufferStatus, juste après le premier dessin de la cible, fait
+    // attendre au fil principal que la carte graphique ait traité toute l'image : dans le rappel d'image, la première
+    // image 3D du menu du joueur qui revient (profil iPad, Chromium) passait de 47-69 ms à 65-135 ms (17 à 60 ms
+    // d'attente ; docs/recherches/US-166-menu-ipad.md). Hors image, la même attente (14 à 28 ms au banc) remplit le trou
+    // avant l'image suivante, qui ne s'allonge pas. Minuterie passée avant l'image suivante (cas ordinaire : le navigateur
+    // fait ses tâches entre deux images) ; sinon vérification faite au début de cette image, avant son dessin (voir
+    // render) : comme avant, une seule image au plus dessinée avec une cible refusée, repli sans MSAA identique.
+    // Rien n'est posé tant que la cible du moment a déjà été vérifiée (une minuterie par création, pas par image)
+    _scheduleSceneTargetCheck() {
+        if (this._sceneCheckTimer || !this._sceneTargetUnchecked()) return;
+        this._sceneCheckTimer = setTimeout(() => this._runSceneTargetCheck(), 0);
+    }
+
+    // Vérification en attente faite maintenant (minuterie passée, ou image suivante arrivée avant elle) ; chronométrée et
+    // nommée (OffFrameWork : un trou hors image de plus de 100 ms qu'elle remplit la nomme)
+    _runSceneTargetCheck() {
+        clearTimeout(this._sceneCheckTimer);
+        this._sceneCheckTimer = null;
+        offFrameWork.run(SCENE_CHECK_WORK, () => this._checkSceneTarget());
+    }
+
+    // Cible de la scène multi-échantillonnée créée et pas encore vérifiée (rien à faire sinon : ni minuterie, ni appel)
+    _sceneTargetUnchecked() {
+        const target = this.composer.renderTarget1;
+        if (!(target.samples > 0)) return false;
+        const framebuffer = this.renderer.properties?.get(target).__webglMultisampledFramebuffer;
+        return Boolean(framebuffer) && framebuffer !== this._checkedFramebuffer;
     }
 
     // Cible de la scène multi-échantillonnée vérifiée complète une fois par création (three.js la crée à son premier
@@ -1414,12 +1451,12 @@ class Graphics {
     // contexte : nouveau framebuffer). Incomplète (format ou nombre d'échantillons refusés par le pilote, cas que
     // sceneTargetSamples ne voit pas) : sans multi-échantillonnage pour le reste de la session, plutôt qu'un écran noir et
     // une erreur WebGL à chaque image. checkFramebufferStatus attend la carte graphique : jamais à chaque image, seulement
-    // à la création. Là où la cible est complète (ordinateurs, iPhone récents) : rien ne change
+    // à la création, et hors de l'image (US-166 : voir _scheduleSceneTargetCheck). Là où la cible est complète
+    // (ordinateurs, iPhone récents) : rien ne change
     _checkSceneTarget() {
+        if (!this._sceneTargetUnchecked()) return;
         const target = this.composer.renderTarget1;
-        if (!(target.samples > 0)) return;
-        const renderer = this.renderer, framebuffer = renderer.properties?.get(target).__webglMultisampledFramebuffer;
-        if (!framebuffer || framebuffer === this._checkedFramebuffer) return;
+        const renderer = this.renderer, framebuffer = renderer.properties.get(target).__webglMultisampledFramebuffer;
         const gl = renderer.getContext();
         if (gl.isContextLost()) return;   // (réponse nulle, sans valeur : vérifiée au retour du contexte)
         this._checkedFramebuffer = framebuffer;
