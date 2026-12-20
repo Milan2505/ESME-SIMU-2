@@ -1407,8 +1407,8 @@ Inventaire : `docs/archive/feuille-de-route-inventaire.md` (points 7, 69, 79, 81
   portance des demi-ailes décrochées (`clL` et `clR`, déjà calculées dans `js/RigidBodyModel.js`) au lieu du
   multiplicateur de lacet de JSBSim (ClrStall), revoir le tangage à pleine puissance manche tenu, puis recaler toutes
   les vrilles.
-- Statut : Bloqué : essais du 20/12/2026 arrêtés au plafond d'essais, décision de Milan attendue (récit de fond, décision de Milan du 16/12/2026) · Priorité : Moyenne (P2) · Points : 8 ·
-  Niveau : B (modèle de vol) · ENF : aucune
+- Statut : Bloqué (essais du 20/12/2026 arrêtés au plafond d'essais, décision de Milan attendue ; récit de fond,
+  décision de Milan du 16/12/2026) · Priorité : Moyenne (P2) · Points : 8 · Niveau : B (modèle de vol) · ENF : aucune
 - Critères d'acceptation :
   - critères A à D relus par Milan le 16/12/2026 (repris d'US-148 ; tests en todo « US-156 » dans
     `tests/decrochage-realiste.test.js`, à passer au vert) :
@@ -1441,12 +1441,15 @@ Inventaire : `docs/archive/feuille-de-route-inventaire.md` (points 7, 69, 79, 81
   2 279 ft ; (2) théorie des bandes (6 bandes, vrillage 3° non relu, ailerons, dièdre et traînée dans les bandes) : roulis
   borné, C retrouvé avec un fort lacet de traînée mais vrille plate insortable ; jamais B et D avec la vrille du POH
   (1 722 à 2 177 ft). A jamais tenu (décrochage profond à pleine puissance, direction non compensée). Modèle inchangé,
-  tests toujours en todo. Mesure de départ inchangée ; C déjà fragile à ±1° (C à 1 s : -71°/s à 2 s avec 19° d'ailerons
-  ou 16,7° de direction). Décision demandée : critère A direction au neutre, source de l'efficacité des ailerons du 172
-  aile décrochée, ou clôture sur l'écart mesuré.
-- Sources : `docs/recherches/US-156-autorotation-c172.md` ; `docs/recherches/US-148-decrochage-ailerons.md` (section « Tentative de correction ») ; NASA TP-1927 fig. 7,
-  16, 17, 18 et p. 11 ; décision du 22/11/2026 (couple, facteur P et souffle hélicoïdal retirés du modèle réaliste,
-  `js/RigidBodyModel.js`) ; décision de Milan du 16/12/2026 (récit de fond).
+  tests toujours en todo. Mesure de départ inchangée ; C ne tient qu'à son point d'essai (-80°/s à 2 s
+  demandés) : 19° d'ailerons, C à 0 s manqué (-76,2°/s) ; 16,7° de direction, C à 1 s manqué (-71,4°/s) ; centrage
+  arrière, C à 0 s effondré (88,3°, -13,7°/s à 905 kg) et D désordonné (240 / 333 / 267°/s). Un critère A direction au
+  neutre ne suffirait pas : 2° d'ailerons seuls donnent déjà 179,3°, 236°/s. Décision demandée : source de l'efficacité
+  des ailerons du 172 aile décrochée (et tangage à pleine puissance), ou clôture sur l'écart mesuré.
+- Sources : `docs/recherches/US-156-autorotation-c172.md` ; `docs/recherches/US-148-decrochage-ailerons.md` (section
+  « Tentative de correction ») ; NASA TP-1927 fig. 7, 16, 17, 18 et p. 11 ; décision du 22/11/2026 (couple, facteur P
+  et souffle hélicoïdal retirés du modèle réaliste, `js/RigidBodyModel.js`) ; décision de Milan du 16/12/2026 (récit de
+  fond).
 
 #### Suite des épiques déjà ouvertes (priorité haute)
 

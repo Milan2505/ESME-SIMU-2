@@ -3,19 +3,26 @@
 // (tests/flying-qualities.test.js) et la robustesse des critères à ±1° d'ailerons et de direction. Mêmes bancs que les
 // tests (copiés ici : les tests ne les exportent pas).
 // Lancement : node tools/mesure-us156.mjs [parties] ['{"STALL": {…}, "AERO": {…}}']
-//   parties : criteres, vrilles, robustesse, trace-A, trace-B, trace-C, trace-N (séparées par des virgules ; défaut :
-//   criteres,vrilles). L'argument JSON remplace, le temps de l'essai, des constantes de STALL (js/RigidBodyModel.js) ou
-//   des tables de js/data/C172pAero.js. (Clés de STALL des essais du 20/12/2026 : autorotation, strips, washout,
-//   stripYaw… : code du commit c9fcde0 seulement ; note docs/recherches/US-156-autorotation-c172.md)
+//   parties : criteres, vrilles, robustesse, sensibilite-A, centrage, trace-A, trace-B, trace-C, trace-N (séparées par
+//   des virgules ; défaut : criteres,vrilles). L'argument JSON remplace, le temps de l'essai, des constantes de STALL
+//   (js/RigidBodyModel.js) ou des tables de js/data/C172pAero.js. (Clés de STALL des essais du 20/12/2026 :
+//   autorotation, strips, washout, stripYaw… : code du commit c9fcde0 seulement ; note
+//   docs/recherches/US-156-autorotation-c172.md)
+// Rien ne s'exécute ni ne se modifie quand le fichier est importé (lancé par node seulement) : un test ou un outil qui
+// l'importerait garderait STALL et C172P_AERO intacts (tests/mesure-us156-outil.test.js).
+import { pathToFileURL } from 'node:url';
 import { Vector3 } from 'three';
 import { makeAircraft, airborne, run, attitude, bankHold, coordinate, KT, DT } from '../tests/helpers/flight.js';
 import { C172P_AERO } from '../js/data/C172pAero.js';
 import { STALL } from '../js/RigidBodyModel.js';
 
-const parts = (process.argv[2] ?? 'criteres,vrilles').split(',');
-const overrides = JSON.parse(process.argv[3] ?? '{}');
-Object.assign(STALL, overrides.STALL ?? {});
-Object.assign(C172P_AERO, overrides.AERO ?? {});
+const isMain = Boolean(process.argv[1]) && import.meta.url === pathToFileURL(process.argv[1]).href;
+const parts = isMain ? (process.argv[2] ?? 'criteres,vrilles').split(',') : [];
+if (isMain) {
+    const overrides = JSON.parse(process.argv[3] ?? '{}');
+    Object.assign(STALL, overrides.STALL ?? {});
+    Object.assign(C172P_AERO, overrides.AERO ?? {});
+}
 
 const RAD = 180 / Math.PI, LB = 0.45359237, IN = 0.0254;
 const CG = { avant: 39.5 * IN, arriere: 47.3 * IN };
@@ -91,8 +98,8 @@ function tracer(f, every = 0.25) {
             + `assiette ${fmt(a.pitch * RAD)} incl ${fmt(a.bank * RAD)} p ${fmt(-w.z * RAD)} q ${fmt(w.x * RAD)} r ${fmt(-w.y * RAD)} KCAS ${fmt(kcas(model))} ${extra}` + (model._dbg ? ` | Cl β ${fmt(model._dbg.clb, 3)} bandes ${fmt(model._dbg.strip, 3)} r ${fmt(model._dbg.clr, 3)} dir ${fmt(model._dbg.dr, 3)}` : ""));
     };
 }
-function nasaHold({ throttle, roll, yaw, hold, trace = false }) {
-    const f = setup({ throttle, cg: NASA.cg, mass: NASA.mass }), { model } = f;
+function nasaHold({ throttle, roll, yaw, hold, trace = false, cg = NASA.cg, mass = NASA.mass }) {
+    const f = setup({ throttle, cg, mass }), { model } = f;
     const entry = enter(f);
     const start = attitude(f);
     const r = { entered: entry.stalled, maxBank: 0, maxRollRate: 0, maxHeading: 0, peakAt: 0, backUnder15: false, endBank: 0, minPitch: 90, maxAlpha: 0 };
@@ -116,8 +123,8 @@ function nasaHold({ throttle, roll, yaw, hold, trace = false }) {
     r.ok = r.entered && !r.crashed && r.maxBank <= 60 && r.maxRollRate <= 45 && r.maxHeading <= 90 && r.backUnder15;
     return r;
 }
-function nasaSpinEntry({ aileron, delay, rudder = 1, trace = false }) {
-    const f = setup({ throttle: 0.5, cg: NASA.cg, mass: NASA.mass }), { model } = f;
+function nasaSpinEntry({ aileron, delay, rudder = 1, trace = false, cg = NASA.cg, mass = NASA.mass }) {
+    const f = setup({ throttle: 0.5, cg, mass }), { model } = f;
     const entry = enter(f);
     const r = { entered: entry.stalled, maxOmega: 0, bank38: null, maxLeft: -Infinity, p2: null };
     let wrapped = false, previous = 0;
@@ -224,6 +231,27 @@ if (parts.includes('vrilles')) {
             && r6.maxLoad <= 4.4 && Math.abs(r6.recoveryTurns) < 0.25 && ratio >= 2 && ratio <= 3;
         console.log(`vrille 6 tours ${label} ${ok(ok6)} : ${fmt(r6.altitudeLost, 0)} ft (×${fmt(ratio, 2)}), sortie ${fmt(r6.recoveryTurns, 2)} tour, ${fmt(r6.maxLoad)} g ; `
             + r6.perTurn.map((p) => `${p.turn}: ${fmt(p.stalled * 100, 0)} % ${fmt(p.pitch, 0)}° ${fmt(p.maxKias, 0)} kt ${fmt(p.maxLoad)} g ${fmt(p.seconds)} s`).join(' | '));
+    }
+}
+if (parts.includes('sensibilite-A')) {
+    // A selon chaque entrée seule (proposition (a) de la note : critère A direction au neutre)
+    for (const [ail, rud] of [[0, 0], [2, 0], [0, 3], [2, 3]]) {
+        const r = nasaHold({ throttle: 1, roll: ail / NASA.aileron, yaw: -rud / NASA.rudder, hold: 9 });
+        console.log(`  A ailerons ${ail}°, direction ${rud}° : ${ok(r.ok)} ${fmt(r.maxBank)}°, ${fmt(r.maxRollRate)}°/s, cap ${fmt(r.maxHeading)}°, retour ${r.backUnder15}`);
+    }
+}
+if (parts.includes('centrage')) {
+    // A à D aux deux centrages (TCDS 3A12 p. 13 : 39,5 et 47,3 in) et à deux masses (905 kg du NASA TP-1927, 952,5 kg :
+    // 2 100 lb, catégorie utilitaire) ; avant : aussi 800 kg
+    for (const [cg, masses] of [['avant', [800, 952.5]], ['arriere', [905, 952.5]]]) for (const mass of masses) {
+        const A = nasaHold({ throttle: 1, roll: 2 / NASA.aileron, yaw: -3 / NASA.rudder, hold: 9, cg, mass });
+        const B = nasaSpinEntry({ aileron: -1, delay: 1, cg, mass });
+        const C0 = nasaSpinEntry({ aileron: 1, delay: 0, cg, mass });
+        const C1 = nasaSpinEntry({ aileron: 1, delay: 1, cg, mass });
+        const N = nasaSpinEntry({ aileron: 0, delay: 1, cg, mass });
+        const D = B.maxOmega < N.maxOmega && N.maxOmega < C1.maxOmega;
+        console.log(`  centrage ${cg}, ${mass} kg : A ${ok(A.ok)} (${fmt(A.maxBank)}°) ; B ${ok(okB(B))} (${fmt(B.maxOmega)}°/s, ${fmt(B.bank38)}°) ; `
+            + `C0 ${ok(okC(C0))} (${fmt(C0.maxLeft)}°, ${fmt(C0.p2)}°/s) ; C1 ${ok(okC(C1))} (${fmt(C1.maxLeft)}°, ${fmt(C1.p2)}°/s) ; D ${ok(D)} (${fmt(B.maxOmega)} / ${fmt(N.maxOmega)} / ${fmt(C1.maxOmega)})`);
     }
 }
 if (parts.includes('trace-A')) { console.log('trace A'); nasaHold({ throttle: 1, roll: 2 / NASA.aileron, yaw: -3 / NASA.rudder, hold: 9, trace: true }); }

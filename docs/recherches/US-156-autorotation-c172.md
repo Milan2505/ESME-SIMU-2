@@ -3,10 +3,12 @@
 Compte rendu d'arrêt (plafond d'essais du CLAUDE.md : deux approches distinctes sans progrès mesurable). **Le modèle
 n'est pas changé** : les tests US-148 restent en `todo` « US-156 » dans `tests/decrochage-realiste.test.js`.
 
-Banc : `node tools/mesure-us156.mjs [criteres,vrilles,robustesse,trace-A,trace-B,trace-C,trace-N] ['{"STALL": {…}, "AERO": {…}}']`.
+Banc : `node tools/mesure-us156.mjs [parties] ['{"STALL": {…}, "AERO": {…}}']`, parties : `criteres`, `vrilles`,
+`robustesse`, `sensibilite-A`, `centrage`, `trace-A`, `trace-B`, `trace-C`, `trace-N`.
 Il reprend les bancs des tests : critères A à D (NASA TP-1927, relus par Milan le 16/12/2026) et vrilles du POH
 (`tests/flying-qualities.test.js`), plus la robustesse à ±1° et des traces pas à pas. `STALL` est exporté par
-`js/RigidBodyModel.js` pour que l'outil puisse le remplacer le temps d'un essai. Le code des essais est dans le commit
+`js/RigidBodyModel.js` pour que l'outil puisse le remplacer le temps d'un essai ; importé, l'outil ne lance rien et ne
+modifie ni `STALL` ni `C172P_AERO` (`tests/mesure-us156-outil.test.js`). Le code des essais est dans le commit
 c9fcde0 (branche `chantier/US-156-autorotation-c172`), annulé par le commit suivant.
 
 ## Mesure de départ (modèle de main 21fa41f, inchangé)
@@ -20,9 +22,16 @@ c9fcde0 (branche `chantier/US-156-autorotation-c172`), annulé par le commit sui
 | vrille 1 tour (750 à 1 250 ft, sortie < 1/4 de tour) | 1 163 ft, 0,15 tour, 1er tour en 4,1 s | tenu |
 | vrille 6 tours (2 à 3 fois, spirale après 2-3 tours) | 3 057 ft (×2,63), spirale au 6e tour, 3,6 g | tenu |
 
-Robustesse du modèle actuel (déjà fragile) : A manqué partout (ailerons 1 à 3°, direction 2 à 4° : 178 à 180°). C
-n'est pas robuste : ailerons à 19° ou palonnier à 16,7° (au lieu de 20° et 17,7°), C à 1 s manque le roulis à 2 s
-(-71 à -72°/s pour -80°/s demandés).
+Robustesse du modèle actuel (déjà fragile ; `robustesse`, `centrage`, corrigé après la relecture du 20/12/2026) :
+- A manqué partout (ailerons 1 à 3°, direction 2 à 4° : 178,5 à 179,6°) ;
+- C ne tient qu'à son point d'essai (20° d'ailerons, 17,7° de palonnier), roulis à 2 s demandé -80°/s :
+  - ailerons à 19° : C à 0 s manqué (176,9°, -76,2°/s), C à 1 s tenu (-92,4°/s) ;
+  - palonnier à 16,7° : C à 0 s tenu (-95,9°/s), C à 1 s manqué (-71,4°/s) ;
+  - les deux : C à 1 s manqué (-72,3°/s) ;
+- au centrage arrière (47,3 in), C à 0 s s'effondre : 88,3°, -13,7°/s à 905 kg ; 82,3°, -13,0°/s à 952,5 kg (C à 1 s
+  tenu, -157 à -167°/s) ; D y est désordonné (240 / 333 / 267°/s, contre / neutre / avec) et B reste manqué (240°/s) ;
+- au centrage avant (39,5 in), la masse ne change rien : à 800 et à 952,5 kg, A, B et D manqués, C tenu (-83 à
+  -111°/s).
 
 Trace A (pleine puissance, manche tenu) : après la rupture, incidence 25 à 26° tenue 2 s (décrochage profond), le cap
 part à droite (direction 3° non compensée : effets de l'hélice retirés le 22/11/2026), le dérapage monte à 20-36°, puis
@@ -80,10 +89,12 @@ Constats :
 
 ## Ce qui bloque
 
-1. **A** : impossible sans le tangage (nez qui baisse à pleine puissance, manche tenu) ET sans compensation des 3° de
-   direction. Le tangage pourrait venir d'un souffle de l'hélice qui quitte l'empennage aux grandes incidences (aucune
-   source trouvée, non essayé ici) ; la direction, seulement des effets de l'hélice retirés le 22/11/2026, ou d'un
-   critère A refait direction au neutre (option a d'US-148). Décision de Milan nécessaire.
+1. **A** : impossible sans le tangage (nez qui baisse à pleine puissance, manche tenu). Le tangage pourrait venir d'un
+   souffle de l'hélice qui quitte l'empennage aux grandes incidences (aucune source trouvée, non essayé ici). **Mettre
+   la direction au neutre ne suffit pas** (`sensibilite-A`) : chacune des deux entrées déclenche seule la vrille
+   (ailerons 2° direction 0° : 179,3°, 236°/s, cap 177,9° ; ailerons 0° direction 3° : 178,4°, 249°/s, cap 179,0°) ;
+   seul le cas sans aucune entrée (0° / 0°) reste ailes à plat. Un critère A direction au neutre (option a d'US-148)
+   resterait donc manqué de près de 180° sur le modèle actuel. Décision de Milan nécessaire.
 2. **B, D contre la vrille du POH** : la vrille d'un tour en 1 250 ft au plus demande une autorotation forte ; B et D
    demandent que les ailerons gouvernent la rotation. Dans les deux approches physiques, ce qui accélère la vrille (lacet
    de traînée, perte d'amortissement) accélère aussi la vrille ailerons contre. Il faudrait une donnée de l'efficacité
@@ -92,6 +103,8 @@ Constats :
    charge en envergure, efficacité de l'aileron décollé, traînée décollée par bande) : chaque constante serait « non
    relue ».
 
-Propositions à Milan : (a) critère A direction au neutre ; (b) chercher une source de l'efficacité des ailerons du 172
-aile décrochée (NASA CR ou essais de soufflerie à vrille du 172, rotary balance) avant de reprendre ; (c) garder le
-modèle actuel (C tenu, vrilles du POH tenues) et clore US-156 sur cet écart mesuré.
+Propositions à Milan : (a) critère A direction au neutre : **ne rend pas A atteignable** (2° d'ailerons suffisent à
+déclencher la vrille, point 1) ; il ne vaudrait qu'avec un tangage à pleine puissance qui reste à trouver ; (b) chercher
+une source de l'efficacité des ailerons du 172 aile décrochée (NASA CR ou essais de soufflerie à vrille du 172, rotary
+balance) avant de reprendre ; (c) garder le modèle actuel (C tenu à son point d'essai seulement, vrilles du POH tenues)
+et clore US-156 sur cet écart mesuré.

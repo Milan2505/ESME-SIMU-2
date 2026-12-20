@@ -704,4 +704,6 @@ class RigidBodyModel extends FlightModel {
 	}
 }
 
-export { RigidBodyModel, STALL };   // (STALL : mesures, tools/mesure-us156.mjs)
+// STALL : exporté pour tools/mesure-us156.mjs seulement (essais lancés par node) ; ni le jeu ni les tests ne le
+// modifient, et l'outil ne le touche pas quand il est importé (tests/mesure-us156-outil.test.js)
+export { RigidBodyModel, STALL };
