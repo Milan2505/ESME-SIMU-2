@@ -688,10 +688,46 @@ Ordre : priorité, puis valeur pour le joueur rapportée aux points.
 
 - Récit : En tant que mainteneur, je veux que `multijoueur-fluide.spec.js:57` et `pannes.spec.js:469` restent verts dans
   un check:full sous charge normale, afin que le train de fusion ne s'arrête plus sur des tests sans lien avec le chantier.
-- Statut : Bug ouvert · Priorité : Haute (bloque les fusions ; ENF-7) · Points : 3 · Niveau : B · ENF : ENF-7
-- Critères : les deux tests verts dans un check:full sous le verrou GPU ; si l'échec revient sur un poste libre, cause
-  trouvée, sinon tolérance du banc corrigée dans `tests/helpers/` seulement.
-- Sources : relais/lot-08-poids:39-43, 66.
+- Statut : Fait sur la branche (`chantier/US-011-multijoueur-instable`, 20/12/2026, non fusionné ; banc seulement) ·
+  Priorité : Haute (bloque les fusions ; ENF-7) · Points : 3 · Niveau : E (cause dans le banc, aucun fichier du jeu
+  touché ; B à l'ouverture, en attendant de savoir si c'était le multijoueur) · ENF : ENF-7
+- Critères d'acceptation (relu par Milan le 20/12/2026) :
+  - Étant donné un check:full sous le verrou GPU, Quand `multijoueur-fluide.spec.js:57` et `pannes.spec.js:469`
+    tournent avec les autres tests, Alors ils sont verts, et 20 rejeux à 3 simulateurs le sont aussi.
+  - Étant donné que l'échec se reproduit, Quand on en cherche la cause, Alors elle est prouvée par une mesure, et la
+    correction va dans `tests/helpers/` (ou l'attente du test) si c'est le banc, dans le jeu si c'est le multijoueur ;
+    jamais de tolérance élargie.
+- Signatures d'échec relevées (20/12/2026) : seulement les deux check:full du lot 8 (11/12/2026, relais
+  `chantier-lot-08-poids.md:39-43`), lancés sans verrou GPU pendant que d'autres sessions faisaient tourner Playwright,
+  un autre check:full et mesure-hangar : n° 1 `pannes.spec.js:469` (détail perdu : journal dans un dossier temporaire
+  effacé depuis), n° 2 `multijoueur-fluide.spec.js:57` « écart au cercle 7,48 m > 2,5 m ». Depuis le verrou GPU de tous
+  les lancements Playwright (v0.727, 11/12/2026) : 63 check:full du train dans `sorties/chaine/logs/check-full-*.log`
+  (12/12 au 20/12), chacun des deux tests vert 63 fois sur 63, aucun rouge dans aucun journal de `sorties/`.
+- Cause de `multijoueur-fluide.spec.js:57` (prouvée par le calcul et par le vrai `SnapshotBuffer`, banc) : 7,48 m est
+  exactement l'écart d'une prédiction en ligne droite de 0,5 s (`MAX_EXTRAPOLATION`) à 300 m/s sur le rayon de
+  1 500 m (√(1 500² + 150²) − 1 500 = 7,48 m). `SnapshotBuffer` ne prédit en ligne droite qu'après deux états gardés
+  espacés de plus de `MAX_TURN_GAP` (1 s). Sonde (non commitée, `SnapshotBuffer` réel, cercle du test, latence 80 ms) :
+  sans trou 0,00 m ; un trou d'envoi de 0,6 s, 1,2 s ou 3 s : 0,00 / 0,00 / 0,03 m ; un état entre deux trous (1,2 s
+  puis 0,8 s, ou 1 s puis 1 s) : **7,48 m** ; images de l'observateur figées 1,2 s puis 1 s, pilote régulier : 0,00 m.
+  Il a donc fallu que les états du pilote simulé cessent d'arriver deux fois de suite, plus de 1 s la première fois :
+  minuterie du worker du pilote ou relais du test (processus Node) figés, poste surchargé. Le réseau simulé n'y suffit
+  pas (5 % de pertes : six pertes de suite pour 1 s). Pas le multijoueur : le jeu suit la règle voulue (pas de taux de
+  virage tiré d'états espacés de plus de 1 s).
+- Cause de `pannes.spec.js:469` : non prouvée (signature perdue, échec non reproduit).
+- Mesure du 20/12/2026 (verrou GPU pris, check:full du train à la suite) :
+  `npx playwright test tests/e2e/multijoueur-fluide.spec.js:57 tests/e2e/pannes.spec.js:469 --project=chromium
+  --repeat-each=20 --workers=3` : **40 verts sur 40** (29,9 min) ; `multijoueur-fluide` 20/20 (écart au cercle
+  0,00 m à chaque passage, prédictions 0 à 12 images sur ~360, trou le plus long entre deux états gardés 0,30 à
+  0,46 s, image la plus longue de l'observateur 0,16 s au plus, liaison 16 « bonne » et 4 « moyenne ») ;
+  `pannes.spec.js:469` 20/20 (1,1 à 1,4 min, deux simulateurs par test : jusqu'à six à la fois).
+- Correction (banc, `tests/e2e/multijoueur-fluide.spec.js`) : aucune tolérance changée ; le test relève maintenant le
+  trou le plus long entre deux états gardés du pilote simulé et l'image la plus longue de l'observateur, les écrit à
+  chaque passage et dans le message d'échec de l'écart au cercle : un nouvel échec dira tout de suite si le banc a
+  figé (trou de plus de 1 s) ou si c'est le jeu. La surcharge du 11/12 (bancs simultanés) est empêchée depuis par le
+  verrou GPU de tous les lancements Playwright. `pannes.spec.js:469` inchangé : rien à corriger sans signature ; s'il
+  rougit, relever le message (champ de `bobAfter` en écart, attente dépassée) et rouvrir ce récit.
+- Sources : relais/lot-08-poids:39-43, 66 ; `js/SnapshotBuffer.js` (`MAX_EXTRAPOLATION`, `MAX_TURN_GAP`,
+  `_extrapolate`) ; `js/RemotePlayers.js:280-283` (dernier état reçu poussé à chaque image).
 
 #### US-131 — Test instable `alarmes.spec.js:117` (rebonds du train, C172)
 

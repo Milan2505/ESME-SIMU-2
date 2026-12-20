@@ -75,20 +75,35 @@ test('avion distant fluide : relais avec latence, gigue et pertes', async ({ pag
         await startPagePilot(page, relay.url);
         await page.evaluate((code) => window.esmeDebug.multiplayer.join(code, 'Observateur'), CODE);
         await expect.poll(() => page.evaluate((id) => window.esmeDebug.remotePlayers.planes.has(id), PILOT), { timeout: 60_000 }).toBe(true);
-        // Relevé : position montrée après chaque mise à jour des avions distants (temps réel : le réseau l'est aussi)
-        const track = await page.evaluate(async ({ id, seconds }) => {
-            const r = window.esmeDebug.remotePlayers, update = r.update.bind(r), out = [];
+        // Relevé : position montrée après chaque mise à jour des avions distants (temps réel : le réseau l'est aussi) ;
+        // instants d'envoi (horloge du pilote) de tous les états passés par le tampon, pour le silence le plus long du
+        // pilote (US-011)
+        const { track, sent } = await page.evaluate(async ({ id, seconds }) => {
+            const r = window.esmeDebug.remotePlayers, update = r.update.bind(r), out = [], sent = new Set();
             await new Promise((done) => setTimeout(done, 2000));   // (tampon rempli, horloge commune estimée)
             r.update = (...args) => {
                 update(...args);
                 const plane = r.planes.get(id);
                 if (plane) out.push([performance.now(), ...plane.group.position.toArray(), (plane.buffer?.extrapolated ?? 0)]);
+                for (const s of plane?.buffer?.samples ?? []) sent.add(s.t);
             };
             await new Promise((done) => setTimeout(done, seconds * 1000));
             r.update = update;
-            return out;
+            return { track: out, sent: [...sent] };
         }, { id: PILOT, seconds: 12 });
         expect(track.length, 'images relevées').toBeGreaterThan(200);
+        // Banc (US-011) : l'écart au cercle de 7,48 m du 11/12/2026 est exactement la prédiction en ligne droite de 0,5 s
+        // (MAX_EXTRAPOLATION, 300 m/s sur 1 500 m de rayon) que SnapshotBuffer ne fait qu'après deux états gardés
+        // espacés de plus de MAX_TURN_GAP (1 s), suivis d'un second trou au-delà du retard d'affichage (rejoué sur le
+        // vrai SnapshotBuffer : un seul trou, même de 3 s, reste à 0,03 m ; un état entre deux trous de 1 s : 7,48 m ;
+        // images figées de l'observateur seules : 0 m). Cause : pilote simulé (minuterie du worker) ou relais du test
+        // (processus Node) figés deux fois de suite, poste surchargé ; le réseau simulé n'y suffit pas (5 % de pertes :
+        // six pertes de suite pour 1 s). Relevés écrits à chaque passage et dans le message d'échec : trou le plus long
+        // entre deux états gardés (s, horloge du pilote) et image la plus longue de l'observateur (s)
+        sent.sort((a, b) => a - b);
+        let silence = 0, frame = 0;
+        for (let i = 1; i < sent.length; i++) silence = Math.max(silence, sent[i] - sent[i - 1]);
+        for (let i = 1; i < track.length; i++) frame = Math.max(frame, (track[i][0] - track[i - 1][0]) / 1000);
         let radial = 0, backwards = 0, bound = 0, extrapolated = 0;
         for (let i = 1; i < track.length; i++) {
             const [t0, x0, , z0] = track[i - 1], [t1, x1, y1, z1, ex] = track[i];
@@ -102,8 +117,9 @@ test('avion distant fluide : relais avec latence, gigue et pertes', async ({ pag
             if (expected > 0.004 * W && Math.abs(da - expected) > 0.6 * expected + 2e-4) bound++;
             if (ex > 0) extrapolated++;
         }
-        console.log(`avion distant : ${track.length} images, écart au cercle ${radial.toFixed(2)} m, reculs ${backwards}, bonds ${bound}, prédictions ${extrapolated}`);
-        expect(radial, 'écart au cercle (m)').toBeLessThan(2.5);   // (prédiction d'avant le 03/12/2026 : 6,7 m)
+        const bench = `banc : trou entre deux états gardés ${silence.toFixed(2)} s, image la plus longue de l'observateur ${frame.toFixed(2)} s`;
+        console.log(`avion distant : ${track.length} images, écart au cercle ${radial.toFixed(2)} m, reculs ${backwards}, bonds ${bound}, prédictions ${extrapolated}, ${bench}`);
+        expect(radial, `écart au cercle (m) ; ${bench}`).toBeLessThan(2.5);   // (prédiction d'avant le 03/12/2026 : 6,7 m)
         expect(backwards, 'images où l\'avion recule').toBe(0);
         expect(bound, 'images où l\'avion bondit ou s\'arrête').toBeLessThanOrEqual(Math.ceil(track.length * 0.01));
         expect(extrapolated / track.length, 'part des images prédites après le dernier état').toBeLessThan(0.15);
