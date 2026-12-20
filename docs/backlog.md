@@ -857,8 +857,9 @@ Ordre : priorité, puis valeur pour le joueur rapportée aux points.
 
 - Récit : En tant que mainteneur, je veux que `tests/e2e/lecon-autorotation.spec.js:15` reste vert dans un check:full,
   afin que le train de fusion ne s'arrête plus sur ce test.
-- Statut : Bug ouvert (créneau de bugs ; candidat test instable : échec sur main pas encore vérifié) · Priorité :
-  Moyenne (deux check:full arrêtés en deux jours, relevée le 16/12/2026) · Points : 2 · Niveau : E si c'est le banc, C si c'est la leçon
+- Statut : Fait sur la branche (`chantier/US-142-autorotation-instable`, 20/12/2026, non fusionné ; cause prouvée : le
+  banc, correction dans l'attente du test) · Priorité :
+  Moyenne (deux check:full arrêtés en deux jours, relevée le 16/12/2026) · Points : 2 · Niveau : E (le banc)
 - Constat (règle des tests instables de `CLAUDE.md`) : check:full n°1 de `rapport-v767-recits` (15/12/2026 19:57,
   documentation seule, `sorties/chaine/logs/check-full-rapport-v767-recits-1.log:1492-1506`) : « vitesse de départ
   (m/s) » attendue à 36 ± 3, lue à **0** (écart 36) à la ligne 34 ; vert rejoué seul, puis check:full n°2 vert. Vert
@@ -866,10 +867,29 @@ Ordre : priorité, puis valeur pour le joueur rapportée aux points.
   (16/12/2026 03:27, `.github/workflows/check.yml` et un test Node seulement,
   `sorties/chaine/logs/check-full-ci-historique-1.log:1618-1626`) : même signature (lue à 0, écart 36) ; vert rejoué
   seul, check:full relancé.
-- Hypothèse (non prouvée) : état de départ lu avant que la leçon ait placé l'appareil à 70 KIAS (attente sur la
-  hauteur seule, la vitesse posée une image plus tard sous charge).
+- Hypothèse de départ (écartée en partie) : état de départ lu avant que la leçon ait placé l'appareil à 70 KIAS.
+  La mise en place pose hauteur et vitesse ensemble (`js/sim/Lessons.js`, `startLessonSetup` : position, puis
+  `model.restart(false)`, `velocity` et `airspeed` dans le même appel) ; ce qui manque, c'est l'IAS.
+- Cause (prouvée) : le test lit `window.__sim.state` dès que `phase === 'vol'` et `initiation.active`. À cet instant,
+  aucun pas de physique n'a encore été fait depuis la mise en place ; `indicatedSpeed` n'est calculée qu'au pas du
+  modèle (`HeliModel.update`), et `restart` ne la touche pas : elle vaut encore 0, la valeur du constructeur, puisque le
+  R44 n'a jamais volé dans la page. La hauteur (position posée directement) est déjà juste : d'où l'échec à la ligne 34
+  seule, écart 36. Mesure (sonde temporaire dans la page, relevé toutes les ~4 ms dès l'entrée en vol, 18 départs à
+  3 simulateurs sur c45878c et 899da98, code du test identique à main) : IAS du modèle à 0 alors que la condition du test
+  est déjà vraie dans 17 départs sur 18. La fenêtre dure de 0 à 34 ms, jusqu'à une image entière sans pas de physique
+  (image de moins de 1/120 s juste après l'écran de chargement), temps simulé inchangé et leçon pas encore avancée. Le
+  scrutateur à 250 ms et la lecture qui suit tombent dedans rarement. Sous la charge d'un check:full, la fenêtre
+  s'allonge : deux fois en deux jours. Échec sur main : la même fenêtre mesurée sur le code de main ; le test d'avant
+  la correction n'a pas été rejoué 20 fois (échec rare, seulement sous charge).
+- Correction (le banc, `tests/e2e/lecon-autorotation.spec.js`) : après l'entrée en vol, `simWait` (temps simulé, 5 s
+  au plus) jusqu'au premier pas de la leçon (`initiation._time > initiation._startTime` : 4 pas de physique, 1/30 s), puis
+  la lecture. Tolérances inchangées. Mesure, nouvelle attente (sonde, 9 départs) : IAS 35,73 à 35,76 m/s et hauteur
+  609,8 à 610,3 m chaque fois.
 - Mesure qui tranche : rejouer le test en boucle à 3 simulateurs (comme check:full) en relevant l'ordre de la mise en
-  place (hauteur, vitesse) et l'image où l'état est lu ; puis vérifier l'échec sur main.
+  place (hauteur, vitesse) et l'image où l'état est lu ; puis vérifier l'échec sur main. Faite : voir Cause.
+- Rejeux (20/12/2026) : `npx playwright test tests/e2e/lecon-autorotation.spec.js --project=chromium --repeat-each=20
+  --workers=3` : 40 tests verts sur 40 en 7,8 min, soit 20 rejeux sur 20 pour la leçon (ligne 15) et 20 sur 20 pour
+  la leçon grisée.
 - Critères d'acceptation : 20 rejeux à 3 simulateurs verts ; la correction, si c'est le banc, dans
   `tests/helpers/` ou l'attente du test, jamais en élargissant la tolérance.
 - Sources : `sorties/chaine/chaine.log:302-303`.

@@ -23,6 +23,12 @@ test('leçon Autorotation : autorotation d\'entraînement, contrôle des 100 ft,
     await page.click('#initiation-dialog [data-niveau="autorotation"]');
     // Le R44 se charge (modèle, cabine) avant le départ : même attente que le chargement d'un appareil
     await page.waitForFunction(() => window.__sim.phase === 'vol' && window.__sim.initiation.active, null, { timeout: LOADING, polling: 250 });
+    // État lu après le premier pas de la leçon (US-142) : la mise en place (Lessons.js, startLessonSetup) pose la position et
+    // la vitesse vraie, mais l'IAS du modèle n'est calculée qu'au premier pas de physique (HeliModel.update) ; entre les
+    // deux, phase « vol » et leçon active, elle vaut encore 0 (R44 jamais lancé dans la page). Fenêtre mesurée de 0 à
+    // 34 ms (jusqu'à une image sans pas de physique, image de moins de 1/120 s), 9 départs sur 9 : lue à 0 deux fois dans
+    // un check:full. Leçon avancée d'un pas (4 pas de physique, 1/30 s) : au moins un pas fait, départ inchangé à 1 m près
+    await simWait(page, () => window.__sim.initiation._time > window.__sim.initiation._startTime, null, { sim: 5, polling: 50 });
     const start = await page.evaluate(() => ({ state: window.__sim.state, lesson: window.__sim.initiation.lesson, type: window.__sim.aircraftType,
         agl: window.__sim.state.altitude - window.__sim.heightAt(window.__sim.state.position.x, window.__sim.state.position.z) }));
     expect(start.lesson).toBe('autorotation');
