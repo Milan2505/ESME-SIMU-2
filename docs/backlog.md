@@ -1407,7 +1407,7 @@ Inventaire : `docs/archive/feuille-de-route-inventaire.md` (points 7, 69, 79, 81
   portance des demi-ailes décrochées (`clL` et `clR`, déjà calculées dans `js/RigidBodyModel.js`) au lieu du
   multiplicateur de lacet de JSBSim (ClrStall), revoir le tangage à pleine puissance manche tenu, puis recaler toutes
   les vrilles.
-- Statut : Bloqué (essais du 20/12/2026 arrêtés au plafond d'essais, décision de Milan attendue ; récit de fond,
+- Statut : Bloqué (essais du 20/12/2026 arrêtés au plafond d’essais ; décision de Milan du 20/12/2026 : recherche de sources en US-162 ; récit de fond,
   décision de Milan du 16/12/2026) · Priorité : Moyenne (P2) · Points : 8 · Niveau : B (modèle de vol) · ENF : aucune
 - Critères d'acceptation :
   - critères A à D relus par Milan le 16/12/2026 (repris d'US-148 ; tests en todo « US-156 » dans
@@ -1726,6 +1726,26 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
 - Sources : demande de Milan relayée par l'analyste le 19/12/2026 ; décision de Milan du 19/12/2026 (règles `gh`).
 
 ### Priorité moyenne
+
+#### US-162 — C172 décroché : sources du tangage moteur à fort angle et des ailerons sur l'aile décrochée
+
+- Récit : En tant que mainteneur du modèle de vol, je veux des valeurs chiffrées et sourcées du moment de tangage du
+  Cessna 172 à fort angle d'incidence moteur à pleine puissance, et de l'efficacité et du lacet des ailerons sur une aile
+  décrochée, afin de reprendre US-156 sur des données et non sur des réglages « non relu ».
+- Statut : En cours (décision de Milan du 20/12/2026 : « Recherche de sources ») · Priorité : Moyenne (P2) · Points : 3 ·
+  Niveau : E (recherche, aucun changement du jeu) · ENF : aucune
+- Critères d'acceptation :
+  - recherche la plus poussée possible, chaque source notée avec ce qu'elle chiffre ou non : NASA (TP-1927 en entier et
+    ses références ; autres essais de vrille et de décrochage de monomoteurs légers à aile haute ; soufflerie à fort
+    angle et rotation, balance rotative), modèle JSBSim c172p et ses sources, rapports FAA / universitaires (thèses,
+    AIAA), données Cessna ;
+  - pour chaque grandeur recherchée (Cm(α) et effet du souffle de l'hélice sur la gouverne de profondeur au-delà du
+    décrochage ; Cl et Cn des ailerons en fonction de α au-delà du décrochage ; roulis et lacet amortis ou
+    anti-amortis de l'aile décrochée), la valeur trouvée avec figure, page et conditions, ou « aucune source » ;
+  - note `docs/recherches/US-162-sources-vrille.md` ; si des chiffres applicables existent, US-156 repasse « À faire »
+    avec la démarche qu'ils permettent ; sinon compte rendu à Milan de ce qui a été cherché, avant toute décision.
+- Liens : US-156 (bloqué), US-148 (mesures NASA TP-1927).
+- Sources : décision de Milan du 20/12/2026 ; `docs/recherches/US-156-autorotation-c172.md`.
 
 #### US-161 — Instantané d'une anomalie grave : réserves de la relecture d'US-155
 
