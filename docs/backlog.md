@@ -719,6 +719,61 @@ Ordre : priorité, puis valeur pour le joueur rapportée aux points.
   - Mêmes défauts corrigés sur téléphone : Étant donné le profil téléphone (cabine en textures réduites) ; Alors les captures de chaque élément montrent les mêmes corrections qu'au PC ; Et la cadence du F-15 en cabine ne baisse pas par rapport à la version d'avant (mesure US-155).
 - Sources : demande de Milan du 20/12/2026 ; `js/F15Cockpit.js`, `js/F15Displays.js`, `asset/f15/f15-cockpit.glb`.
 
+#### US-173 — Mélange de versions des modules après une mise à jour (iPhone v1095), puis chargement bloqué au décor
+
+- Récit : En tant que joueur sur iPhone ou iPad, je veux que le simulateur rechargé après une mise à jour exécute une
+  seule version de son code, et qu'un chargement bloqué me dise la vérité, afin de ne jamais jouer avec un mélange de
+  deux versions ni attendre devant un message qui accuse ma connexion à tort.
+- Statut : À faire (enquête faite le 20/12/2026, `chantier/US-173-melange-versions` ; critères proposés, à relire par
+  Milan avant le code) · Priorité : Haute (toute mise à jour peut casser le jeu sur iPhone et iPad ; rapport d'un
+  joueur) · Points : 5 · Niveau : A (chargement, service worker) · ENF : ENF-4
+- Constat : issue #8 du dépôt des rapports et son commentaire (iPhone 16 Pro, Safari 26, v1095, 19:25:22Z, 20 min
+  après la mise en ligne) : `S.graphics.hud?.warm is not a function` (6 fois à t = 2 s) : `Version.js` et
+  `WorldLoading.js` de la v1095, `Graphics.js` de la v1089 ; puis « Le chargement ne progresse plus (Forêts et villages
+  (arbres générés)). La connexion est peut-être très lente. » alors qu'aucun téléchargement n'était en cours depuis
+  162 s, sans échec. Banc `tools/banc-melange-versions.mjs` (deux versions servies comme GitHub Pages, rechargement de
+  mise à jour) : **WebKit réutilise sans les redemander les 56 modules du jeu préchargés par `<link rel="modulepreload">`
+  (dont `Graphics.js`) et redemande tous les autres** (0 sur 73 préchargés contre 152 sur 152, rechargement à 2,54 fois
+  max-age, service worker actif) : le mélange exact du rapport, 3 essais valides sur 3 ; Chromium : mélange seulement
+  dans les 10 min (copies en mémoire, `Version.js` à part). Le blocage du décor ne vient pas du mélange (seul effet : une
+  erreur rattrapée après le dessin, identique à la v1089 sinon) ; il s'est arrêté avant le premier imposteur (cibles de
+  rendu inchangées, 55 Mo) ; étape exacte non relevée par le rapport. Détail : `docs/recherches/US-173-melange-versions.md`.
+- Critères d'acceptation (Gherkin, **proposés, à relire par Milan**) :
+  - Étant donné la page de la version N ouverte dans WebKit (profil iPhone, service worker actif) et la version N+1
+    mise en ligne avec un module préchargé et un module non préchargé modifiés ensemble, quand le jeu se recharge pour
+    la mise à jour (`installUpdate`) 1 et 2,5 fois max-age après le chargement, alors chaque module exécuté est celui
+    de N+1 (banc `tools/banc-melange-versions.mjs` devenu test de bout en bout du projet `webkit-iphone`, et la même
+    chose dans Chromium dans les 10 min), rouge sur main aujourd'hui.
+  - Étant donné index.html de la version N+1, quand il est servi, alors chaque module de `js/` et `simulator.js` y a une
+    adresse marquée de l'empreinte de son contenu (carte d'import et `modulepreload` identiques, écrites par
+    `tools/version.sh`), un module inchangé garde la sienne, et un test Node vérifie que chaque empreinte correspond au
+    fichier publié (comme `tests/preload-empreintes.test.js`).
+  - Étant donné un module servi sous une empreinte qui ne correspond pas à son contenu (index.html périmé, mise en ligne
+    en cours), quand le service worker le reçoit, alors il ne le range pas et ne le sert pas ; la page ne démarre pas sur
+    un mélange : nouvel essai, puis rechargement propre (au plus 3, comme aujourd'hui), puis message.
+  - Étant donné un mélange de versions qui passerait malgré tout (version d'index.html, d'un module préchargé et de
+    `Version.js` différentes), quand la page démarre, alors une anomalie `melange-versions` est notée au journal et
+    dans le rapport (versions vues), au lieu d'une erreur JavaScript quelconque ; le joueur voit « Une mise à jour est
+    en cours d'installation » et la page se recharge proprement, ou, si le rechargement retombe sur le même mélange,
+    « Fermez puis rouvrez le simulateur pour finir la mise à jour ».
+  - Étant donné la page démarrée deux fois sans mise en ligne entre les deux, service worker actif, quand elle se
+    recharge, alors aucun module de `js/` à empreinte n'est redemandé au serveur (servi par le service worker), et le
+    temps jusqu'au menu ne s'allonge pas (mesure avant / après, WebKit et Chromium) ; premier chargement : poids
+    d'index.html relevé (+12,8 ko, +3,8 ko compressés estimés).
+  - Étant donné un élément de l'écran de chargement sans avancement depuis 45 s alors qu'aucun téléchargement de Net.js
+    n'est en cours ni en file, quand le message s'affiche, alors il ne parle pas de connexion lente : il dit que le
+    chargement de « <élément> » est bloqué dans le jeu, propose « Recharger » et « Envoyer le rapport », et le rapport
+    porte la sous-étape de l'élément (libellé et avancement, ex. « décor : générateur d'arbres ») ; connexion lente
+    (octets reçus récemment ou téléchargement en cours) : message actuel inchangé.
+  - Étant donné le générateur d'arbres EZ-Tree qui ne répond pas (aucun octet), quand le décor l'attend, alors l'attente
+    est bornée (source suivante, puis décor sans arbres, comme pour un échec aujourd'hui) et le chargement de la partie
+    continue ; même chose pour les maisons du décor ; test Node du décor avec un import qui ne répond jamais.
+- Sources : issue #8 de `Milan2505/ESME-SIMU-2-rapports` (19:25:50Z et commentaire 19:28:12Z) ; `sw.js:34-58` ;
+  `index.html:49-109` (préchargements), `index.html:1022-1064` ; `js/sim/MainMenu.js:21-92` ; `js/sim/WorldLoading.js:455-466` ;
+  `js/Graphics.js:191-205` ; `js/Scenery.js:257-334`, `:655-670`, `:688-693` ; `js/Loading.js:225-305` ;
+  `simulator.js:2092-2102` ; `test-results/melange-versions-tour1..3.log` (banc, non suivis).
+- Niveau : A.
+
 #### US-011 — Tests multijoueur instables sous charge
 
 - Récit : En tant que mainteneur, je veux que `multijoueur-fluide.spec.js:57` et `pannes.spec.js:469` restent verts dans
