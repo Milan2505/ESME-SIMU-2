@@ -59,6 +59,12 @@ test('deux lancements Playwright simultanés s\'attendent (globalSetup de la con
     }
 });
 
+// « Sans attente » jugé sans chronomètre (US-174, 20/12/2026) : l'ancienne borne (prise moins de 4 s après le lancement)
+// comptait le lancement de Node et surtout l'appel PowerShell de tenantMort (heure de démarrage du tenant), de 2,6 à 3,9 s
+// pendant un check:full du train, 5,3 à 8,9 s de bout en bout : rouge sans aucune attente du verrou. Ici l'enfant n'a
+// droit à aucune attente (ESME_VERROU_GPU_ATTENTE=0) : s'il n'hérite pas, son premier tour écrit le message d'attente et
+// échoue aussitôt, quelle que soit la vitesse du poste ; il doit donc sortir à 0, sans message d'attente ni reprise, le
+// verrou toujours au parent.
 test('lancement Playwright enfant du tenant (check:full -> npm run test:e2e) : verrou hérité, sans attente', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'esme-verrou-gpu-tous-'));
     const fichier = join(dir, 'verrou.json');
@@ -66,9 +72,12 @@ test('lancement Playwright enfant du tenant (check:full -> npm run test:e2e) : v
     const rendre = await prendreVerrouGpu({ nom: 'check:full (essai)', fichier, log: () => {} });
     try {
         const debut = Date.now();
-        const r = await lancement(fichier, 10, { ESME_VERROU_GPU: process.env.ESME_VERROU_GPU });
-        assert.equal(r.status, 0, r.out);
-        assert.ok(r.pris - debut < 4000, `l'enfant a attendu ${r.pris - debut} ms`);
+        const r = await lancement(fichier, 10, { ESME_VERROU_GPU: process.env.ESME_VERROU_GPU, ESME_VERROU_GPU_ATTENTE: '0' });
+        const detail = `(prise ${r.pris - debut} ms après le lancement) :\n${r.out}`;
+        assert.doesNotMatch(r.out, /attend la carte graphique/, `l'enfant a attendu le verrou ${detail}`);
+        assert.doesNotMatch(r.out, /verrou mort repris/, `l'enfant a jugé le parent mort ${detail}`);
+        assert.equal(r.status, 0, `l'enfant n'a pas pris le verrou sans attente ${detail}`);
+        assert.ok(Number.isFinite(r.pris), `l'enfant n'a pas écrit PRIS ${detail}`);
         assert.ok(readFileSync(fichier, 'utf8').includes('check:full (essai)'), 'verrou toujours tenu par le parent');
     } finally {
         rendre();
