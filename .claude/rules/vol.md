@@ -59,7 +59,9 @@ paths:
   `RigidBodyModel.js` : modèle « réaliste » du Cessna (hérite de FlightModel, même interface) : corps rigide à 6 axes par
   forces et moments, train ressort-amortisseur, décrochage et vrille (décrochage : constantes `STALL`, part décollée de
   chaque demi-aile à hystérésis `separation`, avertisseur `stallWarning` / `warningAlpha`, vibrations `buffet` de 0 à 1,
-  sans aile qui tombe au hasard) ; données sous GPL-2.0 dans `data/C172pAero.js` (UIUC,
+  sans aile qui tombe au hasard ; US-156, sources de `docs/recherches/US-162-sources-vrille.md` : lacet des ailerons nul
+  aile décrochée `STALL.aileronYawStalled`, dièdre de l'aile décrochée ×1 `ClbStall`, autorotation ClrStall du c172p
+  gardée, la vrille d'un tour du POH l'exige) ; données sous GPL-2.0 dans `data/C172pAero.js` (UIUC,
   JSBSim c172p). Choisi par le réglage « Modèle de vol (Cessna) » (`flightModel`, réaliste par défaut depuis le 21/11/2026, simplifié au choix), au départ
   (`syncPlaneModel` dans simulator.js), jamais sur la carte Mer. `InputRamp.js` : montée progressive des commandes
   clavier et tactiles du modèle réaliste (réglage `controlRamp`, « Vive » par défaut ; palonnier automatique : aide `autoRudder`). `HeliModel.js` : hélicoptère R44

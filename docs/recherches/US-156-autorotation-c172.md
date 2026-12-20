@@ -1,7 +1,9 @@
 # US-156 : autorotation du 172P au décrochage par la portance des demi-ailes : essais du 20/12/2026
 
 Compte rendu d'arrêt (plafond d'essais du CLAUDE.md : deux approches distinctes sans progrès mesurable). **Le modèle
-n'est pas changé** : les tests US-148 restent en `todo` « US-156 » dans `tests/decrochage-realiste.test.js`.
+n'est pas changé** par ces essais : les tests US-148 restent en `todo` « US-156 » dans `tests/decrochage-realiste.test.js`.
+Reprise du 20/12/2026 sur les sources d'US-162 (étapes 2 et 1 gardées, C sorti du todo) : section « Reprise sur
+sources » en fin de note.
 
 Banc : `node tools/mesure-us156.mjs [parties] ['{"STALL": {…}, "AERO": {…}}']`, parties : `criteres`, `vrilles`,
 `robustesse`, `sensibilite-A`, `centrage`, `trace-A`, `trace-B`, `trace-C`, `trace-N`.
@@ -108,3 +110,57 @@ déclencher la vrille, point 1) ; il ne vaudrait qu'avec un tangage à pleine pu
 une source de l'efficacité des ailerons du 172 aile décrochée (NASA CR ou essais de soufflerie à vrille du 172, rotary
 balance) avant de reprendre ; (c) garder le modèle actuel (C tenu à son point d'essai seulement, vrilles du POH tenues)
 et clore US-156 sur cet écart mesuré.
+
+## Reprise sur sources (20/12/2026, après US-162)
+
+Démarche de `docs/recherches/US-162-sources-vrille.md` (fin de note), une étape à la fois, chacune mesurée par
+`node tools/mesure-us156.mjs criteres,vrilles,robustesse,centrage` et gardée seulement si elle rapproche des critères sans
+casser les vrilles du POH, `tests/perf-c172.test.js` ni `tests/flight-regression.test.js`. Critère A joué **direction au
+neutre** (décision de Milan du 20/12/2026 : effets de l'hélice retirés le 22/11/2026, rien à compenser ; seuils
+inchangés), robustesse : ailerons 1 à 3°, direction -1 à +1°. Outil : Ωb/2V et incidence moyenne par tour de vrille,
+`trace-A0`. Base : c45878c (modèle de main).
+
+| Étape (source) | Changement essayé | Gardée | Effet mesuré |
+|---|---|---|---|
+| 2 (CR-3201 fig. A13/A19, CR-2971 fig. 32-34) | lacet des ailerons Cnda × (1 - part décollée) : `STALL.aileronYawStalled` 0 | oui (1re) | A 179° -> 1,5° au point d'essai (direction ±1° : 179°) ; C manqué dans 5 -> 2 des 14 cas ; B 426 -> 392°/s ; D 426 / 352 / 244 -> 392 / 352 / 303 |
+| 1 (CR-3097 fig. A7-A8) | ClbStall 3,5 -> 1 | oui, après 2 | seule : C à 0 s perdu (-48°/s à 2 s) ; après 2 : C tenu dans les 14 cas ; A 1,5° -> 37,7° au point d'essai (jamais robuste) |
+| 3 (CR-3201, CR-2971) | ClDaStall sans inversion avant 50° : 0,3 jusqu'à 35°, 0,15 à 45°, 0,05 à 50°, 0 à 60° ; variante 0,3 -> 0,05 linéaire jusqu'à 50° | non | C perdu au centrage arrière (C à 0 s : -55 à -78°/s) ; A au centrage arrière 0,5° -> 45° : aux grandes incidences du décrochage profond, l'inversion du c172p rend les ailerons presque nuls, ce qui tient A |
+| 4 (CR-3097 fig. A2) | ClrStall réduit : ×35/30 -> ×20, ×10, ×7 uniformes ; profil tiré de CR-3097 (rotation nette Clp cos α + Clr·K sin α égale à la balance : ×10,7 à 16°, 7,7 à 20°, 6 à 25°, 3 à 35°) ; pointe ×35 gardée et ×7,7 à 15 au-delà de 20° | non | vrille d'un tour du POH perdue dans tous les cas : 1 233 (×20), 1 927 (×10), 1 929 ft (×7), 1 998 ft (profil CR-3097), 1 255 à 1 325 ft (pointe gardée) ; avec ×10 à ×10,7 seulement, D tenu de justesse (151 / 154 / 155°/s), B 151°/s |
+| 5 (TN D-7149 fig. 51-52, CR-3097 fig. A3) | souffle sur l'empennage × 1 ; 0,82 ; 0,75 ; 0,52 ; 0,38 à 0, 8, 13, 16, 20° ; breakMoment 0,25 -> 0,3 | non | incidence la plus forte de A 26,5° -> 21,2° et nez qui baisse (cible TP-1927 : 20 à 21°) ; mais l'avion reste décroché vers 17 à 21°, là où ClrStall vaut ×20 à ×30, et part en roulis : A tenu dans 1 + 3 cas -> 0 ; C toujours tenu dans les 14 cas ; vrille d'un tour 1 188 ft. Sans l'effacement de breakMoment par r (contraire à CR-3097) : vrille de 6 tours perdue (5 160 ft, ×3,9) |
+
+Vrillage 3° et dièdre 1,73° (TP-1927 tableau I p. 19) : le modèle actuel ne les utilise pas (pas de théorie des bandes).
+
+Mesure de départ (c45878c) et mesure finale (étapes 2 et 1) :
+
+| Critère | Départ | Final |
+|---|---|---|
+| A, direction au neutre (60°, 45°/s, cap 90°, retour sous 15°) | 179,3°, 236°/s, cap 178° ; α max 26,5° | 37,7°, 51,4°/s, cap 14,8°, pas de retour sous 15° ; α max 26,5° : manqué |
+| A, robustesse (ailerons 1 à 3°, direction -1 à +1°) | tenu 1/9 (2°, -1°) | tenu 1/9 (1°, 0°) |
+| A, centrages (avant 800 et 952,5 kg, arrière 905 et 952,5 kg) | 0/4 (178,7 ; 178,5 ; 134,4 ; 133,3°) | 3/4 (13,0 ; 63,5 ; 0,5 ; 0,5°) |
+| B (Ω 100°/s, 45° à 3,8 s) | 426,4°/s, 42,5° | 392,1°/s, -5,6° : manqué |
+| C 0 s (120° en 3,5 s, -80°/s à 2 s) | 177,5°, -109,2°/s | 177,0°, -107,6°/s : tenu |
+| C 1 s | 179,0°, -86,3°/s | 177,2°, -212,9°/s : tenu |
+| C, 14 cas de robustesse et de centrage | 9/14 (centrage arrière : 88,3°, -13,7°/s) | 14/14 (centrage arrière : -130 et -143°/s) |
+| D (contre < neutre < avec) | 426 / 352 / 244°/s | 392 / 353 / 304°/s : manqué (inversé) |
+| vrille 1 tour (750 à 1 250 ft, sortie < 1/4 de tour) | 1 163 ft, 0,15 tour | 1 160 ft, 0,15 tour : tenu |
+| vrille 6 tours (×2 à ×3, spirale après 2-3 tours) | 3 057 ft (×2,63), 3,6 g | 3 063 ft (×2,64), 3,6 g : tenu |
+| vrille de 6 tours, Ωb/2V et α moyens aux tours 2 à 5 (TP-1927 : 0,35 à 0,4 ; 22 à 28°) | 0,40 à 0,49 ; 14° | 0,40 à 0,49 ; 13 à 14° |
+
+Ce qui bloque (plafond d'essais : deux approches distinctes de l'étape 4 sans tenir la vrille du POH, arrêt) :
+- **la vrille du modèle n'est pas celle du 172** : 14° d'incidence et Ωb/2V 0,40 à 0,49 (TP-1927 : 22 à 28°, 0,35 à 0,4), une
+  rotation surtout en roulis (p 200 à 350°/s, q 100 à 150°/s, l'inclinaison fait le tour), tenue au bord du saut de
+  ClrStall (×1 -> ×35 en 1° d'incidence). La vrille d'un tour du POH en 1 250 ft au plus n'est tenue qu'avec cette
+  autorotation ; la balance rotative de CR-3097 (rotation nette ≤ +0,01 à +0,02) donne une vrille trop lente
+  (1 900 à 2 000 ft) ;
+- B et D demandent que les ailerons (ΔCl ~0,016 aile décrochée, CR-3201) pèsent face au roulis dû au lacet : ils ne le
+  font qu'avec ClrStall de l'ordre de CR-3097 (×10 : D tenu de justesse, B 151°/s) ;
+- A : avec le tangage sourcé (étape 5), le nez baisse comme sur l'avion, mais l'avion reste dans la plage où ClrStall
+  est fort et part en roulis ; sans lui, A n'est tenu qu'en décrochage profond (26,5°), au point d'essai seulement ;
+- étapes 3 et 5 prêtes (valeurs ci-dessus, sourcées), à reprendre avec une autorotation refaite : il faudrait une vrille
+  du modèle à la bonne incidence (lacet de vrille, tangage en rotation : CR-3097 fig. A1 à A3), chantier plus large que
+  les tables de l'aile décrochée.
+
+Proposition à Milan : (a) garder les étapes 2 et 1 (C tenu partout, rien de perdu sur les vrilles du POH, perf et
+non-régression) et clore US-156 sur l'écart mesuré de A, B, D ; (b) ouvrir un récit « vrille du 172 à la bonne
+incidence » (CR-3097 complet : Cl, Cn, Cm en rotation selon α et Ωb/2V, à la place de ClrStall, CnSpin et breakFade),
+où les étapes 3, 4 et 5 seraient reprises.

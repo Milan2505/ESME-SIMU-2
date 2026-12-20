@@ -1165,7 +1165,9 @@ Inventaire : `docs/archive/feuille-de-route-inventaire.md` (points 7, 69, 79, 81
   - critères A à D relus par Milan le 16/12/2026, tirés des essais en vol du Cessna 172 de la NASA (NASA TP-1927,
     1982), reportés à US-156 (tests écrits en todo dans `tests/decrochage-realiste.test.js`) :
     - critère A (NASA TP-1927 fig. 7 p. 34-35, texte p. 7-8) : Étant donné le C172P du modèle réaliste à 905 kg, centrage 39,5 in, lisse, à 1 000 m en air calme, aides coupées, décroché ailes à plat à 1 kt/s, à pleine puissance, quand le pilote tient le
-      manche en butée arrière 9 s, ailerons à 2° vers la gauche et direction à 3° vers la droite, fixes, alors
+      manche en butée arrière 9 s, ailerons à 2° vers la gauche fixes et direction au neutre (décision de Milan du
+      20/12/2026 : effets de l'hélice retirés le 22/11/2026, rien à compenser ; TP-1927 : direction à 3° vers la
+      droite ; seuils inchangés), alors
       l'inclinaison ne dépasse pas 60° (avion : 40°), le roulis 45°/s (avion : ~30°/s), le cap ne tourne pas de plus
       de 90° (avion : ~70°) et l'inclinaison repasse sous 15° avant la fin des 9 s (pas de vrille) ;
     - critère B (fig. 16 p. 55-56, texte p. 11) : Étant donné le C172P du modèle réaliste à 905 kg, centrage 39,5 in, lisse, à 1 000 m en air calme, aides coupées, décroché ailes à plat à 1 kt/s, à la puissance du palier, quand le pilote met le palonnier
@@ -1407,10 +1409,11 @@ Inventaire : `docs/archive/feuille-de-route-inventaire.md` (points 7, 69, 79, 81
   portance des demi-ailes décrochées (`clL` et `clR`, déjà calculées dans `js/RigidBodyModel.js`) au lieu du
   multiplicateur de lacet de JSBSim (ClrStall), revoir le tangage à pleine puissance manche tenu, puis recaler toutes
   les vrilles.
-- Statut : À faire (sources trouvées par US-162 le 20/12/2026, démarche ci-dessous ; avant : bloqué, essais du
-  20/12/2026 arrêtés au plafond d’essais ; décision de Milan du 20/12/2026 : recherche de sources en US-162 ; récit de
-  fond, décision de Milan du 16/12/2026) · Priorité : Moyenne (P2) · Points : 8 · Niveau : B (modèle de vol) · ENF :
-  aucune
+- Statut : Bloqué, décision de Milan demandée (reprise sur les sources d'US-162 le 20/12/2026 : étapes 2 et 1 gardées,
+  C tenu partout et sorti du todo ; A, B et D manqués, étapes 3 à 5 mesurées et non gardées, arrêt au plafond d'essais ;
+  avant : essais du 20/12/2026 arrêtés au plafond d'essais, recherche de sources en US-162, décision de Milan du
+  20/12/2026 ; récit de fond, décision de Milan du 16/12/2026) · Priorité : Moyenne (P2) · Points : 8 · Niveau : B
+  (modèle de vol) · ENF : aucune
 - Démarche (`docs/recherches/US-162-sources-vrille.md`, une étape à la fois, chacune mesurée par
   `tools/mesure-us156.mjs` et gardée seulement si les vrilles du POH tiennent) :
   1. dièdre aile décrochée : ClbStall de ×3,5 vers ×1 (NASA CR-3097, maquette du même 172 : Cl β -0,06 à -0,14 /rad de
@@ -1464,6 +1467,24 @@ Inventaire : `docs/archive/feuille-de-route-inventaire.md` (points 7, 69, 79, 81
   arrière, C à 0 s effondré (88,3°, -13,7°/s à 905 kg) et D désordonné (240 / 333 / 267°/s). Un critère A direction au
   neutre ne suffirait pas : 2° d'ailerons seuls donnent déjà 179,3°, 236°/s. Décision demandée : source de l'efficacité
   des ailerons du 172 aile décrochée (et tangage à pleine puissance), ou clôture sur l'écart mesuré.
+- Reprise du 20/12/2026 sur les sources d'US-162 (`docs/recherches/US-156-autorotation-c172.md`, « Reprise sur
+  sources » ; chaque étape mesurée par `tools/mesure-us156.mjs criteres,vrilles,robustesse,centrage`) :
+  - gardées : étape 2, lacet des ailerons nul aile décrochée (`STALL.aileronYawStalled` 0 : CR-3201 fig. A13/A19,
+    CR-2971 fig. 32-34), puis étape 1, ClbStall 3,5 -> 1 (CR-3097 fig. A7-A8 ; seule, elle perdait C à 0 s) ;
+  - non gardées : étape 3 (ClDaStall sans inversion : C perdu au centrage arrière, A aussi), étape 4 (ClrStall réduit,
+    deux approches : vrille d'un tour du POH à 1 233 à 1 998 ft, 1 250 au plus), étape 5 (souffle sur l'empennage
+    TN D-7149 et breakMoment 0,3 CR-3097 : incidence de A 26,5° -> 21,2° comme TP-1927, mais roulis par ClrStall
+    vers 17-21°, A tenu dans 0 cas au lieu de 4) ;
+  - avant -> après : A direction au neutre 179,3° -> 37,7° sans retour sous 15° (manqué ; robustesse 1/9 -> 1/9,
+    centrages 0/4 -> 3/4) ; B Ω 426 -> 392°/s (manqué) ; C 0 s -109 -> -108°/s, C 1 s -86 -> -213°/s à 2 s (tenus ;
+    14 cas de robustesse et de centrage : 9 -> 14 tenus, dont le centrage arrière, 88° sur main) ; D 426 / 352 / 244
+    -> 392 / 353 / 304°/s (inversé) ; vrilles du POH 1 163 -> 1 160 ft et 3 057 -> 3 063 ft (×2,64), tenues ;
+  - blocage : la vrille du modèle tourne à 14° d'incidence et Ωb/2V 0,40 à 0,49, surtout en roulis (TP-1927 : 22 à
+    28°, 0,35 à 0,4), tenue par ClrStall ×35 ; sans lui, plus de vrille d'un tour en 1 250 ft. Décision demandée à
+    Milan : clore sur l'écart mesuré de A, B, D, ou ouvrir un récit « vrille du 172 à la bonne incidence » (Cl, Cn, Cm
+    en rotation de CR-3097 à la place de ClrStall, CnSpin et breakFade), où reprendre les étapes 3 à 5 ;
+  - tests : C (deux tests) sorti du todo ; A, B, D en todo avec la mesure ; empreinte du vol réaliste de
+    `tests/flaps-split.test.js` relevée de nouveau sous Windows (Linux : à relever par la CI).
 - Sources : `docs/recherches/US-162-sources-vrille.md` ; `docs/recherches/US-156-autorotation-c172.md` ;
   `docs/recherches/US-148-decrochage-ailerons.md` (section « Tentative de correction ») ; NASA TP-1927 fig. 7, 16, 17, 18 et p. 11 ; décision du 22/11/2026 (couple, facteur P
   et souffle hélicoïdal retirés du modèle réaliste, `js/RigidBodyModel.js`) ; décision de Milan du 16/12/2026 (récit de
