@@ -1044,10 +1044,25 @@ S8, S9 et la pire image au premier choix du F-15, 367 à 525 ms : « Reste » de
 
 - Récit : En tant que joueur, je veux qu'aucun programme graphique ne soit compilé en plein vol, afin de ne subir
   aucune saccade dans la première minute.
-- Statut : Bug ouvert · Priorité : Haute (ENF-4) · Points : 5 · Niveau : D · ENF : ENF-4, ENF-2
+- Statut : Fait sur la branche `chantier/US-014-programmes-en-vol` (20/12/2026), test:images à passer dans le train ·
+  Priorité : Haute (ENF-4) · Points : 5 · Niveau : D · ENF : ENF-4, ENF-2
 - Critères : `npm run test:images` vert : aucune image de plus de 100 ms dans la première minute de vol, C172, F-15 et
   R44, 4 cartes, PC et iPhone ; ombre en cabine du F-15 préchauffée (Ville et Mer en multijoueur) ; iPhone :
   `InstancedBufferGeometry` en cabine et `petalesL` du F-15 préchauffés.
+- Fait (20/12/2026, `docs/images-premier-vol.md`, section L) : relevés de test:images du 12/12 au 20/12, deux
+  programmes seulement. (1) « ombre en cabine du F-15 » = copie de l'image lissée de HudPass (quad plein écran,
+  caméra orthographique), absente de `Graphics.precompilePasses` : ajoutée, et dessinée une fois au préchauffage
+  (`HudPass.warm` appelé par `WorldLoading.drawOnce` ; `tests/passes-precompilees.test.js`).
+  (2) « `InstancedBufferGeometry` en cabine » sur iPhone = particules de l'explosion du crash (le C172 du banc s'écrase
+  vers +34 s) : lots de particules cachés sautés par le premier dessin d'avance sur iPhone et iPad, explosion du crash
+  jamais dessinée d'avance ; corrigé dans `WorldLoading.drawOnce` (`tests/prechauffage-particules.test.js`).
+  `petalesL` : plus relevé depuis le 12/12 (F-15 chargé à l'entrée des parties multijoueur, 06/12). Mesures ciblées
+  (Chromium) : iPhone Campagne C172 1 -> 0 programme en vol ; ordinateur Ville F-15 1 -> 0.
+- Reste : test:images complet dans le train (preuve sur les 4 cartes, PC et iPhone) ; images de plus de 100 ms hors
+  programmes (Ville F-15 multijoueur : 150 et 117 ms « javascript » à +24 s, 20/12) et budget mémoire de l'iPhone en
+  multijoueur (Ville : textures 232 Mo > 200 Mo) : autres causes, non traitées ici ; crash du C172 du pilote de test
+  du banc vers +34 s (virage à plein gaz) : à regarder dans `tests/e2e/images-commun.js` ; pire image du hangar au vol
+  du F-15 (hors critère) à surveiller : 1 133 ms au dernier passage ciblé contre 350 à 650 ms avant.
 - Sources : feuille-de-route:770-774 ; relais/diagnostic-2026-12-11:32-33.
 
 #### US-015 — Épique : parties multijoueur « Créer » et « Rejoindre » (consigne 03)

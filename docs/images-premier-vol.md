@@ -193,6 +193,43 @@ Restent rouges, déjà là sur main (dd54def, même test, même mesure) :
   première fois au premier passage en cabine (+34,6 s ; +38,5 s sur main), image de 66,7 ms au plus : sans lien avec
   l'arrivée des autres joueurs.
 
+## L. Programmes encore dessinés pour la première fois en vol (US-014, 20/12/2026)
+
+Relevés de test:images du 12/12 au 20/12 (journaux de la chaîne `images-*.log`, dont US-149 du 20/12) : deux
+programmes seulement, toujours les mêmes (88 et 66 occurrences).
+
+- **Copie de l'image lissée de HudPass** (`hors scène (tDiffuse) <- ? / Mesh BufferGeometry / ShaderMaterial`, le
+  « (ombre) » de la sonde vient de la caméra orthographique du quad plein écran) : F-15 au premier passage en cabine
+  (+30,1 à +30,5 s), profil ordinateur (Ultra, lissage temporel actif), les quatre cartes, compilé à cet instant
+  (« programme créé 0,0 s avant »). Jugé seulement en multijoueur sur ordinateur (Ville et Mer : le F-15 y est le
+  premier appareil). Cause : `HudPass` (HUD après la passe TAA, 06/12) copie l'image lissée par son propre quad
+  (`COPY_SHADER`), absent de `Graphics.precompilePasses`. Correction en deux temps : copie ajoutée aux passes compilées
+  d'avance quand le lissage temporel est actif (cible du composeur, même variante qu'en vol) ; compilée seulement, elle
+  restait dessinée pour la première fois en vol (test ciblé, Ville, ordinateur : +30,6 s, « programme créé 81,0 s
+  avant ») : `HudPass.warm` la dessine une fois dans la cible du préchauffage, appelé par `WorldLoading.drawOnce`.
+  Tests : `tests/passes-precompilees.test.js`, `tests/prechauffage-particules.test.js`.
+- **Particules** (`? / Mesh InstancedBufferGeometry / ShaderMaterial`, créé au préchauffage) : C172, profil iPhone
+  (Chromium et WebKit), les quatre cartes, +34 à +38 s (WebKit : +63 à +73 s). Sonde détaillée (pile et parents de
+  l'objet) : lot de fumée de l'explosion du crash (`CrashEffect`, groupe sans nom marqué passager), une particule,
+  dessiné par OverlayPass : le C172 du banc s'écrase vers +34 s (virage de 0,45 rad à plein gaz après 30 s, consigne de
+  montée de 12 m/s ; retour au départ 5 s après, d'où `crashed: false` à la fin de la minute). Causes dans
+  `WorldLoading.drawOnce` : sur iPhone et iPad (un objet par combinaison, parmi les objets visibles), les lots de
+  particules vides et cachés (impacts et leurres des armes, traînée de fumée : même programme) étaient sautés, alors
+  qu'ailleurs ils sont montrés le temps du premier dessin ; et l'explosion du crash, groupe caché hors d'un crash,
+  n'était dessinée d'avance sur aucun appareil (ordinateur couvert par le programme commun des impacts). Correction :
+  lots vides cachés montrés aussi sur iPhone et iPad ; explosion du crash ajoutée aux objets cachés montrés le temps du
+  premier dessin. Test : `tests/prechauffage-particules.test.js`.
+
+Mesures ciblées (test:images filtré, un appareil, Chromium, 20/12/2026, chantier `US-014-programmes-en-vol`) :
+
+| Cas | Avant | Copie compilée d'avance seulement | Après |
+|---|---|---|---|
+| iPhone, Campagne, C172 | 1 programme au premier usage en vol (+37 s, particules), pire 83 ms | | aucun, pire 67 ms |
+| ordinateur, Ville, F-15 | 1 (+30,4 s, copie de HudPass, créée 0,0 s avant ; relevé US-149) | 1 (+30,6 s, créée 81 s avant) | aucun, pire 83 ms |
+
+Hors critère, au dernier passage (F-15, Ville) : pire image du hangar au vol 1 133 ms (« etat-programmes », hangar ;
+autres bancs sur le poste juste avant) contre 350 à 650 ms aux relevés précédents : à surveiller dans test:images.
+
 ## Corrections (04/12/2026, un commit par cause)
 
 | Cause | Correction | Commit |
