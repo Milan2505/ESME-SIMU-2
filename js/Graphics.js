@@ -1380,6 +1380,9 @@ class Graphics {
         if (this.ao.enabled) jobs.push([this.ao.quad.material, this.ao.target]);
         if (this.clouds3d.enabled) jobs.push([this.clouds3d.march.material, this.clouds3d.targets[0]], [this.clouds3d.composite.material, this.composer.renderTarget1]);
         if (this.taa.enabled) jobs.push([this.taa.quad.material, this.taa.targets[0]]);
+        // (copie de l'image lissée par HudPass, en cabine du F-15 avec le lissage temporel : sans elle, compilée au premier
+        // passage en cabine, à +30 s du vol dans test:images, Ultra, toutes les cartes ; US-014)
+        if (this.taa.enabled && this.hud) jobs.push([this.hud._copy.material, this.composer.writeBuffer]);
         if (this.probe.onFrame) jobs.push([this.probe.material, this.probe.target]);
         if (this.exposure.enabled) jobs.push([this.exposure.lumQuad.material, this.exposure.lum], [this.exposure.adaptQuad.material, this.exposure.adapted[0]]);
         try {
