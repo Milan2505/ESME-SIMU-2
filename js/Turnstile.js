@@ -16,6 +16,10 @@
 // 110xxx…). Le journal du jeu (Diagnostic.js) y ajoute le contexte (phase, réseau, écran d'accueil, téléchargement).
 // Erreur du widget : Turnstile réessaie seul (retry « auto », error-callback ne rend pas true) ; échec au 2e code
 // d'erreur ou au délai.
+// Jeton tardif (US-172, tableau Cloudflare du 20/12/2026 : à 19:01 un défi résolu après l'échec « pas de jeton en 30 s »,
+// à 20 h un défi résolu sans aucune vérification par le relais : le jeton arrivé après le délai était jeté) : avec
+// token({ onLate }), au délai TOKEN_TIMEOUT l'envoi échoue (le joueur est prévenu, le rapport gardé), mais le widget reste
+// en place LATE_TOKEN_MS de plus ; un jeton reçu entre-temps est donné à onLate(jeton, { ms }) au lieu d'être perdu.
 // Emplacement (demande de Milan du 15/12/2026) : token({ conteneur }) rend le widget dans l'élément donné (panneau P, sous
 // « Envoyer le rapport » ; boîte d'erreur de l'écran de chargement), dans le flux, cliquable ; sans conteneur (renvoi de
 // la file en arrière-plan) : en bas à droite de l'écran, comme avant.
@@ -28,6 +32,9 @@ export const MAX_WIDGET_ERRORS = 2;   // codes d'erreur du widget avant l'échec
 // demande de téléchargement : réussies avec 2,5 s d'attente dans le rapport du bogue)
 export const LOAD_TIMEOUT = 15_000;              // ms, non relu
 export const LOAD_RETRY_DELAYS = [2000, 5000];   // ms avant chaque nouvel essai du script coupé, non relus
+// Attente d'un jeton tardif après le délai (non relu : durée de résolution d'un défi lent en vol inconnue ; jeton à usage
+// unique valable 300 s selon Cloudflare, « Widget configurations »)
+export const LATE_TOKEN_MS = 120_000;
 
 function failure(code, cause, message, detail = message, extra = {}) {
     return Object.assign(new Error(message), { code, cause, detail, ...extra });
@@ -36,7 +43,7 @@ function failure(code, cause, message, detail = message, extra = {}) {
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export function createTurnstile({ win = globalThis.window, doc = globalThis.document, src = TURNSTILE_SCRIPT, siteKey, timeoutMs = TOKEN_TIMEOUT,
-    loadTimeoutMs = LOAD_TIMEOUT, retryDelays = LOAD_RETRY_DELAYS, wait = pause, now = () => Date.now() }) {
+    loadTimeoutMs = LOAD_TIMEOUT, retryDelays = LOAD_RETRY_DELAYS, lateMs = LATE_TOKEN_MS, wait = pause, now = () => Date.now() }) {
     let loading = null;
     let requests = 0;   // balises <script> posées (tests)
 
@@ -87,7 +94,7 @@ export function createTurnstile({ win = globalThis.window, doc = globalThis.docu
         return loading;
     }
 
-    async function token({ conteneur = null } = {}) {
+    async function token({ conteneur = null, onLate = null } = {}) {
         const t0 = now();
         const elapsed = () => Math.round(now() - t0);
         let api;
@@ -109,21 +116,37 @@ export function createTurnstile({ win = globalThis.window, doc = globalThis.docu
         }
         return new Promise((resolve, reject) => {
             let id = null;
-            let done = false;
+            let done = false;      // promesse réglée
+            let late = false;      // délai dépassé, widget gardé pour un jeton tardif (onLate)
+            let lateTimer = null;
             const codes = [];   // codes d'erreur du widget reçus
             const vus = () => (codes.length ? ` ; codes ${codes.join(', ')}` : '');
-            const finish = (error, value) => {
-                if (done) return;
-                done = true;
-                clearTimeout(timer);
+            const removeWidget = () => {
+                clearTimeout(lateTimer);
+                late = false;
                 try { if (id !== null) api.remove(id); } catch { /* widget déjà retiré */ }
                 box.remove();
+            };
+            const finish = (error, value, { keep = false } = {}) => {
+                if (done) {
+                    // Après le délai : jeton tardif donné à onLate ; toute autre fin (erreur, expiration) retire le widget
+                    if (!late) return;
+                    removeWidget();
+                    if (!error) { try { onLate(value, { ms: elapsed() }); } catch { /* (envoi tardif : jamais bloquant) */ } }
+                    return;
+                }
+                done = true;
+                clearTimeout(timer);
+                if (keep) {
+                    late = true;
+                    lateTimer = setTimeout(removeWidget, lateMs);
+                } else removeWidget();
                 if (error) reject(Object.assign(error, { ms: elapsed(), codes: codes.slice() }));
                 else resolve(value);
             };
             const echec = (cause, message, detail) => failure('verification', cause, message, detail);
             const timer = setTimeout(() => finish(echec('sans-jeton', 'pas de jeton turnstile dans le délai',
-                `pas de jeton en ${Math.round(timeoutMs / 1000)} s${vus()}`)), timeoutMs);
+                `pas de jeton en ${Math.round(timeoutMs / 1000)} s${vus()}`), undefined, { keep: typeof onLate === 'function' && lateMs > 0 }), timeoutMs);
             try {
                 id = api.render(box, {
                     sitekey: siteKey, action: 'rapport', appearance: 'interaction-only', 'response-field': false,

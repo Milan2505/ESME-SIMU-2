@@ -12,7 +12,7 @@ import { RELAY_URL, TURNSTILE_SCRIPT, TURNSTILE_SITE_KEY, TURNSTILE_TEST_KEY, MA
     siteKeyFor, relayReport, relayBody, ReportQueue, RelaySender, relayMessage, relayQueueSentMessage, relayPendingText, relayAllowed, displayedError,
     relayButtonText, preloadAllowed, flushAllowed, verificationJournal, withEnvoi, withFailure, envoiFailures, ENVOI_RESERVE, ENVOI_ECHECS_MAX }
     from '../js/ReportRelay.js';
-import { createTurnstile, MAX_WIDGET_ERRORS, LOAD_TIMEOUT, LOAD_RETRY_DELAYS } from '../js/Turnstile.js';
+import { createTurnstile, MAX_WIDGET_ERRORS, LOAD_TIMEOUT, LOAD_RETRY_DELAYS, LATE_TOKEN_MS } from '../js/Turnstile.js';
 import { nettoyerRapport, TAILLE_MAX } from '../relais/src/rapport.js';
 import { traiter } from '../relais/src/relais.js';
 
@@ -527,7 +527,7 @@ test('Rapports vers issues (jeu) : messages au joueur en phrases simples (ce qui
     assert.equal(relayPendingText(1), '1 rapport en attente d\'envoi');
     assert.equal(relayPendingText(3), '3 rapports en attente d\'envoi');
     const source = readFileSync(`${RACINE}/js/sim/Diagnostic.js`, 'utf8');
-    assert.match(source, /onSent: \(result\) => \{ S\.weaponHud\.message\(relayQueueSentMessage\(result\)\)/);
+    assert.match(source, /onSent: \(result\) => \{\n {12}S\.weaponHud\.message\(relayQueueSentMessage\(result\)\);/);
     assert.match(readFileSync(`${RACINE}/index.html`, 'utf8'), /id="perf-rapport"[^>]*>Envoyer le rapport<\/button><span id="perf-attente"/);
 });
 
@@ -623,7 +623,7 @@ test('US-172 : script demandé à l\'ouverture du panneau P hors chargement et h
     assert.match(source, /if \(shown && !perfShown && preloadAllowed\(\{ relayEnabled, phase: phaseNow\(\) \}\)\) \{\n {12}turnstile\.load\(\)/, 'à l\'ouverture du panneau P seulement');
     assert.equal((source.match(/turnstile\.load\(\)/g) ?? []).length, 1, 'aucune autre demande anticipée (ni au menu, ni au lancement)');
     assert.match(source, /const flushAtMenu = \(\) => \(flushAllowed\(\{ relayEnabled, phase: phaseNow\(\) \}\) \? flushRelay\(\) : Promise\.resolve\(0\)\);/);
-    assert.equal((source.match(/[^ ]flushRelay\(\)/g) ?? []).length, 2, 'flushRelay appelé seulement par flushAtMenu (et l\'API de test)');
+    assert.equal((source.match(/(?<!function )flushRelay\(\)/g) ?? []).length, 2, 'flushRelay appelé seulement par flushAtMenu (et l\'API de test)');
 });
 
 test('US-172 : vérification ratée -> cause, durée, essai, contexte au journal et dans le rapport gardé ; renvoi : essai suivant ; jeton : durée dans le rapport envoyé', async () => {
@@ -742,4 +742,137 @@ test('US-172 : corps du rapport sous MAX_BODY_BYTES - ENVOI_RESERVE, champ « en
     assert.ok(octets(avec) <= MAX_BODY_BYTES, `${octets(avec)} octets`);
     assert.equal(envoiFailures(avec).length, 5);
     assert.equal(withFailure('pas du json', echec), 'pas du json', 'corps illisible : tel quel');
+});
+
+// --- US-172, tableau Cloudflare du 20/12/2026 (heures UTC) : à 19:01, échec « pas de jeton en 30 s » puis défi résolu
+// plus tard ; à 20 h, 1 défi résolu, 0 siteverify, 0 requête au relais (vol 20:04-20:10). Cause dans le code : le jeton
+// arrivé après le délai de 30 s était jeté (finish déjà appelé, widget retiré) ; le rapport attendait dans la file le
+// prochain lancement. Rejoué ici avec le vrai Turnstile.js (navigateur factice) et le vrai RelaySender ---
+const attendre = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test('US-172 : jeton arrivé après le délai -> donné à onLate (widget gardé LATE_TOKEN_MS), sinon jeté comme avant ; fenêtre passée : widget retiré', async () => {
+    assert.equal(LATE_TOKEN_MS, 120_000);
+    // Défi résolu 80 ms après la demande, délai 30 ms : échec « sans-jeton », puis jeton tardif donné à onLate
+    const lent = navigateurFactice({ widget: (opts) => setTimeout(() => opts.callback('jeton-tardif'), 80) });
+    const tardifs = [];
+    const t = createTurnstile({ win: lent.win, doc: lent.doc, siteKey: 'k', timeoutMs: 30, lateMs: 1000 });
+    await assert.rejects(t.token({ onLate: (jeton) => tardifs.push(jeton) }), (e) => e.code === 'verification' && e.cause === 'sans-jeton');
+    assert.deepEqual(lent.retires, [], 'widget gardé après le délai');
+    await attendre(120);
+    assert.deepEqual(tardifs, [ 'jeton-tardif' ], 'jeton tardif rendu');
+    assert.deepEqual(lent.retires, [ 'w1' ], 'widget retiré au jeton');
+    // Sans onLate (renvoi de la file) : comportement d'avant, widget retiré au délai, jeton tardif ignoré
+    const sans = navigateurFactice({ widget: (opts) => setTimeout(() => opts.callback('jeton-tardif'), 80) });
+    await assert.rejects(createTurnstile({ win: sans.win, doc: sans.doc, siteKey: 'k', timeoutMs: 30 }).token(), (e) => e.cause === 'sans-jeton');
+    assert.deepEqual(sans.retires, [ 'w1' ]);
+    // Fenêtre passée : widget retiré, jeton encore plus tardif ignoré
+    const tropTard = navigateurFactice({ widget: (opts) => setTimeout(() => opts.callback('jeton-trop-tard'), 150) });
+    const vus = [];
+    await assert.rejects(createTurnstile({ win: tropTard.win, doc: tropTard.doc, siteKey: 'k', timeoutMs: 30, lateMs: 50 }).token({ onLate: (j) => vus.push(j) }));
+    await attendre(200);
+    assert.deepEqual(tropTard.retires, [ 'w1' ], 'retiré à la fin de la fenêtre');
+    assert.deepEqual(vus, []);
+    // Erreur du widget pendant la fenêtre : retiré, rien rendu
+    const erreur = navigateurFactice({ widget: (opts) => setTimeout(() => { opts['error-callback']('600010'); opts['error-callback']('600010'); }, 60) });
+    const rien = [];
+    await assert.rejects(createTurnstile({ win: erreur.win, doc: erreur.doc, siteKey: 'k', timeoutMs: 30, lateMs: 1000 }).token({ onLate: (j) => rien.push(j) }));
+    await attendre(100);
+    assert.deepEqual(erreur.retires, [ 'w1' ]);
+    assert.deepEqual(rien, []);
+});
+
+test('US-172 : rejeu du 20/12 20 h (défi résolu après 30 s, en vol) -> le rapport gardé part avec le jeton tardif, une seule fois, sans attendre le menu', async () => {
+    const store = stockage();
+    const queue = new ReportQueue(store, { now: () => Date.UTC(2026, 11, 20, 20, 5) });
+    const relais = relaisSimule([ 202 ]);
+    const nav = navigateurFactice({ widget: (opts) => setTimeout(() => opts.callback('jeton-tardif'), 80) });
+    const turnstile = createTurnstile({ win: nav.win, doc: nav.doc, siteKey: 'k', timeoutMs: 30, lateMs: 1000 });
+    const partis = [];
+    const journal = [];
+    const sender = new RelaySender({ fetch: relais.fetch, queue, session: 's1', token: (o) => turnstile.token(o), context: () => ({ phase: 'vol' }),
+        onSent: (r) => partis.push(r), onToken: (t) => journal.push(t) });
+    const r = await sender.send(relayBody(rapportComplet(), { origine: 'panneau-p', appareil: 'téléphone iOS' }), { conteneur: null });
+    assert.equal(r.etat, 'verification');
+    assert.equal(r.verification.cause, 'sans-jeton');
+    assert.equal(r.garde, true, 'gardé dans la file (joueur prévenu : pas encore parti)');
+    assert.equal(relais.appels.length, 0);
+    await attendre(150);
+    assert.equal(relais.appels.length, 1, 'un POST avec le jeton tardif (avant : aucun, défi résolu sans siteverify)');
+    assert.equal(relais.appels[0].init.headers['X-Turnstile-Jeton'], 'jeton-tardif');
+    const envoi = relais.appels[0].corps.envoi;
+    assert.equal(envoi.essai, 1, 'même essai que l\'échec noté');
+    assert.deepEqual(envoi.echecs.map((e) => [ e.cause, e.essai, e.phase ]), [ [ 'sans-jeton', 1, 'vol' ] ]);
+    assert.ok(envoi.jetonMs >= 0);
+    assert.equal(queue.size, 0, 'retiré de la file');
+    assert.equal(partis.length, 1);
+    assert.equal(partis[0].tardif, true);
+    assert.equal(journal.at(-1).tardif, true);
+    assert.equal(await sender.flush(), 0, 'rien à renvoyer au menu');
+    assert.equal(relais.appels.length, 1, 'jamais deux fois');
+});
+
+test('US-172 : jeton tardif -> rien pendant un renvoi de la file (il partira avec son jeton) ; rendu avant la mise en file : envoyé après ; relais en panne : reste en file', async () => {
+    // Jeton tardif rendu dans la même tâche que l'échec (avant que send() ait gardé le rapport) : envoyé une fois gardé
+    {
+        const queue = new ReportQueue(stockage(), { now: () => Date.UTC(2026, 11, 20, 20, 5) });
+        const relais = relaisSimule([ 202 ]);
+        const sender = new RelaySender({ fetch: relais.fetch, queue, session: 's1', token: async (o) => {
+            queueMicrotask(() => o.onLate('jeton-tot'));
+            throw Object.assign(new Error('x'), { code: 'verification', cause: 'sans-jeton', ms: 30_000 });
+        } });
+        const r = await sender.send(relayBody(rapportComplet(), { origine: 'panneau-p' }));
+        assert.equal(r.garde, true);
+        await attendre(20);
+        assert.equal(relais.appels.length, 1);
+        assert.equal(relais.appels[0].init.headers['X-Turnstile-Jeton'], 'jeton-tot');
+        assert.equal(queue.size, 0);
+    }
+    // Renvoi de la file en cours au moment du jeton tardif : pas de second POST du même rapport
+    {
+        const queue = new ReportQueue(stockage(), { now: () => Date.UTC(2026, 11, 20, 20, 5) });
+        const relais = relaisSimule([ 202 ]);
+        let tardif;
+        const sender = new RelaySender({ fetch: relais.fetch, queue, session: 's1', token: async (o) => {
+            tardif = o.onLate;
+            throw Object.assign(new Error('x'), { code: 'verification', cause: 'sans-jeton', ms: 30_000 });
+        } });
+        await sender.send(relayBody(rapportComplet(), { origine: 'panneau-p' }));
+        sender.flushing = true;   // (renvoi de la file en cours)
+        tardif('jeton-tardif');
+        await attendre(20);
+        assert.equal(relais.appels.length, 0);
+        assert.equal(queue.size, 1, 'gardé pour le renvoi');
+    }
+    // Relais indisponible au moment du jeton tardif : rapport gardé dans la file
+    {
+        const queue = new ReportQueue(stockage(), { now: () => Date.UTC(2026, 11, 20, 20, 5) });
+        const relais = relaisSimule([ 502 ]);
+        let tardif;
+        const sender = new RelaySender({ fetch: relais.fetch, queue, session: 's1', token: async (o) => {
+            tardif = o.onLate;
+            throw Object.assign(new Error('x'), { code: 'verification', cause: 'sans-jeton', ms: 30_000 });
+        } });
+        await sender.send(relayBody(rapportComplet(), { origine: 'panneau-p' }));
+        tardif('jeton-tardif');
+        await attendre(20);
+        assert.equal(relais.appels.length, 1);
+        assert.equal(queue.size, 1);
+        assert.equal(sender.flushing, false);
+    }
+});
+
+test('US-172 : POST sans réponse avec un jeton en main (requête annulée, délai) -> nom de l\'erreur et durée au journal, rapport gardé', async () => {
+    const queue = new ReportQueue(stockage(), { now: () => Date.UTC(2026, 11, 20, 20, 5) });
+    const echecs = [];
+    const sender = new RelaySender({ queue, session: 's1', token: async () => 'jeton', onPostFailure: (p) => echecs.push(p),
+        fetch: async () => { throw new TypeError('cancelled'); } });
+    const r = await sender.send(relayBody(rapportComplet(), { origine: 'panneau-p' }));
+    assert.equal(r.etat, 'hors-ligne');
+    assert.equal(r.garde, true);
+    assert.equal(echecs.length, 1);
+    assert.equal(echecs[0].erreur, 'TypeError');
+    assert.ok(Number.isInteger(echecs[0].ms));
+    const source = readFileSync(`${RACINE}/js/sim/Diagnostic.js`, 'utf8');
+    assert.match(source, /onPostFailure: \(\{ erreur, ms, tardif \}\) => \{/, 'branché au journal (événement rapport-post)');
+    assert.match(source, /S\.journal\.event\('rapport-post'/);
 });

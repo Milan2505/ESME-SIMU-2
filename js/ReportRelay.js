@@ -155,6 +155,7 @@ export class ReportQueue {
         this.maxAge = days * 24 * 3600 * 1000;
         this.counter = 0;
         this.lastDropped = 0;
+        this.lastId = null;     // identifiant du dernier rapport gardé par add()
     }
 
     items() {
@@ -180,13 +181,18 @@ export class ReportQueue {
     // Vrai si le rapport est gardé : celui de la même session remplacé, le plus ancien retiré au-delà de max (lastDropped)
     add(body, { session = null } = {}) {
         this.lastDropped = 0;
+        this.lastId = null;
         if (!this.storage || typeof body !== 'string' || bytes(body) > MAX_BODY_BYTES) return false;
         const at = this.now();
+        const id = `${at}-${++this.counter}`;
         const list = [...this.items().filter((x) => !session || x.session !== session),
-            { id: `${at}-${++this.counter}`, le: new Date(at).toISOString(), body, ...(session ? { session } : {}) }];
+            { id, le: new Date(at).toISOString(), body, ...(session ? { session } : {}) }];
         const dropped = Math.max(0, list.length - this.max);
         const ok = this._write(list.slice(-this.max));
-        if (ok) this.lastDropped = dropped;
+        if (ok) {
+            this.lastDropped = dropped;
+            this.lastId = id;
+        }
         return ok;
     }
 
@@ -212,8 +218,8 @@ export class RelaySender {
     // onToken({ jetonMs, essai }) : jeton obtenu -> journal ; context() : contexte noté avec chaque vérification ratée
     // (phase, enLigne, reseau, ecranAccueil, telechargement : js/sim/Diagnostic.js) ; session : session de jeu (file)
     constructor({ fetch, token, queue, online = () => true, url = RELAY_URL, timeoutMs = SEND_TIMEOUT, onSent = null, onVerification = null,
-        onToken = null, context = () => ({}), now = () => Date.now(), session = null }) {
-        Object.assign(this, { fetch, token, queue, online, url, timeoutMs, onSent, onVerification, onToken, context, now, session });
+        onToken = null, onPostFailure = null, context = () => ({}), now = () => Date.now(), session = null }) {
+        Object.assign(this, { fetch, token, queue, online, url, timeoutMs, onSent, onVerification, onToken, onPostFailure, context, now, session });
         this.flushing = false;
         this.log = [];               // [{ etat, issue?, motif?, file? }] (tests)
     }
@@ -241,17 +247,26 @@ export class RelaySender {
             try { this.onVerification?.(result); } catch { /* (journal : jamais bloquant) */ }
             return result;
         }
-        const jetonMs = Math.round(this.now() - t0);
-        try { this.onToken?.({ jetonMs, essai }); } catch { /* (journal : jamais bloquant) */ }
+        return this.postWith(body, jeton, { jetonMs: Math.round(this.now() - t0), essai });
+    }
+
+    // POST au relais avec un jeton déjà obtenu (tardif : arrivé après l'échec « sans-jeton » du même appui)
+    async postWith(body, jeton, { jetonMs, essai, tardif = false }) {
+        try { this.onToken?.({ jetonMs, essai, ...(tardif ? { tardif } : {}) }); } catch { /* (journal : jamais bloquant) */ }
         const sent = withEnvoi(body, (e) => ({ ...e, jetonMs, essai }));
         const controller = typeof AbortController === 'function' ? new AbortController() : null;
         const timer = controller ? setTimeout(() => controller.abort(), this.timeoutMs) : null;
         let response;
+        const t1 = this.now();
         try {
             response = await this.fetch(this.url, { method: 'POST', body: sent, credentials: 'omit', cache: 'no-store', mode: 'cors',
                 headers: { 'Content-Type': 'application/json', 'X-Turnstile-Jeton': jeton }, signal: controller?.signal });
-        } catch {
-            return { etat: 'hors-ligne' };
+        } catch (error) {
+            // POST qui n'a pas abouti avec un jeton en main (US-172 : requête annulée par iOS, délai, CORS) : noté au journal
+            // avec son nom d'erreur et sa durée ; jusque-là, rien ne le distinguait d'un appareil hors ligne
+            const post = { erreur: String(error?.name ?? 'Error').slice(0, 30), ms: Math.round(this.now() - t1), ...(tardif ? { tardif } : {}) };
+            try { this.onPostFailure?.(post); } catch { /* (journal : jamais bloquant) */ }
+            return { etat: 'hors-ligne', post };
         } finally {
             clearTimeout(timer);
         }
@@ -271,14 +286,44 @@ export class RelaySender {
 
     // Envoi du bouton : passager -> gardé dans la file (résultat.garde ; vérification ratée notée dans le rapport gardé ;
     // résultat.retire : rapports plus anciens retirés de la file pleine, signalés au joueur)
+    // Jeton tardif (js/Turnstile.js, onLate : défi résolu après le délai) : le rapport de cet appui, gardé dans la file,
+    // part avec lui tout de suite au lieu d'attendre le prochain passage au menu (US-172 : à 20 h le 20/12/2026, défi
+    // résolu, jeton jeté, aucune requête au relais) ; rien si le renvoi de la file est en cours (il partira avec son
+    // propre jeton) ou si le rapport n'est plus dans la file.
     async send(body, options = {}) {
-        const result = await this.post(body, options);
+        const late = { t0: this.now(), essai: envoiFailures(body).length + 1, ready: false, jeton: null, id: null, body: null };
+        const onLate = (jeton) => {
+            late.jeton = jeton;
+            if (late.ready) this.sendLate(late);
+        };
+        const result = await this.post(body, { ...options, onLate });
         if (TEMPORARY.has(result.etat)) {
-            result.garde = this.queue.add(withFailure(body, result.verification), { session: this.session });
+            const kept = withFailure(body, result.verification);
+            result.garde = this.queue.add(kept, { session: this.session });
             result.retire = result.garde ? this.queue.lastDropped : 0;
+            Object.assign(late, result.garde ? { id: this.queue.lastId } : { body: kept });
         }
         this.log.push({ ...result });
+        late.ready = true;
+        if (late.jeton) this.sendLate(late);
         return result;
+    }
+
+    async sendLate(late) {
+        if (late.done || (!late.id && !late.body)) return;
+        late.done = true;
+        const item = late.id ? this.queue.items().find((x) => x.id === late.id) : null;
+        const body = late.id ? item?.body : late.body;
+        if (!body || this.flushing) return;
+        this.flushing = true;
+        try {
+            const result = await this.postWith(body, late.jeton, { jetonMs: Math.round(this.now() - late.t0), essai: late.essai, tardif: true });
+            this.log.push({ ...result, tardif: true });
+            if (late.id && !TEMPORARY.has(result.etat)) this.queue.remove(late.id);
+            if (result.etat === 'envoye') this.onSent?.({ ...result, tardif: true });
+        } catch { /* (envoi tardif : le rapport reste dans la file) */ } finally {
+            this.flushing = false;
+        }
     }
 
     // Renvoi de la file, du plus ancien au plus récent, un jeton chacun ; arrêté au premier échec passager (vérification

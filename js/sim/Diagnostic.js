@@ -358,8 +358,22 @@ export function installDiagnostic(S) {
     const relaySender = new RelaySender({ fetch: (...args) => fetch(...args), token: (options) => turnstile.token(options), queue: relayQueue,
         session: relaySession, context: relayContext, now: () => performance.now(),
         onVerification: (result) => S.journal.event('rapport-verification', verificationJournal(result)),
-        onToken: ({ jetonMs, essai }) => S.journal.event('rapport-jeton', `jeton en ${jetonMs} ms, essai ${essai}, étape ${phaseNow()}`),
-        online: () => navigator.onLine !== false, onSent: (result) => { S.weaponHud.message(relayQueueSentMessage(result)); showPending(); } });
+        onToken: ({ jetonMs, essai, tardif }) => S.journal.event('rapport-jeton', `jeton${tardif ? ' tardif' : ''} en ${jetonMs} ms, essai ${essai}, étape ${phaseNow()}`),
+        onPostFailure: ({ erreur, ms, tardif }) => {
+            const c = relayContext();
+            S.journal.event('rapport-post', `POST${tardif ? ' tardif' : ''} sans réponse : ${erreur} après ${ms} ms, étape ${c.phase}, en ligne ${c.enLigne ? 'oui' : 'non'}`
+                + `, téléchargement ${c.telechargement ? 'en cours' : 'non'}`);
+        },
+        online: () => navigator.onLine !== false, onSent: (result) => {
+            S.weaponHud.message(relayQueueSentMessage(result));
+            showPending();
+            // (jeton tardif du dernier appui : le bouton du panneau P ne dit plus « pas encore parti »)
+            const button = document.getElementById('perf-rapport');
+            if (result.tardif && button && !button.disabled) {
+                button.textContent = relayButtonText(result);
+                button.title = relayQueueSentMessage(result);
+            }
+        } });
     // Panneau P, à côté du bouton : nombre de rapports gardés qui attendent de partir (mis à jour à chaque envoi)
     const pendingLabel = document.getElementById('perf-attente');
     function showPending() {
