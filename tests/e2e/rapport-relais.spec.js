@@ -373,13 +373,15 @@ test('US-172 : script Turnstile sans réponse : échec « délai » à 15 s, bou
     const [ journal ] = await evenements(page, 'rapport-verification');
     expect(journal).toMatch(/^chargement delai, \d+ ms, essai 1, script ×1, étape menu,/);
     expect((await page.evaluate(() => window.__sim.anomalies.relay())).attente).toHaveLength(1);
-    // File pas bloquée : renvoi possible tout de suite (script servi cette fois)
+    // File pas bloquée : renvoi possible tout de suite (script servi cette fois). La demande retenue est d'abord coupée
+    // (banc : tant qu'elle reste ouverte, Chromium sert la nouvelle balise de même adresse par la même requête, sans
+    // nouvel appel à la route : la seconde demande attendait la même réponse et échouait au délai, 0 rapport parti)
+    await Promise.all(retenues.map((r) => r.abort().catch(() => {})));
     mode = 'servi';
     expect(await page.evaluate(() => window.__sim.anomalies.flushRelay())).toBe(1);
     expect(envois).toHaveLength(1);
     expect(envois[0].envoi.echecs[0].cause).toBe('delai');
     expect(scripts).toHaveLength(2);
-    await Promise.all(retenues.map((r) => r.abort().catch(() => {})));
     expect(errors).toEqual([]);
 });
 
