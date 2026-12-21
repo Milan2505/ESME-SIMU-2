@@ -112,10 +112,15 @@ async function newPage(browser, browserName, { serviceWorkers = 'allow' } = {}) 
 
 // Menu atteint ; rend le temps depuis le début de la navigation (ms)
 async function waitMenu(page, timeout = 240_000) {
-    await page.waitForFunction(() => window.esmeStarted === true && window.__sim?.phase === 'menu', null, { timeout, polling: 100 });
+    await page.waitForFunction(() => window.esmeStarted === true && window.__sim?.phase === 'menu' && !window.__esmeAvantRechargement, null, { timeout, polling: 100 });
     return page.evaluate(() => Math.round(performance.now()));
 }
-const reload = (page) => page.evaluate(() => location.replace(location.pathname + location.search));   // (MainMenu.installUpdate)
+// (MainMenu.installUpdate : location.replace ; lancé après le retour de evaluate, sinon WebKit détruit le contexte avant la
+// réponse : « Execution context was destroyed » ; page d'avant marquée, pour que waitMenu attende la nouvelle)
+const reload = (page) => page.evaluate(() => {
+    window.__esmeAvantRechargement = true;
+    setTimeout(() => location.replace(location.pathname + location.search), 0);
+});
 
 // Ce que la page exécute vraiment (import() rend l'instance déjà chargée, à l'adresse de la carte d'import)
 function executed(page) {
