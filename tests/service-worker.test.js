@@ -100,9 +100,12 @@ test('module à l\'empreinte fausse : ni rangé ni servi, nouveaux essais hors d
     assert.doesNotMatch(r.text, /ancien/, 'ancienne version jamais servie');
     assert.equal(sw.stores.get('esme-modules-v1')?.size ?? 0, 0, 'rien rangé');
     const essais = sw.fetched.filter((f) => f.url === url);
-    assert.equal(essais.length, 5);
-    assert.deepEqual(essais.map((f) => f.cache), ['default', 'reload', 'reload', 'reload', 'reload'], 'cache du navigateur contourné après le premier essai');
-    assert.deepEqual(sw.delays.slice(0, 4), [1000, 3000, 6000, 10000]);
+    assert.equal(essais.length, 6);
+    assert.deepEqual(essais.map((f) => f.cache), ['default', 'reload', 'reload', 'reload', 'reload', 'reload'], 'cache du navigateur contourné après le premier essai');
+    // (30 s par chargement de la page, 132 s avec les 3 relances du démarrage raté : couvre la tâche « deploy » de GitHub
+    // Pages, 103 s au plus sur 25 publications, tools/mesure-fenetre-mise-en-ligne.mjs)
+    assert.deepEqual(sw.delays.slice(0, 5), [1000, 3000, 6000, 10000, 10000]);
+    assert.ok(4 * sw.delays.slice(0, 5).reduce((a, b) => a + b, 0) + 3 * 4000 >= 103_000, 'fenêtre de mise en ligne la plus longue relevée couverte');
 });
 
 test('module à empreinte : version neuve propagée pendant les essais (fenêtre de la mise en ligne) servie et rangée', async () => {

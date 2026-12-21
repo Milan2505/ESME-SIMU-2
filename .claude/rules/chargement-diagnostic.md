@@ -35,7 +35,8 @@ paths:
   **toute modification d'un module demande `sh tools/version.sh` (ou `node tools/asset-hashes.mjs`)**, sinon
   `tests/module-empreintes.test.js` est rouge (et le site publié refuserait le module). `sw.js` (`hashedModule`) garde ces
   modules sans revérification, vérifie l'empreinte SHA-1 du contenu reçu (nouveaux essais de `robust` gardés) ; fausse :
-  ni rangé ni servi, nouveaux essais hors du cache du navigateur (`MODULE_MISMATCH_DELAYS`, 20 s), puis 503 (relance du
+  ni rangé ni servi, nouveaux essais hors du cache du navigateur (`MODULE_MISMATCH_DELAYS`, 30 s par chargement, 132 s avec les 3
+  relances : couvre la tâche « deploy » de GitHub Pages, 103 s au plus sur 25 publications), puis 503 (relance du
   démarrage raté d'index.html). Filet au démarrage : `js/VersionMix.js` (page et `Version.js` de versions différentes :
   anomalie `melange-versions`, rechargement, puis « Fermez puis rouvrez le simulateur »). Workers (`new Worker`) hors de
   la carte d'import. Conflit de rebase sur index.html (lignes générées : chaque commit change la version) : `node

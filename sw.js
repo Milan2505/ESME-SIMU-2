@@ -30,10 +30,11 @@
 // mélange de deux versions. Avant : modules toujours revérifiés au serveur (un 304 chacun à chaque lancement), et WebKit
 // réutilisait sans le demander ici l'ancien code de chaque module préchargé (mélange de la v1095)
 const MODULE_CACHE = 'esme-modules-v1';
-// ms avant chaque nouvel essai d'un module à l'empreinte fausse : 20 s par chargement de la page, ~95 s avec les 3 relances
-// du démarrage raté (index.html, 4 s chacune) ; tâche « deploy » de GitHub Pages : 9 à 103 s, médiane 17 s, sur 25
-// publications du 16 au 20/12/2026 (tools/mesure-fenetre-mise-en-ligne.mjs) ; (choix, non relu)
-const MODULE_MISMATCH_DELAYS = [1000, 3000, 6000, 10000];
+// ms avant chaque nouvel essai d'un module à l'empreinte fausse : 30 s par chargement de la page, 4 × 30 + 3 × 4 = 132 s
+// avec les 3 relances du démarrage raté (index.html, 4 s chacune) ; fenêtre à couvrir : tâche « deploy » de GitHub Pages,
+// 9 à 103 s, médiane 17 s, sur 25 publications du 16 au 20/12/2026 (tools/mesure-fenetre-mise-en-ligne.mjs ; 103 s
+// couvertes) ; (choix, non relu)
+const MODULE_MISMATCH_DELAYS = [1000, 3000, 6000, 10000, 10000];
 const HASHED_CACHE = 'esme-hashed-v1';
 const ASSET_CACHE = 'esme-assets-v1';
 const CDN_CACHE = 'esme-cdn-v1';

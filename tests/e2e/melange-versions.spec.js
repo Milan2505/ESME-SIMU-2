@@ -8,7 +8,8 @@
 // 304) : version N = la copie servie telle quelle ; version N+1 = la même avec un module préchargé (js/Graphics.js) et un
 // module non préchargé (js/sim/WorldLoading.js) modifiés ensemble (export ESME_BANC = 'B') et js/Version.js + 1 ;
 // index.html de N+1 refait par tools/asset-hashes.mjs de la copie servie, s'il sait le faire (sur main : inchangé).
-// ESME_BANC_RACINE : autre copie servie (mesure de main, avant le remède : rouge). Projets webkit-iphone et chromium.
+// ESME_BANC_RACINE : autre copie servie (mesure de main, avant le remède : rouge). ESME_BANC_SANS_PRELOAD=1 : préchargements
+// des modules du jeu retirés d'index.html (essai du rôle de modulepreload). Projets webkit-iphone et chromium.
 // Mesures (temps jusqu'au menu, demandes de modules) : test-results/melange-versions-<projet>.json
 import { test, expect } from '@playwright/test';
 import { createServer } from 'node:http';
@@ -70,6 +71,11 @@ async function pagesServer(B, { mixVersionJs = null } = {}) {
             }
             body = readFileSync(file);
         }
+        // (essai du rôle de modulepreload, réserve du relecteur : ESME_BANC_SANS_PRELOAD=1, préchargements des modules du jeu
+        // retirés des deux versions d'index.html ; sur main, WebKit ne mélange plus)
+        if (path === 'index.html' && process.env.ESME_BANC_SANS_PRELOAD === '1') {
+            body = Buffer.from(body.toString().replace(/[ \t]*<link rel="modulepreload" href="(?:\.\/)?(?:js\/[^"]+|simulator\.js[^"]*)">\r?\n/g, ''));
+        }
         const etag = `"${deployedAt.toString(16)}-${body.length.toString(16)}"`;
         const lastModified = new Date(deployedAt * 1000).toUTCString();
         const notModified = request.headers['if-none-match']?.split(',').map((s) => s.trim()).includes(etag)
@@ -124,7 +130,7 @@ const mesures = {};
 function noter(info, key, value) {
     mesures[key] = value;
     mkdirSync('test-results', { recursive: true });
-    writeFileSync(join('test-results', `melange-versions-${info.project.name}${process.env.ESME_BANC_RACINE ? '-reference' : ''}.json`), JSON.stringify(mesures, null, 1));
+    writeFileSync(join('test-results', `melange-versions-${info.project.name}${process.env.ESME_BANC_RACINE ? '-reference' : ''}${process.env.ESME_BANC_SANS_PRELOAD === '1' ? '-sans-preload' : ''}.json`), JSON.stringify(mesures, null, 1));
 }
 
 // Partie d'avant chargée (première visite : service worker installé ; puis page contrôlée), mise en ligne à 0,58 max-age

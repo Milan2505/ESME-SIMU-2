@@ -25,7 +25,7 @@ export function judgeVersionMix({ page, code, storage = null, now = Date.now() }
         try { storage?.removeItem(MIX_KEY); } catch { /* stockage indisponible */ }
         return { mix: false, reload: false, versions };
     }
-    let seen = null;
+    let seen;
     try { seen = JSON.parse(storage?.getItem(MIX_KEY) ?? 'null'); } catch { seen = null; }
     const again = seen?.page === page && seen?.code === code && now - seen.le < MIX_RETRY_MS;
     if (again) return { mix: true, reload: false, versions: { ...versions, deja: true } };
