@@ -802,11 +802,11 @@ Ordre : priorité, puis valeur pour le joueur rapportée aux points.
 
 - Récit : En tant que mainteneur, je veux que `tests/e2e/chargement-ipad.spec.js:255` (US-149) reste vert dans un
   check:full, afin que le train ne s'arrête plus sur une branche qui n'y touche pas.
-- Statut : Corrigé sur `chantier/US-166-menu-ipad`, arrêté avant le train (20/12/2026) : critères 1 à 4 tenus ; critère 5
-  à 19 sur 20 sous Chromium (le rouge : « aucun programme créé dans cette image », autre assertion d'US-149, déjà vue
-  sans cette correction ; voir « Correction ») : décision de Milan attendue · Priorité :
-  Haute (a fait sortir du train une branche de documentation seule ; ENF-7) · Points : 2 · Niveau : A (le menu) ·
-  ENF : ENF-4, ENF-7
+- Statut : Corrigé sur `chantier/US-166-menu-ipad` ; critères 1 à 4 tenus ; critère 5 à 39 sur 40, le seul rouge porte
+  sur « aucun programme créé dans cette image » (US-149), déjà rouge avant la correction : décision de Milan du
+  21/12/2026, carte à part US-181 et US-166 au train · Priorité : Haute (a fait sortir du train une branche de
+  documentation seule ; ENF-7) · Points : 2 · Niveau : A (le menu) · ENF : ENF-4, ENF-7
+- Suite : US-181 (programme créé dans la première image du menu, à 3 simulateurs).
 - Constat : check:full n°1 et n°2 de `backlog-statuts-2012` (20/12/2026, documentation seule) : image lue à 111,7 ms
   puis 113 ms pour 100 ms (Chromium seulement ; WebKit vert) ; vert dans tous les check:full précédents depuis sa
   fusion (US-149). Pendant ces deux passages, quatre agents lançaient en parallèle des tests Node et des rejeux
@@ -868,6 +868,20 @@ Ordre : priorité, puis valeur pour le joueur rapportée aux points.
     2 programmes) et son rejeu seul (`US-013-tas-js.log:74`, 1 programme), base 9bb0880 ; jamais vu dans les 82
     lancements du banc (1 simulateur). Non corrigé ici (hors des critères) : à décider par Milan (nouvelle carte ou
     critère 5 relu).
+
+#### US-181 — Programme créé dans la première image 3D du menu (`chargement-ipad.spec.js`, Chromium, 3 simulateurs)
+
+- Récit : En tant que joueur sur iPad, je veux que la première image 3D du menu ne compile aucun programme, afin
+  qu'elle ne marque pas d'à-coup au chargement.
+- Statut : À faire (ouvert le 21/12/2026, décision de Milan sur US-166) · Priorité : Haute (P1 : rouge possible dans
+  check:full, ENF-7) · Points : 3 · Niveau : A (le menu) · ENF : ENF-7
+- Constat : assertion « aucun programme créé dans cette image » de `tests/e2e/chargement-ipad.spec.js` (US-149) rouge
+  1 fois sur 20 sous Chromium à 3 simulateurs (1 programme créé, image de 77 ms) pendant la série d'US-166, et déjà
+  rouge avant cette correction (check:full n°1 d'US-013 et son rejeu, base 9bb0880 : 1 et 2 programmes) ; jamais vu
+  au banc à un simulateur (82 lancements). Programme non identifié : la sonde du test ne le nomme pas. Trace :
+  `US-166-menu-ipad/mesures/us166/correction/rouge-programme-cree/` (non suivi).
+- Critères d'acceptation : à proposer après l'enquête (nommer le programme, puis le préchauffer hors image), relus par
+  Milan avant le code.
 
 #### US-011 — Tests multijoueur instables sous charge
 
