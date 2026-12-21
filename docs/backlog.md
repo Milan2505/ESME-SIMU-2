@@ -1882,8 +1882,9 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
 - Récit : En tant que joueur sur iPhone, je veux que « Envoyer le rapport » envoie mon rapport tout de suite, ou me
   dise clairement qu'il n'est pas parti et quand il partira, afin que les développeurs reçoivent une seule issue par
   problème, sans que j'aie à recommencer.
-- Statut : À faire, critères relus par Milan le 21/12/2026 (enquête du 20/12/2026 sur
-  `chantier/US-172-rapport-turnstile`) · Priorité : Haute (P1 : aucun rapport iPhone du panneau P n'arrive à temps,
+- Statut : En cours : code fait le 21/12/2026 sur `chantier/US-172-rapport-turnstile` (jeu et relais, tests verts) ;
+  restent la validation des messages par Milan, le redéploiement du relais par Milan et l'essai sur son iPhone (voir
+  « Réalisation » plus bas) ; critères relus par Milan le 21/12/2026 (enquête du 20/12/2026) · Priorité : Haute (P1 : aucun rapport iPhone du panneau P n'arrive à temps,
   doublons dans le dépôt ; ENF-8) · Points : 5 · Niveau : sécurité (envoi des rapports, Turnstile, relais) · ENF :
   ENF-8
 - Constat (`docs/recherches/US-172-rapport-turnstile.md`) : les 9 rapports `panneau-p` reçus depuis le 15/12 (#1 à #8,
@@ -1936,6 +1937,61 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
   - Tests : `tests/rapport-envoi.test.js` (ordre, essais, délai, file), `tests/relais-rapports.test.js` (regroupement),
     `tests/e2e/rapport-relais.spec.js` (script coupé, sans réponse, lent ; Chromium et profil iPhone) ; aucune requête
     vers le dépôt des rapports ni envoi réel ; GITHUB_TOKEN et TURNSTILE_SECRET restent des secrets du Worker.
+- Réalisation (21/12/2026, décision de Milan du 21/12/2026) :
+  - jeu (`js/sim/Diagnostic.js`) : « Envoyer le rapport » du panneau P envoie d'abord (jeton puis POST), le fichier est
+    enregistré après la réponse du relais (ordinateur, Android) ; sur iOS (envoi permis), aucun téléchargement
+    automatique : bouton séparé « Enregistrer le fichier » (`#perf-fichier`, `index.html`), désactivé pendant un envoi ;
+    bouton d'envoi désactivé pendant l'envoi ; script Turnstile demandé à l'ouverture du panneau P (passage de fermé à
+    ouvert), seulement aux étapes menu, carte, aérodrome, hangar et si l'envoi est permis (`preloadAllowed`) ; file
+    renvoyée à chaque arrivée au menu principal (étape lue chaque seconde, lancement compris), au retour du réseau et
+    une minute après un « trop de rapports » seulement au menu (`flushAllowed`) ; plus de renvoi 20 s après le lancement ;
+  - `js/Turnstile.js` : promesse du script gardée et partagée ; script coupé (onerror) : 2 nouveaux essais à la même
+    adresse après 2 s puis 5 s (`LOAD_RETRY_DELAYS`, non relus) ; sans réponse : échec « delai » à 15 s
+    (`LOAD_TIMEOUT`, non relu), sans nouvel essai ; erreurs avec cause (`onerror`, `delai`, `sans-turnstile`,
+    `sans-jeton`, `codes`, `expire`, `case-sans-reponse`, `widget-impossible`), durée, essais du script, codes ;
+  - `js/ReportRelay.js` : vérification ratée notée au journal (`rapport-verification` : cause, durée, essai, essais du
+    script, étape, en ligne, type de réseau, écran d'accueil, téléchargement en cours ou non et depuis quand, codes ;
+    `verificationJournal`) et dans le rapport gardé (champ `envoi.echecs`, 5 au plus) ; jeton obtenu : `rapport-jeton`
+    au journal, `envoi.jetonMs` et `envoi.essai` dans le rapport envoyé ; file : un seul rapport par session de jeu (le
+    plus récent ; session tirée au chargement de la page, gardée dans la file, jamais envoyée), rapport retiré de la
+    file pleine signalé (`retire`) ; corps réduit à 58 500 octets pour garder la place du champ `envoi` ;
+  - relais (`relais/src/`) : mémoire de l'isolat des signatures reçues depuis moins de 15 s (`REGROUPEMENT_MS`, non
+    relu ; libellé et numéro d'issue seulement), deuxième rapport arrivé pendant la création de l'issue : attend son
+    numéro ; champ `envoi` admis par le schéma ; sans Durable Object : deux isolats différents peuvent encore ouvrir
+    deux issues (limite écrite dans `relais/LISEZMOI.md`) ;
+  - contrôle des types : `relais/deploiement.json` (dernier déploiement noté : 13/12/2026, commit d84df10, d'après
+    l'enquête), `node tools/relais-types.mjs` (`npm run relais:types`, code 1 s'il y a un écart ;
+    `node tools/relais-types.mjs noter` après un déploiement) ; écart signalé à chaque `npm test` (diagnostic du test
+    du relais, sans échec) : aujourd'hui `gel`, `cadence-basse`.
+- Messages au joueur (texte exact, **à valider par Milan**) — bouton du panneau P : « Rapport envoyé ✓ (n° N) » ;
+  « Rapport pas encore parti (gardé) » (plus de coche) ; « Rapport non envoyé » ; message (bandeau et infobulle) :
+  - vérification ratée : « Votre rapport n'est pas encore parti : la vérification anti-robot n'a pas abouti. Il est
+    gardé sur cet appareil et partira tout seul au prochain passage au menu principal ou au prochain lancement du jeu.
+    Rien à faire. » ;
+  - autres causes, même suite : « … : pas de connexion internet. », « … : trop de rapports ont été envoyés
+    d'affilée. », « … : les développeurs ont reçu trop de rapports aujourd'hui. », « … : le service des rapports ne
+    répond pas pour le moment. » ;
+  - autre envoi en cours : « Votre rapport n'est pas encore parti : un autre rapport est en train de partir. Le vôtre
+    est gardé sur cet appareil et partira tout seul juste après si vous êtes au menu principal, sinon au prochain
+    passage au menu principal ou au prochain lancement du jeu. Rien à faire. » ;
+  - file pleine, ajouté à la fin : « Pour lui faire de la place, le plus ancien des rapports en attente a été retiré :
+    celui-là ne partira pas. » ;
+  - pas gardé (stockage plein) : « Votre rapport n'est pas parti : <cause>. Il n'a pas pu être gardé sur cet appareil
+    et ne partira donc pas tout seul. » suivi de « Le rapport est enregistré dans votre dossier Téléchargements : vous
+    pouvez l'envoyer vous-même aux développeurs. » (ordinateur), « Vous pouvez l'enregistrer avec le bouton
+    « Enregistrer le fichier » et l'envoyer vous-même aux développeurs. » (iOS) ou « Vous pouvez réessayer avec le
+    bouton « Envoyer le rapport ». » (écran de chargement) ;
+  - refusé : « Votre rapport n'est pas parti : le service des rapports l'a refusé, il ne sera pas renvoyé. » + même
+    suite ; erreur imprévue : « Votre rapport n'est pas parti : une erreur imprévue l'en a empêché. » + même suite
+    (motif technique au journal seulement).
+- Redéploiement du relais (Milan, à part, avec son accord) : `cd relais`, `npx wrangler deploy --dry-run` puis
+  `npx wrangler deploy` (secrets `GITHUB_TOKEN` et `TURNSTILE_SECRET` inchangés, aucun binding ni variable nouveaux,
+  `wrangler.jsonc` inchangé), puis `node tools/relais-types.mjs noter` et commit de `relais/deploiement.json`. Ce qui
+  change pour le relais : `gel` et `cadence-basse` reconnus (plus de `type-inconnu` pour eux), regroupement des rapports
+  de même signature à moins de 15 s dans un même isolat, champ `envoi` gardé dans l'issue. Avant le redéploiement, le
+  jeu fonctionne avec l'ancien relais (champ `envoi` retiré sans erreur par l'ancien schéma).
+- Reste à vérifier sur l'iPhone de Milan (critère 1) : rapport du panneau P arrivé dans les 10 s, sans passer par la
+  file ; le banc ne reproduit pas la feuille « Télécharger ? » d'iOS.
 - Sources : `docs/recherches/US-172-rapport-turnstile.md` ; issues #1 à #8 de `Milan2505/ESME-SIMU-2-rapports` (lues
   le 20/12/2026) ; `js/Turnstile.js:16, 26-44` ; `js/ReportRelay.js:14, 133-138, 202-223, 245` ;
   `js/sim/Diagnostic.js:349, 365-371, 419-431, 441-455` ; `relais/src/relais.js:161-166, 229-241` ;

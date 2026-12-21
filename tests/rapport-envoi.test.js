@@ -9,9 +9,10 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { RELAY_URL, TURNSTILE_SCRIPT, TURNSTILE_SITE_KEY, TURNSTILE_TEST_KEY, MAX_BODY_BYTES, QUEUE_KEY, QUEUE_MAX,
-    siteKeyFor, relayReport, relayBody, ReportQueue, RelaySender, relayMessage, relayQueueSentMessage, relayPendingText, relayAllowed, displayedError }
+    siteKeyFor, relayReport, relayBody, ReportQueue, RelaySender, relayMessage, relayQueueSentMessage, relayPendingText, relayAllowed, displayedError,
+    relayButtonText, preloadAllowed, flushAllowed, verificationJournal, withEnvoi, withFailure, envoiFailures, ENVOI_RESERVE, ENVOI_ECHECS_MAX }
     from '../js/ReportRelay.js';
-import { createTurnstile, MAX_WIDGET_ERRORS } from '../js/Turnstile.js';
+import { createTurnstile, MAX_WIDGET_ERRORS, LOAD_TIMEOUT, LOAD_RETRY_DELAYS } from '../js/Turnstile.js';
 import { nettoyerRapport, TAILLE_MAX } from '../relais/src/rapport.js';
 import { traiter } from '../relais/src/relais.js';
 
@@ -144,7 +145,12 @@ test('Rapports vers issues (jeu) : envoi accepté (202) -> POST au relais, jeton
     assert.equal(init.method, 'POST');
     assert.equal(init.headers['Content-Type'], 'application/json');
     assert.equal(init.headers['X-Turnstile-Jeton'], 'jeton-1');
-    assert.equal(init.body, corps);
+    // (US-172 : le corps envoyé est celui du rapport, plus le champ « envoi » : durée jusqu'au jeton, essai 1)
+    const { envoi, ...reste } = JSON.parse(init.body);
+    assert.deepEqual(reste, JSON.parse(corps));
+    assert.equal(envoi.essai, 1);
+    assert.ok(Number.isInteger(envoi.jetonMs) && envoi.jetonMs >= 0, JSON.stringify(envoi));
+    assert.ok(nettoyerRapport(JSON.parse(init.body)).rapport.envoi.jetonMs >= 0, 'champ envoi gardé par le schéma du relais');
     assert.equal(init.credentials, 'omit', 'aucun cookie');
     assert.equal(init.cache, 'no-store');
     assert.equal(queue.size, 0);
@@ -162,7 +168,8 @@ test('Rapports vers issues (jeu) : hors ligne, réseau coupé ou relais indispon
     assert.equal(jetons, 0);
     assert.equal(horsLigne.relais.appels.length, 0);
     assert.equal(horsLigne.queue.size, 1);
-    assert.match(relayMessage(r1), /^Pas de connexion internet\. Votre rapport est gardé sur cet appareil et partira tout seul .*Rien à faire\.$/);
+    assert.equal(relayMessage(r1), 'Votre rapport n\'est pas encore parti : pas de connexion internet. Il est gardé sur cet appareil et partira tout '
+        + 'seul au prochain passage au menu principal ou au prochain lancement du jeu. Rien à faire.');
     // Réseau coupé pendant l'envoi
     const coupe = envoyeur({ reponses: [ 'reseau' ] });
     const r2 = await coupe.sender.send('{"version":870}');
@@ -191,7 +198,7 @@ test('Rapports vers issues (jeu) : trop de rapports (429) -> gardé, message ; r
     assert.equal(r.etat, 'trop');
     assert.equal(r.motif, 'trop-de-rapports');
     assert.equal(trop.queue.size, 1);
-    assert.match(relayMessage(r), /Trop de rapports.*gardé.*Rien à faire\.$/);
+    assert.match(relayMessage(r), /^Votre rapport n'est pas encore parti : trop de rapports.*gardé.*Rien à faire\.$/);
     for (const statut of [ 403, 400, 413 ]) {
         const refus = envoyeur({ reponses: [ statut ] });
         const rr = await refus.sender.send('{"version":870}');
@@ -297,11 +304,12 @@ test('Rapports vers issues (jeu) : Turnstile chargé seulement au premier envoi 
 
 test('Rapports vers issues (jeu) : Turnstile injoignable -> erreur « chargement », nouvel essai au jeton suivant ; widget en erreur ou muet -> erreur « verification »', async () => {
     const nav = navigateurFactice({ scriptCharge: false });
-    const turnstile = createTurnstile({ win: nav.win, doc: nav.doc, siteKey: TURNSTILE_TEST_KEY });
+    // (US-172 : 3 essais du script par jeton, attentes entre deux simulées : wait)
+    const turnstile = createTurnstile({ win: nav.win, doc: nav.doc, siteKey: TURNSTILE_TEST_KEY, wait: async () => {} });
+    await assert.rejects(turnstile.token(), (e) => e.code === 'chargement' && e.cause === 'onerror' && e.essaisScript === 3);
     await assert.rejects(turnstile.token(), (e) => e.code === 'chargement');
-    await assert.rejects(turnstile.token(), (e) => e.code === 'chargement');
-    assert.equal(nav.scripts.length, 2, 'nouvel essai de chargement');
-    assert.ok(nav.scripts[0].retire, 'balise ratée retirée');
+    assert.equal(nav.scripts.length, 6, 'nouvel essai de chargement au jeton suivant (3 essais chacun)');
+    assert.ok(nav.scripts.every((s) => s.retire), 'balises ratées retirées');
     const enErreur = navigateurFactice({ widget: (opts) => setTimeout(() => { opts['error-callback']('300030'); opts['error-callback']('300030'); }) });
     await assert.rejects(createTurnstile({ win: enErreur.win, doc: enErreur.doc, siteKey: 'k' }).token(), (e) => e.code === 'verification');
     assert.deepEqual(enErreur.retires, [ 'w1' ]);
@@ -330,15 +338,17 @@ test('Rapports vers issues (jeu), P0 du 15/12/2026 : code Turnstile gardé et mo
         (e) => e.code === 'verification' && /600010/.test(e.detail) && /0 s|délai|pas de jeton/.test(e.detail));
     // Script injoignable : cause écrite
     const sansScript = navigateurFactice({ scriptCharge: false });
-    await assert.rejects(createTurnstile({ win: sansScript.win, doc: sansScript.doc, siteKey: 'k' }).token(), (e) => /injoignable/.test(e.detail));
-    // Envoi : détail dans le résultat, le message au joueur et le journal (onVerification)
+    await assert.rejects(createTurnstile({ win: sansScript.win, doc: sansScript.doc, siteKey: 'k', wait: async () => {} }).token(), (e) => /injoignable/.test(e.detail));
+    // Envoi : détail dans le résultat et le journal (onVerification) ; message au joueur sans détail technique (US-172)
     const journal = [];
-    const { sender } = envoyeur({ jeton: async () => { throw Object.assign(new Error('x'), { code: 'verification', detail: 'Turnstile en erreur ; codes 600010, 600010' }); } });
+    const { sender } = envoyeur({ jeton: async () => { throw Object.assign(new Error('x'), { code: 'verification', cause: 'codes', codes: [ '600010', '600010' ], detail: 'Turnstile en erreur ; codes 600010, 600010' }); } });
     sender.onVerification = (r) => journal.push(r);
     const r = await sender.send('{"version":891}');
     assert.equal(r.etat, 'verification');
     assert.match(r.detail, /600010/);
-    assert.match(relayMessage(r), /anti-robot de Cloudflare n'a pas abouti \(Turnstile en erreur ; codes 600010, 600010\)/);
+    assert.deepEqual(r.verification.codes, [ '600010', '600010' ]);
+    assert.equal(relayMessage(r), 'Votre rapport n\'est pas encore parti : la vérification anti-robot n\'a pas abouti. Il est gardé sur cet appareil '
+        + 'et partira tout seul au prochain passage au menu principal ou au prochain lancement du jeu. Rien à faire.');
     assert.equal(journal.length, 1);
     assert.match(journal[0].detail, /600010/);
 });
@@ -389,9 +399,15 @@ test('Rapports vers issues (jeu) : branchement du bouton du panneau P (Diagnosti
     assert.match(source, /const reportFileName = \(\) => `esme-rapport-\$\{VERSION\}/);
     // (US-155, relecture du 19/12/2026 : le clic attend d'abord les instantanés en cours, afterSnapshots, puis reportFromPanel)
     assert.match(source, /getElementById\('perf-rapport'\)\.addEventListener\('click', \(event\) => \{[^]*?afterSnapshots\(\(\) => reportFromPanel\(button\)/, 'clic du panneau P : rapport après les instantanés en cours');
-    assert.match(source, /function reportFromPanel\(button\) \{\n {8}const data = anomalyReportData\(\);\n {8}const name = downloadJson\(reportFileName\(\), data\);/, 'fichier toujours téléchargé (panneau P)');
+    // (US-172 : envoi coupé -> fichier tout de suite ; sinon envoi d'abord, fichier après la réponse du relais, ou bouton
+    // séparé sur iOS ; ordre vérifié dans la vraie page par tests/e2e/rapport-relais.spec.js)
+    assert.match(source, /function reportFromPanel\(button\) \{\n {8}const data = anomalyReportData\(\);\n {8}if \(!relayEnabled\) \{\n {12}const name = saveReportFile\(data\);/, 'envoi coupé : fichier tout de suite');
+    assert.match(source, /sendToRelay\(data, \{ origine: 'panneau-p'[^]*?\}\)\.finally\(\(\) => \{[^]*?if \(!fileByButton\) saveReportFile\(data\);/, 'fichier après la réponse du relais');
+    assert.match(source, /const fileByButton = relayEnabled && isIOS\(\);/, 'iOS : bouton « Enregistrer le fichier »');
     assert.match(source, /relayBody\(/);
-    assert.match(source, /addEventListener\('online'/, 'renvoi au retour du réseau');
+    assert.match(source, /addEventListener\('online', \(\) => flushAtMenu\(\)\)/, 'renvoi au retour du réseau, au menu seulement');
+    assert.match(source, /if \(phase === 'menu' && lastPhase !== 'menu'\) flushAtMenu\(\);/, 'renvoi au passage au menu');
+    assert.doesNotMatch(source, /setTimeout\(flushRelay, 20_000\)/, 'plus de renvoi 20 s après le lancement (même en vol)');
     assert.match(source, /const relayEnabled = relayAllowed\(\{ hostname: location\.hostname, testMode: S\.TEST_MODE, automated,/, 'site publié seulement, navigateur piloté hors mode test : aucun envoi');
 });
 
@@ -425,7 +441,7 @@ function relaisReel() {
     const env = { GITHUB_TOKEN: 'jeton-simule', TURNSTILE_SECRET: 'secret-simule', ORIGINE: 'https://milan2505.github.io', PLAFOND_JOUR: '50' };
     const fetch = async (url, init) => {
         const requete = new Request(url, { ...init, headers: { ...init.headers, Origin: 'https://milan2505.github.io', 'CF-Connecting-IP': '203.0.113.5' } });
-        return traiter(requete, env, {}, { fetch: exterieur, memoire: new Map() });
+        return traiter(requete, env, {}, { fetch: exterieur, memoire: new Map(), signatures: new Map() });
     };
     return { issues, fetch };
 }
@@ -471,7 +487,7 @@ test('Rapports vers issues (jeu) : rapport refusé par GitHub (400 « rapport-re
     queue.add('{"version":870}');
     assert.equal(await sender.flush(), 0);
     assert.equal(queue.size, 0, 'refusé : retiré, jamais renvoyé');
-    assert.match(relayMessage({ etat: 'en-file', garde: true }), /Le vôtre attend son tour et partira tout seul.*Rien à faire\.$/);
+    assert.match(relayMessage({ etat: 'en-file', garde: true }), /^Votre rapport n'est pas encore parti : un autre rapport est en train de partir\. Le vôtre est gardé sur cet appareil et partira tout seul.*Rien à faire\.$/);
     assert.match(relayMessage({ etat: 'en-file', garde: false }, { fichier: true }), /n'a pas pu être gardé.*ne partira donc pas tout seul.*Téléchargements/);
 });
 
@@ -491,17 +507,19 @@ test('Rapports vers issues (jeu) : messages au joueur en phrases simples (ce qui
         { etat: 'trop', motif: 'plafond-du-jour' }, { etat: 'indisponible', motif: 'http-503' }, { etat: 'en-file', garde: true } ];
     for (const r of passagers) {
         const gardé = relayMessage({ ...r, garde: true });
-        assert.match(gardé, /(gardé sur cet appareil|attend son tour).*partira tout seul.*Rien à faire\.$/, gardé);
-        assert.doesNotMatch(gardé, /relais|http-|HTTP|#\d/, `pas de mot technique : ${gardé}`);
+        assert.match(gardé, /^Votre rapport n'est pas encore parti : .*gardé sur cet appareil.*partira tout seul.*Rien à faire\.$/, gardé);
+        assert.doesNotMatch(gardé, /relais|http-|HTTP|#\d|600010|Cloudflare|Turnstile|\(/, `pas de mot technique : ${gardé}`);
         const perdu = relayMessage({ ...r, garde: false }, { fichier: true });
-        assert.match(perdu, /n'a pas pu être gardé.*ne partira donc pas tout seul.*Téléchargements/, perdu);
+        assert.match(perdu, /^Votre rapport n'est pas parti : .*n'a pas pu être gardé.*ne partira donc pas tout seul.*Téléchargements/, perdu);
         assert.doesNotMatch(perdu, /Rien à faire/, perdu);
     }
-    assert.match(relayMessage({ etat: 'trop', motif: 'trop-de-rapports', garde: true }), /dans une minute/);
-    assert.match(relayMessage({ etat: 'trop', motif: 'plafond-du-jour', garde: true }), /prochain lancement du jeu/);
+    assert.match(relayMessage({ etat: 'trop', motif: 'trop-de-rapports', garde: true }), /trop de rapports ont été envoyés d'affilée/);
+    assert.match(relayMessage({ etat: 'trop', motif: 'plafond-du-jour', garde: true }), /trop de rapports aujourd'hui.*prochain lancement du jeu/);
     // Boîte d'erreur du chargement (pas de fichier) : réessayer avec le bouton, jamais « Téléchargements »
     for (const r of [ { etat: 'refuse', motif: 'jeton-refuse' }, { etat: 'echec', detail: 'x' }, { etat: 'hors-ligne', garde: false } ])
         assert.match(relayMessage(r), /réessayer avec le bouton « Envoyer le rapport »\.$/);
+    assert.doesNotMatch(relayMessage({ etat: 'refuse', motif: 'jeton-refuse' }), /jeton-refuse/, 'motif technique au journal seulement');
+    assert.doesNotMatch(relayMessage({ etat: 'echec', detail: 'TypeError: x is undefined' }), /TypeError/);
     assert.equal(relayMessage({ etat: 'envoye', issue: 3 }), 'Rapport envoyé, merci ! (n° 3)');
     assert.equal(relayQueueSentMessage({ etat: 'envoye', issue: 4 }),
         'Un rapport qui n\'avait pas pu partir plus tôt vient d\'être envoyé (n° 4). Rien à faire.');
@@ -511,4 +529,217 @@ test('Rapports vers issues (jeu) : messages au joueur en phrases simples (ce qui
     const source = readFileSync(`${RACINE}/js/sim/Diagnostic.js`, 'utf8');
     assert.match(source, /onSent: \(result\) => \{ S\.weaponHud\.message\(relayQueueSentMessage\(result\)\)/);
     assert.match(readFileSync(`${RACINE}/index.html`, 'utf8'), /id="perf-rapport"[^>]*>Envoyer le rapport<\/button><span id="perf-attente"/);
+});
+
+// --- US-172 (décision de Milan du 21/12/2026) : envoyer d'abord, script Turnstile demandé à l'ouverture du panneau P,
+// 2 nouveaux essais (2 s puis 5 s) et délai de 15 s, cause exacte au journal, message « pas encore parti », un seul
+// rapport par session dans la file, file renvoyée au menu seulement ---
+
+// Navigateur factice dont chaque balise <script> suit le scénario donné, dans l'ordre (dernier répété) : 'erreur'
+// (onerror), 'muet' (aucune réponse), 'vide' (chargé sans window.turnstile), 'ok' (chargé), { apres: ms } (chargé après
+// ms) ; widget : jeton aussitôt
+function navigateurScripts(scenario) {
+    const scripts = [];
+    const win = {};
+    const api = { render: (el, o) => { setTimeout(() => o.callback('jeton-ok')); return 'w'; }, remove() {} };
+    const doc = {
+        createElement: (tag) => ({ tag, style: {}, remove() { this.retire = true; } }),
+        head: { append: (el) => {
+            const cas = scenario[Math.min(scripts.length, scenario.length - 1)];
+            scripts.push(el);
+            const charge = () => { win.turnstile = api; el.onload?.(); };
+            if (cas === 'erreur') setTimeout(() => el.onerror?.(new Event('error')));
+            else if (cas === 'vide') setTimeout(() => el.onload?.());
+            else if (cas === 'ok') setTimeout(charge);
+            else if (cas?.apres) setTimeout(charge, cas.apres);
+        } },
+        body: { append: () => {} },
+    };
+    return { win, doc, scripts };
+}
+
+test('US-172 : script Turnstile coupé (onerror) -> 2 nouveaux essais à la même adresse, après 2 s puis 5 s (non relus), puis jeton', async () => {
+    assert.deepEqual(LOAD_RETRY_DELAYS, [ 2000, 5000 ]);
+    assert.equal(LOAD_TIMEOUT, 15_000);
+    const attentes = [];
+    const nav = navigateurScripts([ 'erreur', 'erreur', 'ok' ]);
+    const turnstile = createTurnstile({ win: nav.win, doc: nav.doc, siteKey: 'k', wait: async (ms) => { attentes.push(ms); } });
+    assert.equal(await turnstile.token(), 'jeton-ok');
+    assert.deepEqual(attentes, [ 2000, 5000 ], 'attentes entre les essais');
+    assert.equal(nav.scripts.length, 3);
+    assert.ok(nav.scripts.every((s) => s.src === TURNSTILE_SCRIPT), 'même adresse exacte, sans paramètre anti-cache');
+    assert.ok(nav.scripts[0].retire && nav.scripts[1].retire && !nav.scripts[2].retire, 'balises ratées retirées');
+    // Trois échecs : erreur « chargement », cause onerror, 3 essais, durée relevée
+    const coupe = navigateurScripts([ 'erreur' ]);
+    const t = createTurnstile({ win: coupe.win, doc: coupe.doc, siteKey: 'k', wait: async () => {} });
+    await assert.rejects(t.token(), (e) => e.code === 'chargement' && e.cause === 'onerror' && e.essaisScript === 3 && Number.isInteger(e.ms));
+    assert.equal(coupe.scripts.length, 3, 'pas de 4e essai');
+    // Script chargé sans turnstile : cause « sans-turnstile », pas de nouvel essai
+    const vide = navigateurScripts([ 'vide' ]);
+    await assert.rejects(createTurnstile({ win: vide.win, doc: vide.doc, siteKey: 'k', wait: async () => {} }).token(),
+        (e) => e.code === 'chargement' && e.cause === 'sans-turnstile');
+    assert.equal(vide.scripts.length, 1);
+});
+
+test('US-172 : script Turnstile sans réponse -> échec « delai » au bout du délai, sans nouvel essai ; le jeton suivant recommence ; script lent mais servi : jeton', async () => {
+    const nav = navigateurScripts([ 'muet', 'ok' ]);
+    const turnstile = createTurnstile({ win: nav.win, doc: nav.doc, siteKey: 'k', loadTimeoutMs: 40, wait: async () => {} });
+    const t0 = Date.now();
+    await assert.rejects(turnstile.token(), (e) => e.code === 'chargement' && e.cause === 'delai' && e.essaisScript === 1 && e.ms >= 30);
+    assert.ok(Date.now() - t0 < 1000, 'délai tenu');
+    assert.equal(nav.scripts.length, 1, 'délai : pas de nouvel essai dans le même envoi');
+    assert.ok(nav.scripts[0].retire, 'balise sans réponse retirée');
+    assert.equal(await turnstile.token(), 'jeton-ok', 'envoi suivant : nouvelle demande, servie');
+    assert.equal(nav.scripts.length, 2);
+    // Lent (servi avant le délai) : jeton
+    const lent = navigateurScripts([ { apres: 60 } ]);
+    assert.equal(await createTurnstile({ win: lent.win, doc: lent.doc, siteKey: 'k', loadTimeoutMs: 2000 }).token(), 'jeton-ok');
+    assert.equal(lent.scripts.length, 1);
+});
+
+test('US-172 : script demandé une seule fois, promesse gardée (ouverture du panneau P puis envoi) ; échec oublié, redemandé ensuite', async () => {
+    const nav = navigateurScripts([ { apres: 30 } ]);
+    const turnstile = createTurnstile({ win: nav.win, doc: nav.doc, siteKey: 'k' });
+    const avance = turnstile.load();          // (ouverture du panneau P)
+    assert.equal(turnstile.load(), avance, 'même promesse');
+    assert.equal(await turnstile.token(), 'jeton-ok', 'envoi pendant le chargement : attend la même demande');
+    await avance;
+    assert.equal(nav.scripts.length, 1, 'une seule demande');
+    assert.equal(turnstile.requests, 1);
+    const coupe = navigateurScripts([ 'erreur', 'erreur', 'erreur', 'ok' ]);
+    const t = createTurnstile({ win: coupe.win, doc: coupe.doc, siteKey: 'k', wait: async () => {} });
+    await assert.rejects(t.load());
+    assert.equal(await t.token(), 'jeton-ok', 'promesse ratée oubliée : nouvelle demande à l\'envoi');
+    assert.equal(coupe.scripts.length, 4);
+});
+
+test('US-172 : script demandé à l\'ouverture du panneau P hors chargement et hors vol, jamais quand l\'envoi n\'est pas permis ; file renvoyée au menu seulement', () => {
+    const phases = [ 'chargement', 'menu', 'carte', 'aerodrome', 'hangar', 'depart', 'vol', 'rejeu', 'crash' ];
+    assert.deepEqual(phases.filter((phase) => preloadAllowed({ relayEnabled: true, phase })), [ 'menu', 'carte', 'aerodrome', 'hangar' ]);
+    assert.deepEqual(phases.filter((phase) => preloadAllowed({ relayEnabled: false, phase })), []);
+    assert.deepEqual(phases.filter((phase) => flushAllowed({ relayEnabled: true, phase })), [ 'menu' ]);
+    assert.deepEqual(phases.filter((phase) => flushAllowed({ relayEnabled: false, phase })), []);
+    const source = readFileSync(`${RACINE}/js/sim/Diagnostic.js`, 'utf8');
+    assert.match(source, /if \(shown && !perfShown && preloadAllowed\(\{ relayEnabled, phase: phaseNow\(\) \}\)\) \{\n {12}turnstile\.load\(\)/, 'à l\'ouverture du panneau P seulement');
+    assert.equal((source.match(/turnstile\.load\(\)/g) ?? []).length, 1, 'aucune autre demande anticipée (ni au menu, ni au lancement)');
+    assert.match(source, /const flushAtMenu = \(\) => \(flushAllowed\(\{ relayEnabled, phase: phaseNow\(\) \}\) \? flushRelay\(\) : Promise\.resolve\(0\)\);/);
+    assert.equal((source.match(/[^ ]flushRelay\(\)/g) ?? []).length, 2, 'flushRelay appelé seulement par flushAtMenu (et l\'API de test)');
+});
+
+test('US-172 : vérification ratée -> cause, durée, essai, contexte au journal et dans le rapport gardé ; renvoi : essai suivant ; jeton : durée dans le rapport envoyé', async () => {
+    const store = stockage();
+    const queue = new ReportQueue(store, { now: () => Date.UTC(2026, 11, 21, 9) });
+    let horloge = 1000;
+    const relais = relaisSimule([ 202 ]);
+    const journal = [];
+    const jetons = [ 'chargement', 'verification', 'ok' ];
+    const sender = new RelaySender({ fetch: relais.fetch, queue, session: 's1', now: () => horloge,
+        context: () => ({ phase: 'vol', enLigne: true, reseau: '4g', ecranAccueil: false, telechargement: true, telechargementMs: 210 }),
+        onVerification: (r) => journal.push(verificationJournal(r)), onToken: (t) => journal.push(`jeton ${t.jetonMs} ms essai ${t.essai}`),
+        token: async () => {
+            const cas = jetons.shift();
+            horloge += cas === 'ok' ? 1800 : 640;
+            if (cas === 'chargement') throw Object.assign(new Error('x'), { code: 'chargement', cause: 'onerror', essaisScript: 3, ms: 640, detail: 'script Turnstile injoignable (onerror)' });
+            if (cas === 'verification') throw Object.assign(new Error('x'), { code: 'verification', cause: 'sans-jeton', codes: [ '600010' ], ms: 640, detail: 'pas de jeton en 30 s ; codes 600010' });
+            return 'jeton';
+        } });
+    const corps = relayBody(rapportComplet(), { origine: 'panneau-p', appareil: 'téléphone iOS' });
+    const r = await sender.send(corps);
+    assert.equal(r.etat, 'verification');
+    assert.equal(r.garde, true);
+    assert.deepEqual({ ...r.verification, le: 'x' }, { cause: 'onerror', ms: 640, essai: 1, essaisScript: 3, le: 'x', phase: 'vol', enLigne: true,
+        reseau: '4g', ecranAccueil: false, telechargement: true, telechargementMs: 210 });
+    assert.equal(journal[0], 'chargement onerror, 640 ms, essai 1, script ×3, étape vol, en ligne oui, réseau 4g, accueil non, '
+        + 'téléchargement en cours (il y a 210 ms)');
+    assert.ok(journal[0].length <= 160, 'tient dans un événement du journal (Journal.js : 160 caractères)');
+    const garde = JSON.parse(queue.items()[0].body);
+    assert.equal(garde.envoi.echecs.length, 1);
+    assert.equal(garde.envoi.echecs[0].cause, 'onerror');
+    // Renvoi de la file : 2e échec noté dans le même rapport (essai 2), puis 3e essai réussi : rapport envoyé avec tout
+    assert.equal(await sender.flush(), 0);
+    assert.equal(queue.size, 1);
+    assert.deepEqual(JSON.parse(queue.items()[0].body).envoi.echecs.map((e) => [ e.cause, e.essai, e.codes?.[0] ]), [ [ 'onerror', 1, undefined ], [ 'sans-jeton', 2, '600010' ] ]);
+    assert.match(journal[1], /^verification sans-jeton, 640 ms, essai 2, étape vol, .*, codes 600010$/);
+    assert.equal(await sender.flush(), 1);
+    assert.equal(queue.size, 0);
+    const envoye = relais.appels[0].corps;
+    assert.equal(envoye.envoi.jetonMs, 1800);
+    assert.equal(envoye.envoi.essai, 3);
+    assert.equal(envoye.envoi.echecs.length, 2);
+    assert.equal(journal[2], 'jeton 1800 ms essai 3');
+    // Le relais garde ces champs (schéma), rien d'autre
+    const { rapport } = nettoyerRapport({ ...envoye, envoi: { ...envoye.envoi, ip: '203.0.113.7', echecs: [ { ...envoye.envoi.echecs[0], adresse: 'x' } ] } });
+    assert.deepEqual(Object.keys(rapport.envoi).sort(), [ 'echecs', 'essai', 'jetonMs' ]);
+    assert.equal(rapport.envoi.echecs[0].adresse, undefined);
+    assert.equal(rapport.envoi.echecs[0].telechargementMs, 210);
+});
+
+test('US-172 : deux appuis ratés d\'une même session -> un seul rapport en file (le plus récent) ; file pleine : rapport retiré signalé au joueur', async () => {
+    let maintenant = Date.UTC(2026, 11, 21, 9);
+    const store = stockage();
+    const queue = new ReportQueue(store, { now: () => maintenant });
+    const rate = async () => { throw Object.assign(new Error('x'), { code: 'chargement', cause: 'onerror' }); };
+    const session1 = new RelaySender({ fetch: relaisSimule([ 202 ]).fetch, queue, session: 'a', token: rate });
+    const r1 = await session1.send('{"version":1089,"date":"18:51:26"}');
+    maintenant += 9000;
+    const r2 = await session1.send('{"version":1089,"date":"18:51:35"}');
+    assert.ok(r1.garde && r2.garde);
+    assert.equal(queue.size, 1, 'un seul rapport pour la session');
+    assert.equal(JSON.parse(queue.items()[0].body).date, '18:51:35', 'le plus récent');
+    assert.equal(r2.retire, 0, 'remplacé, pas retiré : rien à signaler');
+    // Autre envoi pendant un envoi (keep) : même règle
+    const kept = session1.keep('{"version":1089,"date":"18:51:40"}');
+    assert.deepEqual(kept, { etat: 'en-file', garde: true, retire: 0 });
+    assert.equal(queue.size, 1);
+    // Sessions suivantes (lancements suivants) : un rapport chacune ; au-delà de QUEUE_MAX, le plus ancien retiré et signalé
+    for (const s of [ 'b', 'c' ]) {
+        maintenant += 1000;
+        const r = await new RelaySender({ fetch: relaisSimule([ 202 ]).fetch, queue, session: s, token: rate }).send(`{"version":1090,"date":"${s}"}`);
+        assert.equal(r.retire, 0);
+    }
+    assert.equal(queue.size, QUEUE_MAX);
+    maintenant += 1000;
+    const plein = await new RelaySender({ fetch: relaisSimule([ 202 ]).fetch, queue, session: 'd', token: rate }).send('{"version":1091,"date":"d"}');
+    assert.equal(plein.retire, 1);
+    assert.deepEqual(queue.items().map((x) => JSON.parse(x.body).date), [ 'b', 'c', 'd' ]);
+    const texte = relayMessage(plein, { fichier: 'bouton' });
+    assert.match(texte, /^Votre rapport n'est pas encore parti : la vérification anti-robot n'a pas abouti\. Il est gardé sur cet appareil/);
+    assert.match(texte, /Pour lui faire de la place, le plus ancien des rapports en attente a été retiré : celui-là ne partira pas\.$/);
+    assert.match(relayMessage({ ...plein, retire: 2 }), /les 2 plus anciens rapports en attente ont été retirés : ceux-là ne partiront pas\.$/);
+    // Sans session (ancien comportement, tests) : chaque rapport gardé
+    const libre = new ReportQueue(stockage());
+    libre.add('{"version":1}');
+    libre.add('{"version":2}');
+    assert.equal(libre.size, 2);
+});
+
+test('US-172 : bouton du panneau P sans coche tant que le rapport n\'est pas parti ; fichier sur le bouton « Enregistrer le fichier » sur iOS', () => {
+    assert.equal(relayButtonText({ etat: 'envoye', issue: 9 }), 'Rapport envoyé ✓ (n° 9)');
+    for (const r of [ { etat: 'verification', garde: true }, { etat: 'hors-ligne', garde: true }, { etat: 'en-file', garde: true } ])
+        assert.equal(relayButtonText(r), 'Rapport pas encore parti (gardé)');
+    for (const r of [ { etat: 'refuse' }, { etat: 'verification', garde: false }, { etat: 'echec' } ]) assert.equal(relayButtonText(r), 'Rapport non envoyé');
+    assert.match(relayMessage({ etat: 'refuse', motif: 'x' }, { fichier: 'bouton' }), /avec le bouton « Enregistrer le fichier » et l'envoyer vous-même aux développeurs\.$/);
+    const html = readFileSync(`${RACINE}/index.html`, 'utf8');
+    assert.match(html, /<button type="button" id="perf-fichier" hidden[^>]*>Enregistrer le fichier<\/button>/);
+    const source = readFileSync(`${RACINE}/js/sim/Diagnostic.js`, 'utf8');
+    assert.match(source, /if \(fileButton\) fileButton\.hidden = !fileByButton;/);
+    assert.match(source, /button\.disabled = true;\n {8}if \(fileButton\) fileButton\.disabled = true;\n {8}sendToRelay\(/, 'pas de fichier pendant un envoi');
+});
+
+test('US-172 : corps du rapport sous MAX_BODY_BYTES - ENVOI_RESERVE, champ « envoi » toujours ajoutable (5 échecs au plus)', () => {
+    const gros = rapportComplet({ journal: 'é'.repeat(40_000), aCoups: Array.from({ length: 200 }, (_, i) => ({ at: i, image: 300, parts: [ 'x'.repeat(120) ] })) });
+    const corps = relayBody(gros, { origine: 'panneau-p' });
+    assert.ok(octets(corps) <= MAX_BODY_BYTES - ENVOI_RESERVE, `${octets(corps)} octets`);
+    let avec = corps;
+    const echec = { cause: 'onerror', ms: 812, essai: 1, essaisScript: 3, codes: [ '600010' ], le: '2026-12-21T09:00:00.000Z', phase: 'aerodrome',
+        enLigne: true, reseau: 'slow-2g', ecranAccueil: true, telechargement: true, telechargementMs: 123456 };
+    for (let i = 0; i < 8; i++) avec = withFailure(avec, { ...echec, essai: i + 1 });
+    avec = withEnvoi(avec, (e) => ({ ...e, jetonMs: 123456, essai: 9 }));
+    const envoi = JSON.parse(avec).envoi;
+    assert.equal(envoi.echecs.length, ENVOI_ECHECS_MAX);
+    assert.deepEqual(envoi.echecs.map((e) => e.essai), [ 4, 5, 6, 7, 8 ], 'les plus récents');
+    assert.equal(envoi.jetonMs, 123456);
+    assert.ok(octets(avec) <= MAX_BODY_BYTES, `${octets(avec)} octets`);
+    assert.equal(envoiFailures(avec).length, 5);
+    assert.equal(withFailure('pas du json', echec), 'pas du json', 'corps illisible : tel quel');
 });

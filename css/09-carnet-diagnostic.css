@@ -295,10 +295,14 @@
 #simulator.photo #anomalies-voyant {
   display: none;
 }
+#perf-fichier[hidden] {
+  display: none;
+}
 #perf-anomalies {
   color: #fc6;
 }
-#perf-rapport {
+#perf-rapport,
+#perf-fichier {
   pointer-events: auto;
   margin-top: 4px;
   font: inherit;

@@ -7,13 +7,15 @@
 //   4. corps lu jusqu'à 64 Ko (413), JSON (400), schéma (400 ; champs inconnus retirés : rapport.js) ;
 //   5. plafond quotidien global (429) : issues et commentaires du relais (marqueur dans le corps, pas les libellés) créés
 //      depuis 0 h UTC ;
-//   6. issue de même signature (libellé sig:…) : commentaire (fermée : rouverte si ROUVRIR_FERMEES = « oui ») ; sinon
-//      nouvelle issue (libellés rapport-auto, gravité, signature) ;
+//   6. issue de même signature : celle que cet isolat a trouvée ou créée il y a moins de REGROUPEMENT_MS (ou est en train
+//      de créer), sinon celle que GitHub rend pour le libellé sig:… ; commentaire (fermée : rouverte si ROUVRIR_FERMEES =
+//      « oui ») ; sinon nouvelle issue (libellés rapport-auto, gravité, signature) ;
 //   7. 202 { issue, url, regroupe }.
 // Erreurs : { erreur: <code court> }, sans détail interne, toujours avec les en-têtes CORS d'une origine admise (le jeu
 // lit le code) : GitHub refuse le rapport (400, 422 : 400 « rapport-refuse », inutile de le renvoyer), GitHub en panne ou
 // inaccessible (502), erreur imprévue (500 « erreur-interne »). Réseau par outils.fetch (simulé par les tests).
-// Limites connues (relais/LISEZMOI.md « Limites ») : plafond et regroupement non atomiques entre envois simultanés.
+// Limites connues (relais/LISEZMOI.md « Limites ») : plafond non atomique entre envois simultanés ; regroupement sûr
+// seulement dans un même isolat (US-172, sans Durable Object : décision de Milan du 21/12/2026).
 import { TAILLE_MAX, LIBELLE_RAPPORT, MARQUEUR_RAPPORT, nettoyerRapport, signature, titreIssue, corpsIssue, corpsCommentaire } from './rapport.js';
 
 const CHEMIN = '/rapport';
@@ -28,6 +30,20 @@ const ACTION_TURNSTILE = 'rapport';         // (js/Turnstile.js : action du widg
 
 // Limite en mémoire de l'isolat : seulement sans binding LIMITE_IP (wrangler dev, tests)
 const memoireParDefaut = new Map();
+
+// Regroupement des rapports de même signature reçus à moins de REGROUPEMENT_MS d'écart (US-172 : issues #5 et #6, envoyées
+// à 4 s d'écart, deux issues ; GitHub ne rendait pas encore l'issue créée 3 s plus tôt dans la liste par libellé ; à 12 s,
+// #4, le regroupement avait marché). Mémoire de l'isolat : libellé de signature -> { numero (promesse : issue trouvée ou
+// en cours de création), at } ; rien d'autre (ni adresse IP, ni contenu du rapport). Un deuxième rapport arrivé pendant la
+// création de l'issue attend son numéro. Limite : deux isolats (autre point de présence, isolat recyclé) ne partagent
+// pas cette mémoire (pas de Durable Object : décision de Milan du 21/12/2026). outils.signatures : mémoire des tests.
+export const REGROUPEMENT_MS = 15_000;      // non relu (décision de Milan du 21/12/2026)
+const signaturesParDefaut = new Map();
+
+function purgerSignatures(signatures, maintenant) {
+    for (const [ cle, entree ] of signatures) if (maintenant - entree.at >= REGROUPEMENT_MS) signatures.delete(cle);
+    if (signatures.size > 500) for (const k of [ ...signatures.keys() ].slice(0, 100)) signatures.delete(k);
+}
 
 function origines(env) {
     return String(env.ORIGINE ?? ORIGINE_PAR_DEFAUT).split(',').map((o) => o.trim()).filter(Boolean);
@@ -181,6 +197,7 @@ async function traiterSansFilet(request, env, outils) {
     const fetcher = outils.fetch ?? ((...a) => fetch(...a));
     const maintenant = (outils.maintenant ?? Date.now)();
     const memoire = outils.memoire ?? memoireParDefaut;
+    const signatures = outils.signatures ?? signaturesParDefaut;
     const url = new URL(request.url);
     if (url.pathname !== CHEMIN) return erreur('introuvable', 404);
     const origine = request.headers.get('Origin');
@@ -222,24 +239,43 @@ async function traiterSansFilet(request, env, outils) {
     const sig = signature(rapport);
     const recu = new Date(maintenant).toISOString();
     const api = github(env, fetcher);
+    let annoncer = null;   // (numéro de l'issue à donner aux rapports de même signature qui l'attendent)
     try {
         const plafond = Number(env.PLAFOND_JOUR) > 0 ? Math.min(Number(env.PLAFOND_JOUR), 100) : PLAFOND_PAR_DEFAUT;
         if (await rapportsDuJour(api, `${jour}T00:00:00Z`) >= plafond) return erreur('plafond-du-jour', 429, autorisee, { 'Retry-After': '3600' });
 
-        const existante = await issueDeSignature(api, sig.libelle);
+        // Issue de même signature : mémoire de l'isolat (moins de REGROUPEMENT_MS), sinon GitHub (libellé)
+        purgerSignatures(signatures, maintenant);
+        const memorisee = signatures.get(sig.libelle);
+        const numeroMemorise = memorisee ? await memorisee.numero : null;
+        let existante = null;
+        if (numeroMemorise) existante = { number: numeroMemorise, state: 'open', memorisee: true };
+        else {
+            let resoudre;
+            const entree = { numero: new Promise((ok) => { resoudre = ok; }), at: maintenant };
+            signatures.set(sig.libelle, entree);
+            annoncer = (numero) => {
+                resoudre(numero);
+                if (!numero && signatures.get(sig.libelle) === entree) signatures.delete(sig.libelle);
+            };
+            existante = await issueDeSignature(api, sig.libelle);
+        }
         if (existante) {
-            if (existante.state !== 'open' && String(env.ROUVRIR_FERMEES ?? '').toLowerCase() === 'oui')
+            if (!existante.memorisee && existante.state !== 'open' && String(env.ROUVRIR_FERMEES ?? '').toLowerCase() === 'oui')
                 await api('PATCH', `/issues/${existante.number}`, { state: 'open' });
             const commentaire = await api('POST', `/issues/${existante.number}/comments`, { body: corpsCommentaire(rapport, sig, recu) });
+            annoncer?.(existante.number);
             return json({ issue: existante.number, url: commentaire.html_url ?? existante.html_url, regroupe: true }, 202, autorisee);
         }
         const issue = await api('POST', '/issues', { title: titreIssue(sig), body: corpsIssue(rapport, sig, recu),
             labels: [ LIBELLE_RAPPORT, sig.gravite, sig.libelle ] });
+        annoncer?.(Number(issue?.number) || null);
         // (GitHub laisse tomber sans erreur les libellés d'un jeton sans droit d'écriture : sans libellé de signature, plus de
         // regroupement ; signalé dans les journaux du Worker, relais/LISEZMOI.md « Vérifier après le premier déploiement »)
         if (!(Array.isArray(issue?.labels) ? issue.labels : []).some((l) => (l?.name ?? l) === sig.libelle)) console.error('relais : libellé de signature absent de l\'issue', issue.number);
         return json({ issue: issue.number, url: issue.html_url, regroupe: false }, 202, autorisee);
     } catch (e) {
+        annoncer?.(null);
         if (!(e instanceof ErreurGithub)) throw e;
         console.error('relais : GitHub', e.message);
         // Rapport refusé par GitHub (corps ou libellé invalide) : définitif, le jeu ne le garde pas pour le renvoyer

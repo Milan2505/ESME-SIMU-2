@@ -10,6 +10,7 @@
     "test": "node --test tests/*.test.js",
     "test:e2e": "playwright test",
     "test:touches": "node tools/test-touches.mjs",
+    "relais:types": "node tools/relais-types.mjs",
     "check": "npm run lint && npm test",
     "test:initiation": "playwright test -c playwright.initiation.config.js",
     "test:chargement": "playwright test -c playwright.chargement.config.js",

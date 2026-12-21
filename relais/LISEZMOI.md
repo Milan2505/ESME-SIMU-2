@@ -34,7 +34,8 @@ X-Turnstile-Jeton: <jeton du widget Turnstile (mode Managed), clé de site 0x4AA
 - 64 Ko au plus (le rapport réel v767 sans images fait 14 Ko ; les instantanés et leurs images ne passent pas) ;
 - champs gardés (le reste est retiré) : `version` (entier, obligatoire), `versionDate`, `date`, `carte`, `appareil`,
   `origine`, `message` (message d'erreur affiché au joueur, 500 caractères), `poste`, `reglages`, `anomalies` (50), `resume`, `journal` (12 000 caractères), `erreurs` (20), `aCoups` (40),
-  `reseau` ; listes et chaînes tronquées, anomalies au type invalide écartées, gravité inconnue ramenée à `info` ;
+  `reseau`, `envoi` (US-172 : durée jusqu'au jeton `jetonMs`, essai `essai`, vérifications ratées avant `echecs` : cause,
+  durée, étape, réseau, écran d'accueil, téléchargement ; 5 au plus) ; listes et chaînes tronquées, anomalies au type invalide écartées, gravité inconnue ramenée à `info` ;
 - un jeton Turnstile ne sert qu'une fois : nouveau jeton à chaque envoi.
 
 Réponses (JSON) :
@@ -73,8 +74,11 @@ siteverify avant de lire le rapport** (succès, `hostname` d'une origine admise 
 
 Elle est portée par un libellé `sig:<type>/<appareil>/v<version>` (minuscules sans accents, 50 caractères au plus : les
 listes fermées y tiennent toujours entières, donc aucun libellé tronqué ni partagé par deux signatures) et
-par un marqueur caché `<!-- esme-signature: … -->` en tête de l'issue. La recherche passe par la liste des issues
-filtrée par ce libellé (cohérente tout de suite, contrairement à la recherche de GitHub, indexée avec retard) :
+par un marqueur caché `<!-- esme-signature: … -->` en tête de l'issue. Mémoire de l'isolat d'abord (US-172, 21/12/2026) :
+une signature trouvée ou créée par cet isolat depuis moins de 15 s (`REGROUPEMENT_MS`, non relu) donne directement son
+issue, et un rapport arrivé pendant la création de l'issue attend son numéro (seulement le libellé et le numéro sont
+gardés, ni adresse ni contenu). Sinon, la recherche passe par la liste des issues filtrée par ce libellé (le
+20/12/2026, elle n'a pas vu une issue créée 3 s plus tôt : issues #5 et #6 ; à 12 s, #4, elle l'a vue) :
 issue ouverte de même signature → commentaire ; seulement fermée → commentaire sans la rouvrir (la signature porte la
 version : un rapport sur la version déjà corrigée est attendu), ou rouverte si `ROUVRIR_FERMEES = "oui"` ; aucune →
 nouvelle issue, libellés `rapport-auto`, gravité (`info`, `alerte`, `grave` ; erreur affichée : `grave`) et signature.
@@ -110,9 +114,11 @@ une attaque répartie (au pire 50 issues ou commentaires par jour dans un dépô
 
 ## Limites connues (relecture du 13/12/2026, acceptées pour le prototype)
 
-- **Envois simultanés** : le plafond quotidien et le regroupement lisent GitHub puis écrivent, sans verrou. N envois
-  au même instant passent tous, même au-delà du plafond, et N envois de même signature peuvent ouvrir N issues
-  (sonde de la relecture : 12 envois simultanés, plafond 5, 12 issues). Le dépassement est borné par la rafale, et
+- **Envois simultanés** : le plafond quotidien lit GitHub puis écrit, sans verrou : N envois au même instant passent
+  tous, même au-delà du plafond (sonde de la relecture : 12 envois simultanés, plafond 5, 12 issues). Le regroupement
+  est sûr dans un même isolat depuis US-172 (mémoire des signatures de moins de 15 s, création attendue) ; deux isolats
+  différents (autre point de présence, isolat recyclé) peuvent encore ouvrir deux issues de même signature si GitHub
+  tarde à rendre la première dans sa liste (sans Durable Object : décision de Milan du 21/12/2026). Le dépassement est borné par la rafale, et
   chaque envoi exige un jeton Turnstile neuf et passe la limite par IP (approximative : comptée par point de présence).
   Correction possible : un Durable Object (compteur et regroupement atomiques ; classe SQLite du plan gratuit, migration
   déclarée dans `wrangler.jsonc`), à décider si des doublons apparaissent.
@@ -142,6 +148,12 @@ npx wrangler deploy               # publie le code sur le Worker existant « esm
 ```
 
 Ne jamais mettre un secret dans un fichier : `npx wrangler secret put GITHUB_TOKEN` (ou `TURNSTILE_SECRET`) les remplace.
+
+Le Worker assemble la liste des types d'anomalie de `js/AnomalyThresholds.js` au déploiement : un type ajouté au jeu
+reste `type-inconnu` pour le relais déployé tant qu'il n'est pas redéployé (`gel` et `cadence-basse`, déploiement du
+13/12/2026). Après chaque déploiement : `node tools/relais-types.mjs noter` (depuis la racine du dépôt), puis commit de
+`relais/deploiement.json`. Contrôle : `npm run relais:types` (code 1 et liste des types manquants s'il y a un écart ;
+signalé aussi à chaque `npm test`, sans échec).
 
 ### Vérifier après le premier déploiement
 

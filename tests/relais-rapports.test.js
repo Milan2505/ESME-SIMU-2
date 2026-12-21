@@ -7,10 +7,12 @@ import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { traiter } from '../relais/src/relais.js';
+import { traiter, REGROUPEMENT_MS } from '../relais/src/relais.js';
 import { nettoyerRapport, anomaliePrincipale, signature, blocDeCode, corpsIssue, corpsCommentaire, TAILLE_MAX, CORPS_ISSUE_MAX, AVERTISSEMENT,
     TYPES_CONNUS } from '../relais/src/rapport.js';
 import { isPublished } from '../tools/publication.mjs';
+import { spawnSync } from 'node:child_process';
+import { ecartTypes, messageEcart, lireDeploiement, typesDuJeu } from '../tools/relais-types.mjs';
 
 // Dossier du relais, d'après l'emplacement de ce fichier (jamais un chemin en dur : CI et autres copies)
 const RELAIS = fileURLToPath(new URL('../relais', import.meta.url));
@@ -150,7 +152,7 @@ function requete({ corps = rapportExemple(), origine = ORIGINE, ip = '203.0.113.
 }
 
 async function envoyer(m, options = {}, env = environnement()) {
-    const reponse = await traiter(requete(options), env, {}, { fetch: m.fetch, maintenant: () => MAINTENANT, memoire: new Map() });
+    const reponse = await traiter(requete(options), env, {}, { fetch: m.fetch, maintenant: () => MAINTENANT, memoire: new Map(), signatures: new Map() });
     const texte = await reponse.text();
     let json = null;
     try { json = JSON.parse(texte); } catch { /* corps vide (OPTIONS) */ }
@@ -227,7 +229,7 @@ test('Rapports vers issues : corps de plus de 64 Ko refusé (413), annoncé ou n
     const flux = new ReadableStream({ start(c) { for (let i = 0; i < 10; i++) c.enqueue(new TextEncoder().encode(gros.slice(i * gros.length / 10, (i + 1) * gros.length / 10))); c.close(); } });
     const sansLongueur = new Request(ADRESSE, { method: 'POST', body: flux, duplex: 'half',
         headers: { Origin: ORIGINE, 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.9', 'X-Turnstile-Jeton': JETON_TEST } });
-    const r = await traiter(sansLongueur, environnement(), {}, { fetch: m.fetch, maintenant: () => MAINTENANT, memoire: new Map() });
+    const r = await traiter(sansLongueur, environnement(), {}, { fetch: m.fetch, maintenant: () => MAINTENANT, memoire: new Map(), signatures: new Map() });
     assert.equal(r.status, 413);
     assert.equal(ecritures(m).length, 0);
     // juste sous la limite : accepté
@@ -446,7 +448,7 @@ test('Rapports vers issues : limite par adresse IP (429), IP jamais transmise en
     const envSans = environnement({ LIMITE_IP: undefined });
     const statuts = [];
     for (let i = 0; i < 4; i++) {
-        const r = await traiter(requete({ ip: '192.0.2.60' }), envSans, {}, { fetch: monde().fetch, maintenant: () => MAINTENANT, memoire });
+        const r = await traiter(requete({ ip: '192.0.2.60' }), envSans, {}, { fetch: monde().fetch, maintenant: () => MAINTENANT, memoire, signatures: new Map() });
         statuts.push(r.status);
     }
     assert.deepEqual(statuts, [ 202, 202, 202, 429 ]);
@@ -610,7 +612,7 @@ test('Rapports vers issues : erreur imprévue -> 500 « erreur-interne » avec l
     const coupe = new ReadableStream({ pull(c) { c.error(new Error('connexion coupée')); } });
     const requeteCoupee = new Request(ADRESSE, { method: 'POST', body: coupe, duplex: 'half',
         headers: { Origin: ORIGINE, 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.77', 'X-Turnstile-Jeton': JETON_TEST } });
-    const r = await traiter(requeteCoupee, environnement(), {}, { fetch: monde().fetch, maintenant: () => MAINTENANT, memoire: new Map() });
+    const r = await traiter(requeteCoupee, environnement(), {}, { fetch: monde().fetch, maintenant: () => MAINTENANT, memoire: new Map(), signatures: new Map() });
     assert.equal(r.status, 500);
     assert.deepEqual(await r.json(), { erreur: 'erreur-interne' });
     assert.equal(r.headers.get('Access-Control-Allow-Origin'), ORIGINE);
@@ -639,4 +641,113 @@ test('Rapports vers issues : wrangler.jsonc coupe les journaux d\'invocation (ad
     const texte = readFileSync(resolve(RELAIS, 'wrangler.jsonc'), 'utf8');
     const config = JSON.parse(texte.split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n'));
     assert.equal(config.observability?.logs?.invocation_logs, false);
+});
+
+// --- US-172 (décision de Milan du 21/12/2026) : regroupement des rapports de même signature reçus à moins de
+// REGROUPEMENT_MS (15 s, non relu) d'écart, sans Durable Object (mémoire de l'isolat) ; types du jeu contrôlés contre ceux
+// du dernier déploiement noté ---
+
+// GitHub simulé en retard : une issue créée n'apparaît dans les listes (GET /issues, avec ou sans libellé) que retard ms
+// après sa création (issues #5 et #6 du 20/12/2026 : la recherche par libellé n'a pas vu l'issue créée 3 s plus tôt)
+function mondeEnRetard(retard, horloge) {
+    const m = monde();
+    const creees = new Map();   // numéro -> instant de création (horloge)
+    const fetch = async (entree, init = {}) => {
+        const requete = new Request(entree, init);
+        const reponse = await m.fetch(entree, init);
+        const url = new URL(requete.url);
+        if (url.hostname !== 'api.github.com') return reponse;
+        const chemin = url.pathname.replace(`/repos/${DEPOT}`, '');
+        if (requete.method === 'POST' && chemin === '/issues' && reponse.ok) {
+            creees.set((await reponse.clone().json()).number, horloge());
+            return reponse;
+        }
+        if (requete.method === 'GET' && chemin === '/issues') {
+            const visibles = (await reponse.json()).filter((i) => !creees.has(i.number) || horloge() - creees.get(i.number) >= retard);
+            return new Response(JSON.stringify(visibles), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        return reponse;
+    };
+    return { etat: m.etat, fetch };
+}
+
+async function envoyerA(m, horloge, signatures, ip) {
+    const reponse = await traiter(requete({ ip }), environnement(), {}, { fetch: m.fetch, maintenant: horloge, memoire: new Map(), signatures });
+    return { status: reponse.status, json: await reponse.json() };
+}
+
+test('US-172 : deux rapports de même signature à moins de 15 s d\'écart -> une seule issue, le second en commentaire (GitHub en retard de lecture)', async () => {
+    assert.equal(REGROUPEMENT_MS, 15_000);
+    let t = MAINTENANT;
+    const horloge = () => t;
+    const m = mondeEnRetard(10_000, horloge);
+    const signatures = new Map();
+    const a = await envoyerA(m, horloge, signatures, '203.0.113.21');
+    assert.equal(a.status, 202);
+    assert.equal(a.json.regroupe, false);
+    t += 4000;   // (#5 / #6 : 4 s d'écart)
+    const b = await envoyerA(m, horloge, signatures, '203.0.113.22');
+    assert.equal(b.status, 202);
+    assert.deepEqual([ b.json.issue, b.json.regroupe ], [ a.json.issue, true ]);
+    t = MAINTENANT + REGROUPEMENT_MS - 100;
+    const c = await envoyerA(m, horloge, signatures, '203.0.113.23');
+    assert.deepEqual([ c.json.issue, c.json.regroupe ], [ a.json.issue, true ]);
+    assert.equal(m.etat.issues.length, 1, 'une seule issue');
+    assert.deepEqual(m.etat.commentaires.map((x) => x.issue), [ a.json.issue, a.json.issue ]);
+    // Au-delà de REGROUPEMENT_MS : GitHub a rattrapé son retard, regroupé par le libellé
+    t = MAINTENANT + 20_000;
+    const d = await envoyerA(m, horloge, signatures, '203.0.113.24');
+    assert.deepEqual([ d.json.issue, d.json.regroupe ], [ a.json.issue, true ]);
+    assert.equal(m.etat.issues.length, 1);
+    // Mémoire de l'isolat : libellé de signature et numéro seulement (ni adresse IP ni contenu)
+    assert.deepEqual([ ...signatures.keys() ], [ 'sig:resolution-rafale/tablette-ios/v767' ]);
+    assert.deepEqual(Object.keys(signatures.get('sig:resolution-rafale/tablette-ios/v767')).sort(), [ 'at', 'numero' ]);
+    // Témoin : sans la mémoire (autre isolat), le retard de GitHub ouvre une deuxième issue (doublon #5 / #6 reproduit)
+    let t2 = MAINTENANT;
+    const temoin = mondeEnRetard(10_000, () => t2);
+    await envoyerA(temoin, () => t2, new Map(), '203.0.113.31');
+    t2 += 4000;
+    await envoyerA(temoin, () => t2, new Map(), '203.0.113.32');
+    assert.equal(temoin.etat.issues.length, 2, 'témoin : doublon sans la mémoire');
+});
+
+test('US-172 : deux rapports de même signature reçus en même temps par un isolat -> une issue et un commentaire ; création ratée : le suivant recrée', async () => {
+    const t = MAINTENANT;
+    const m = mondeEnRetard(10_000, () => t);
+    const signatures = new Map();
+    const [ a, b ] = await Promise.all([ envoyerA(m, () => t, signatures, '203.0.113.41'), envoyerA(m, () => t, signatures, '203.0.113.42') ]);
+    assert.deepEqual([ a.status, b.status ], [ 202, 202 ]);
+    assert.equal(m.etat.issues.length, 1);
+    assert.equal(m.etat.commentaires.length, 1);
+    assert.deepEqual([ a.json.regroupe, b.json.regroupe ].sort(), [ false, true ]);
+    // GitHub refuse la création (422) : rien de mémorisé, le rapport suivant crée l'issue
+    const refus = monde({ statutCreation: 422 });
+    const memoire = new Map();
+    const r1 = await traiter(requete({ ip: '203.0.113.43' }), environnement(), {}, { fetch: refus.fetch, maintenant: () => t, memoire: new Map(), signatures: memoire });
+    assert.equal(r1.status, 400);
+    assert.equal(memoire.size, 0, 'création ratée : signature oubliée');
+    const ok = monde();
+    const r2 = await traiter(requete({ ip: '203.0.113.44' }), environnement(), {}, { fetch: ok.fetch, maintenant: () => t, memoire: new Map(), signatures: memoire });
+    assert.equal(r2.status, 202);
+    assert.equal(ok.etat.issues.length, 1);
+});
+
+test('US-172 : types du jeu contrôlés contre ceux du dernier déploiement noté du relais (écart signalé : relais à redéployer par Milan)', async (t) => {
+    assert.deepEqual(ecartTypes([ 'a', 'b', 'gel' ], [ 'a', 'b', 'vieux' ]), { absents: [ 'gel' ], retires: [ 'vieux' ] });
+    assert.equal(messageEcart({ absents: [], retires: [] }, {}), '');
+    assert.match(messageEcart({ absents: [ 'gel' ], retires: [] }, { date: '2026-12-13', commit: 'd84df10' }),
+        /^Relais des rapports à redéployer \(dernier déploiement noté : 2026-12-13, commit d84df10\) : types inconnus du relais déployé : gel .*npx wrangler deploy/);
+    const deploiement = lireDeploiement();
+    assert.match(deploiement.date, /^\d{4}-\d{2}-\d{2}$/);
+    assert.match(deploiement.commit, /^[0-9a-f]{7,40}$/);
+    assert.ok(deploiement.types.length > 0 && deploiement.types.every((x) => /^[a-z0-9][a-z0-9-]{0,63}$/.test(x)), 'liste de types');
+    assert.ok(!/gh[pousr]_|github_pat_|0x4AAAA/.test(readFileSync(resolve(RELAIS, 'deploiement.json'), 'utf8')), 'aucun secret');
+    assert.deepEqual(typesDuJeu(), TYPES_CONNUS, 'mêmes types que ceux que le relais assemble');
+    assert.equal(isPublished('relais/deploiement.json', new Set()), false);
+    // Contrôle en ligne de commande : code 1 et message quand le relais noté ne connaît pas tous les types du jeu
+    const texte = messageEcart(ecartTypes(typesDuJeu(), deploiement.types), deploiement);
+    const cli = spawnSync(process.execPath, [ resolve(RACINE, 'tools/relais-types.mjs') ], { encoding: 'utf8' });
+    assert.equal(cli.status, texte ? 1 : 0, cli.stderr);
+    assert.equal(cli.stdout.trim(), texte || cli.stdout.trim());
+    if (texte) t.diagnostic(texte);   // (signalé à chaque npm test, sans échouer : le déploiement est fait par Milan)
 });

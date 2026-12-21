@@ -136,6 +136,13 @@ function resume(v) {
     return sortie;
 }
 
+// Envoi du rapport (US-172, js/ReportRelay.js withEnvoi) : durée jusqu'au jeton Turnstile, essai de ce rapport (bouton
+// puis renvois de la file), vérifications ratées avant (cause, durée, contexte technique de l'appareil ; ni adresse ni
+// identifiant)
+const ECHEC_ENVOI = (v) => champs(v, { cause: texte(30), ms: nombre, essai: nombre, essaisScript: nombre, codes: textes(4, 12), le: texte(30),
+    phase: texte(20), enLigne: booleen, reseau: texte(20), ecranAccueil: booleen, telechargement: booleen, telechargementMs: nombre });
+const ENVOI = { jetonMs: nombre, essai: nombre, echecs: (v) => liste(v, 5, ECHEC_ENVOI) };
+
 const RAPPORT = {
     version: (v) => v, versionDate: texte(20), date: texte(30), carte: texte(32), appareil: texte(40),
     origine: texte(30),           // (« erreur », « panneau-p » : d'où le joueur a envoyé le rapport)
@@ -143,7 +150,7 @@ const RAPPORT = {
     // (pas de « commentaire » libre : le jeu n'en envoie pas, relecture du 13/12/2026)
     poste: (v) => champs(v, POSTE), reglages, resume,
     anomalies: (v) => liste(v, 50, anomalie), journal: texte(12000), erreurs: (v) => liste(v, 20, ERREUR),
-    aCoups: (v) => liste(v, 40, A_COUP), reseau: (v) => champs(v, RESEAU),
+    aCoups: (v) => liste(v, 40, A_COUP), reseau: (v) => champs(v, RESEAU), envoi: (v) => champs(v, ENVOI),
 };
 
 // Rapport du jeu -> { ok: true, rapport } (nettoyé) ou { ok: false, erreur }

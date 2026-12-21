@@ -1,50 +1,103 @@
-// Jeton Turnstile (Cloudflare) pour l'envoi du rapport au relais (js/ReportRelay.js). Le script de Turnstile n'est chargé
-// qu'au premier envoi (rien au lancement du jeu), en rendu explicite ; chaque jeton : un widget rendu dans un petit
-// conteneur (widget « Managed » côté Cloudflare depuis le 15/12/2026, appearance « interaction-only » : invisible, sauf si
-// Cloudflare demande une case à cocher ; la clé de test peut l'afficher un instant), retiré dès le jeton reçu.
-// Erreurs : { code: 'chargement' } (script injoignable : réseau, bloqueur ; balise retirée, nouvel essai au jeton
-// suivant) ou { code: 'verification' } (widget en erreur, ou pas de jeton dans le délai), avec detail : codes d'erreur de
-// Turnstile reçus (600xxx, 110xxx…) et cause (P0 du 15/12/2026, rapport iPhone v891 non envoyé sans aucun code relevé).
+// Jeton Turnstile (Cloudflare) pour l'envoi du rapport au relais (js/ReportRelay.js). Rendu explicite ; chaque jeton : un
+// widget rendu dans un petit conteneur (widget « Managed » côté Cloudflare depuis le 15/12/2026, appearance
+// « interaction-only » : invisible, sauf si Cloudflare demande une case à cocher ; la clé de test peut l'afficher un
+// instant), retiré dès le jeton reçu.
+// Chargement du script (US-172, décision de Milan du 21/12/2026) : demandé par load() à l'ouverture du panneau P (voir
+// js/sim/Diagnostic.js : jamais au menu tout seul, jamais pendant un chargement ni en vol, jamais quand l'envoi n'est pas
+// permis) ou, à défaut, au premier jeton ; une seule demande à la fois, promesse gardée et partagée par les envois qui
+// l'attendent. Script coupé (onerror) : LOAD_RETRY_DELAYS.length nouveaux essais, à la même adresse (sans paramètre
+// anti-cache : Cloudflare exige l'adresse exacte), après 2 s puis 5 s ; sans réponse en LOAD_TIMEOUT : échec « delai »,
+// sans nouvel essai (le bouton ne reste jamais sur « Envoi du rapport… », la file n'est plus bloquée). Échec final :
+// promesse oubliée, le prochain jeton recommence.
+// Erreurs : { code: 'chargement' | 'verification', cause, detail, ms, essaisScript, codes } ; cause : 'onerror' (script
+// coupé), 'delai' (script sans réponse), 'sans-turnstile' (script chargé sans window.turnstile), 'sans-jeton' (widget
+// sans jeton dans TOKEN_TIMEOUT), 'codes' (MAX_WIDGET_ERRORS codes d'erreur du widget), 'expire', 'case-sans-reponse',
+// 'widget-impossible' ; ms : durée depuis la demande du jeton ; codes : codes d'erreur de Turnstile reçus (600xxx,
+// 110xxx…). Le journal du jeu (Diagnostic.js) y ajoute le contexte (phase, réseau, écran d'accueil, téléchargement).
 // Erreur du widget : Turnstile réessaie seul (retry « auto », error-callback ne rend pas true) ; échec au 2e code
 // d'erreur ou au délai.
 // Emplacement (demande de Milan du 15/12/2026) : token({ conteneur }) rend le widget dans l'élément donné (panneau P, sous
 // « Envoyer le rapport » ; boîte d'erreur de l'écran de chargement), dans le flux, cliquable ; sans conteneur (renvoi de
 // la file en arrière-plan) : en bas à droite de l'écran, comme avant.
-// win et doc fournis : tests/rapport-envoi.test.js (navigateur factice).
+// win, doc, wait et now fournis : tests/rapport-envoi.test.js (navigateur factice).
 import { TURNSTILE_SCRIPT } from './ReportRelay.js';
 
 const TOKEN_TIMEOUT = 30_000;   // ms
 export const MAX_WIDGET_ERRORS = 2;   // codes d'erreur du widget avant l'échec (essais automatiques de Turnstile entre deux)
+// Valeurs non relues (décision de Milan du 21/12/2026, US-172) : bogue WebKit 220621 (requêtes annulées pendant une
+// demande de téléchargement : réussies avec 2,5 s d'attente dans le rapport du bogue)
+export const LOAD_TIMEOUT = 15_000;              // ms, non relu
+export const LOAD_RETRY_DELAYS = [2000, 5000];   // ms avant chaque nouvel essai du script coupé, non relus
 
-function failure(code, message, detail = message) {
-    return Object.assign(new Error(message), { code, detail });
+function failure(code, cause, message, detail = message, extra = {}) {
+    return Object.assign(new Error(message), { code, cause, detail, ...extra });
 }
 
-export function createTurnstile({ win = globalThis.window, doc = globalThis.document, src = TURNSTILE_SCRIPT, siteKey, timeoutMs = TOKEN_TIMEOUT }) {
-    let loading = null;
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+export function createTurnstile({ win = globalThis.window, doc = globalThis.document, src = TURNSTILE_SCRIPT, siteKey, timeoutMs = TOKEN_TIMEOUT,
+    loadTimeoutMs = LOAD_TIMEOUT, retryDelays = LOAD_RETRY_DELAYS, wait = pause, now = () => Date.now() }) {
+    let loading = null;
+    let requests = 0;   // balises <script> posées (tests)
+
+    // Un essai de chargement du script : window.turnstile, ou erreur { code: 'chargement', cause, essaisScript }
+    function attempt(n) {
+        return new Promise((resolve, reject) => {
+            const script = doc.createElement('script');
+            let settled = false;
+            const end = (fn) => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                fn();
+            };
+            const failed = (cause, message) => end(() => {
+                script.onload = script.onerror = null;
+                script.remove();
+                reject(failure('chargement', cause, message, message, { essaisScript: n }));
+            });
+            const timer = setTimeout(() => failed('delai', `script Turnstile sans réponse en ${Math.round(loadTimeoutMs / 1000)} s`), loadTimeoutMs);
+            script.src = src;
+            script.async = true;
+            script.onload = () => (win.turnstile ? end(() => resolve(win.turnstile)) : failed('sans-turnstile', 'script Turnstile chargé sans turnstile'));
+            script.onerror = () => failed('onerror', 'script Turnstile injoignable (onerror)');
+            requests++;
+            doc.head.append(script);
+        });
+    }
+
+    // Script chargé (promesse gardée tant qu'elle n'a pas échoué) : nouveaux essais après un onerror seulement
     function load() {
         if (win.turnstile) return Promise.resolve(win.turnstile);
         if (!loading) {
-            loading = new Promise((resolve, reject) => {
-                const script = doc.createElement('script');
-                const failed = (message) => {
-                    script.remove();
-                    loading = null;
-                    reject(failure('chargement', message));
-                };
-                script.src = src;
-                script.async = true;
-                script.onload = () => (win.turnstile ? resolve(win.turnstile) : failed('turnstile absent après chargement'));
-                script.onerror = () => failed('script Turnstile injoignable (réseau ou bloqueur)');
-                doc.head.append(script);
-            });
+            const current = (async () => {
+                for (let n = 1; ; n++) {
+                    try {
+                        return await attempt(n);
+                    } catch (error) {
+                        if (error.cause !== 'onerror' || n > retryDelays.length) throw error;
+                        await wait(retryDelays[n - 1]);
+                        if (win.turnstile) return win.turnstile;
+                    }
+                }
+            })();
+            loading = current;
+            current.catch(() => { if (loading === current) loading = null; });
         }
         return loading;
     }
 
     async function token({ conteneur = null } = {}) {
-        const api = await load();
+        const t0 = now();
+        const elapsed = () => Math.round(now() - t0);
+        let api;
+        try {
+            api = await load();
+        } catch (error) {
+            // (copie : la même erreur est partagée par tous les envois qui attendaient ce chargement)
+            throw failure(error.code ?? 'chargement', error.cause ?? 'inconnue', error.message, error.detail ?? error.message,
+                { essaisScript: error.essaisScript ?? 0, ms: elapsed() });
+        }
         const box = doc.createElement('div');
         box.className = 'turnstile-rapport';
         if (conteneur) {
@@ -65,10 +118,11 @@ export function createTurnstile({ win = globalThis.window, doc = globalThis.docu
                 clearTimeout(timer);
                 try { if (id !== null) api.remove(id); } catch { /* widget déjà retiré */ }
                 box.remove();
-                if (error) reject(error);
+                if (error) reject(Object.assign(error, { ms: elapsed(), codes: codes.slice() }));
                 else resolve(value);
             };
-            const timer = setTimeout(() => finish(failure('verification', 'pas de jeton turnstile dans le délai',
+            const echec = (cause, message, detail) => failure('verification', cause, message, detail);
+            const timer = setTimeout(() => finish(echec('sans-jeton', 'pas de jeton turnstile dans le délai',
                 `pas de jeton en ${Math.round(timeoutMs / 1000)} s${vus()}`)), timeoutMs);
             try {
                 id = api.render(box, {
@@ -78,16 +132,16 @@ export function createTurnstile({ win = globalThis.window, doc = globalThis.docu
                     // (rendre true dirait l'erreur traitée : plus d'essai automatique de Turnstile)
                     'error-callback': (code) => {
                         codes.push(String(code ?? '?').slice(0, 12));
-                        if (codes.length >= MAX_WIDGET_ERRORS) finish(failure('verification', `turnstile ${codes.join(', ')}`, `Turnstile en erreur${vus()}`));
+                        if (codes.length >= MAX_WIDGET_ERRORS) finish(echec('codes', `turnstile ${codes.join(', ')}`, `Turnstile en erreur${vus()}`));
                     },
-                    'expired-callback': () => finish(failure('verification', 'jeton turnstile expiré', `jeton Turnstile expiré${vus()}`)),
-                    'timeout-callback': () => finish(failure('verification', 'turnstile : délai dépassé', `case Turnstile sans réponse${vus()}`)),
+                    'expired-callback': () => finish(echec('expire', 'jeton turnstile expiré', `jeton Turnstile expiré${vus()}`)),
+                    'timeout-callback': () => finish(echec('case-sans-reponse', 'turnstile : délai dépassé', `case Turnstile sans réponse${vus()}`)),
                 });
             } catch (error) {
-                finish(failure('verification', String(error?.message ?? error), `widget Turnstile impossible : ${String(error?.message ?? error).slice(0, 80)}`));
+                finish(echec('widget-impossible', String(error?.message ?? error), `widget Turnstile impossible : ${String(error?.message ?? error).slice(0, 80)}`));
             }
         });
     }
 
-    return { token, load };
+    return { token, load, get requests() { return requests; } };
 }

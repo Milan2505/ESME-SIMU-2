@@ -1,13 +1,19 @@
 // Envoi du rapport au relais des rapports (épique « Rapports vers les issues GitHub », 13/12/2026), depuis le panneau P
 // ou depuis la boîte d'erreur de l'écran de chargement (bouton « Envoyer le rapport », origine « erreur »).
-// « Envoyer le rapport » du panneau P enregistre toujours le fichier complet (images comprises) ; il envoie aussi le rapport, sans les
-// images, au Worker Cloudflare esme-rapports (relais/), qui en fait une issue du dépôt privé des rapports (ou un
-// commentaire sur l'issue de même signature). Un jeton Turnstile neuf par envoi (js/Turnstile.js, script chargé au
-// premier envoi seulement). Hors ligne, relais indisponible ou trop de rapports : rapport gardé dans une file bornée
-// (localStorage, QUEUE_MAX rapports, QUEUE_DAYS jours), renvoyé au retour du réseau ou au lancement suivant.
+// « Envoyer le rapport » du panneau P envoie le rapport, sans les images, au Worker Cloudflare esme-rapports (relais/), qui
+// en fait une issue du dépôt privé des rapports (ou un commentaire sur l'issue de même signature), puis enregistre le
+// fichier complet (images comprises) **après** la réponse du relais (US-172, décision de Milan du 21/12/2026 : sur iOS, une
+// demande de téléchargement en attente fait annuler les requêtes, bogue WebKit 220621 ; sur iOS, fichier sur un bouton
+// séparé « Enregistrer le fichier »). Un jeton Turnstile neuf par envoi (js/Turnstile.js, script demandé à l'ouverture
+// du panneau P). Hors ligne, vérification ratée, relais indisponible ou trop de rapports : rapport gardé dans une file
+// bornée (localStorage, QUEUE_MAX rapports, QUEUE_DAYS jours ; un seul par session de jeu : le plus récent), renvoyé au
+// prochain passage au menu principal ou au lancement suivant une fois le menu atteint, jamais en vol (flushAllowed).
+// Chaque vérification ratée est notée dans le rapport gardé (champ « envoi » : cause, durée, contexte), la durée
+// jusqu'au jeton dans le rapport envoyé.
 // Rien d'ajouté au contenu du fichier : origine (« panneau-p » ou « erreur »), classe d'appareil (« ordinateur »…) et message d'erreur
-// affiché, s'il y en a un ; pseudos des autres joueurs retirés du journal (événements « coup-refuse »). Ni identifiant
-// de joueur ni de session : rien ne relie deux rapports, sauf leur contenu.
+// affiché, s'il y en a un, champ « envoi » (durée jusqu'au jeton, vérifications ratées) ; pseudos des autres joueurs
+// retirés du journal (événements « coup-refuse »). Ni identifiant de joueur ni de session dans le rapport : rien ne
+// relie deux rapports, sauf leur contenu (la session de jeu n'est notée que dans la file, sur l'appareil).
 // Pur (réseau, jeton et stockage fournis) : tests/rapport-envoi.test.js.
 
 export const RELAY_URL = 'https://esme-rapports.milan-eliayan.workers.dev/rapport';
@@ -19,7 +25,21 @@ export const MAX_BODY_BYTES = 60_000;        // le relais refuse au-delà de 64 
 export const QUEUE_KEY = 'esme-rapports-attente';
 export const QUEUE_MAX = 3;
 export const QUEUE_DAYS = 7;
+export const ENVOI_RESERVE = 1500;           // octets gardés sous MAX_BODY_BYTES pour le champ « envoi » (échecs notés)
+export const ENVOI_ECHECS_MAX = 5;           // échecs de vérification gardés dans le rapport (les plus récents)
 const SEND_TIMEOUT = 20_000;                 // ms
+
+// Quand demander le script de Turnstile, quand renvoyer la file (US-172, décision de Milan du 21/12/2026) ; phase :
+// S.gamePhase() (js/sim/FreezeRecorder.js). Script : à l'ouverture du panneau P, hors chargement et hors vol (menu,
+// choix de la carte, de l'aérodrome, hangar), jamais quand l'envoi n'est pas permis. File : au menu principal seulement
+// (passage au menu, lancement une fois le menu atteint, retour du réseau au menu), jamais en vol.
+const PRELOAD_PHASES = new Set(['menu', 'carte', 'aerodrome', 'hangar']);
+export function preloadAllowed({ relayEnabled, phase }) {
+    return Boolean(relayEnabled) && PRELOAD_PHASES.has(phase);
+}
+export function flushAllowed({ relayEnabled, phase }) {
+    return Boolean(relayEnabled) && phase === 'menu';
+}
 
 // Envoi au relais permis ? Navigateur piloté hors du mode test (bancs de tools/) : jamais ; mode test : seulement avec
 // ?envoiRapport=1 (tests/e2e/rapport-relais.spec.js, relais simulé) ; sinon sur le site publié seulement (ailleurs, le
@@ -83,22 +103,49 @@ const SHRINK = [
     (r) => { delete r.journal; delete r.erreurs; delete r.poste; },
 ];
 
-// Corps JSON du POST, MAX_BODY_BYTES au plus
+// Corps JSON du POST, MAX_BODY_BYTES - ENVOI_RESERVE au plus (place gardée pour le champ « envoi », withEnvoi)
+const BODY_TARGET = MAX_BODY_BYTES - ENVOI_RESERVE;
 export function relayBody(report, extra = {}) {
     const r = structuredClone(relayReport(report, extra));
     let text = JSON.stringify(r);
     for (const step of SHRINK) {
-        if (bytes(text) <= MAX_BODY_BYTES) return text;
+        if (bytes(text) <= BODY_TARGET) return text;
         step(r);
         text = JSON.stringify(r);
     }
-    if (bytes(text) <= MAX_BODY_BYTES) return text;
+    if (bytes(text) <= BODY_TARGET) return text;
     const { version, versionDate, date, carte, origine, appareil, message, resume } = r;
     return JSON.stringify({ version, versionDate, date, carte, origine, appareil, message, resume });
 }
 
-// File des rapports pas encore partis : [{ id, le, body }] dans localStorage (storage fourni ; absent ou plein : rien
-// n'est gardé, sans erreur)
+// Champ « envoi » du corps (JSON) : patch(ancien) -> nouveau ; corps rendu tel quel s'il n'est pas un objet JSON ou si le
+// résultat dépasserait MAX_BODY_BYTES (rien de perdu : seulement la note de l'envoi)
+export function withEnvoi(body, patch) {
+    let r;
+    try { r = JSON.parse(body); } catch { return body; }
+    if (!r || typeof r !== 'object' || Array.isArray(r)) return body;
+    r.envoi = patch(r.envoi && typeof r.envoi === 'object' ? r.envoi : {});
+    const text = JSON.stringify(r);
+    return bytes(text) <= MAX_BODY_BYTES ? text : body;
+}
+// Vérifications ratées déjà notées dans un corps
+export function envoiFailures(body) {
+    try {
+        const list = JSON.parse(body)?.envoi?.echecs;
+        return Array.isArray(list) ? list : [];
+    } catch {
+        return [];
+    }
+}
+// Corps avec une vérification ratée de plus (les ENVOI_ECHECS_MAX plus récentes)
+export function withFailure(body, failure) {
+    return failure ? withEnvoi(body, (e) => ({ ...e, echecs: [...(Array.isArray(e.echecs) ? e.echecs : []), failure].slice(-ENVOI_ECHECS_MAX) })) : body;
+}
+
+// File des rapports pas encore partis : [{ id, le, body, session? }] dans localStorage (storage fourni ; absent ou plein :
+// rien n'est gardé, sans erreur). session : session de jeu (une par chargement de la page, jamais envoyée) : un seul
+// rapport par session, le plus récent (US-172 : deux appuis ratés laissaient deux rapports presque identiques, issues
+// #5 et #6). lastDropped : rapports d'autres sessions retirés par le dernier add() parce que la file était pleine.
 export class ReportQueue {
     constructor(storage, { now = Date.now, key = QUEUE_KEY, max = QUEUE_MAX, days = QUEUE_DAYS } = {}) {
         this.storage = storage;
@@ -107,6 +154,7 @@ export class ReportQueue {
         this.max = max;
         this.maxAge = days * 24 * 3600 * 1000;
         this.counter = 0;
+        this.lastDropped = 0;
     }
 
     items() {
@@ -129,12 +177,23 @@ export class ReportQueue {
         }
     }
 
-    // Vrai si le rapport est gardé (le plus ancien retiré au-delà de max)
-    add(body) {
+    // Vrai si le rapport est gardé : celui de la même session remplacé, le plus ancien retiré au-delà de max (lastDropped)
+    add(body, { session = null } = {}) {
+        this.lastDropped = 0;
         if (!this.storage || typeof body !== 'string' || bytes(body) > MAX_BODY_BYTES) return false;
         const at = this.now();
-        const list = [...this.items(), { id: `${at}-${++this.counter}`, le: new Date(at).toISOString(), body }].slice(-this.max);
-        return this._write(list);
+        const list = [...this.items().filter((x) => !session || x.session !== session),
+            { id: `${at}-${++this.counter}`, le: new Date(at).toISOString(), body, ...(session ? { session } : {}) }];
+        const dropped = Math.max(0, list.length - this.max);
+        const ok = this._write(list.slice(-this.max));
+        if (ok) this.lastDropped = dropped;
+        return ok;
+    }
+
+    // Corps d'un rapport gardé remplacé (vérification ratée notée au renvoi de la file)
+    update(id, body) {
+        if (!this.storage || typeof body !== 'string' || bytes(body) > MAX_BODY_BYTES) return;
+        this._write(this.items().map((x) => (x.id === id ? { ...x, body } : x)));
     }
 
     remove(id) {
@@ -147,34 +206,49 @@ export class ReportQueue {
 const TEMPORARY = new Set(['hors-ligne', 'verification', 'trop', 'indisponible']);
 
 export class RelaySender {
-    // fetch, token() (jeton Turnstile neuf, erreur { code: 'chargement' | 'verification' }), queue (ReportQueue),
-    // online() (navigator.onLine), onSent(résultat) : rapport de la file parti
-    // onVerification(résultat) : vérification anti-robot ratée (détail : codes Turnstile) -> journal
-    constructor({ fetch, token, queue, online = () => true, url = RELAY_URL, timeoutMs = SEND_TIMEOUT, onSent = null, onVerification = null }) {
-        Object.assign(this, { fetch, token, queue, online, url, timeoutMs, onSent, onVerification });
+    // fetch, token() (jeton Turnstile neuf, erreur { code: 'chargement' | 'verification', cause, ms, essaisScript, codes }),
+    // queue (ReportQueue), online() (navigator.onLine), onSent(résultat) : rapport de la file parti
+    // onVerification(résultat) : vérification anti-robot ratée (résultat.verification : cause, durée, contexte) -> journal
+    // onToken({ jetonMs, essai }) : jeton obtenu -> journal ; context() : contexte noté avec chaque vérification ratée
+    // (phase, enLigne, reseau, ecranAccueil, telechargement : js/sim/Diagnostic.js) ; session : session de jeu (file)
+    constructor({ fetch, token, queue, online = () => true, url = RELAY_URL, timeoutMs = SEND_TIMEOUT, onSent = null, onVerification = null,
+        onToken = null, context = () => ({}), now = () => Date.now(), session = null }) {
+        Object.assign(this, { fetch, token, queue, online, url, timeoutMs, onSent, onVerification, onToken, context, now, session });
         this.flushing = false;
         this.log = [];               // [{ etat, issue?, motif?, file? }] (tests)
     }
 
     // Un essai : { etat: 'envoye', issue, regroupe } | { etat: 'hors-ligne' | 'verification' | 'trop' | 'indisponible' |
-    // 'refuse', motif }
+    // 'refuse', motif } ; vérification ratée : verification = { cause, ms, essai, essaisScript?, codes?, le, ...contexte }
     // options.conteneur : élément où rendre la case de Turnstile (bouton du joueur) ; sans : en bas à droite (file)
     async post(body, options = {}) {
         if (!this.online()) return { etat: 'hors-ligne' };
+        const essai = envoiFailures(body).length + 1;   // (essais de ce rapport : bouton, puis renvois de la file)
+        const t0 = this.now();
         let jeton;
         try {
             jeton = await this.token(options);
         } catch (error) {
+            let context = {};
+            try { context = this.context() ?? {}; } catch { /* (contexte : jamais bloquant) */ }
+            const verification = { cause: String(error?.cause ?? error?.code ?? 'inconnue').slice(0, 30),
+                ms: Math.round(Number.isFinite(error?.ms) ? error.ms : this.now() - t0), essai,
+                ...(error?.essaisScript ? { essaisScript: error.essaisScript } : {}),
+                ...(Array.isArray(error?.codes) && error.codes.length ? { codes: error.codes.slice(0, 4).map((c) => String(c).slice(0, 12)) } : {}),
+                le: new Date().toISOString(), ...context };
             const result = { etat: 'verification', motif: error?.code ?? 'verification',
-                detail: String(error?.detail ?? error?.message ?? 'inconnu').slice(0, 120) };
+                detail: String(error?.detail ?? error?.message ?? 'inconnu').slice(0, 120), verification };
             try { this.onVerification?.(result); } catch { /* (journal : jamais bloquant) */ }
             return result;
         }
+        const jetonMs = Math.round(this.now() - t0);
+        try { this.onToken?.({ jetonMs, essai }); } catch { /* (journal : jamais bloquant) */ }
+        const sent = withEnvoi(body, (e) => ({ ...e, jetonMs, essai }));
         const controller = typeof AbortController === 'function' ? new AbortController() : null;
         const timer = controller ? setTimeout(() => controller.abort(), this.timeoutMs) : null;
         let response;
         try {
-            response = await this.fetch(this.url, { method: 'POST', body, credentials: 'omit', cache: 'no-store', mode: 'cors',
+            response = await this.fetch(this.url, { method: 'POST', body: sent, credentials: 'omit', cache: 'no-store', mode: 'cors',
                 headers: { 'Content-Type': 'application/json', 'X-Turnstile-Jeton': jeton }, signal: controller?.signal });
         } catch {
             return { etat: 'hors-ligne' };
@@ -189,16 +263,27 @@ export class RelaySender {
         return { etat: 'refuse', motif };
     }
 
-    // Envoi du bouton : passager -> gardé dans la file (résultat.garde)
+    // Rapport mis de côté sans essai (autre envoi en cours) : résultat 'en-file' (garde, retire)
+    keep(body) {
+        const garde = this.queue.add(body, { session: this.session });
+        return { etat: 'en-file', garde, retire: garde ? this.queue.lastDropped : 0 };
+    }
+
+    // Envoi du bouton : passager -> gardé dans la file (résultat.garde ; vérification ratée notée dans le rapport gardé ;
+    // résultat.retire : rapports plus anciens retirés de la file pleine, signalés au joueur)
     async send(body, options = {}) {
         const result = await this.post(body, options);
-        if (TEMPORARY.has(result.etat)) result.garde = this.queue.add(body);
+        if (TEMPORARY.has(result.etat)) {
+            result.garde = this.queue.add(withFailure(body, result.verification), { session: this.session });
+            result.retire = result.garde ? this.queue.lastDropped : 0;
+        }
         this.log.push({ ...result });
         return result;
     }
 
-    // Renvoi de la file, du plus ancien au plus récent, un jeton chacun ; arrêté au premier échec passager ; refusés
-    // retirés (inutile de réessayer). Rend le nombre de rapports partis.
+    // Renvoi de la file, du plus ancien au plus récent, un jeton chacun ; arrêté au premier échec passager (vérification
+    // ratée notée dans le rapport gardé) ; refusés retirés (inutile de réessayer). Rend le nombre de rapports partis.
+    // Quand : décidé par l'appelant (flushAllowed : au menu principal seulement)
     async flush() {
         if (this.flushing || !this.online()) return 0;
         const items = this.queue.items();
@@ -209,7 +294,10 @@ export class RelaySender {
             for (const item of items) {
                 const result = await this.post(item.body);
                 this.log.push({ ...result, file: true });
-                if (TEMPORARY.has(result.etat)) break;
+                if (TEMPORARY.has(result.etat)) {
+                    if (result.verification) this.queue.update(item.id, withFailure(item.body, result.verification));
+                    break;
+                }
                 this.queue.remove(item.id);
                 if (result.etat === 'envoye') {
                     sent++;
@@ -223,37 +311,79 @@ export class RelaySender {
     }
 }
 
-// Messages au joueur (demande de Milan du 15/12/2026) : en phrases simples, sans technique, chacun dit ce qui s'est
-// passé, si le rapport est perdu ou non, et ce que le joueur doit faire (souvent : rien).
-// fichier : vrai si le rapport a aussi été enregistré dans un fichier (panneau P), faux sinon (boîte d'erreur du
-// chargement : envoi seul). Numéro : celui de l'issue créée chez les développeurs.
+// Messages au joueur (demande de Milan du 15/12/2026) : en phrases simples, au « vous », sans technique, chacun dit ce qui
+// s'est passé, si le rapport est perdu ou non, et ce que le joueur doit faire (souvent : rien). US-172 (21/12/2026,
+// textes à valider par Milan : carte US-172 de docs/backlog.md) : un rapport qui n'est pas parti le dit en tête
+// (« Votre rapport n'est pas encore parti »), dit qu'il est gardé sur l'appareil et quand il partira (prochain passage au
+// menu principal ou prochain lancement du jeu : la file n'est jamais renvoyée en vol) ; aucun détail technique (cause
+// exacte : journal et champ « envoi » du rapport).
+// fichier : true si le rapport est enregistré dans un fichier après l'envoi (panneau P, ordinateur et Android), 'bouton'
+// s'il peut l'être par « Enregistrer le fichier » (panneau P sur iOS), false sinon (boîte d'erreur du chargement : envoi
+// seul). Numéro : celui de l'issue créée chez les développeurs.
 const numero = (result) => (result.issue ? ` (n° ${result.issue})` : '');
 function sansEnvoi(fichier) {
+    if (fichier === 'bouton') return 'Vous pouvez l\'enregistrer avec le bouton « Enregistrer le fichier » et l\'envoyer vous-même aux développeurs.';
     return fichier
         ? 'Le rapport est enregistré dans votre dossier Téléchargements : vous pouvez l\'envoyer vous-même aux développeurs.'
         : 'Vous pouvez réessayer avec le bouton « Envoyer le rapport ».';
+}
+export const RELAY_LATER = 'Il est gardé sur cet appareil et partira tout seul au prochain passage au menu principal ou au prochain lancement du jeu.';
+const CAUSES = {
+    'hors-ligne': () => 'pas de connexion internet',
+    verification: () => 'la vérification anti-robot n\'a pas abouti',
+    trop: (result) => (result.motif === 'trop-de-rapports' ? 'trop de rapports ont été envoyés d\'affilée'
+        : 'les développeurs ont reçu trop de rapports aujourd\'hui'),
+    indisponible: () => 'le service des rapports ne répond pas pour le moment',
+};
+// Rapports plus anciens retirés de la file pleine pour faire de la place (ils ne partiront pas)
+function retires(result) {
+    if (!result.retire) return '';
+    return result.retire === 1
+        ? ' Pour lui faire de la place, le plus ancien des rapports en attente a été retiré : celui-là ne partira pas.'
+        : ` Pour lui faire de la place, les ${result.retire} plus anciens rapports en attente ont été retirés : ceux-là ne partiront pas.`;
 }
 export function relayMessage(result, { fichier = false } = {}) {
     // Rapport à garder mais impossible à mettre de côté (stockage du navigateur absent ou plein) : il ne partira pas
     // tout seul, il faut le dire
     const pasGarde = `Il n'a pas pu être gardé sur cet appareil et ne partira donc pas tout seul. ${sansEnvoi(fichier)}`;
-    // cause, puis la suite si le rapport est bien gardé
-    const garde = (cause, suite) => (result.garde === false ? `${cause} ${pasGarde}` : `${cause} ${suite}`);
+    const cause = CAUSES[result.etat];
+    if (cause) {
+        return result.garde === false
+            ? `Votre rapport n'est pas parti : ${cause(result)}. ${pasGarde}`
+            : `Votre rapport n'est pas encore parti : ${cause(result)}. ${RELAY_LATER} Rien à faire.${retires(result)}`;
+    }
     switch (result.etat) {
     case 'envoye': return `Rapport envoyé, merci !${numero(result)}`;
-    case 'hors-ligne': return garde('Pas de connexion internet.', 'Votre rapport est gardé sur cet appareil et partira tout seul quand la connexion reviendra. Rien à faire.');
-    case 'verification': return garde(`La vérification anti-robot de Cloudflare n'a pas abouti (${result.detail ?? 'réseau ou bloqueur de publicités'}).`, 'Votre rapport est gardé sur cet appareil et repartira tout seul au prochain lancement du jeu. Rien à faire.');
-    case 'trop': return result.motif === 'trop-de-rapports'
-        ? garde('Trop de rapports envoyés d\'affilée.', 'Votre rapport est gardé sur cet appareil et repartira tout seul dans une minute. Rien à faire.')
-        : garde('Les développeurs ont reçu trop de rapports aujourd\'hui.', 'Votre rapport est gardé sur cet appareil et repartira tout seul au prochain lancement du jeu. Rien à faire.');
-    case 'indisponible': return garde('Le service des rapports ne répond pas pour le moment.', 'Votre rapport est gardé sur cet appareil et repartira tout seul au prochain lancement du jeu. Rien à faire.');
-    case 'refuse': return `Le service des rapports a refusé ce rapport (${result.motif}) : il ne sera pas renvoyé. ${sansEnvoi(fichier)}`;
+    case 'refuse': return `Votre rapport n'est pas parti : le service des rapports l'a refusé, il ne sera pas renvoyé. ${sansEnvoi(fichier)}`;
     case 'en-file': return result.garde
-        ? 'Un autre rapport est en train de partir. Le vôtre attend son tour et partira tout seul dans quelques secondes. Rien à faire.'
-        : `Un autre rapport est en train de partir. ${pasGarde}`;
+        ? 'Votre rapport n\'est pas encore parti : un autre rapport est en train de partir. Le vôtre est gardé sur cet appareil et partira tout seul '
+            + `juste après si vous êtes au menu principal, sinon au prochain passage au menu principal ou au prochain lancement du jeu. Rien à faire.${retires(result)}`
+        : `Votre rapport n'est pas parti : un autre rapport est en train de partir. ${pasGarde}`;
     case 'desactive': return 'Envoi coupé dans ce navigateur piloté par un programme : le rapport est seulement enregistré dans un fichier.';
-    default: return `L'envoi du rapport a échoué${result.detail ? ` (${result.detail})` : ''}. ${sansEnvoi(fichier)}`;
+    default: return `Votre rapport n'est pas parti : une erreur imprévue l'en a empêché. ${sansEnvoi(fichier)}`;
     }
+}
+
+// Texte du bouton « Envoyer le rapport » du panneau P après un envoi : coche seulement pour un rapport parti (US-172)
+export function relayButtonText(result) {
+    if (result.etat === 'envoye') return `Rapport envoyé ✓${numero(result)}`;
+    return result.garde ? 'Rapport pas encore parti (gardé)' : 'Rapport non envoyé';
+}
+
+// Ligne du journal pour une vérification ratée (événement « rapport-verification », 160 caractères au plus dans
+// Journal.js : forme courte, le détail complet est dans le champ « envoi » du rapport gardé) : motif et cause, durée
+// depuis la demande, essai de ce rapport, essais du script, étape du jeu, réseau, écran d'accueil, téléchargement, codes
+// de Turnstile (US-172 : ces relevés auraient tranché l'enquête tout de suite)
+export function verificationJournal(result) {
+    const v = result.verification ?? {};
+    const ouiNon = (x) => (x === true ? 'oui' : x === false ? 'non' : '?');
+    return [
+        `${result.motif ?? 'verification'} ${v.cause ?? '?'}`, `${v.ms ?? '?'} ms`, `essai ${v.essai ?? '?'}`,
+        ...(v.essaisScript ? [`script ×${v.essaisScript}`] : []),
+        `étape ${v.phase ?? '?'}`, `en ligne ${ouiNon(v.enLigne)}`, `réseau ${v.reseau ?? 'inconnu'}`, `accueil ${ouiNon(v.ecranAccueil)}`,
+        `téléchargement ${v.telechargement ? 'en cours' : 'non'}${Number.isFinite(v.telechargementMs) ? ` (il y a ${v.telechargementMs} ms)` : ''}`,
+        ...(v.codes?.length ? [`codes ${v.codes.join(' ')}`] : []),
+    ].join(', ');
 }
 
 // Rapport gardé plus tôt, parti tout seul (renvoi de la file)

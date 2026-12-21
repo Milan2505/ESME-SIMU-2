@@ -2,7 +2,7 @@
 // S : variables de simulator.js lues à la demande (getters, setters pour celles que la section écrit) ; rend ce que le
 // reste du jeu utilise (dans simulator.js : diagnostic.<nom>).
 import * as THREE from 'three';
-import { isTablet, isPhone, isIOS } from '../Device.js';
+import { isTablet, isPhone, isIOS, isStandalone } from '../Device.js';
 import { VERSION, VERSION_DATE } from '../Version.js';
 import { instantSnapshot, downloadJson, posteInfo, prepareSnapshotWorker, snapshotWorkerState, setSnapshotRead } from '../Diagnostic.js';
 import { SnapshotStore } from '../SnapshotStore.js';
@@ -10,8 +10,8 @@ import { THRESHOLDS } from '../AnomalyThresholds.js';
 import { browserName } from '../AnomalyReport.js';
 import { cadenceMessage } from '../AnomalyMonitor.js';
 import { ReportSender } from '../ReportSender.js';
-import { ReportQueue, RelaySender, relayBody, relayMessage, relayQueueSentMessage, relayPendingText, siteKeyFor, relayAllowed,
-    displayedError } from '../ReportRelay.js';
+import { ReportQueue, RelaySender, relayBody, relayMessage, relayButtonText, relayQueueSentMessage, relayPendingText, siteKeyFor, relayAllowed,
+    displayedError, preloadAllowed, flushAllowed, verificationJournal } from '../ReportRelay.js';
 import { createTurnstile } from '../Turnstile.js';
 
 export function installDiagnostic(S) {
@@ -313,19 +313,52 @@ export function installDiagnostic(S) {
         };
     }
     // … et envoyé au relais des rapports (épique « Rapports vers les issues GitHub », js/ReportRelay.js) : sans les images,
-    // jeton Turnstile neuf (script chargé au premier envoi seulement), issue du dépôt privé des rapports. Hors ligne,
-    // relais indisponible, trop de rapports : gardé (file bornée, localStorage), renvoyé au retour du réseau, au lancement
-    // suivant (file non vide seulement) ou une minute après un « trop de rapports ». Seulement sur le site publié ;
-    // navigateur piloté hors du mode test (bancs de tools/) : aucun envoi ; mode test : seulement avec ?envoiRapport=1
+    // jeton Turnstile neuf, issue du dépôt privé des rapports. Seulement sur le site publié ; navigateur piloté hors du
+    // mode test (bancs de tools/) : aucun envoi ; mode test : seulement avec ?envoiRapport=1
     // (tests/e2e/rapport-relais.spec.js, relais et Turnstile simulés) : relayAllowed. Rien n'est fait par image.
-    // Deux boutons : « Envoyer le rapport » du panneau P (fichier + envoi) et celui de la boîte d'erreur de l'écran de
+    // US-172 (décision de Milan du 21/12/2026 ; enquête docs/recherches/US-172-rapport-turnstile.md : sur l'iPhone, aucun
+    // rapport du panneau P ne partait directement, le fichier était téléchargé juste avant de demander Turnstile, bogue
+    // WebKit 220621) :
+    //  - envoyer d'abord (jeton Turnstile puis POST au relais), enregistrer le fichier ensuite ; sur iOS, fichier sur le
+    //    bouton séparé « Enregistrer le fichier » (#perf-fichier), jamais pendant un envoi ;
+    //  - script de Turnstile demandé à l'ouverture du panneau P, hors chargement et hors vol, jamais quand l'envoi n'est
+    //    pas permis (preloadAllowed) ; nouveaux essais et délai : js/Turnstile.js ;
+    //  - vérification ratée : journal (cause, durée, essai, étape, réseau, écran d'accueil, téléchargement) et champ
+    //    « envoi » du rapport gardé ; jeton obtenu : durée au journal et dans le rapport envoyé ;
+    //  - hors ligne, vérification ratée, relais indisponible, trop de rapports : gardé (file bornée, localStorage, un seul
+    //    rapport par session de jeu : le plus récent), renvoyé au prochain passage au menu principal (lancement compris,
+    //    une fois le menu atteint), au retour du réseau au menu, une minute après un « trop de rapports » si le joueur est
+    //    au menu ; jamais en vol (flushAllowed) ; un rapport retiré de la file pleine est signalé au joueur.
+    // Deux boutons : « Envoyer le rapport » du panneau P (envoi, puis fichier) et celui de la boîte d'erreur de l'écran de
     // chargement (#chargement-envoyer : envoi seul, origine « erreur » ; fichier seulement si l'envoi est coupé).
     const relayEnabled = relayAllowed({ hostname: location.hostname, testMode: S.TEST_MODE, automated,
         envoiRapport: new URLSearchParams(location.search).get('envoiRapport') });
     const relayQueue = new ReportQueue((() => { try { return localStorage; } catch { return null; } })());
     const turnstile = createTurnstile({ siteKey: siteKeyFor(location.hostname, S.TEST_MODE) });
+    // Session de jeu (un chargement de la page) : un seul rapport par session dans la file ; gardée sur l'appareil, jamais
+    // envoyée
+    const relaySession = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    // Fichier du rapport : dernier téléchargement demandé, noté avec chaque vérification ratée (iOS : requêtes annulées
+    // tant que la demande « Télécharger ? » est ouverte, bogue WebKit 220621)
+    const DOWNLOAD_PENDING_MS = 30_000;   // téléchargement compté « en cours » pendant ce temps (non relu : durée de la demande d'iOS inconnue)
+    let lastDownloadAt = -Infinity;
+    const reportFileName = () => `esme-rapport-${VERSION}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.json`;
+    function saveReportFile(data) {
+        lastDownloadAt = performance.now();
+        return downloadJson(reportFileName(), data);
+    }
+    const phaseNow = () => { try { return S.gamePhase(); } catch { return 'chargement'; } };
+    function relayContext() {
+        const since = performance.now() - lastDownloadAt;
+        const connection = navigator.connection;
+        const reseau = connection?.effectiveType ?? connection?.type;
+        return { phase: phaseNow(), enLigne: navigator.onLine !== false, ...(reseau ? { reseau: String(reseau).slice(0, 20) } : {}),
+            ecranAccueil: isStandalone(), telechargement: since < DOWNLOAD_PENDING_MS, ...(Number.isFinite(since) ? { telechargementMs: Math.round(since) } : {}) };
+    }
     const relaySender = new RelaySender({ fetch: (...args) => fetch(...args), token: (options) => turnstile.token(options), queue: relayQueue,
-        onVerification: (result) => S.journal.event('rapport-verification', `${result.motif} : ${result.detail}`),
+        session: relaySession, context: relayContext, now: () => performance.now(),
+        onVerification: (result) => S.journal.event('rapport-verification', verificationJournal(result)),
+        onToken: ({ jetonMs, essai }) => S.journal.event('rapport-jeton', `jeton en ${jetonMs} ms, essai ${essai}, étape ${phaseNow()}`),
         online: () => navigator.onLine !== false, onSent: (result) => { S.weaponHud.message(relayQueueSentMessage(result)); showPending(); } });
     // Panneau P, à côté du bouton : nombre de rapports gardés qui attendent de partir (mis à jour à chaque envoi)
     const pendingLabel = document.getElementById('perf-attente');
@@ -333,28 +366,52 @@ export function installDiagnostic(S) {
         if (!pendingLabel) return;
         const text = relayEnabled ? relayPendingText(relayQueue.size) : '';
         pendingLabel.textContent = text ? ` ${text}` : '';
-        pendingLabel.title = text ? 'Ces rapports partiront tout seuls dès que possible : rien à faire' : '';
+        pendingLabel.title = text ? 'Ces rapports partiront tout seuls au prochain passage au menu principal ou au prochain lancement du jeu : rien à faire' : '';
     }
     showPending();
+    // Script de Turnstile demandé à l'ouverture du panneau P (touche P, voyant des anomalies), si permis (preloadAllowed) :
+    // promesse gardée par js/Turnstile.js, attendue par l'envoi ; échec noté au journal (l'envoi le redemandera)
+    let perfShown = Boolean(S.settings.values.perf);
+    S.settings.addEventListener('change', () => {
+        const shown = Boolean(S.settings.values.perf);
+        if (shown && !perfShown && preloadAllowed({ relayEnabled, phase: phaseNow() })) {
+            turnstile.load().catch((error) => S.journal.event('rapport-prechargement',
+                `${error?.cause ?? '?'} : ${String(error?.detail ?? error?.message ?? '').slice(0, 80)}, essai ${error?.essaisScript ?? '?'}`));
+        }
+        perfShown = shown;
+    });
     let relaySending = false, relayRetry = 0, relayFlushAfter = false;
     function flushRelay() {
         if (!relayEnabled || relaySending || !relayQueue.size) return Promise.resolve(0);
         return relaySender.flush().catch(() => 0).finally(showPending);
     }
+    // Renvoi de la file au menu principal seulement (flushAllowed : jamais en vol)
+    const flushAtMenu = () => (flushAllowed({ relayEnabled, phase: phaseNow() }) ? flushRelay() : Promise.resolve(0));
     function retryRelayLater(result) {
         if (result.etat !== 'trop' || result.motif !== 'trop-de-rapports' || relayRetry) return;
-        relayRetry = setTimeout(() => { relayRetry = 0; flushRelay(); }, 65_000);
+        relayRetry = setTimeout(() => { relayRetry = 0; flushAtMenu(); }, 65_000);
     }
-    addEventListener('online', () => flushRelay());
-    if (relayEnabled && relayQueue.size) setTimeout(flushRelay, 20_000);   // (lancement : après le chargement du menu)
+    addEventListener('online', () => flushAtMenu());
+    // Passage au menu principal (lancement compris, une fois le menu atteint) : étape lue chaque seconde, file renvoyée à
+    // l'arrivée au menu (file vide : rien, ni Turnstile ni relais)
+    if (relayEnabled) {
+        let lastPhase = null;
+        setInterval(() => {
+            const phase = phaseNow();
+            if (phase === 'menu' && lastPhase !== 'menu') flushAtMenu();
+            lastPhase = phase;
+        }, 1000);
+    }
     // Envoi d'un rapport (message d'erreur affiché joint, s'il y en a un) ; show(résultat | null, texte) : affichage du
-    // bouton qui l'a demandé. Deuxième demande pendant un envoi : rapport gardé dans la file, envoyé juste après.
+    // bouton qui l'a demandé. Deuxième demande pendant un envoi : rapport gardé dans la file, envoyé juste après au menu.
     // conteneur : où rendre la case de Turnstile ; panneau P : gardé ouvert pendant la vérification (classe
-    // « verification », voir SettingsUi.js), refermé ensuite si le joueur l'a fermé entre-temps
-    async function sendToRelay(data, { origine, show, conteneur = null }) {
+    // « verification », voir SettingsUi.js), refermé ensuite si le joueur l'a fermé entre-temps. fichier : voir relayMessage
+    async function sendToRelay(data, { origine, show, conteneur = null, fichier = false }) {
         if (!relayEnabled) return null;
-        const fichier = origine === 'panneau-p';   // (panneau P : rapport aussi enregistré dans un fichier)
-        const echec = (error) => relayMessage({ etat: 'echec', detail: String(error?.message ?? error).slice(0, 80) }, { fichier });
+        const echec = (error) => {
+            S.journal.event('rapport-echec', String(error?.message ?? error).slice(0, 120));
+            return relayMessage({ etat: 'echec' }, { fichier });
+        };
         let body;
         try {
             body = relayBody(data, { origine, appareil: deviceClass(), message: displayedError(document) });
@@ -363,7 +420,7 @@ export function installDiagnostic(S) {
             return null;
         }
         if (relaySending) {
-            const result = { etat: 'en-file', garde: relayQueue.add(body) };
+            const result = relaySender.keep(body);
             relayFlushAfter ||= result.garde;
             showPending();
             show(result, relayMessage(result, { fichier }));
@@ -394,11 +451,10 @@ export function installDiagnostic(S) {
             relaySending = false;
             if (relayFlushAfter) {
                 relayFlushAfter = false;
-                flushRelay();
+                flushAtMenu();
             }
         }
     }
-    const reportFileName = () => `esme-rapport-${VERSION}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.json`;
     // Instantané d'une anomalie grave en cours d'encodage (0,5 s sous Chromium, 1,8 s sous WebKit) ou demandé pour l'image
     // suivante : le rapport (fichier et envoi au relais) l'attend, SNAPSHOT_WAIT_MS au plus (US-155, relecture du
     // 19/12/2026 : il partait sans lui) ; rien en cours : rapport fait tout de suite, dans le clic. wait() : affichage de
@@ -416,19 +472,42 @@ export function installDiagnostic(S) {
         afterSnapshots(() => reportFromPanel(button), { wait: () => { button.disabled = true; button.textContent = 'Instantané en cours…'; },
             done: () => { button.disabled = false; } });
     });
+    // iOS, envoi permis : fichier sur le bouton séparé « Enregistrer le fichier » (US-172, décision de Milan du
+    // 21/12/2026), jamais pendant un envoi ; ailleurs, fichier enregistré après la réponse du relais
+    const fileButton = document.getElementById('perf-fichier');
+    const fileByButton = relayEnabled && isIOS();
+    if (fileButton) fileButton.hidden = !fileByButton;
     function reportFromPanel(button) {
         const data = anomalyReportData();
-        const name = downloadJson(reportFileName(), data);
-        button.textContent = 'Rapport enregistré ✓';
-        S.weaponHud.message(`Rapport enregistré : ${name} (dossier Téléchargements)${relayEnabled ? ', envoi en cours' : ''}`);
-        sendToRelay(data, { origine: 'panneau-p', conteneur: document.getElementById('perf-turnstile'), show: (result, text) => {
+        if (!relayEnabled) {
+            const name = saveReportFile(data);
+            button.textContent = 'Rapport enregistré ✓';
+            S.weaponHud.message(`Rapport enregistré : ${name} (dossier Téléchargements)`);
+            return;
+        }
+        button.disabled = true;
+        if (fileButton) fileButton.disabled = true;
+        sendToRelay(data, { origine: 'panneau-p', fichier: fileByButton ? 'bouton' : true, conteneur: document.getElementById('perf-turnstile'), show: (result, text) => {
             if (!result) { button.textContent = text; return; }
-            button.textContent = result.etat === 'envoye' ? `Rapport envoyé ✓${result.issue ? ` (n° ${result.issue})` : ''}`
-                : result.garde ? 'Rapport gardé ✓ (partira tout seul)' : 'Rapport enregistré ✓ (non envoyé)';
+            button.textContent = relayButtonText(result);
             button.title = text;
             S.weaponHud.message(text, result.etat !== 'envoye');
-        } });
+        } }).finally(() => {
+            button.disabled = false;
+            if (fileButton) fileButton.disabled = false;
+            // (après la réponse du relais seulement : jamais de demande de téléchargement pendant l'envoi)
+            if (!fileByButton) saveReportFile(data);
+        });
     }
+    fileButton?.addEventListener('click', () => {
+        if (fileButton.disabled) return;
+        afterSnapshots(() => {
+            const name = saveReportFile(anomalyReportData());
+            fileButton.textContent = 'Fichier enregistré ✓';
+            S.weaponHud.message(`Rapport enregistré : ${name} (dossier Téléchargements)`);
+        }, { wait: () => { fileButton.disabled = true; fileButton.textContent = 'Instantané en cours…'; },
+            done: () => { fileButton.disabled = false; } });
+    });
     // Boîte d'erreur de l'écran de chargement (modale : le panneau P n'y est pas accessible, ni au doigt) : « Envoyer le
     // rapport » envoie le rapport avec le message affiché ; état écrit sous les boutons (#chargement-envoi-etat)
     const errorSend = document.getElementById('chargement-envoyer');
@@ -441,7 +520,7 @@ export function installDiagnostic(S) {
     function reportFromError() {
         const data = anomalyReportData();
         if (!relayEnabled) {
-            errorStatus.textContent = `Rapport enregistré : ${downloadJson(reportFileName(), data)} (dossier Téléchargements)`;
+            errorStatus.textContent = `Rapport enregistré : ${saveReportFile(data)} (dossier Téléchargements)`;
             return;
         }
         errorSend.disabled = true;
