@@ -36,12 +36,230 @@
 	<link rel="stylesheet" type="text/css" href="css/08-telephone-ecrans.css" onerror="esmeRetryCss(this)">
 	<link rel="stylesheet" type="text/css" href="css/09-carnet-diagnostic.css" onerror="esmeRetryCss(this)">
     <title>Simulateur de vol</title>
+	<!-- Modules du jeu à l'adresse marquée de l'empreinte de leur contenu (US-173, 21/12/2026) : « ./js/X.js » devient
+	     « ./js/X.js?h=… » dans la carte d'import (imports relatifs des modules compris) et dans les modulepreload, écrits
+	     par tools/asset-hashes.mjs depuis tools/version.sh (ne pas les modifier à la main ; tests/module-empreintes.test.js).
+	     Après une mise en ligne, une page rechargée ne peut plus exécuter l'ancienne copie d'un module gardée par le
+	     navigateur (WebKit : modules préchargés gardés en mémoire, mélange de la v1095) ; sw.js garde ces modules et refuse
+	     une empreinte fausse. Version de la page (esme-version) : comparée à js/Version.js au démarrage (js/VersionMix.js) -->
+	<meta name="esme-version" content="1117">
 	<script type="importmap">
 		{
 		  "imports": {
 			  "three": "./lib/three@0.174.0/build/three.module.js",
 			  "three/addons/": "./lib/three@0.174.0/examples/jsm/",
-			  "mqtt": "./lib/mqtt@5.14.1/dist/mqtt.esm.js"
+			  "mqtt": "./lib/mqtt@5.14.1/dist/mqtt.esm.js",
+			  "./js/ATC.js": "./js/ATC.js?h=c49ec7c359",
+			  "./js/AircraftLights.js": "./js/AircraftLights.js?h=8b78e1be4e",
+			  "./js/Airport.js": "./js/Airport.js?h=63c388df0d",
+			  "./js/AlarmGate.js": "./js/AlarmGate.js?h=8297a710b5",
+			  "./js/AnomalyMonitor.js": "./js/AnomalyMonitor.js?h=73b5f9f702",
+			  "./js/AnomalyReport.js": "./js/AnomalyReport.js?h=c624779ece",
+			  "./js/AnomalyThresholds.js": "./js/AnomalyThresholds.js?h=50b8b7ead6",
+			  "./js/AssetHashes.js": "./js/AssetHashes.js?h=6ce68ee660",
+			  "./js/Atmosphere.js": "./js/Atmosphere.js?h=9794aa710e",
+			  "./js/AtmosphereRenderer.js": "./js/AtmosphereRenderer.js?h=29e9c5faca",
+			  "./js/AudioTarget.js": "./js/AudioTarget.js?h=f6f2121f47",
+			  "./js/AudioUnlock.js": "./js/AudioUnlock.js?h=4d7855b9e0",
+			  "./js/Avionics.js": "./js/Avionics.js?h=68d7cfcb85",
+			  "./js/BankAngleWarning.js": "./js/BankAngleWarning.js?h=099c53bd77",
+			  "./js/Billboards.js": "./js/Billboards.js?h=573bdea685",
+			  "./js/BlueNoise.js": "./js/BlueNoise.js?h=68be75359e",
+			  "./js/C172Model.js": "./js/C172Model.js?h=9cbbaabf36",
+			  "./js/CameraShots.js": "./js/CameraShots.js?h=05c65719c2",
+			  "./js/CanvasMemory.js": "./js/CanvasMemory.js?h=e2535967b1",
+			  "./js/CarbIcing.js": "./js/CarbIcing.js?h=547c9d5fa1",
+			  "./js/Carrier.js": "./js/Carrier.js?h=a4b5e518ef",
+			  "./js/Cessna172.js": "./js/Cessna172.js?h=f6120fb839",
+			  "./js/Charts.js": "./js/Charts.js?h=f589758292",
+			  "./js/Chat.js": "./js/Chat.js?h=d2bf249dd4",
+			  "./js/Checklists.js": "./js/Checklists.js?h=6f7f5569a2",
+			  "./js/City.js": "./js/City.js?h=46190fc911",
+			  "./js/CloudField.js": "./js/CloudField.js?h=fdfd8443c9",
+			  "./js/CloudLayer.js": "./js/CloudLayer.js?h=9ddc58d9c6",
+			  "./js/CloudMap.js": "./js/CloudMap.js?h=37190e73e2",
+			  "./js/Clouds.js": "./js/Clouds.js?h=ddf8e627a9",
+			  "./js/Cockpit.js": "./js/Cockpit.js?h=8a953b4be7",
+			  "./js/ContextLoss.js": "./js/ContextLoss.js?h=a918a9e6d3",
+			  "./js/ControlSurfaces.js": "./js/ControlSurfaces.js?h=4f1435f3e3",
+			  "./js/Controls3D.js": "./js/Controls3D.js?h=b709401e9a",
+			  "./js/CrashEffect.js": "./js/CrashEffect.js?h=28e1951a2a",
+			  "./js/Damage.js": "./js/Damage.js?h=d870de06b3",
+			  "./js/DataLoader.js": "./js/DataLoader.js?h=4f6702e4a7",
+			  "./js/Debriefing.js": "./js/Debriefing.js?h=001eae75af",
+			  "./js/Device.js": "./js/Device.js?h=2e0a71b203",
+			  "./js/DevicesWindow.js": "./js/DevicesWindow.js?h=b4ee39ce18",
+			  "./js/Diagnostic.js": "./js/Diagnostic.js?h=c09ebba3b7",
+			  "./js/Draggable.js": "./js/Draggable.js?h=aca1a8dd2b",
+			  "./js/EngineSound.js": "./js/EngineSound.js?h=0c1a2408d0",
+			  "./js/Ephemeris.js": "./js/Ephemeris.js?h=281bc0464f",
+			  "./js/F15.js": "./js/F15.js?h=4efbac33f3",
+			  "./js/F15Cockpit.js": "./js/F15Cockpit.js?h=237be10ff9",
+			  "./js/F15Displays.js": "./js/F15Displays.js?h=ed3c2782cc",
+			  "./js/F15Model.js": "./js/F15Model.js?h=aed4177932",
+			  "./js/F15Stores.js": "./js/F15Stores.js?h=01b3134c34",
+			  "./js/F15Warnings.js": "./js/F15Warnings.js?h=c635c5b949",
+			  "./js/FGAnimator.js": "./js/FGAnimator.js?h=65e1e051f3",
+			  "./js/FailureProcedures.js": "./js/FailureProcedures.js?h=7421d1588d",
+			  "./js/FailureReactions.js": "./js/FailureReactions.js?h=24547223df",
+			  "./js/Failures.js": "./js/Failures.js?h=01f71ef210",
+			  "./js/FailuresWindow.js": "./js/FailuresWindow.js?h=3f61e53354",
+			  "./js/FlapMotion.js": "./js/FlapMotion.js?h=6f2c6f723a",
+			  "./js/FlightHud.js": "./js/FlightHud.js?h=32d0567ce1",
+			  "./js/FlightModel.js": "./js/FlightModel.js?h=70602ba99e",
+			  "./js/FlightRecorder.js": "./js/FlightRecorder.js?h=131c9eb64f",
+			  "./js/FlightReview.js": "./js/FlightReview.js?h=f3b782e519",
+			  "./js/FlightStore.js": "./js/FlightStore.js?h=afae56c6b5",
+			  "./js/FrameBudget.js": "./js/FrameBudget.js?h=51f24be12a",
+			  "./js/GameState.js": "./js/GameState.js?h=fdb1792c01",
+			  "./js/GamepadMapping.js": "./js/GamepadMapping.js?h=eb3ffa3ae4",
+			  "./js/Gamepads.js": "./js/Gamepads.js?h=4f2810dafe",
+			  "./js/Graphics.js": "./js/Graphics.js?h=457a8f8a0d",
+			  "./js/GroundLights.js": "./js/GroundLights.js?h=01121a8c67",
+			  "./js/Gyros.js": "./js/Gyros.js?h=ad34ff8dcf",
+			  "./js/HeliInstructorPilot.js": "./js/HeliInstructorPilot.js?h=2c61b0270f",
+			  "./js/HeliModel.js": "./js/HeliModel.js?h=224f8882df",
+			  "./js/HitCheck.js": "./js/HitCheck.js?h=511139c775",
+			  "./js/ILS.js": "./js/ILS.js?h=baafd425e6",
+			  "./js/Initiation.js": "./js/Initiation.js?h=e4fd667181",
+			  "./js/InputRamp.js": "./js/InputRamp.js?h=108d3f536f",
+			  "./js/InstructorPilot.js": "./js/InstructorPilot.js?h=1ca55366ce",
+			  "./js/InstrumentArt.js": "./js/InstrumentArt.js?h=9506aa27c4",
+			  "./js/InstrumentReadings.js": "./js/InstrumentReadings.js?h=0f96d98b62",
+			  "./js/JetSound.js": "./js/JetSound.js?h=fc4d3ead04",
+			  "./js/JetSystems.js": "./js/JetSystems.js?h=d1237803cb",
+			  "./js/Journal.js": "./js/Journal.js?h=4eed6f62aa",
+			  "./js/KAP140.js": "./js/KAP140.js?h=df7e65c61a",
+			  "./js/LandCover.js": "./js/LandCover.js?h=ea62452905",
+			  "./js/LessonGrade.js": "./js/LessonGrade.js?h=74321f2b63",
+			  "./js/LightFlare.js": "./js/LightFlare.js?h=718b43a28b",
+			  "./js/Lighting.js": "./js/Lighting.js?h=bc3ad61db6",
+			  "./js/LinkQuality.js": "./js/LinkQuality.js?h=0ca5b246bc",
+			  "./js/Liveries.js": "./js/Liveries.js?h=e667a19a22",
+			  "./js/LoadMark.js": "./js/LoadMark.js?h=237b8904a6",
+			  "./js/Loading.js": "./js/Loading.js?h=6102ed756c",
+			  "./js/MapView.js": "./js/MapView.js?h=3b0d3ca608",
+			  "./js/MemoryInventory.js": "./js/MemoryInventory.js?h=b9aab0cd16",
+			  "./js/MemoryWatch.js": "./js/MemoryWatch.js?h=4a9604ba19",
+			  "./js/MergeStatic.js": "./js/MergeStatic.js?h=c9da4fc4df",
+			  "./js/Metar.js": "./js/Metar.js?h=a5c2e914b0",
+			  "./js/Multiplayer.js": "./js/Multiplayer.js?h=c63860c21d",
+			  "./js/Nature.js": "./js/Nature.js?h=afc7a19882",
+			  "./js/NavAudio.js": "./js/NavAudio.js?h=734deb3d26",
+			  "./js/Net.js": "./js/Net.js?h=87de769aca",
+			  "./js/NetInstall.js": "./js/NetInstall.js?h=49bc4263e9",
+			  "./js/NightSky.js": "./js/NightSky.js?h=de2fb2387d",
+			  "./js/Normals.js": "./js/Normals.js?h=7616467c92",
+			  "./js/ObjData.js": "./js/ObjData.js?h=37ea41113d",
+			  "./js/ObjWorker.js": "./js/ObjWorker.js?h=c521bdd9d7",
+			  "./js/OffFrameWork.js": "./js/OffFrameWork.js?h=7b92c4f731",
+			  "./js/OutputProbe.js": "./js/OutputProbe.js?h=3f424db674",
+			  "./js/Overlay.js": "./js/Overlay.js?h=757614e736",
+			  "./js/Panel172.js": "./js/Panel172.js?h=fa31677558",
+			  "./js/PanelControls.js": "./js/PanelControls.js?h=a286c6b03f",
+			  "./js/PitotStatic.js": "./js/PitotStatic.js?h=561f1f2929",
+			  "./js/PlaneCollision.js": "./js/PlaneCollision.js?h=219fd6579d",
+			  "./js/PlaneControls.js": "./js/PlaneControls.js?h=dff33bf8ca",
+			  "./js/Propulsion.js": "./js/Propulsion.js?h=a41385e740",
+			  "./js/Provence.js": "./js/Provence.js?h=b8d170cb23",
+			  "./js/QualityAuto.js": "./js/QualityAuto.js?h=afc31253a7",
+			  "./js/R44Limits.js": "./js/R44Limits.js?h=fdf13c2529",
+			  "./js/R44Model.js": "./js/R44Model.js?h=f4952aca59",
+			  "./js/R44Sound.js": "./js/R44Sound.js?h=ebf06a83ac",
+			  "./js/R44Systems.js": "./js/R44Systems.js?h=8e6e1c5324",
+			  "./js/R44Tailboom.js": "./js/R44Tailboom.js?h=ec86be263a",
+			  "./js/R44WeightBalance.js": "./js/R44WeightBalance.js?h=c9838fe932",
+			  "./js/R44WeightBalancePage.js": "./js/R44WeightBalancePage.js?h=5a8638f857",
+			  "./js/Radio.js": "./js/Radio.js?h=0f66294c2c",
+			  "./js/RadioVoices.js": "./js/RadioVoices.js?h=b4f6655401",
+			  "./js/Random.js": "./js/Random.js?h=6d4b9e1184",
+			  "./js/Relays.js": "./js/Relays.js?h=d06bd417b2",
+			  "./js/ReliefTiles.js": "./js/ReliefTiles.js?h=345d01e982",
+			  "./js/ReloadGuard.js": "./js/ReloadGuard.js?h=d7fcb1bdef",
+			  "./js/RemotePlayers.js": "./js/RemotePlayers.js?h=ff5adb2a57",
+			  "./js/Replay.js": "./js/Replay.js?h=596a49d9b3",
+			  "./js/ReportRelay.js": "./js/ReportRelay.js?h=8ad73757c9",
+			  "./js/ReportSender.js": "./js/ReportSender.js?h=8abbbfcdec",
+			  "./js/RigidBodyModel.js": "./js/RigidBodyModel.js?h=ec6499df84",
+			  "./js/Roads.js": "./js/Roads.js?h=a85b6002a0",
+			  "./js/RunwayLights.js": "./js/RunwayLights.js?h=33bbb4f6b9",
+			  "./js/Scenery.js": "./js/Scenery.js?h=0881da8009",
+			  "./js/Settings.js": "./js/Settings.js?h=7bcb698e35",
+			  "./js/Shield.js": "./js/Shield.js?h=9bee800318",
+			  "./js/SkyAtmosphere.js": "./js/SkyAtmosphere.js?h=6f6b03e702",
+			  "./js/SnapshotBuffer.js": "./js/SnapshotBuffer.js?h=228987f271",
+			  "./js/SnapshotChannel.js": "./js/SnapshotChannel.js?h=eb3bc16c28",
+			  "./js/SnapshotPixels.js": "./js/SnapshotPixels.js?h=bf115afaa2",
+			  "./js/SnapshotStore.js": "./js/SnapshotStore.js?h=0eb73de687",
+			  "./js/SnapshotWorker.js": "./js/SnapshotWorker.js?h=67d164bd5b",
+			  "./js/SoundEffects.js": "./js/SoundEffects.js?h=8cc808b899",
+			  "./js/SoundFormats.js": "./js/SoundFormats.js?h=6d9ec967fc",
+			  "./js/StallWarning.js": "./js/StallWarning.js?h=311a005a51",
+			  "./js/StaticMatrices.js": "./js/StaticMatrices.js?h=788e058b43",
+			  "./js/Storm.js": "./js/Storm.js?h=cffd095116",
+			  "./js/Systems.js": "./js/Systems.js?h=2e8696f242",
+			  "./js/TabletPanels.js": "./js/TabletPanels.js?h=6a3fef52c9",
+			  "./js/TabletRegistry.js": "./js/TabletRegistry.js?h=7eebe77cab",
+			  "./js/TemporalAA.js": "./js/TemporalAA.js?h=fb797f941a",
+			  "./js/Terrain.js": "./js/Terrain.js?h=d71e2621dc",
+			  "./js/TerrainWarning.js": "./js/TerrainWarning.js?h=6c11ff5199",
+			  "./js/TimeScale.js": "./js/TimeScale.js?h=04e1df43c5",
+			  "./js/TouchControls.js": "./js/TouchControls.js?h=2b5fb1bc5f",
+			  "./js/Turbulence.js": "./js/Turbulence.js?h=af416900f7",
+			  "./js/Turnstile.js": "./js/Turnstile.js?h=6994dc12cb",
+			  "./js/Utils3d.js": "./js/Utils3d.js?h=85aa3190c7",
+			  "./js/VOR.js": "./js/VOR.js?h=9b04078f39",
+			  "./js/Version.js": "./js/Version.js?h=c3e88f8f0e",
+			  "./js/VersionMix.js": "./js/VersionMix.js?h=8bfc5f5a57",
+			  "./js/VoiceWorker.js": "./js/VoiceWorker.js?h=c9951f6c10",
+			  "./js/VolumetricClouds.js": "./js/VolumetricClouds.js?h=ef5720c623",
+			  "./js/WeaponHelp.js": "./js/WeaponHelp.js?h=5f7c1cb3b0",
+			  "./js/WeaponHud.js": "./js/WeaponHud.js?h=57f3c1d400",
+			  "./js/Weapons.js": "./js/Weapons.js?h=df66f52cee",
+			  "./js/WeightBalance.js": "./js/WeightBalance.js?h=93751c1eb7",
+			  "./js/Wind.js": "./js/Wind.js?h=321287edf7",
+			  "./js/data/C172pAero.js": "./js/data/C172pAero.js?h=def1506336",
+			  "./js/data/C172pSpeeds.js": "./js/data/C172pSpeeds.js?h=7094e99ff3",
+			  "./js/data/Stars.js": "./js/data/Stars.js?h=ee6448711b",
+			  "./js/lessons/autorotation.js": "./js/lessons/autorotation.js?h=57acea6a04",
+			  "./js/lessons/decrochages.js": "./js/lessons/decrochages.js?h=f0982ebeb7",
+			  "./js/lessons/ils.js": "./js/lessons/ils.js?h=8ba48f8470",
+			  "./js/lessons/index.js": "./js/lessons/index.js?h=63021d738b",
+			  "./js/lessons/panne-campagne.js": "./js/lessons/panne-campagne.js?h=af5928588a",
+			  "./js/lessons/panne-decollage.js": "./js/lessons/panne-decollage.js?h=2eaebb7186",
+			  "./js/lessons/pannes.js": "./js/lessons/pannes.js?h=34a8b37e34",
+			  "./js/lessons/vent-travers.js": "./js/lessons/vent-travers.js?h=38a7dd67ab",
+			  "./js/lessons/virages45.js": "./js/lessons/virages45.js?h=6e9efa6725",
+			  "./js/lessons/vor.js": "./js/lessons/vor.js?h=980f7d8840",
+			  "./js/lessons/vrille.js": "./js/lessons/vrille.js?h=e30b838e9e",
+			  "./js/sim/AtcWindow.js": "./js/sim/AtcWindow.js?h=a0e24b05b6",
+			  "./js/sim/CabinPointer.js": "./js/sim/CabinPointer.js?h=03fdf8b025",
+			  "./js/sim/Camera.js": "./js/sim/Camera.js?h=6818709d9c",
+			  "./js/sim/CameraControls.js": "./js/sim/CameraControls.js?h=d0d85c6174",
+			  "./js/sim/Carrier.js": "./js/sim/Carrier.js?h=a715ab6ddb",
+			  "./js/sim/ChecklistUi.js": "./js/sim/ChecklistUi.js?h=fbf5986d9b",
+			  "./js/sim/Combat.js": "./js/sim/Combat.js?h=c8168e15b4",
+			  "./js/sim/Diagnostic.js": "./js/sim/Diagnostic.js?h=58e33788ed",
+			  "./js/sim/FailuresUi.js": "./js/sim/FailuresUi.js?h=311a2c057e",
+			  "./js/sim/FreezeRecorder.js": "./js/sim/FreezeRecorder.js?h=81abbb2c10",
+			  "./js/sim/FreezeWatch.js": "./js/sim/FreezeWatch.js?h=99f8ebe64f",
+			  "./js/sim/HudState.js": "./js/sim/HudState.js?h=bb0a9637cd",
+			  "./js/sim/Lessons.js": "./js/sim/Lessons.js?h=0e27283335",
+			  "./js/sim/Logbook.js": "./js/sim/Logbook.js?h=1a37be93a9",
+			  "./js/sim/MainMenu.js": "./js/sim/MainMenu.js?h=2d7c44c097",
+			  "./js/sim/NavRadios.js": "./js/sim/NavRadios.js?h=42ccc12640",
+			  "./js/sim/Peripherals.js": "./js/sim/Peripherals.js?h=2ef0e54b45",
+			  "./js/sim/PilotKeys.js": "./js/sim/PilotKeys.js?h=5960e56ba0",
+			  "./js/sim/PlaneCollisions.js": "./js/sim/PlaneCollisions.js?h=a90347d676",
+			  "./js/sim/SettingsUi.js": "./js/sim/SettingsUi.js?h=d4fc7f8b5c",
+			  "./js/sim/SpawnChoice.js": "./js/sim/SpawnChoice.js?h=49dd97bbef",
+			  "./js/sim/TestApi.js": "./js/sim/TestApi.js?h=5a5c4d60d1",
+			  "./js/sim/TouchPanels.js": "./js/sim/TouchPanels.js?h=b84b1f2c69",
+			  "./js/sim/TouchUi.js": "./js/sim/TouchUi.js?h=129ec7114b",
+			  "./js/sim/Wardog.js": "./js/sim/Wardog.js?h=f00a120388",
+			  "./js/sim/Warmup.js": "./js/sim/Warmup.js?h=f112718f76",
+			  "./js/sim/WorldLoading.js": "./js/sim/WorldLoading.js?h=f37374896b",
+			  "./simulator.js": "./simulator.js?h=7770fdb9f3"
 		    }
 		}
 	</script>
@@ -71,62 +289,62 @@
 	<link rel="modulepreload" href="./lib/three@0.174.0/examples/jsm/shaders/OutputShader.js">
 	<link rel="modulepreload" href="./lib/three@0.174.0/examples/jsm/utils/BufferGeometryUtils.js">
 	<link rel="modulepreload" href="./lib/mqtt@5.14.1/dist/mqtt.esm.js">
-	<link rel="modulepreload" href="simulator.js">
-	<link rel="modulepreload" href="js/Utils3d.js">
-	<link rel="modulepreload" href="js/Loading.js">
-	<link rel="modulepreload" href="js/PlaneControls.js">
-	<link rel="modulepreload" href="js/FlightModel.js">
-	<link rel="modulepreload" href="js/Cessna172.js">
-	<link rel="modulepreload" href="js/DataLoader.js">
-	<link rel="modulepreload" href="js/Terrain.js">
-	<link rel="modulepreload" href="js/Clouds.js">
-	<link rel="modulepreload" href="js/CloudLayer.js">
-	<link rel="modulepreload" href="js/StallWarning.js">
-	<link rel="modulepreload" href="js/TerrainWarning.js">
-	<link rel="modulepreload" href="js/Chat.js">
-	<link rel="modulepreload" href="js/F15.js">
-	<link rel="modulepreload" href="js/JetSystems.js">
-	<link rel="modulepreload" href="js/F15Model.js">
-	<link rel="modulepreload" href="js/F15Cockpit.js">
-	<link rel="modulepreload" href="js/JetSound.js">
-	<link rel="modulepreload" href="js/EngineSound.js">
-	<link rel="modulepreload" href="js/SoundEffects.js">
-	<link rel="modulepreload" href="js/Graphics.js">
-	<link rel="modulepreload" href="js/Multiplayer.js">
-	<link rel="modulepreload" href="js/Liveries.js">
-	<link rel="modulepreload" href="js/RemotePlayers.js">
-	<link rel="modulepreload" href="js/AircraftLights.js">
-	<link rel="modulepreload" href="js/LightFlare.js">
-	<link rel="modulepreload" href="js/Airport.js">
-	<link rel="modulepreload" href="js/Carrier.js">
-	<link rel="modulepreload" href="js/City.js">
-	<link rel="modulepreload" href="js/MergeStatic.js">
-	<link rel="modulepreload" href="js/NightSky.js">
-	<link rel="modulepreload" href="js/Storm.js">
-	<link rel="modulepreload" href="js/Cockpit.js">
-	<link rel="modulepreload" href="js/C172Model.js">
-	<link rel="modulepreload" href="js/Panel172.js">
-	<link rel="modulepreload" href="js/InstrumentArt.js">
-	<link rel="modulepreload" href="js/Avionics.js">
-	<link rel="modulepreload" href="js/Controls3D.js">
-	<link rel="modulepreload" href="js/PanelControls.js">
-	<link rel="modulepreload" href="js/Systems.js">
-	<link rel="modulepreload" href="js/VOR.js">
-	<link rel="modulepreload" href="js/CrashEffect.js">
-	<link rel="modulepreload" href="js/Billboards.js">
-	<link rel="modulepreload" href="js/ControlSurfaces.js">
-	<link rel="modulepreload" href="js/Settings.js">
-	<link rel="modulepreload" href="js/ILS.js">
-	<link rel="modulepreload" href="js/Radio.js">
-	<link rel="modulepreload" href="js/MapView.js">
-	<link rel="modulepreload" href="js/ATC.js">
-	<link rel="modulepreload" href="js/Wind.js">
-	<link rel="modulepreload" href="js/RadioVoices.js">
-	<link rel="modulepreload" href="js/Initiation.js">
-	<link rel="modulepreload" href="js/Scenery.js">
-	<link rel="modulepreload" href="js/Nature.js">
-	<link rel="modulepreload" href="js/FlightHud.js">
-	<link rel="modulepreload" href="js/WeightBalance.js">
+	<link rel="modulepreload" href="simulator.js?h=7770fdb9f3">
+	<link rel="modulepreload" href="js/Utils3d.js?h=85aa3190c7">
+	<link rel="modulepreload" href="js/Loading.js?h=6102ed756c">
+	<link rel="modulepreload" href="js/PlaneControls.js?h=dff33bf8ca">
+	<link rel="modulepreload" href="js/FlightModel.js?h=70602ba99e">
+	<link rel="modulepreload" href="js/Cessna172.js?h=f6120fb839">
+	<link rel="modulepreload" href="js/DataLoader.js?h=4f6702e4a7">
+	<link rel="modulepreload" href="js/Terrain.js?h=d71e2621dc">
+	<link rel="modulepreload" href="js/Clouds.js?h=ddf8e627a9">
+	<link rel="modulepreload" href="js/CloudLayer.js?h=9ddc58d9c6">
+	<link rel="modulepreload" href="js/StallWarning.js?h=311a005a51">
+	<link rel="modulepreload" href="js/TerrainWarning.js?h=6c11ff5199">
+	<link rel="modulepreload" href="js/Chat.js?h=d2bf249dd4">
+	<link rel="modulepreload" href="js/F15.js?h=4efbac33f3">
+	<link rel="modulepreload" href="js/JetSystems.js?h=d1237803cb">
+	<link rel="modulepreload" href="js/F15Model.js?h=aed4177932">
+	<link rel="modulepreload" href="js/F15Cockpit.js?h=237be10ff9">
+	<link rel="modulepreload" href="js/JetSound.js?h=fc4d3ead04">
+	<link rel="modulepreload" href="js/EngineSound.js?h=0c1a2408d0">
+	<link rel="modulepreload" href="js/SoundEffects.js?h=8cc808b899">
+	<link rel="modulepreload" href="js/Graphics.js?h=457a8f8a0d">
+	<link rel="modulepreload" href="js/Multiplayer.js?h=c63860c21d">
+	<link rel="modulepreload" href="js/Liveries.js?h=e667a19a22">
+	<link rel="modulepreload" href="js/RemotePlayers.js?h=ff5adb2a57">
+	<link rel="modulepreload" href="js/AircraftLights.js?h=8b78e1be4e">
+	<link rel="modulepreload" href="js/LightFlare.js?h=718b43a28b">
+	<link rel="modulepreload" href="js/Airport.js?h=63c388df0d">
+	<link rel="modulepreload" href="js/Carrier.js?h=a4b5e518ef">
+	<link rel="modulepreload" href="js/City.js?h=46190fc911">
+	<link rel="modulepreload" href="js/MergeStatic.js?h=c9da4fc4df">
+	<link rel="modulepreload" href="js/NightSky.js?h=de2fb2387d">
+	<link rel="modulepreload" href="js/Storm.js?h=cffd095116">
+	<link rel="modulepreload" href="js/Cockpit.js?h=8a953b4be7">
+	<link rel="modulepreload" href="js/C172Model.js?h=9cbbaabf36">
+	<link rel="modulepreload" href="js/Panel172.js?h=fa31677558">
+	<link rel="modulepreload" href="js/InstrumentArt.js?h=9506aa27c4">
+	<link rel="modulepreload" href="js/Avionics.js?h=68d7cfcb85">
+	<link rel="modulepreload" href="js/Controls3D.js?h=b709401e9a">
+	<link rel="modulepreload" href="js/PanelControls.js?h=a286c6b03f">
+	<link rel="modulepreload" href="js/Systems.js?h=2e8696f242">
+	<link rel="modulepreload" href="js/VOR.js?h=9b04078f39">
+	<link rel="modulepreload" href="js/CrashEffect.js?h=28e1951a2a">
+	<link rel="modulepreload" href="js/Billboards.js?h=573bdea685">
+	<link rel="modulepreload" href="js/ControlSurfaces.js?h=4f1435f3e3">
+	<link rel="modulepreload" href="js/Settings.js?h=7bcb698e35">
+	<link rel="modulepreload" href="js/ILS.js?h=baafd425e6">
+	<link rel="modulepreload" href="js/Radio.js?h=0f66294c2c">
+	<link rel="modulepreload" href="js/MapView.js?h=3b0d3ca608">
+	<link rel="modulepreload" href="js/ATC.js?h=c49ec7c359">
+	<link rel="modulepreload" href="js/Wind.js?h=321287edf7">
+	<link rel="modulepreload" href="js/RadioVoices.js?h=b4f6655401">
+	<link rel="modulepreload" href="js/Initiation.js?h=e4fd667181">
+	<link rel="modulepreload" href="js/Scenery.js?h=0881da8009">
+	<link rel="modulepreload" href="js/Nature.js?h=afc7a19882">
+	<link rel="modulepreload" href="js/FlightHud.js?h=32d0567ce1">
+	<link rel="modulepreload" href="js/WeightBalance.js?h=93751c1eb7">
 </head>
 	
 <body>
@@ -478,6 +696,8 @@
 				<p id="chargement-erreur-texte"></p>
 				<div class="ch-actions">
 					<button id="chargement-reessayer" class="ch-bouton">Réessayer</button>
+					<!-- (élément bloqué dans le jeu, aucun téléchargement en cours : recharger, US-173 ; js/Loading.js) -->
+					<button id="chargement-recharger" class="ch-bouton" hidden>Recharger</button>
 					<button id="chargement-continuer" class="ch-bouton ch-secondaire">Continuer sans</button>
 					<button id="chargement-envoyer" class="ch-bouton ch-secondaire">Envoyer le rapport</button>
 				</div>
@@ -1022,7 +1242,9 @@
 		// Démarrage raté : juste après une mise à jour du site, GitHub Pages sert parfois pendant quelques minutes un
 		// mélange de fichiers de l'ancienne et de la nouvelle version ; un fichier qui en appelle un autre plus ancien
 		// fait échouer tout le simulateur, qui restait sur un écran noir sans rien dire. Ici : message, puis nouvel essai
-		// automatique (3 au plus), puis un bouton.
+		// automatique (3 au plus), puis un bouton. (US-173 : le mélange venait surtout du navigateur, qui gardait l'ancien
+		// code des modules préchargés ; adresses à empreinte depuis. Module reçu sous une empreinte fausse pendant une mise
+		// en ligne : refusé par sw.js après ses nouveaux essais, puis relance d'ici)
 		// Navigateur incompatible (11/12/2026 ; options.incompatible : WebGL 2 refusé, simulator.js, ou navigateur trop
 		// ancien, plus bas) : message à part, sans relance automatique (recharger n'y change rien) ; bouton « Réessayer »
 		// gardé (un contexte WebGL peut être refusé une fois, pendant que le processus graphique de Chrome redémarre).
@@ -1091,6 +1313,6 @@
 			} catch (e) { /* créé plus tard, au premier son (AudioUnlock.js) */ }
 		}, 0);
 	</script>
-	<script type="module" src="simulator.js" onerror="esmeStartFailed('un fichier du simulateur n’a pas pu être chargé')"></script>
+	<script type="module" src="simulator.js?h=7770fdb9f3" onerror="esmeStartFailed('un fichier du simulateur n’a pas pu être chargé')"></script>
 </body>
 </html>

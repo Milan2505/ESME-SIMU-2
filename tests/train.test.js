@@ -410,6 +410,66 @@ describe('train de fusion : rebase sans perte de commit', () => {
     });
 });
 
+describe('train de fusion : lignes générées d\'index.html (US-173)', () => {
+    test('conflit de rebase sur la carte d\'import et la version d\'index.html : résolu seul, empreintes refaites d\'après les fichiers', async () => {
+        const { moduleHashes } = await import('../tools/asset-hashes.mjs');
+        const root = mkdtempSync(join(tmpdir(), 'esme-train-index-'));
+        const avantEnv = Object.fromEntries(Object.keys(ENV).map((k) => [k, process.env[k]]));
+        try {
+            Object.assign(process.env, ENV);
+            const origin = join(root, 'origin.git'), copie = join(root, 'copie'), sortie = join(root, 'journal.log');
+            execFileSync('git', ['init', '-q', '--bare', '-b', 'main', origin]);
+            execFileSync('git', ['clone', '-q', origin, copie], { stdio: 'ignore' });
+            git(copie, 'config', 'core.hooksPath', '.no-hooks');
+            git(copie, 'config', 'core.autocrlf', 'false');
+            git(copie, 'checkout', '-q', '-b', 'main');
+            mkdirSync(join(copie, 'js'));
+            const ecrire = (f, t) => writeFileSync(join(copie, f), t);
+            const page = (h, v) => ['<html><head>', `<meta name="esme-version" content="${v}">`, '<script type="importmap">', '{', '  "imports": {',
+                '    "three": "./lib/three.js",', ...Object.entries(h).map(([f, x], i, all) => `    "./${f}": "./${f}?h=${x}"${i < all.length - 1 ? ',' : ''}`),
+                '  }', '}', '</script>', `<link rel="modulepreload" href="js/A.js?h=${h['js/A.js']}">`, '</head><body>texte</body></html>', ''].join('\n');
+            const versionner = (v) => { ecrire('js/Version.js', `export const VERSION = ${v};\n`); ecrire('index.html', page(moduleHashes(copie), v)); };
+            ecrire('js/A.js', 'export const A = 1;\n');
+            ecrire('js/B.js', 'export const B = 1;\n');
+            versionner(1);
+            git(copie, 'add', '.');
+            git(copie, 'commit', '-q', '-m', 'départ');
+            git(copie, 'push', '-q', 'origin', 'main');
+            git(copie, 'checkout', '-q', '-b', 'chantier/x');
+            ecrire('js/B.js', 'export const B = 2;\n');
+            versionner(3);
+            git(copie, 'commit', '-q', '-am', 'branche : B');
+            git(copie, 'checkout', '-q', 'main');
+            ecrire('js/A.js', 'export const A = 2;\n');
+            versionner(2);
+            git(copie, 'commit', '-q', '-am', 'main : A');
+            git(copie, 'push', '-q', 'origin', 'main');
+            git(copie, 'checkout', '-q', 'chantier/x');
+            const r = actionsReelles({ dossier: root }).rebase(copie, sortie);
+            assert.deepEqual(r, { ok: true, rebase: true }, readFileSync(sortie, 'utf8'));
+            const html = readFileSync(join(copie, 'index.html'), 'utf8');
+            assert.doesNotMatch(html, /<<<<<<<|>>>>>>>/);
+            assert.equal(html, page(moduleHashes(copie), 3), 'empreintes des fichiers rebasés (A de main, B de la branche), version de la branche');
+            assert.match(readFileSync(join(copie, 'js/A.js'), 'utf8'), /A = 2/);
+            assert.match(readFileSync(join(copie, 'js/B.js'), 'utf8'), /B = 2/);
+            // (autre conflit dans index.html : rebase abandonné, comme avant)
+            git(copie, 'checkout', '-q', 'main');
+            ecrire('index.html', readFileSync(join(copie, 'index.html'), 'utf8').replace('texte', 'texte de main'));
+            git(copie, 'commit', '-q', '-am', 'main : texte');
+            git(copie, 'push', '-q', 'origin', 'main');
+            git(copie, 'checkout', '-q', 'chantier/x');
+            ecrire('index.html', readFileSync(join(copie, 'index.html'), 'utf8').replace('texte', 'texte de la branche'));
+            git(copie, 'commit', '-q', '-am', 'branche : texte');
+            const r2 = actionsReelles({ dossier: root }).rebase(copie, sortie);
+            assert.equal(r2.ok, false);
+            assert.match(r2.raison, /index\.html/);
+        } finally {
+            for (const [k, v] of Object.entries(avantEnv)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+});
+
 describe('train de fusion : ancienne chaîne en marche', () => {
     test('chaine.sh en marche : son processus est trouvé ; la recherche ne se trouve pas elle-même (train refusé à tort, 16/12/2026)', async () => {
         const leurre = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', 'chaine.sh'], { stdio: 'ignore', windowsHide: true });

@@ -52,6 +52,13 @@ const EZ_TREE_URLS = [
     'https://unpkg.com/@dgreenheck/ez-tree@1.1.0/build/ez-tree.es.js',
 ];
 const TEXTURE_WAIT = 15000;      // ms : textures d'un arbre attendues au plus (sinon on continue, elles arriveront)
+// Attentes bornées (US-173, 21/12/2026 : décor arrêté sans fin avant le premier imposteur, iPhone v1095, aucun téléchargement
+// de Net.js en cours ; l'import() d'EZ-Tree et le chargement des maisons étaient les deux attentes sans borne) : passé ce
+// délai sans réponse, la source suivante, puis décor sans arbres ; maisons qui ne répondent pas : village sans elles.
+// (choix, non relus : EZ-Tree, ~4 Mo en 15 s à 0,27 Mo/s ; maisons : 21 GLB, chacun réessayé par Net.js 3 fois après
+// 20 s sans octet)
+const TREE_IMPORT_WAIT = 30000;  // ms par source du générateur d'arbres
+const HOUSES_WAIT = 90000;       // ms pour toutes les maisons
 // Téléphones et tablettes : textures des arbres (écorce et feuillage, 1024 × 1024 chez EZ-Tree, 16 images ~90 Mo de
 // mémoire graphique) réduites à ce côté, soit ~4 fois moins. Safari ferme l'onglet sans prévenir quand la page dépasse sa
 // mémoire ; de près on ne voit pas la différence sur un petit écran, et de loin les arbres sont des imposteurs
@@ -201,6 +208,14 @@ function floats(attribute) {
     return new BufferAttribute(array, size);
 }
 
+// Promesse attendue au plus ms : sinon rejetée (« aucune réponse »), la promesse d'origine laissée à elle-même (US-173)
+function bounded(promise, ms, what) {
+    return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`${what} : aucune réponse en ${Math.round(ms / 1000)} s`)), ms);
+        promise.then((value) => { clearTimeout(timer); resolve(value); }, (error) => { clearTimeout(timer); reject(error); });
+    });
+}
+
 // Tirage pseudo-aléatoire à graine fixe (mulberry32)
 function random(seed) {
     let a = seed >>> 0;
@@ -224,8 +239,9 @@ class Scenery {
     // (m). Sans cover : décor inventé autour des aérodromes, comme avant
     constructor(scene, { renderer, terrain, airport, corridor, regions = [{ x: 0, z: 0 }], trees = true, cover = null,
         edge = { minX: -MAP_EDGE, maxX: MAP_EDGE, minZ: -MAP_EDGE, maxZ: MAP_EDGE }, regionSize = REGION, houseMax = Infinity,
-        treeCount = TREE_COUNT } = {}) {
-        Object.assign(this, { scene, renderer, terrain, airport, corridor, regions, trees, cover, edge, regionSize, houseMax, treeCount });
+        treeCount = TREE_COUNT, treeImportWait = TREE_IMPORT_WAIT, housesWait = HOUSES_WAIT } = {}) {
+        Object.assign(this, { scene, renderer, terrain, airport, corridor, regions, trees, cover, edge, regionSize, houseMax, treeCount,
+            treeImportWait, housesWait });
         this._cover = null;
         this._grassTop = cover ? Infinity : GRASS_TOP;
         this._treeSlope = cover ? REAL_TREE_SLOPE : TREE_SLOPE;
@@ -258,31 +274,20 @@ class Scenery {
         const rnd = random(1729);
         if (this.cover) this._cover = await this.cover();   // (carte « Provence » : occupation du sol chargée d'abord)
         const villages = this._cover ? this._realVillages(rnd) : this._placeVillages(rnd);
-        const report = (fraction) => this.onProgress?.(fraction);
-        // Chaque source à tour de rôle (nouvel essai après un échec : autre adresse, le navigateur peut garder en mémoire
-        // l'import raté). Toutes en échec : le décor se fait quand même (maisons, rochers, fleurs), sans arbres
-        const treeModule = this.trees === false ? Promise.resolve({ Tree: null }) : (async () => {
-            let failure;
-            for (const url of EZ_TREE_URLS) {
-                try {
-                    return await import(new URL(this._attempts ? `${url}?essai=${this._attempts}` : url, document.baseURI).href);
-                } catch (error) {
-                    failure = error;
-                    console.warn(`Générateur d'arbres indisponible (${url}) :`, error);
-                }
-            }
-            throw failure;
-        })().catch((error) => ({ error }));
-        const [treeLoaded, houseModels] = await Promise.all([treeModule, this._loadHouses()]);
+        // (sous-étape : dite par l'écran de chargement s'il reste bloqué, au journal et dans le rapport, US-173)
+        const report = (fraction, sub = null) => this.onProgress?.(fraction, sub);
+        report(0, 'générateur d\'arbres et maisons');
+        const [treeLoaded, houseModels] = await Promise.all([this._loadTreeModule(report), this._loadHouses()]);
         const Tree = treeLoaded.error ? null : treeLoaded.Tree ?? null;
         if (treeLoaded.error) signalCdnFailure('arbres', treeLoaded.error);
         this.treesMissing = !Tree;
-        report(0.3);
+        report(0.3, 'maisons');
         // Construction par tranches courtes, en rendant la main au navigateur entre elles : l'image du menu, dessinée
         // pendant ce temps, ne fige pas (voir FrameBudget ; avant : morceaux de 30 à 80 ms, plusieurs d'affilée)
         const breathe = () => frameBudget.nextSlice();
         await breathe();
         await this._buildHouses(villages, houseModels, rnd);
+        report(0.3, 'rochers et fleurs');
         await breathe();
         // Rochers et fleurs : tirage à part (les arbres restent à leur place)
         const nature = new Nature(this.group, { terrain: this.terrain, renderer: this.renderer, rnd: random(4242),
@@ -290,6 +295,7 @@ class Scenery {
             regions: this.regions, real: Boolean(this._cover) });
         await nature.build(frameBudget);
         this.nature = nature;
+        report(0.3, 'placement des arbres');
         await breathe();
         const trees = this._cover ? await this._realTrees(rnd, villages) : await this._placeTrees(rnd, villages);
         // Ni champs ni labours sous les villages et les bois (voir Terrain.setFarmMask)
@@ -301,6 +307,8 @@ class Scenery {
         report(0.4);
         await breathe();
         for (const [index, def] of (Tree ? SPECIES : []).entries()) {
+            const species = `arbres, espèce ${index + 1} sur ${SPECIES.length}`;
+            report(0.4 + 0.6 * index / SPECIES.length, `${species} : génération`);
             const source = new Tree();
             source.loadPreset(def.preset);
             const o = source.options;
@@ -321,9 +329,11 @@ class Scenery {
             leaves.onBeforeCompile = phong.onBeforeCompile;
             source.leavesMesh.material = leaves;
             this._instancedLeaves(leaves);
+            report(0.4 + 0.6 * index / SPECIES.length, `${species} : textures`);
             await this._texturesLoaded(source);
             if (TREE_TEXTURE_MOBILE) this._shrinkTextures(source, TREE_TEXTURE_MOBILE);
             await this._uploadTextures(source);
+            report(0.4 + 0.6 * index / SPECIES.length, `${species} : imposteur`);
             this.species.push(await this._makeSpecies(source, def, trees.filter((t) => t.species === index)));
             report(0.4 + 0.6 * (index + 1) / SPECIES.length);
             await breathe();
@@ -687,10 +697,36 @@ class Scenery {
     }
 
     // --- Maisons ----------------------------------------------------------------------------------------------
-    async _loadHouses() {
-        const loader = new GLTFLoader();
-        const models = await Promise.all(HOUSES.map((url) => loader.loadAsync(url).then((g) => g.scene).catch(() => null)));
+    // (chacune attendue au plus housesWait : une maison qui ne répond pas manque au village, le décor continue ; US-173)
+    async _loadHouses(load = (url) => (this._gltf ??= new GLTFLoader()).loadAsync(url)) {
+        const models = await Promise.all(HOUSES.map((url) => bounded(Promise.resolve().then(() => load(url)), this.housesWait, `maison ${url}`)
+            .then((g) => g.scene).catch((error) => {
+                if (/aucune réponse/.test(error?.message)) console.warn(error.message);
+                return null;
+            })));
+        this.housesMissing = models.filter((m) => !m).length;
         return models.filter(Boolean);
+    }
+
+    // Générateur d'arbres EZ-Tree : chaque source à tour de rôle (nouvel essai après un échec : autre adresse, le navigateur
+    // peut garder en mémoire l'import raté), chacune attendue au plus treeImportWait (US-173). Toutes en échec ou muettes :
+    // { error }, le décor se fait quand même (maisons, rochers, fleurs), sans arbres
+    _loadTreeModule(report = () => {}, load = (href) => import(href)) {
+        if (this.trees === false) return Promise.resolve({ Tree: null });
+        return (async () => {
+            let failure;
+            for (const [index, url] of EZ_TREE_URLS.entries()) {
+                if (index) report(0, `générateur d'arbres, source ${index + 1} sur ${EZ_TREE_URLS.length}`);
+                try {
+                    const href = new URL(this._attempts ? `${url}?essai=${this._attempts}` : url, document.baseURI).href;
+                    return await bounded(Promise.resolve().then(() => load(href)), this.treeImportWait, `générateur d'arbres (${url})`);
+                } catch (error) {
+                    failure = error;
+                    console.warn(`Générateur d'arbres indisponible (${url}) :`, error);
+                }
+            }
+            throw failure;
+        })().catch((error) => ({ error }));
     }
 
     // (par tranches : voir FrameBudget ; même tirage, dans le même ordre)

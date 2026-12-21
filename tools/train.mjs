@@ -30,6 +30,7 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { readRecord } from './verrou.mjs';
 import { statutCi, GENERES } from './chantiers.mjs';
+import { resolveGeneratedConflicts, regenerate } from './asset-hashes.mjs';
 import { mainWorktree } from './fusion.mjs';
 import { e2eFiles, specsTouchees } from './test-touches.mjs';
 import { PLAFOND, echecsNode, echecsPlaywright, insertionPure, jugerRouge, plafondAtteint, prochaineEtape, rapportPlafond,
@@ -113,8 +114,10 @@ export function actionsReelles({ dossier, rejeuxMain = Number(process.env.ESME_T
             return { ok: true };
         },
 
-        // Rebase sur origin/main ; conflits résolus seuls : fichiers régénérés (js/Version.js, js/AssetHashes.js) et
-        // insertion pure de la branche dans un .md ; tout autre conflit : rebase abandonné
+        // Rebase sur origin/main ; conflits résolus seuls : fichiers régénérés (js/Version.js, js/AssetHashes.js), lignes
+        // générées d'index.html (carte d'import et préchargements des modules, version : US-173, tools/asset-hashes.mjs
+        // --resoudre ; empreintes refaites d'après les fichiers de l'étape) et insertion pure de la branche dans un .md ;
+        // tout autre conflit : rebase abandonné
         rebase: (copie, sortie) => {
             if (essayer(() => git(copie, 'merge-base', '--is-ancestor', 'origin/main', 'HEAD'))) return { ok: true, rebase: false };
             gitLog(copie, sortie, 'rebase', 'origin/main');
@@ -123,6 +126,7 @@ export function actionsReelles({ dossier, rejeuxMain = Number(process.env.ESME_T
                 const conflits = lignes(git(copie, 'diff', '--name-only', '--diff-filter=U'));
                 const bloquants = [];
                 for (const f of conflits) {
+                    if (f === 'index.html') continue;   // (après les autres : ses empreintes sont refaites d'après eux)
                     if (GENERES.includes(f)) { gitLog(copie, sortie, 'checkout', '--theirs', '--', f); git(copie, 'add', '--', f); continue; }
                     if (f.endsWith('.md')) {
                         const etage = (k) => execFileSync('git', ['show', `:${k}:${f}`], { cwd: copie, encoding: 'utf8', maxBuffer: 64 << 20 });
@@ -131,6 +135,17 @@ export function actionsReelles({ dossier, rejeuxMain = Number(process.env.ESME_T
                         if (texte !== null) { writeFileSync(join(copie, f), texte); git(copie, 'add', '--', f); appendFileSync(sortie, `insertion reportée dans ${f}\n`); continue; }
                     }
                     bloquants.push(f);
+                }
+                if (conflits.includes('index.html') && !bloquants.length) {
+                    const page = join(copie, 'index.html');
+                    const texte = resolveGeneratedConflicts(lire(page));
+                    if (texte === null) bloquants.push('index.html');
+                    else {
+                        writeFileSync(page, texte);
+                        regenerate(copie);
+                        git(copie, 'add', '--', ...['index.html', 'js/AssetHashes.js'].filter((g) => existsSync(join(copie, g))));
+                        appendFileSync(sortie, 'lignes générées d\'index.html résolues et refaites (tools/asset-hashes.mjs)\n');
+                    }
                 }
                 if (bloquants.length) { gitLog(copie, sortie, 'rebase', '--abort'); return { ok: false, raison: `conflit sur ${bloquants.join(', ')}` }; }
                 const vide = essayer(() => git(copie, 'diff', '--cached', '--quiet'));

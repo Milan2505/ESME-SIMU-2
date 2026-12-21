@@ -1,7 +1,7 @@
 import { ImageLoader, NoColorSpace, Texture } from 'three';
 import { frameBudget } from './FrameBudget.js';
 import { memoryLimited } from './Device.js';
-import { lastNetActivity } from './Net.js';
+import { lastNetActivity, summary as netSummary } from './Net.js';
 
 // Écran de chargement à l'entrée d'une partie (Vol libre, Multijoueur, Initiation).
 // Les fichiers (avion, aérodromes, terrain, décor, sons...) commencent à se charger dès l'ouverture de la page, pendant
@@ -91,11 +91,38 @@ function describeError(error) {
     return `${error.url} (${details})`;
 }
 
-// Avancement partiel d'un élément long (0 -> 1) : la barre avance pendant qu'il se construit
-function progress(item, fraction) {
+// Avancement partiel d'un élément long (0 -> 1) : la barre avance pendant qu'il se construit ; sub : sous-étape en cours
+// (US-173 : « générateur d'arbres », « maisons »… ; dite par le message de blocage, au journal et dans le rapport)
+function progress(item, fraction, sub = null) {
     item.fraction = Math.max(item.fraction, Math.min(1, fraction));
+    if (sub) item.sub = sub;
     item.since = performance.now();
     notify();
+}
+
+// Élément et sa sous-étape, pour le joueur et le rapport : « Forêts et villages (arbres générés) » ->
+// « décor : générateur d'arbres, 30 % »
+function describeItem(item) {
+    const where = item.sub ? `${(SHORT[item.step] ?? item.step).toLowerCase()} : ${item.sub}` : null;
+    return { name: item.name, step: item.step, sub: where, fraction: Math.round((item.fraction ?? 0) * 100) / 100,
+        state: item.state, idle: Math.round(performance.now() - item.since) };
+}
+
+// Message de la boîte d'erreur (US-173). Éléments sans avancement ni octet reçu depuis STALL_SECONDS : connexion lente si
+// un téléchargement est en cours ou en file (Net.js), sinon bloqués dans le jeu (attente sans fin d'une étape du jeu :
+// décor de la v1095, « La connexion est peut-être très lente » affiché après 162 s sans aucun téléchargement) ; rend
+// { text, blocked } (blocked : « Recharger » à la place de « Réessayer »)
+function problemMessage({ failed, stalled }, problems, net = { active: 0, queued: 0 }) {
+    const names = problems.slice(0, 4).map((item) => item.name).join(', ') + (problems.length > 4 ? '…' : '');
+    if (failed.length) {
+        // (fichier qui manque : adresse, code HTTP et essais, voir Net.js)
+        const files = failed.slice(0, 3).map((item) => (item.error?.url ? describeError(item.error) : item.name)).join(' ; ');
+        return { text: `Impossible de charger : ${files || names}. Vérifiez la connexion Internet, puis réessayez.`, blocked: false };
+    }
+    if (net.active > 0 || net.queued > 0) return { text: `Le chargement ne progresse plus (${names}). La connexion est peut-être très lente.`, blocked: false };
+    const subs = stalled.map((item) => describeItem(item).sub).filter(Boolean);
+    return { text: `Le chargement de « ${names} » est bloqué dans le jeu${subs.length ? ` (${subs.join(' ; ')})` : ''}, sans téléchargement en cours : `
+        + 'votre connexion n\'y est pour rien. Rechargez le simulateur ; si cela recommence, envoyez le rapport.', blocked: true };
 }
 
 // Élément dont l'avancement est donné au fur et à mesure (rend { item, done, fail, progress })
@@ -219,7 +246,11 @@ class LoadingScreen {
             this.steps.append(row);
             return [step, row];
         }));
-        element.querySelector('#chargement-reessayer').addEventListener('click', () => retryFailed());
+        this.retryButton = element.querySelector('#chargement-reessayer');
+        this.retryButton.addEventListener('click', () => retryFailed());
+        // (élément bloqué dans le jeu : le relancer ne sert à rien, seul un rechargement repart de zéro)
+        this.reloadButton = element.querySelector('#chargement-recharger');
+        this.reloadButton?.addEventListener('click', () => location.reload());
         element.querySelector('#chargement-continuer').addEventListener('click', () => {
             this._skipFailures = true;
             // (choix retenu pour ces éléments : avant le 01/12/2026, l'écran et l'erreur revenaient à chaque nouvelle
@@ -296,14 +327,23 @@ class LoadingScreen {
         const problems = [...new Set([...s.failed, ...s.stalled])].filter((item) => !item.skipped);
         this.errorBox.hidden = !problems.length || this._skipFailures;
         if (problems.length) {
-            const names = problems.slice(0, 4).map((item) => item.name).join(', ') + (problems.length > 4 ? '…' : '');
-            // (fichier qui manque : adresse, code HTTP et essais, voir Net.js)
-            const files = s.failed.slice(0, 3).map((item) => (item.error?.url ? describeError(item.error) : item.name)).join(' ; ');
-            this.errorText.textContent = s.failed.length
-                ? `Impossible de charger : ${files || names}. Vérifiez la connexion Internet, puis réessayez.`
-                : `Le chargement ne progresse plus (${names}). La connexion est peut-être très lente.`;
+            const { text, blocked } = problemMessage(s, problems, netSummary());
+            this.errorText.textContent = text;
+            this.retryButton.hidden = blocked;
+            if (this.reloadButton) this.reloadButton.hidden = !blocked;
+            // (au journal, une fois par élément bloqué : nom, sous-étape, avancement ; le rapport porte le journal)
+            for (const item of blocked ? s.stalled : []) {
+                if (item.blockedNoted) continue;
+                item.blockedNoted = true;
+                onLotEvent?.('lot-bloque', describeItem(item));
+            }
         }
     }
 }
 
-export { track, task, progress, loadTexture, decodedImage, summary, retryFailed, LoadingScreen, STEPS, describeError };
+// Éléments en attente, décrits pour le rapport (sous-étape et avancement compris)
+function pendingReport() {
+    return summary().pending.map(describeItem);
+}
+
+export { track, task, progress, loadTexture, decodedImage, summary, retryFailed, LoadingScreen, STEPS, describeError, problemMessage, describeItem, pendingReport };

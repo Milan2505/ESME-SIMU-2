@@ -119,7 +119,8 @@ Backlog unique : `docs/backlog.md` (récits US-xxx). Exigences : `docs/cahier-de
   (`../ESME-SIMU-2-chantiers/fusion`) et pousse. `.claude/settings.json` interdit `git merge`, `git push`, tout
   `git pull` qui fusionne ou rebase (seul `git pull --ff-only` est permis, règle du 03/12/2026 : deux postes ; `npm install`
   règle aussi `pull.ff only`), `git update-ref`, `git branch -f main`, `gh pr merge` et l'écriture dans `.git/` : un
-  chantier se met à jour par `git rebase main`. Testé par `tests/fusion-verrou.test.js` (check rouge : fusion refusée, main et origin inchangées).
+  chantier se met à jour par `git rebase main` (conflit sur index.html, lignes générées des modules et de la version :
+  `node tools/asset-hashes.mjs --resoudre`, US-173). Testé par `tests/fusion-verrou.test.js` (check rouge : fusion refusée, main et origin inchangées).
 - Message de commit : une ligne au format `type(zone): résumé` (ex. `fix(carrier): brin d'arrêt tient plein gaz`),
   puis une ligne vide et le détail (ce qui change, pourquoi, tests qui le couvrent). Types : `feat`, `fix`, `perf`,
   `refactor`, `test`, `docs`, `chore`. Zones : `flight`, `heli`, `f15`, `carrier`, `atc`, `ui`, `audio`, `multi`,
@@ -145,7 +146,9 @@ Le numéro affiché au menu principal (« Version 0.N (date) ») vient de `js/Ve
 1. lancer `sh tools/version.sh` (après la dernière modification de fichier) ;
 2. donner le numéro dans la réponse finale : « Version 0.N », N lu dans `js/Version.js`.
 
-Ne jamais modifier `js/Version.js` à la main.
+Ne jamais modifier `js/Version.js` à la main, ni les empreintes des modules d'index.html (carte d'import, `modulepreload`,
+`esme-version` : écrites par `tools/version.sh`, US-173 ; après toute modification d'un module, `tests/module-empreintes.test.js`
+reste rouge tant que `sh tools/version.sh` ou `node tools/asset-hashes.mjs` n'a pas été lancé).
 
 ## Carte de l'architecture
 

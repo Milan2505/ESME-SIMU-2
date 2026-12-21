@@ -20,6 +20,20 @@
 // servis depuis le cache sans revérification ; une nouvelle version du fichier a une autre adresse, l'ancienne copie est
 // retirée du cache à son arrivée (pas d'accumulation). Jamais de copie d'une autre version servie à sa place : un essai
 // raté repart au réseau (Net.js réessaie)
+// Modules du jeu à empreinte (US-173, 21/12/2026 : js/*.js?h=…, simulator.js?h=…, adresses écrites dans la carte d'import
+// et les modulepreload d'index.html par tools/asset-hashes.mjs) : servis depuis le cache du site sans revérification (une
+// page rechargée sans mise en ligne ne redemande aucun module) ; à la première demande, téléchargés avec les nouveaux
+// essais du chargement robuste (robust), puis l'empreinte SHA-1 du contenu reçu est comparée à celle de l'adresse.
+// Fausse (index.html neuf et module pas encore propagé par le serveur, ou index.html périmé qui demande une ancienne
+// empreinte) : ni rangé ni servi ; nouvel essai qui contourne le cache du navigateur, MODULE_MISMATCH_DELAYS, puis 503 :
+// le démarrage échoue proprement (index.html : nouvel essai, rechargement, au plus 3, puis message), jamais sur un
+// mélange de deux versions. Avant : modules toujours revérifiés au serveur (un 304 chacun à chaque lancement), et WebKit
+// réutilisait sans le demander ici l'ancien code de chaque module préchargé (mélange de la v1095)
+const MODULE_CACHE = 'esme-modules-v1';
+// ms avant chaque nouvel essai d'un module à l'empreinte fausse : 20 s par chargement de la page, ~95 s avec les 3 relances
+// du démarrage raté (index.html, 4 s chacune) ; tâche « deploy » de GitHub Pages : 9 à 103 s, médiane 17 s, sur 25
+// publications du 16 au 20/12/2026 (tools/mesure-fenetre-mise-en-ligne.mjs) ; (choix, non relu)
+const MODULE_MISMATCH_DELAYS = [1000, 3000, 6000, 10000];
 const HASHED_CACHE = 'esme-hashed-v1';
 const ASSET_CACHE = 'esme-assets-v1';
 const CDN_CACHE = 'esme-cdn-v1';
@@ -41,6 +55,10 @@ self.addEventListener('fetch', (event) => {
     // (bibliothèques servies par le site, dossier à version lib/<nom>@<version>/ : contenu fixe, comme celles du CDN)
     if (/\/lib\/[^/]+@\d[^/]*\//.test(url.pathname)) {
         event.respondWith(cdnCached(request));
+        return;
+    }
+    if (url.searchParams.has('h') && /\/(js\/.+|simulator)\.js$/.test(url.pathname) && !request.headers.has('range')) {
+        event.respondWith(hashedModule(event, request, url));
         return;
     }
     if (url.searchParams.has('h') && /\/(asset|data)\//.test(url.pathname) && !request.headers.has('range')) {
@@ -122,6 +140,42 @@ async function cdnCached(request) {
     return response;
 }
 
+// Empreinte du contenu, comme tools/asset-hashes.mjs : 10 premiers chiffres hexadécimaux du SHA-1
+async function contentHash(body) {
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-1', body));
+    return Array.from(digest.subarray(0, 5), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+// Anciennes versions d'un fichier à empreinte retirées du cache (pas d'accumulation)
+async function evictOthers(cache, url) {
+    for (const key of await cache.keys()) {
+        const other = new URL(key.url);
+        if (other.pathname === url.pathname && other.searchParams.get('h') !== url.searchParams.get('h')) await cache.delete(key);
+    }
+}
+
+// Module à empreinte : depuis le cache s'il l'a ; sinon téléchargé (robust : essais sur coupure, 5xx, 408, 429), empreinte
+// vérifiée, puis gardé ; empreinte fausse : nouvel essai hors du cache du navigateur, puis 503
+async function hashedModule(event, request, url) {
+    const cache = await caches.open(MODULE_CACHE);
+    const cached = await cache.match(request);
+    if (cached) return cached;
+    const expected = url.searchParams.get('h');
+    let received = null;
+    for (let attempt = 0; attempt <= MODULE_MISMATCH_DELAYS.length; attempt++) {
+        if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, MODULE_MISMATCH_DELAYS[attempt - 1]));
+        const response = await robust(() => fetch(request.url, { cache: attempt ? 'reload' : 'default', credentials: 'same-origin' }));
+        if (!response.ok || response.status !== 200) return response;   // (404… : servi tel quel, le démarrage échoue et se relance)
+        received = await contentHash(await response.clone().arrayBuffer());
+        if (received === expected) {
+            event.waitUntil(store(cache, request, response).then(() => evictOthers(cache, url)).catch(() => {}));
+            return response;
+        }
+    }
+    return new Response(`// empreinte fausse : ${expected} demandée, ${received} reçue`, { status: 503, statusText: 'Empreinte fausse',
+        headers: { 'Content-Type': 'text/javascript', 'x-esme-empreinte': `${expected} != ${received}` } });
+}
+
 // Fichier à empreinte : depuis le cache s'il l'a, sinon téléchargé et gardé (anciennes versions du même fichier retirées)
 async function hashedCached(event, request, url) {
     const cache = await caches.open(HASHED_CACHE);
@@ -129,12 +183,7 @@ async function hashedCached(event, request, url) {
     if (cached) return cached;
     const response = await fetch(request);
     if (response.ok && response.status === 200) {
-        event.waitUntil(store(cache, request, response).then(async () => {
-            for (const key of await cache.keys()) {
-                const other = new URL(key.url);
-                if (other.pathname === url.pathname && other.searchParams.get('h') !== url.searchParams.get('h')) await cache.delete(key);
-            }
-        }).catch(() => {}));
+        event.waitUntil(store(cache, request, response).then(() => evictOthers(cache, url)).catch(() => {}));
     }
     return response;
 }

@@ -28,6 +28,23 @@ paths:
 
 (Déplacé tel quel de CLAUDE.md le 05/12/2026 ; chargé automatiquement quand un fichier de cette partie est lu ou modifié.)
 - Chargement (02/12/2026, chargement robuste) : `Net.js` (tous les fichiers de `asset/` et `data/`, quel que soit le chargeur : `fetch` enveloppé et `ImageLoader` de three.js par `NetInstall.js`, importé juste après MemoryWatch ; file d'attente de 4, 3 essais à délai croissant, essai abandonné seulement après 20 s sans octet, reprise `Range` / `If-Range` (jamais sur un corps encodé), corps encodé (gzip de GitHub Pages : `Content-Length` = taille compressée) jugé par l'empreinte du contenu (SHA-1, `checkBody`, `contentHash`) et non par sa taille, empreinte du contenu dans l'adresse `?h=` d'après `AssetHashes.js`, généré par `tools/asset-hashes.mjs` depuis `tools/version.sh`, qui écrit aussi la même empreinte dans les préchargements d'index.html (`<link rel="preload">` du Cessna : sans elle, fichier téléchargé deux fois ; `tests/preload-empreintes.test.js`) ; journal de chaque échec : adresse, code HTTP, durée, essais, version ; `window.esmeNet`) ; `Loading.js` : lot relancé seul 3 fois (`LOT_ATTEMPTS`, `LOT_DELAYS`) avant « Réessayer », message qui nomme le fichier, blocage jugé sans octet reçu. Réseau simulé du serveur de test (`tests/e2e/server.js`, `ESME_NET_*`, `/__net/deploy` ; `.bin` servis en gzip comme par GitHub Pages, `ESME_NET_GZIP=0` : coupé). Page, modules et `lib/` : réessayés par le service worker (`robust`, réponse lue en entière), enregistré dès un démarrage raté (index.html) ; feuille de style ratée rechargée seule (`esmeRetryCss`, index.html et manuel.html).
+- Mélange de versions (US-173, 21/12/2026, `docs/recherches/US-173-melange-versions.md`) : chaque module de `js/` et
+  `simulator.js` a dans index.html une adresse marquée de l'empreinte de son contenu (carte d'import `"./js/X.js":
+  "./js/X.js?h=<sha1-10>"`, une entrée par ligne, et mêmes adresses dans les `modulepreload`) et la version du jeu est dans
+  `<meta name="esme-version">`, le tout écrit par `tools/asset-hashes.mjs` (`withModuleHashes`) depuis `tools/version.sh` :
+  **toute modification d'un module demande `sh tools/version.sh` (ou `node tools/asset-hashes.mjs`)**, sinon
+  `tests/module-empreintes.test.js` est rouge (et le site publié refuserait le module). `sw.js` (`hashedModule`) garde ces
+  modules sans revérification, vérifie l'empreinte SHA-1 du contenu reçu (nouveaux essais de `robust` gardés) ; fausse :
+  ni rangé ni servi, nouveaux essais hors du cache du navigateur (`MODULE_MISMATCH_DELAYS`, 20 s), puis 503 (relance du
+  démarrage raté d'index.html). Filet au démarrage : `js/VersionMix.js` (page et `Version.js` de versions différentes :
+  anomalie `melange-versions`, rechargement, puis « Fermez puis rouvrez le simulateur »). Workers (`new Worker`) hors de
+  la carte d'import. Conflit de rebase sur index.html (lignes générées : chaque commit change la version) : `node
+  tools/asset-hashes.mjs --resoudre`, puis `git add index.html js/AssetHashes.js` (le train le fait seul). Écran de
+  chargement : élément sans avancement ni octet depuis 45 s et aucun téléchargement de Net.js en cours ni en file : « bloqué
+  dans le jeu » avec sa sous-étape (`progress(item, f, sub)`), « Recharger », événement `lot-bloque` au journal, éléments en
+  attente dans le rapport (`chargement`) ; décor : import d'EZ-Tree (30 s par source) et maisons (90 s) attendus au plus.
+  Tests : `module-empreintes.test.js`, `service-worker.test.js`, `version-mix.test.js`, `chargement-bloque.test.js`,
+  `train.test.js` (conflit d'index.html), `e2e/melange-versions.spec.js` (projets chromium et webkit-iphone).
 - Poids et publication (lot 8, 11/12/2026, `docs/poids-du-site.md`) : copie publiée = fichiers suivis par git moins
   outillage, tests, docs, sources (`tools/publication.mjs`, publiée par `.github/workflows/publication.yml`) ; sons
   nommés par leur WAV dans le code, servis en Opus (.ogg) ou AAC (.m4a) selon le navigateur (`AudioUnlock.soundUrls`),

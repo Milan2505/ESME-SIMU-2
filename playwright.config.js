@@ -67,11 +67,12 @@ export default defineConfig({
     // de qualité automatique en vol sur iPad (qualite-vol-ipad.spec.js, aussi sous Chromium), l'instantané d'une anomalie grave
     // (instantane-ipad.spec.js : iPad sous Chromium, iPhone sous WebKit), le chargement de la page au profil iPad
     // (chargement-ipad.spec.js, US-149, aussi sous Chromium), l'envoi du rapport au relais (rapport-relais.spec.js, US-172 :
-    // fichier sur un bouton séparé sur iOS, Turnstile coupé, sans réponse ou lent ; aussi sous Chromium). Mêmes
+    // fichier sur un bouton séparé sur iOS, Turnstile coupé, sans réponse ou lent ; aussi sous Chromium), le mélange de versions après une mise en ligne
+    // (melange-versions.spec.js, US-173, aussi sous Chromium). Mêmes
     // workers pour les deux projets
     projects: [
         { name: 'chromium', use: { browserName: 'chromium' }, testIgnore: ['**/initiation.spec.js', '**/initiation-provence.spec.js', '**/initiation-nuit.spec.js', '**/iphone.spec.js', '**/parcours-iphone.spec.js', '**/chargement-robuste.spec.js', '**/anomalies-vol.spec.js', '**/images-vol.spec.js', '**/pas-manques-mesure.spec.js', '**/fumee.spec.js'] },
-        { name: 'webkit-iphone', use: { ...iphoneUse, launchOptions: {} }, testMatch: ['**/iphone.spec.js', '**/parcours-iphone.spec.js', '**/f15-postcombustion.spec.js', '**/entree-carte.spec.js', '**/qualite-vol-ipad.spec.js', '**/instantane-ipad.spec.js', '**/chargement-ipad.spec.js', '**/rapport-relais.spec.js'] },
+        { name: 'webkit-iphone', use: { ...iphoneUse, launchOptions: {} }, testMatch: ['**/iphone.spec.js', '**/parcours-iphone.spec.js', '**/f15-postcombustion.spec.js', '**/entree-carte.spec.js', '**/qualite-vol-ipad.spec.js', '**/instantane-ipad.spec.js', '**/chargement-ipad.spec.js', '**/rapport-relais.spec.js', '**/melange-versions.spec.js'] },
     ],
     webServer: { command: 'node tests/e2e/server.js', env: { PORT: String(PORT) }, port: PORT, reuseExistingServer: false, timeout: 30_000 },
 });

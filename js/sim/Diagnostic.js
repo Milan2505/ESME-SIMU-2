@@ -13,6 +13,7 @@ import { ReportSender } from '../ReportSender.js';
 import { ReportQueue, RelaySender, relayBody, relayMessage, relayButtonText, relayQueueSentMessage, relayPendingText, siteKeyFor, relayAllowed,
     displayedError, preloadAllowed, flushAllowed, verificationJournal } from '../ReportRelay.js';
 import { createTurnstile } from '../Turnstile.js';
+import { pendingReport as loadingPending } from '../Loading.js';
 
 export function installDiagnostic(S) {
     // --- Diagnostic en temps réel (03/12/2026) ------------------------------------------------------------------------
@@ -309,6 +310,8 @@ export function installDiagnostic(S) {
             reglages: { preset: S.settings.preset, auto: S.settings.auto, valeurs: { ...S.settings.values } },
             anomalies: S.anomalies.entries, resume: S.anomalies.summary(), envoyes: reportSender.log,
             journal: S.journal.report(), erreurs: S.loopErrors.slice(), aCoups: S.freezeLog.slice(), reseau: window.esmeNet?.summary?.() ?? null,
+            // (US-173 : éléments du chargement en attente, sous-étape et avancement compris)
+            chargement: (() => { try { return loadingPending(); } catch { return null; } })(),
             instantanes: anomalySnapshots,
         };
     }

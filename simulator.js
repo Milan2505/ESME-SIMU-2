@@ -123,6 +123,7 @@ import { loadF15, cloneF15, paintF15, animateF15, inletSchedule, moveInlets, INL
 import { F15Cockpit } from './js/F15Cockpit.js';
 import { JetSound } from './js/JetSound.js';
 import { VERSION } from './js/Version.js';
+import { pageVersion, judgeVersionMix, showVersionMix, MIX_RELOAD_DELAY } from './js/VersionMix.js';
 import { seededRandom } from './js/Random.js';
 import { Weapons } from './js/Weapons.js';
 import { Damage, SmokeTrail } from './js/Damage.js';
@@ -896,6 +897,22 @@ let journalReloading = false;   // (rechargement voulu par le jeu : fin de sessi
 window.addEventListener('pagehide', () => journal.close(journalReloading ? 'rechargement' : 'propre'));
 window.addEventListener('pageshow', (event) => { if (event.persisted) journal.reopen(); });
 document.addEventListener('visibilitychange', () => journal.hidden(document.hidden));
+// Mélange de versions (US-173, filet : js/VersionMix.js) : page (index.html) et code (js/Version.js) de versions
+// différentes, malgré les adresses à empreinte des modules et le service worker : anomalie notée (journal, rapport),
+// message au joueur, rechargement propre ; même mélange après le rechargement : « Fermez puis rouvrez le simulateur »
+{
+    const mix = judgeVersionMix({ page: pageVersion(document), code: VERSION,
+        storage: (() => { try { return sessionStorage; } catch { return null; } })() });
+    if (mix.mix) {
+        anomalies.report('melange-versions', mix.versions, 'melange-versions', 'grave');
+        journal.event('melange-versions', `page 0.${mix.versions.page}, code 0.${mix.versions.code}${mix.reload ? ', rechargement' : ', déjà rechargée'}`);
+        showVersionMix(document, mix);
+        if (mix.reload) {
+            journalReloading = true;
+            setTimeout(() => location.reload(), MIX_RELOAD_DELAY);
+        }
+    }
+}
 const SEA = MAP === 'mer';
 const PROVENCE = MAP === 'provence';
 const airport = SEA ? new AirportNetwork([CARRIERS.bleu, CARRIERS.rouge], (config) => new Carrier(config))
@@ -2095,7 +2112,7 @@ let sceneryLoading = null;
 function buildScenery() {
     if (!sceneryLoading) {
         sceneryLoading = track('decor', 'Forêts et villages (arbres générés)', () => scenery.build(), { weight: 6 });
-        scenery.onProgress = (fraction) => progress(sceneryLoading.item, fraction);
+        scenery.onProgress = (fraction, sub) => progress(sceneryLoading.item, fraction, sub);   // (sous-étape : US-173)
         sceneryLoading.catch(() => {});
     }
     return scenery.build();
@@ -3923,7 +3940,7 @@ addEventListener('keydown', (event) => {
         }),
         extra: () => ({
             carte: MAP, meteo: weatherName, reseau: window.esmeNet?.summary?.() ?? null,
-            chargementEnAttente: loadingSummary().pending.map((i) => ({ name: i.name, step: i.step, state: i.state })),
+            chargementEnAttente: loadingSummary().pending.map((i) => ({ name: i.name, step: i.step, state: i.state, sub: i.sub ?? null, fraction: i.fraction })),
         }),
     }, (text) => weaponHud.message(text)).catch((error) => weaponHud.message(`Relevé impossible : ${error.message}`, true));
 });
