@@ -98,7 +98,12 @@ La clé donnée au limiteur est `HMAC-SHA-256(clé = secret Turnstile, message =
 l'adresse n'est jamais écrite par le relais, ni dans le limiteur, ni dans les issues, ni dans ses journaux, et deux jours
 d'une même adresse ne se relient pas. Les journaux d'invocation de Workers Logs (métadonnées de chaque requête, dont ses
 en-têtes et donc `CF-Connecting-IP`) sont coupés (`wrangler.jsonc` : `observability.logs.invocation_logs: false`) ;
-seuls les `console.error` du relais sont gardés (méthode, chemin et statut GitHub, sans adresse). `wrangler tail`
+seuls les `console.error` du relais (méthode, chemin et statut GitHub, sans adresse) et, depuis US-172 (21/12/2026, pas
+encore déployé), **une ligne `console.log` par requête** sont gardés : JSON `{ evt: "esme-rapports", methode, statut, ms,
+erreur, issue, regroupe, memoire, turnstile (codes de siteverify), sig, origine, essai, jetonMs, echecs (causes) }`
+(`relais.js` `ligneJournal`) ; ni adresse, ni jeton, ni en-tête, ni pays, ni navigateur, ni texte libre du rapport (un
+texte venu du jeu qui n'a pas la forme d'un code devient « autre » ; `tests/relais-rapports.test.js`). Recherche dans
+le tableau Cloudflare : Workers & Pages > esme-rapports > Logs, filtre `evt = esme-rapports`. `wrangler tail`
 affiche en direct les en-têtes des requêtes, adresse comprise, sans les garder. L'adresse est aussi donnée à
 siteverify (`remoteip`, recommandé par Cloudflare, qui la voit déjà par le widget). Le limiteur compte par point de présence Cloudflare (approximatif, suffisant ici). Sans binding (wrangler dev ancien,
 tests) : même règle en mémoire de l'isolat. Contrôle fait avant Turnstile : une rafale ne consomme pas de vérifications.

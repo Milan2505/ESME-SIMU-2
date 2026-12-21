@@ -115,15 +115,21 @@ async function lireCorps(request) {
 // Turnstile : true (accepté), false (refusé), null (service injoignable). Accepté : succès, jeton émis sur une page d'une
 // origine admise (hostname) pour l'action du jeu (recommandations de Cloudflare). remoteip : adresse du joueur, donnée
 // à siteverify seulement (Cloudflare la voit déjà par le widget), jamais écrite.
-async function verifierJeton(jeton, ip, env, fetcher) {
+async function verifierJeton(jeton, ip, env, fetcher, trace = {}) {
     try {
         const formulaire = new URLSearchParams({ secret: env.TURNSTILE_SECRET, response: jeton });
         if (ip) formulaire.set('remoteip', ip);
         const reponse = await fetcher(SITEVERIFY, { method: 'POST', body: formulaire });
-        if (!reponse.ok) return null;
+        if (!reponse.ok) { trace.siteverify = reponse.status; return null; }
         const resultat = await reponse.json();
+        // (journal : codes d'erreur de siteverify, ex. timeout-or-duplicate pour un jeton expiré ou déjà servi)
+        const codes = Array.isArray(resultat?.['error-codes']) ? resultat['error-codes'].slice(0, 4).map((c) => (/^[a-z0-9-]{1,40}$/.test(String(c)) ? String(c) : 'autre')) : [];
+        if (codes.length) trace.turnstile = codes;
+        if (resultat?.success === true && !hotes(env).includes(resultat.hostname)) trace.turnstile = [ ...codes, 'hote-refuse' ];
+        if (resultat?.success === true && resultat.action !== ACTION_TURNSTILE) trace.turnstile = [ ...(trace.turnstile ?? codes), 'action-refusee' ];
         return resultat?.success === true && hotes(env).includes(resultat.hostname) && resultat.action === ACTION_TURNSTILE;
     } catch {
+        trace.siteverify = 'injoignable';
         return null;
     }
 }
@@ -183,17 +189,43 @@ async function issueDeSignature(api, libelle) {
 
 // Toute erreur imprévue (corps interrompu, bogue) : 500 « erreur-interne » lisible par le jeu (en-têtes CORS), jamais
 // une exception renvoyée à la plateforme (réponse sans CORS : le jeu croirait le réseau coupé)
+// outils.journal(ligne) : une ligne de journal par requête (index.js : console.log, gardé par les journaux du Worker,
+// « observability » de wrangler.jsonc) ; sans : rien (tests).
 export async function traiter(request, env = {}, ctx, outils = {}) {   // (ctx : contexte du Worker, inutilisé)
+    const debut = Date.now();
+    const trace = {};
+    let reponse;
     try {
-        return await traiterSansFilet(request, env, outils);
+        reponse = await traiterSansFilet(request, env, outils, trace);
     } catch (e) {
         console.error('relais : erreur imprévue', e?.name ?? typeof e);
         const origine = request.headers.get('Origin');
-        return erreur('erreur-interne', 500, origine && origines(env).includes(origine) ? origine : null);
+        reponse = erreur('erreur-interne', 500, origine && origines(env).includes(origine) ? origine : null);
     }
+    if (typeof outils.journal === 'function') {
+        try { outils.journal(await ligneJournal(request, reponse, trace, Date.now() - debut)); } catch { /* (journal : jamais bloquant) */ }
+    }
+    return reponse;
 }
 
-async function traiterSansFilet(request, env, outils) {
+// Ligne de journal d'une requête (US-172 : le 20/12/2026, un défi Turnstile résolu sans aucune requête vue au relais ;
+// aucun journal ne permettait de dire ce que le relais avait reçu). JSON sur une ligne, **sans adresse IP, sans jeton,
+// sans en-tête, sans pays ni navigateur, sans contenu libre du rapport** : méthode, statut, code d'erreur rendu au jeu,
+// durée, codes de siteverify, signature (type/appareil/version), issue, regroupement (mémoire de l'isolat ou GitHub),
+// origine du rapport (panneau-p, erreur), essai et durée jusqu'au jeton, causes des vérifications ratées avant (champ
+// « envoi » du rapport, liste fermée côté jeu). tests/relais-rapports.test.js vérifie qu'aucune donnée personnelle n'y passe.
+const code = (v) => (typeof v === 'string' && /^[a-z0-9-]{1,30}$/.test(v) ? v : 'autre');
+async function ligneJournal(request, reponse, trace, ms) {
+    let corps = {};
+    try { corps = await reponse.clone().json(); } catch { /* 204 : pas de corps */ }
+    const ligne = { evt: 'esme-rapports', methode: request.method, statut: reponse.status, ms,
+        ...(typeof corps?.erreur === 'string' ? { erreur: corps.erreur } : {}),
+        ...(Number.isInteger(corps?.issue) ? { issue: corps.issue, regroupe: Boolean(corps.regroupe) } : {}),
+        ...trace };
+    return JSON.stringify(ligne);
+}
+
+async function traiterSansFilet(request, env, outils, trace = {}) {
     const fetcher = outils.fetch ?? ((...a) => fetch(...a));
     const maintenant = (outils.maintenant ?? Date.now)();
     const memoire = outils.memoire ?? memoireParDefaut;
@@ -225,7 +257,7 @@ async function traiterSansFilet(request, env, outils) {
     // Jeton Turnstile, avant de lire le rapport
     const jeton = request.headers.get(ENTETE_JETON);
     if (!jeton || jeton.length > 4096) return erreur('jeton-absent', 403, autorisee);
-    const verdict = await verifierJeton(jeton, request.headers.get('CF-Connecting-IP'), env, fetcher);
+    const verdict = await verifierJeton(jeton, request.headers.get('CF-Connecting-IP'), env, fetcher, trace);
     if (verdict === null) return erreur('verification-indisponible', 502, autorisee);
     if (!verdict) return erreur('jeton-refuse', 403, autorisee);
 
@@ -237,6 +269,15 @@ async function traiterSansFilet(request, env, outils) {
     if (!ok) return erreur(motif, 400, autorisee);
 
     const sig = signature(rapport);
+    // (journal : rien que des champs fermés, voir ligneJournal ; texte venu du jeu gardé seulement s'il a la forme d'un
+    // code : sinon « autre »)
+    trace.sig = sig.libelle;
+    if (typeof rapport.origine === 'string') trace.origine = code(rapport.origine);
+    if (rapport.envoi) {
+        if (Number.isFinite(rapport.envoi.essai)) trace.essai = rapport.envoi.essai;
+        if (Number.isFinite(rapport.envoi.jetonMs)) trace.jetonMs = rapport.envoi.jetonMs;
+        if (Array.isArray(rapport.envoi.echecs) && rapport.envoi.echecs.length) trace.echecs = rapport.envoi.echecs.map((e) => code(e?.cause));
+    }
     const recu = new Date(maintenant).toISOString();
     const api = github(env, fetcher);
     let annoncer = null;   // (numéro de l'issue à donner aux rapports de même signature qui l'attendent)
@@ -249,6 +290,7 @@ async function traiterSansFilet(request, env, outils) {
         const memorisee = signatures.get(sig.libelle);
         const numeroMemorise = memorisee ? await memorisee.numero : null;
         let existante = null;
+        trace.memoire = Boolean(numeroMemorise);
         if (numeroMemorise) existante = { number: numeroMemorise, state: 'open', memorisee: true };
         else {
             let resoudre;

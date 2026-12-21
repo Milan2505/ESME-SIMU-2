@@ -751,3 +751,32 @@ test('US-172 : types du jeu contrôlés contre ceux du dernier déploiement not�
     assert.equal(cli.stdout.trim(), texte || cli.stdout.trim());
     if (texte) t.diagnostic(texte);   // (signalé à chaque npm test, sans échouer : le déploiement est fait par Milan)
 });
+
+// US-172 : journaux du Worker (le 20/12/2026, défi Turnstile résolu sans requête vue au relais ; le Worker ne journalisait
+// rien) : une ligne par requête, sans adresse IP, jeton, en-tête, navigateur ni texte libre du rapport
+test('US-172 : une ligne de journal par requête (statut, code, siteverify, signature, issue, envoi), jamais d\'IP, de jeton ni de texte du joueur', async () => {
+    const lignes = [];
+    const m = monde();
+    const outils = () => ({ fetch: m.fetch, maintenant: () => MAINTENANT, memoire: new Map(), signatures: new Map(), journal: (l) => lignes.push(l) });
+    const corps = rapportExemple({ origine: 'panneau-p', message: 'Jean Dupont 06 12 34 56 78',
+        envoi: { essai: 2, jetonMs: 41_250, echecs: [ { cause: 'sans-jeton', ms: 30_000, essai: 1 }, { cause: 'Jean Dupont', essai: 1 } ] } });
+    const ok = await traiter(requete({ corps }), environnement(), {}, outils());
+    assert.equal(ok.status, 202);
+    await traiter(requete({ corps, jeton: 'jeton-invalide-secret' }), environnement(), {}, outils());
+    await traiter(requete({ methode: 'OPTIONS' }), environnement(), {}, outils());
+    assert.equal(lignes.length, 3, 'une ligne par requête');
+    const [ envoye, refuse, preflight ] = lignes.map((l) => JSON.parse(l));
+    assert.equal(envoye.evt, 'esme-rapports');
+    assert.deepEqual({ ...envoye, ms: 0 }, { evt: 'esme-rapports', methode: 'POST', statut: 202, ms: 0, issue: envoye.issue, regroupe: false,
+        sig: envoye.sig, origine: 'panneau-p', essai: 2, jetonMs: 41_250, echecs: [ 'sans-jeton', 'autre' ], memoire: false });
+    assert.match(envoye.sig, /^sig:/);
+    assert.ok(Number.isInteger(envoye.issue));
+    assert.deepEqual({ methode: refuse.methode, statut: refuse.statut, erreur: refuse.erreur, turnstile: refuse.turnstile },
+        { methode: 'POST', statut: 403, erreur: 'jeton-refuse', turnstile: [ 'invalid-input-response' ] });
+    assert.deepEqual({ methode: preflight.methode, statut: preflight.statut }, { methode: 'OPTIONS', statut: 204 });
+    const tout = lignes.join('\n');
+    for (const interdit of [ '203.0.113.7', JETON_TEST, 'jeton-invalide-secret', 'Jean', 'Dupont', '06 12', 'Mozilla', 'Safari', 'jeton-github-simule', SECRET_TEST ])
+        assert.ok(!tout.includes(interdit), `« ${interdit} » absent du journal`);
+    // Sans outils.journal (tests) : rien ; Worker déployé : console.log (index.js)
+    assert.match(readFileSync(resolve(RELAIS, 'src', 'index.js'), 'utf8'), /traiter\(request, env, ctx, \{ journal: \(ligne\) => console\.log\(ligne\) \}\)/);
+});
