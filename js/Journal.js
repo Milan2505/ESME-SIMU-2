@@ -118,7 +118,7 @@ class Journal {
             s.anomalies.push({
                 type: entry.type, gravite: entry.gravite, fois: entry.fois, le: entry.le ?? this._iso(), valeurs: short,
                 contexte: { version: c.version, appareil: c.appareil, carte: c.carte, avion: c.avion, phase: c.phase,
-                    reglages: c.reglages?.preset, position: c.position, kt: c.kt, ft: c.ft },
+                    reglages: c.reglages?.qualite ? `qualité : ${c.reglages.qualite}` : c.reglages?.preset, position: c.position, kt: c.kt, ft: c.ft },
             });
             Object.defineProperty(s.anomalies.at(-1), 'ref', { value: entry, enumerable: false });
             if (s.anomalies.length > MAX_ANOMALIES) s.anomalies.splice(0, s.anomalies.length - MAX_ANOMALIES);

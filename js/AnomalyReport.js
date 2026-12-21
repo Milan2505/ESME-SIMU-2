@@ -16,7 +16,7 @@ export const MAX_SENT = 10;            // rapports envoyés au plus par session 
 
 // Contexte gardé dans un rapport envoyé : liste fermée de champs techniques
 const CONTEXT_FIELDS = ['version', 'appareil', 'gpu', 'navigateur', 'carte', 'avion', 'phase', 'vue', 'reglages', 'position', 'kt', 'ft', 'meteo', 'multijoueur'];
-const SETTING_FIELDS = ['preset', 'auto', 'resolution', 'antialias', 'taa', 'shadows', 'clouds', 'cloudRender', 'lighting', 'sky', 'fps', 'flightModel'];
+const SETTING_FIELDS = ['qualite', 'preset', 'auto', 'resolution', 'antialias', 'taa', 'shadows', 'clouds', 'cloudRender', 'lighting', 'sky', 'fps', 'flightModel'];
 
 // Navigateur et système en clair, sans le reste de l'agent utilisateur (version précise, extensions)
 export function browserName(ua = '') {

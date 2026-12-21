@@ -67,7 +67,7 @@ export async function startFlight(page, server, map, preset, overrides = {}, aut
     delete values.label;
     await page.addInitScript(({ values, preset, auto, cover }) => {
         try {
-            localStorage.setItem('esme-fs-reglages', JSON.stringify({ version: 5, preset, auto, values }));
+            localStorage.setItem('esme-fs-reglages', JSON.stringify({ version: 6, preset, auto, values }));
             localStorage.setItem('nuages-jour', String(cover));
         } catch { /* */ }
     }, { values, preset, auto, cover });

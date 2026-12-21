@@ -80,7 +80,7 @@ export async function captureDiagnostic(ctx, onMessage = () => {}) {
     const report = {
         version: VERSION, versionDate: VERSION_DATE, date: new Date().toISOString(),
         poste: posteInfo(renderer, graphics),
-        reglages: { preset: ctx.settings.preset, auto: ctx.settings.auto ?? null, valeurs: { ...ctx.settings.values } },
+        reglages: { qualite: ctx.settings.qualityText?.() ?? null, preset: ctx.settings.preset, auto: ctx.settings.auto ?? null, valeurs: { ...ctx.settings.values } },
         rendu: renderInfo(renderer, graphics),
         images: { nombre: frames.length, msMediane: ms[ms.length >> 1] ?? null, ms95: ms[Math.floor(ms.length * 0.95)] ?? null, msMax: ms.at(-1) ?? null },
         frames,
@@ -166,7 +166,7 @@ export function instantSnapshot({ renderer, graphics, settings }, entry, frames 
     });
     // (échecs traités plus loin, après la tâche suivante : pas d'« unhandledrejection » d'ici là, que le diagnostic noterait)
     for (const job of [capture.image, ...(capture.clouds ?? [])]) job.catch(() => {});
-    const reglages = { preset: settings.preset, auto: settings.auto ?? null, valeurs: { ...settings.values } }, date = new Date().toISOString();
+    const reglages = { qualite: settings.qualityText?.() ?? null, preset: settings.preset, auto: settings.auto ?? null, valeurs: { ...settings.values } }, date = new Date().toISOString();
     return (async () => {
         await new Promise((resolve) => setTimeout(resolve, 0));
         const base = clock.run('contexte', () => ({ anomalie: entry, date, version: VERSION, poste: posteInfo(renderer, graphics), reglages,

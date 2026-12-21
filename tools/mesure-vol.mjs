@@ -109,7 +109,7 @@ async function measure(name) {
             if (glWarnings.texts.size < 4) glWarnings.texts.add(m.text().slice(0, 200));
         });
         await page.addInitScript(({ values, preset, player }) => {
-            if (!player) try { localStorage.setItem('esme-fs-reglages', JSON.stringify({ version: 5, preset, auto: false, values })); } catch { /* */ }
+            if (!player) try { localStorage.setItem('esme-fs-reglages', JSON.stringify({ version: 6, preset, auto: false, values })); } catch { /* */ }
             // Rappels requestAnimationFrame du jeu chronométrés (JS) et entourés d'une requête de temps GPU
             const m = window.__bench = { on: false, frames: [], js: 0, gpu: [], calls: 0, pending: [], query: null };
             const raf = window.requestAnimationFrame.bind(window);

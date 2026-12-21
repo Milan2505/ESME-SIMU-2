@@ -177,7 +177,7 @@ class AnomalyMonitor {
             secondes: Math.round(t - this._cadenceStart), etape: phases.join(' -> '),
             js: js === null ? null : round(js, 1), appels: appels === null ? null : Math.round(appels),
             triangles: triangles === null ? null : Math.round(triangles),
-            resolution: last.resolution ?? null, taille: last.taille ?? null, preset: last.preset ?? null, auto: last.auto ?? null,
+            resolution: last.resolution ?? null, taille: last.taille ?? null, preset: last.preset ?? null, auto: last.auto ?? null, qualite: last.qualite ?? null,
             nuages: last.nuages ?? null, carte: last.carte ?? null, avion: last.avion ?? null, vue: last.vue ?? null,
             partJs, cause: partJs === null ? null : partJs >= c.cpuShare ? 'processeur' : 'carte graphique',
         }, `cadence-basse-${gravite}`, gravite);

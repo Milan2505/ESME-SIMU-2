@@ -3807,10 +3807,11 @@ const gpuName = (() => {
     } catch { return ''; }
 })();
 // (iPhone : jamais au-delà de Haut, mémoire ; voir Settings.js, maxPreset)
+// (téléphone et tablette : Auto remis une fois par la version qui apporte le choix « Auto (recommandé) », US-175 ; mode test :
+// réglages du joueur jamais écrits, dès la construction)
 const settings = new Settings({ defaultPreset: pickPreset({ renderer: gpuName, phone: isPhone(), tablet: isTablet(), memoryGB: navigator.deviceMemory }),
-    maxPreset: memoryLimitedPhone() ? 'haut' : null });
+    maxPreset: memoryLimitedPhone() ? 'haut' : null, mobile: isPhone() || isTablet(), persist: !TEST_MODE });
 if (TEST_MODE) {   // (mode test : qualité « Bas », rapide sans carte graphique ; les réglages du joueur ne sont pas touchés)
-    settings.persist = false;
     // ?qualite=nom : autre préréglage (test de visibilité : mêmes résultats en Bas et en Ultra, tests/e2e/visibilite.spec.js)
     const quality = new URLSearchParams(location.search).get('qualite');
     settings.applyPreset(PRESETS[quality] ? quality : 'bas');
@@ -3836,15 +3837,25 @@ if (crashedWhileLoading && lowerPreset) {
     // (choix du jeu pour protéger l'appareil, gardé d'une visite à l'autre : avec auto, le préréglage enregistré était
     // remplacé au chargement suivant par celui de l'appareil, et la page se refaisait tuer une visite sur deux)
     settings.applyPreset(lowerPreset, { auto: false });
+    menuNotice('Qualité réduite automatiquement', 'La page s\'est fermée pendant le dernier chargement (mémoire de l\'appareil dépassée) : la qualité graphique '
+        + `est passée à « ${lowerPreset === 'tresbas' ? 'Très bas' : 'Bas'} ». Vous pourrez la remonter dans Paramètres.`);
+} else if (settings.switchedToAutoNotice) {
+    // (téléphone ou tablette : passage unique en Auto, US-175 ; montré une fois, le passage est déjà enregistré)
+    menuNotice('Qualité graphique : Auto', settings.switchedToAutoNotice).id = 'mp-qualite-auto';
+}
+// Qualité au journal, en clair (« auto (bas) », « choisie (personnalisé) ») ; ses changements : js/sim/Diagnostic.js
+journal.event('qualité', settings.qualityText());
+// Message au joueur dans le menu principal (carte au-dessus de l'astuce iPad)
+function menuNotice(heading, body) {
     const notice = document.createElement('section');
     notice.className = 'mp-carte';
     const title = document.createElement('h2');
-    title.textContent = 'Qualité réduite automatiquement';
+    title.textContent = heading;
     const text = document.createElement('p');
-    text.textContent = 'La page s\'est fermée pendant le dernier chargement (mémoire de l\'appareil dépassée) : la qualité graphique '
-        + `est passée à « ${lowerPreset === 'tresbas' ? 'Très bas' : 'Bas'} ». Vous pourrez la remonter dans Paramètres.`;
+    text.textContent = body;
     notice.append(title, text);
     document.getElementById('mp-astuce-ipad').before(notice);
+    return notice;
 }
 // Fenêtre des réglages : application des réglages, limite d'images, aides au pilotage : ./js/sim/SettingsUi.js
 const settingsUi = installSettingsUi(S);

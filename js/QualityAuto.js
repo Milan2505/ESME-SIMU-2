@@ -1,7 +1,8 @@
 // Préréglage de qualité choisi par le jeu (chantier « rendu réaliste ») : au premier lancement, d'après l'appareil (carte
 // graphique annoncée par WebGL, mémoire, téléphone ou tablette) ; ensuite, un cran plus bas si les images par seconde
 // restent trop basses en vol alors que la résolution automatique est déjà à son plancher. Le joueur garde la main : dès
-// qu'il choisit un préréglage ou un réglage dans Paramètres, le jeu ne change plus rien (voir Settings.auto).
+// qu'il choisit un préréglage ou un réglage dans Paramètres, le jeu ne change plus rien (voir Settings.auto), jusqu'à ce
+// qu'il reprenne « Auto (recommandé) » en tête de la liste Qualité (US-175, Settings.choose).
 // Module pur (sans DOM ni WebGL) : tests/quality-auto.test.js.
 
 // Ordre des préréglages, du plus léger au plus riche (clés de PRESETS dans Settings.js)

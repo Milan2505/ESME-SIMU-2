@@ -24,6 +24,7 @@ export const TYPES_CONNUS = Object.keys(KINDS);
 export const CARTES = [ 'campagne', 'ville', 'mer', 'provence' ];          // (simulator.js MAP_LABELS)
 export const AVIONS = [ 'c172', 'f15', 'r44' ];                              // (simulator.js aircraftType)
 const APPAREIL = /^(ordinateur|tablette|téléphone)( iOS)?$/;                 // (js/sim/Diagnostic.js deviceClass)
+const QUALITE = /^(auto|choisie) \((très bas|bas|moyen|haut|ultra|personnalisé)\)$/;   // (js/Settings.js qualityText, US-175)
 const ZWSP = '​';                                                       // espace sans chasse
 
 const TRONQUE = ' … [tronqué]';
@@ -84,7 +85,7 @@ const ou = (...fs) => (v) => { for (const f of fs) { const r = f(v); if (r !== u
 const nul = (v) => (v === null ? null : undefined);
 
 // --- Schéma du rapport ---
-const REGLAGES_CONTEXTE = { preset: texte(20), auto: booleen, resolution: ou(texte(20), nombre), antialias: nombre, taa: booleen,
+const REGLAGES_CONTEXTE = { qualite: texte(40), preset: texte(20), auto: booleen, resolution: ou(texte(20), nombre), antialias: nombre, taa: booleen,
     shadows: nombre, clouds: nombre, cloudRender: texte(20), lighting: texte(20), sky: texte(20), fps: nombre, flightModel: texte(20),
     rapportPixels: nombre };
 const CONTEXTE = { version: nombre, appareil: texte(40), gpu: texte(120), navigateur: texte(60), carte: texte(32), avion: texte(20),
@@ -114,7 +115,7 @@ const ERREUR = (v) => (typeof v === 'string' ? chaine(v, 300) : champs(v, { part
     premiere: nombre, derniere: nombre }));
 
 function reglages(v) {
-    const sortie = champs(v, { preset: texte(20), auto: booleen });
+    const sortie = champs(v, { qualite: texte(40), preset: texte(20), auto: booleen });
     if (!sortie) return undefined;
     if (v.valeurs && typeof v.valeurs === 'object' && !Array.isArray(v.valeurs)) {
         sortie.valeurs = {};
@@ -244,12 +245,14 @@ function entete(rapport, sig, recu) {
     const p = sig.principale;
     const avion = AVIONS.includes(p?.contexte?.avion) ? p.contexte.avion : '?';
     const carte = [ rapport.carte, p?.contexte?.carte ].find((c) => CARTES.includes(c)) ?? '?';
+    // (qualité en clair, « auto (bas) » ou « choisie (personnalisé) » : liste fermée, sinon « ? »)
+    const qualite = [ rapport.reglages?.qualite, p?.contexte?.reglages?.qualite ].find((q) => QUALITE.test(q ?? '')) ?? '?';
     // (gravité déjà ramenée à la liste fermée par le schéma, fois à un nombre)
     const autres = (rapport.anomalies ?? []).filter((a) => a !== p)
         .map((a) => `${typeAffichable(a.type)} (${a.gravite}${a.fois > 1 ? `, ×${Math.round(a.fois)}` : ''})`);
     return [
         `Signature : ${sig.texte}`,
-        `Gravité : ${sig.gravite} · carte : ${carte} · avion : ${avion} · reçu le ${recu}`,
+        `Gravité : ${sig.gravite} · carte : ${carte} · avion : ${avion} · qualité : ${qualite} · reçu le ${recu}`,
         `Autres anomalies : ${autres.length ? autres.slice(0, 20).join(' ; ') : 'aucune'}`,
     ].join('\n');
 }

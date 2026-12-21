@@ -61,7 +61,7 @@ export function installDiagnostic(S) {
             version: VERSION, appareil: anomalyDevice,
             gpu: anomalyGpu, navigateur: anomalyBrowser, carte: S.MAP, avion: S.aircraftType, phase: S.gamePhase(),
             vue: S.chaseView ? 'exterieure' : 'cabine', meteo: S.weatherName, multijoueur: Boolean(S.multiplayer.code),
-            reglages: { preset: S.settings.preset, auto: S.settings.auto, resolution: S.settings.values.resolution, antialias: S.settings.values.antialias,
+            reglages: { qualite: S.settings.qualityText(), preset: S.settings.preset, auto: S.settings.auto, resolution: S.settings.values.resolution, antialias: S.settings.values.antialias,
                 taa: S.settings.values.taa, shadows: S.settings.values.shadows, clouds: S.settings.values.clouds, cloudRender: S.settings.values.cloudRender,
                 lighting: S.settings.values.lighting, sky: S.settings.values.sky, fps: S.settings.values.fps, flightModel: S.settings.values.flightModel,
                 rapportPixels: Math.round(S.renderer.getPixelRatio() * 100) / 100 },
@@ -162,7 +162,7 @@ export function installDiagnostic(S) {
         const entry = S.anomalies.cadence(fps, phase, { judged, cap, seconds: elapsed, mesures: {
             js: perSecond.js, appels: perSecond.appels, triangles: perSecond.triangles,
             resolution: Math.round(S.renderer.getPixelRatio() * 100) / 100, taille: `${canvas.width}x${canvas.height}`,
-            preset: S.settings.preset, auto: S.settings.auto, nuages: `${v.clouds} ${v.cloudRender}`,
+            preset: S.settings.preset, auto: S.settings.auto, qualite: S.settings.qualityText(), nuages: `${v.clouds} ${v.cloudRender}`,
             carte: S.MAP, avion: S.aircraftType, vue: S.chaseView ? 'exterieure' : 'cabine' } });
         const text = cadenceMessage(entry);
         if (!text) return;
@@ -241,7 +241,13 @@ export function installDiagnostic(S) {
     };
     // (et dernier changement de réglage, joint à un gel qui le suit : préréglage, sinon les réglages changés)
     let anomalySettingsSeen = { ...S.settings.values };
+    // (qualité au journal, en clair, à chaque changement : « auto (bas) », « choisie (personnalisé) » ; US-175)
+    let journalQuality = S.settings.qualityText();
     S.settings.addEventListener('change', () => {
+        if (S.settings.qualityText() !== journalQuality) {
+            journalQuality = S.settings.qualityText();
+            S.journal.event('qualité', journalQuality);
+        }
         const text = (v) => JSON.stringify(v);
         const changed = Object.keys(S.settings.values).filter((k) => text(S.settings.values[k]) !== text(anomalySettingsSeen[k]));
         if (S.settings.preset !== anomalyPreset) S.anomalies.change('reglage', `preset ${anomalyPreset} -> ${S.settings.preset}${S.settings.auto ? ' (auto)' : ''}`);
@@ -307,7 +313,7 @@ export function installDiagnostic(S) {
         return {
             version: VERSION, versionDate: VERSION_DATE, date: new Date().toISOString(), carte: S.MAP,
             poste: (() => { try { return posteInfo(S.renderer, S.graphics); } catch { return null; } })(),
-            reglages: { preset: S.settings.preset, auto: S.settings.auto, valeurs: { ...S.settings.values } },
+            reglages: { qualite: S.settings.qualityText(), preset: S.settings.preset, auto: S.settings.auto, valeurs: { ...S.settings.values } },
             anomalies: S.anomalies.entries, resume: S.anomalies.summary(), envoyes: reportSender.log,
             journal: S.journal.report(), erreurs: S.loopErrors.slice(), aCoups: S.freezeLog.slice(), reseau: window.esmeNet?.summary?.() ?? null,
             // (US-173 : éléments du chargement en attente, sous-étape et avancement compris)

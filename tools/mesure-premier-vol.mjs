@@ -173,7 +173,7 @@ async function measure(index) {
             const values = { ...PRESETS[preset], ...SET };
             delete values.label;
             await page.addInitScript(({ values, preset, auto }) => {
-                try { localStorage.setItem('esme-fs-reglages', JSON.stringify({ version: 5, preset, auto, values })); } catch { /* stockage indisponible */ }
+                try { localStorage.setItem('esme-fs-reglages', JSON.stringify({ version: 6, preset, auto, values })); } catch { /* stockage indisponible */ }
             }, { values, preset, auto: !PRESET && !Object.keys(SET).length });
         }
         // Rapport de pixels relevé à chaque changement (résolution automatique), depuis le début de la page

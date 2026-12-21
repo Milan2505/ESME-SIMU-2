@@ -2,8 +2,9 @@
 // mémorisés dans le navigateur (localStorage) d'une visite à l'autre.
 
 const STORAGE_KEY = 'esme-fs-reglages';
-const VERSION = 5;   // 2 : style du décor « Réaliste » / « Anciens assets » (plus de « Mixte ») ; 3 : modèle de vol réaliste par défaut ;
-                     // 4 : douceur des commandes « Très vive » par défaut ; 5 : douceur « Vive » par défaut
+const VERSION = 6;   // 2 : style du décor « Réaliste » / « Anciens assets » (plus de « Mixte ») ; 3 : modèle de vol réaliste par défaut ;
+                     // 4 : douceur des commandes « Très vive » par défaut ; 5 : douceur « Vive » par défaut ;
+                     // 6 : choix « Auto (recommandé) » (US-175), téléphones et tablettes repassés une fois en Auto
 
 // Chaque réglage : libellé, explication courte et choix possibles [valeur, libellé]
 const OPTIONS = {
@@ -100,6 +101,15 @@ const PRESET_RANK = ['tresbas', 'bas', 'moyen', 'haut', 'ultra'];
 const CAPPED_VALUES = { shadows: [4096, 2048], terrain: [512, 384] };
 export const CAP_NOTICE = 'Ultra indisponible sur iPhone (mémoire) : Haut appliqué';
 const CUSTOM = 'perso';
+// Choix « Auto (recommandé) » de la liste Qualité (US-175, 20/12/2026) : préréglage choisi par le jeu (Settings.auto), repris
+// par le joueur quand il veut ; la ligne montre le préréglage du moment (« Auto : Bas »)
+const AUTO = 'auto';
+export const AUTO_LABEL = 'Auto (recommandé)';
+// Téléphone ou tablette dont la sauvegarde avait Auto éteint, au premier lancement de la version 6 : Auto remis une fois
+// (décision de Milan du 20/12/2026 : « une fois, sur téléphone »), réglages d'avant gardés derrière « Personnalisé »
+export const AUTO_SWITCH_NOTICE = 'La qualité graphique est passée en « Auto (recommandé) » : le jeu choisit le préréglage '
+    + 'adapté à votre appareil et le baisse si les images ralentissent. Pour retrouver vos réglages d\'avant, choisissez '
+    + '« Personnalisé » dans Paramètres > Qualité.';
 
 // Valeurs d'un préréglage, sans son libellé
 function presetValues(preset) {
@@ -107,14 +117,24 @@ function presetValues(preset) {
     delete values.label;
     return values;
 }
+// Réglages de qualité (ceux des préréglages)
+const QUALITY_KEYS = Object.keys(presetValues(PRESETS.haut));
 
 class Settings extends EventTarget {
     // defaultPreset : préréglage tant que le joueur n'a rien choisi (tablette : « moyen »)
     // (simulator.js : préréglage choisi d'après l'appareil, voir QualityAuto.pickPreset)
-    constructor({ defaultPreset = DEFAULT_PRESET, maxPreset = null } = {}) {
+    // mobile : téléphone ou tablette (passage unique en Auto, voir _load) ; persist : réglages écrits dans localStorage (faux
+    // en mode test, dès la construction : le passage en Auto est écrit tout de suite, pour n'avoir lieu qu'une fois)
+    constructor({ defaultPreset = DEFAULT_PRESET, maxPreset = null, mobile = false, persist = true } = {}) {
         super();
         this.maxPreset = PRESETS[maxPreset] ? maxPreset : null;
+        this.mobile = mobile;
+        this.persist = persist;   // false : réglages jamais écrits dans localStorage (mode test, voir simulator.js)
         this.notice = '';   // (mot affiché sous le préréglage : Ultra refusé sur iPhone)
+        // Message au joueur, à montrer une fois au menu principal (simulator.js) : passage unique en Auto ; sinon ''
+        this.switchedToAutoNotice = '';
+        // Derniers réglages de qualité « Personnalisé » du joueur (repris en choisissant « Personnalisé ») ; null : aucun
+        this.customValues = null;
         defaultPreset = this._cap(defaultPreset);
         const preset = PRESETS[defaultPreset] ? defaultPreset : DEFAULT_PRESET;
         this.preset = preset;
@@ -124,18 +144,22 @@ class Settings extends EventTarget {
         // auto : préréglage choisi par le jeu (premier lancement, puis baisse en vol si les i/s restent bas : FpsGovernor).
         // Faux dès que le joueur choisit un préréglage ou change un réglage de qualité : le jeu n'y touche plus
         this.auto = true;
-        this._load();
         this._selects = {};
-        this.persist = true;   // false : réglages jamais écrits dans localStorage (mode test, voir simulator.js)
+        this._load();
+        if (this.switchedToAutoNotice) this._save();
     }
 
     // Construit le formulaire dans container
     buildForm(container) {
-        const presetChoices = [...Object.entries(PRESETS).map(([key, p]) => [key, this._cap(key) === key ? p.label : `${p.label} (indisponible sur iPhone)`]), [CUSTOM, 'Personnalisé']];
-        this._presetSelect = this._row(container, 'preset', { label: 'Qualité', hint: 'Préréglage : ajuste tous les réglages ci-dessous', choices: presetChoices },
-            this.preset, (value) => this.applyPreset(value, { auto: false }));
+        const presetChoices = [[AUTO, this.autoLabel()],
+            ...Object.entries(PRESETS).map(([key, p]) => [key, this._cap(key) === key ? p.label : `${p.label} (indisponible sur iPhone)`]), [CUSTOM, 'Personnalisé']];
+        this._presetSelect = this._row(container, 'preset', { label: 'Qualité', hint: 'Préréglage : ajuste tous les réglages ci-dessous. Auto : choisi par le jeu d\'après votre appareil, baissé si les images ralentissent', choices: presetChoices },
+            this.menuValue(), (value) => this.choose(value));
         this._presetSelect.parentElement.classList.add('reglage-principal');
-        for (const option of this._presetSelect.options) option.disabled = this._cap(JSON.parse(option.value)) !== JSON.parse(option.value);
+        for (const option of this._presetSelect.options) {
+            const value = JSON.parse(option.value);
+            option.disabled = Boolean(PRESETS[value]) && this._cap(value) !== value;
+        }
         this._noticeEl = document.createElement('small');
         this._noticeEl.className = 'reglage-avis';
         this._noticeEl.textContent = this.notice;
@@ -154,9 +178,27 @@ class Settings extends EventTarget {
         }
     }
 
+    // Choix du joueur dans la liste Qualité : « Auto (recommandé) » (le jeu choisit), un préréglage, ou « Personnalisé »
+    // (ses derniers réglages personnalisés, s'il en a ; Auto coupé dans tous les cas)
+    choose(value) {
+        if (value === AUTO) this.applyPreset(this.defaultPreset, { auto: true });
+        else if (value === CUSTOM) this.applyCustom();
+        else this.applyPreset(value, { auto: false });
+    }
+
+    // « Personnalisé » choisi : Auto coupé, derniers réglages personnalisés repris (sinon réglages du moment gardés)
+    applyCustom() {
+        this.notice = '';
+        this.auto = false;
+        if (this.customValues) Object.assign(this.values, this.customValues);
+        this.preset = this._matchingPreset();
+        this._changed();
+    }
+
     // auto : vrai quand c'est le jeu qui choisit (appareil, i/s trop bas), faux quand c'est le joueur ; absent : inchangé
     applyPreset(name, { auto = this.auto } = {}) {
         if (!PRESETS[name]) return;
+        this._keepCustom();
         const capped = this._cap(name);
         this.notice = capped !== name ? CAP_NOTICE : '';
         name = capped;
@@ -164,6 +206,31 @@ class Settings extends EventTarget {
         this.auto = auto;
         Object.assign(this.values, presetValues(PRESETS[name]));
         this._changed();
+    }
+
+    // Valeur de la liste Qualité : « auto » quand le jeu choisit, sinon le préréglage (ou « perso »)
+    menuValue() {
+        return this.auto ? AUTO : this.preset;
+    }
+
+    // Libellé du choix Auto : préréglage du moment quand Auto est actif (« Auto : Bas »), sinon « Auto (recommandé) »
+    autoLabel() {
+        return this.auto && PRESETS[this.preset] ? `Auto : ${PRESETS[this.preset].label}` : AUTO_LABEL;
+    }
+
+    // Qualité en clair pour le journal et les rapports : « auto (bas) » ou « choisie (personnalisé) »
+    qualityText() {
+        const name = (PRESETS[this.preset]?.label ?? 'Personnalisé').toLowerCase();
+        return `${this.auto ? 'auto' : 'choisie'} (${name})`;
+    }
+
+    // Réglages « Personnalisé » du joueur gardés avant qu'un préréglage les remplace (repris par applyCustom)
+    _keepCustom() {
+        if (this.preset === CUSTOM) this.customValues = this._qualityValues();
+    }
+
+    _qualityValues() {
+        return Object.fromEntries(QUALITY_KEYS.map((key) => [key, this.values[key]]));
     }
 
     set(key, value) {
@@ -199,13 +266,20 @@ class Settings extends EventTarget {
     _changed() {
         for (const [key, select] of Object.entries(this._selects)) select.value = JSON.stringify(this.values[key]);
         if (this._noticeEl) this._noticeEl.textContent = this.notice;
-        if (this._presetSelect) this._presetSelect.value = JSON.stringify(this.preset);
-        if (this.persist) {
-            try {
-                localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: VERSION, preset: this.preset, auto: this.auto, values: this.values }));
-            } catch { /* stockage indisponible : réglages valables pour cette visite seulement */ }
+        if (this._presetSelect) {
+            this._presetSelect.options[0].textContent = this.autoLabel();
+            this._presetSelect.value = JSON.stringify(this.menuValue());
         }
+        this._save();
         this.dispatchEvent(new CustomEvent('change', { detail: this.values }));
+    }
+
+    _save() {
+        if (!this.persist) return;
+        try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: VERSION, preset: this.preset, auto: this.auto, values: this.values,
+                ...(this.customValues ? { perso: this.customValues } : {}) }));
+        } catch { /* stockage indisponible : réglages valables pour cette visite seulement */ }
     }
 
     _load() {
@@ -217,7 +291,10 @@ class Settings extends EventTarget {
         // Préréglage choisi par le jeu (sauvegarde d'avant le choix d'après l'appareil, 29/11/2026 : préréglage par défaut
         // d'alors, enregistré sans être forcément choisi -> choisi par le jeu) : remplacé par celui de l'appareil
         this.auto = saved.auto ?? ['haut', 'moyen', 'bas'].includes(saved.preset);
-        if (this.auto) saved = { ...saved, preset: this.defaultPreset, values: { ...saved.values, ...presetValues(PRESETS[this.defaultPreset]) } };
+        // Téléphone ou tablette, Auto éteint, sauvegarde d'avant la version 6 (US-175) : Auto remis une fois, réglages du
+        // joueur gardés derrière « Personnalisé » ; ordinateurs inchangés ; sauvegarde de la version 6 : plus jamais
+        const switchToAuto = !this.auto && this.mobile && (saved.version ?? 1) < 6;
+        if (this.auto) saved ={ ...saved, preset: this.defaultPreset, values: { ...saved.values, ...presetValues(PRESETS[this.defaultPreset]) } };
         // Réglage absent de la sauvegarde (ajouté depuis) : celui du préréglage enregistré
         if (PRESETS[saved.preset]) {
             Object.assign(this.values, presetValues(PRESETS[this._cap(saved.preset)]));
@@ -240,6 +317,17 @@ class Settings extends EventTarget {
             if (option.choices.some(([choice]) => choice === value)) this.values[key] = this._capValue(key, value);
         }
         this.preset = this._matchingPreset();
+        // Derniers réglages « Personnalisé » (valeurs encore proposées seulement ; il en manque : non repris)
+        const custom = saved.perso && QUALITY_KEYS.every((key) => OPTIONS[key].choices.some(([choice]) => choice === saved.perso[key]))
+            ? Object.fromEntries(QUALITY_KEYS.map((key) => [key, this._capValue(key, saved.perso[key])])) : null;
+        if (custom) this.customValues = custom;
+        if (switchToAuto) {
+            this.customValues = this._qualityValues();
+            this.auto = true;
+            Object.assign(this.values, presetValues(PRESETS[this.defaultPreset]));
+            this.preset = this._matchingPreset();
+            this.switchedToAutoNotice = AUTO_SWITCH_NOTICE;
+        }
     }
 
     _row(container, key, option, value, onChange) {
