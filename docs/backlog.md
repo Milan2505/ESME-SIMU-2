@@ -724,9 +724,9 @@ Ordre : priorité, puis valeur pour le joueur rapportée aux points.
 - Récit : En tant que joueur sur iPhone ou iPad, je veux que le simulateur rechargé après une mise à jour exécute une
   seule version de son code, et qu'un chargement bloqué me dise la vérité, afin de ne jamais jouer avec un mélange de
   deux versions ni attendre devant un message qui accuse ma connexion à tort.
-- Statut : À faire (enquête faite le 20/12/2026, `chantier/US-173-melange-versions` ; critères proposés, à relire par
-  Milan avant le code) · Priorité : Haute (toute mise à jour peut casser le jeu sur iPhone et iPad ; rapport d'un
-  joueur) · Points : 5 · Niveau : A (chargement, service worker) · ENF : ENF-4
+- Statut : À faire, critères relus par Milan le 21/12/2026 (enquête du 20/12/2026 sur
+  `chantier/US-173-melange-versions`) · Priorité : Haute (toute mise à jour peut casser le jeu sur iPhone et iPad ;
+  rapport d'un joueur) · Points : 5 · Niveau : A (chargement, service worker) · ENF : ENF-4
 - Constat : issue #8 du dépôt des rapports et son commentaire (iPhone 16 Pro, Safari 26, v1095, 19:25:22Z, 20 min
   après la mise en ligne) : `S.graphics.hud?.warm is not a function` (6 fois à t = 2 s) : `Version.js` et
   `WorldLoading.js` de la v1095, `Graphics.js` de la v1089 ; puis « Le chargement ne progresse plus (Forêts et villages
@@ -738,7 +738,10 @@ Ordre : priorité, puis valeur pour le joueur rapportée aux points.
   dans les 10 min (copies en mémoire, `Version.js` à part). Le blocage du décor ne vient pas du mélange (seul effet : une
   erreur rattrapée après le dessin, identique à la v1089 sinon) ; il s'est arrêté avant le premier imposteur (cibles de
   rendu inchangées, 55 Mo) ; étape exacte non relevée par le rapport. Détail : `docs/recherches/US-173-melange-versions.md`.
-- Critères d'acceptation (Gherkin, **proposés, à relire par Milan**) :
+- Critères d'acceptation (Gherkin, relus par Milan le 21/12/2026 ; remède choisi par Milan : adresses des modules à
+  empreinte écrites par `tools/version.sh`, service worker qui les garde et refuse une empreinte fausse, détection du
+  mélange en filet ; nouveaux essais du 02/12/2026 gardés (réserve du relecteur) ; décor bloqué traité dans ce récit
+  (critères 6 et 7)) :
   - Étant donné la page de la version N ouverte dans WebKit (profil iPhone, service worker actif) et la version N+1
     mise en ligne avec un module préchargé et un module non préchargé modifiés ensemble, quand le jeu se recharge pour
     la mise à jour (`installUpdate`) 1 et 2,5 fois max-age après le chargement, alors chaque module exécuté est celui
