@@ -2260,8 +2260,17 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
 - Récit : En tant que joueur, surtout sur téléphone ou tablette, je veux pouvoir choisir (et reprendre) la qualité
   automatique dans Paramètres > Qualité, et voir le préréglage qu'elle a choisi, afin de ne pas rester bloqué sur un
   réglage trop lourd pour mon appareil.
-- Statut : À faire (critères relus par Milan le 20/12/2026) · Priorité : Haute (P1) · Points : 3 · Niveau : A
-  (interface, réglages) · ENF : ENF-4
+- Statut : Fait sur la branche (`chantier/US-175-qualite-auto`, 21/12/2026, non fusionné ; critères relus par Milan le
+  20/12/2026) · Priorité : Haute (P1) · Points : 3 · Niveau : A (interface, réglages) · ENF : ENF-4
+- Réalisation : `js/Settings.js` (choix `auto` en tête de la liste, `autoLabel` « Auto : Bas », `choose`, `applyCustom` :
+  « Personnalisé » rend les derniers réglages personnalisés, `qualityText` ; sauvegarde version 6 : passage unique en
+  Auto des téléphones et tablettes à Auto éteint, `AUTO_SWITCH_NOTICE` montré au menu principal, `#mp-qualite-auto`) ;
+  qualité en clair au journal (`js/Journal.js`, `js/sim/Diagnostic.js` : événement « qualité » à chaque changement), dans
+  les rapports (`js/AnomalyReport.js`, `js/Diagnostic.js`, `js/AnomalyMonitor.js`) et en tête de l'issue du relais
+  (`relais/src/rapport.js`, liste fermée : prise en compte au prochain déploiement du relais). Preuves :
+  `tests/settings.test.js` (6 cas US-175) et `tests/qualite-journal.test.js` (3 cas), rouges sur main, verts ;
+  `tests/e2e/qualite-auto.spec.js` (projets chromium et webkit-iphone, 2/2 verts le 21/12/2026) ; captures avant / après
+  du menu (ordinateur, iPhone) : `sorties/mesures/US-175/` (`tools/captures-qualite-auto.mjs`).
 - Constat (20/12/2026, journaux iPhone 16 Pro de Milan relayés par l'analyste) : la qualité automatique existe
   (`Settings.auto`, préréglage choisi d'après l'appareil par `QualityAuto.pickPreset`, baissé d'un cran en vol par
   `FpsGovernor` si la cadence reste basse) mais se coupe dès que le joueur touche à un préréglage ou à un réglage de
