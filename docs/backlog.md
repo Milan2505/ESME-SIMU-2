@@ -1899,6 +1899,15 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
   ratés, et regroupement du relais aveugle à une issue créée 3 s plus tôt (marche à 12 s, #4). « type-inconnu » : Worker
   déployé assemblé avec les types du 13/12, sans `gel` ni `cadence-basse`. Chargement du script sans délai maximal :
   bouton bloqué sur « Envoi du rapport… » et file bloquée tant que le script ne répond pas (banc : 60 s).
+- Constat complété (tableau Cloudflare relevé par Milan, relayé le 21/12/2026 ; note, § 6) : Worker 6 requêtes en tout
+  (19/12 11 h : 2 ; 20/12 19 h : 4), toutes réussies, aucun échec côté serveur ; Turnstile 20/12 18 h : 0 défi (script
+  jamais arrivé chez Cloudflare : appuis « injoignable » de 18:51) ; 19 h : 5 / 5 / 5 siteverify, l'échec « pas de jeton
+  en 30 s » de 19:01 résolu plus tard ; **20 h : 1 défi résolu, 0 siteverify, 0 requête** (vol 20:04-20:10). Cause dans
+  le code : le jeton arrivé après le délai de 30 s était **jeté** (`finish` déjà appelé, widget retiré), le rapport
+  restait en file, et la file de main ne repart que 20 s après un nouveau lancement (ni au menu, ni plus tard). Défi lent :
+  feuille de téléchargement d'iOS ouverte pendant le défi (même cause). Jeton expiré écarté (le POST aurait atteint le
+  Worker) ; POST annulé par iOS non exclu (même relevé ; le code le confondait sans trace avec « hors ligne »). Écarts
+  d'une unité dans le tableau (4 requêtes pour 5 siteverify à 19 h) non expliqués.
 - Critères d'acceptation (Gherkin, relus par Milan le 21/12/2026 ; choix de Milan : sur iOS, fichier sur un bouton
   séparé « Enregistrer le fichier » ; script Turnstile demandé à l'ouverture du panneau P, jamais au menu ; doublons
   regroupés par le jeu et par le relais, sans Durable Object ; redéploiement du relais `esme-rapports` fait à part,
@@ -1963,6 +1972,20 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
     l'enquête), `node tools/relais-types.mjs` (`npm run relais:types`, code 1 s'il y a un écart ;
     `node tools/relais-types.mjs noter` après un déploiement) ; écart signalé à chaque `npm test` (diagnostic du test
     du relais, sans échec) : aujourd'hui `gel`, `cadence-basse`.
+  - reprise du 21/12/2026 (tableau Cloudflare, cas de 20 h) : **jeton tardif gardé** (`Turnstile.js` `token({ onLate })` :
+    widget gardé `LATE_TOKEN_MS` = 120 s, non relu, après le délai de 30 s ; le rapport de cet appui, gardé dans la file,
+    part tout de suite avec le jeton tardif, une fois, rien si le renvoi de la file est en cours ; `ReportRelay.js`
+    `sendLate`) ; journal `rapport-jeton` « jeton tardif », bouton du panneau P mis à jour ; POST sans réponse avec un
+    jeton en main noté (`rapport-post` : nom de l'erreur, durée, étape, téléchargement), plus confondu sans trace avec
+    « hors ligne » ; relais : une ligne de journal JSON par requête, sans IP ni donnée personnelle (`relais.js`
+    `ligneJournal`, branchée dans `index.js` ; note § 6.5).
+- Tests (21/12/2026) : `tests/rapport-envoi.test.js` (ordre, essais, délai, file, rejeu du 20/12 20 h avec le vrai
+  `Turnstile.js` et le vrai `RelaySender` : 0 POST avant la correction, 1 après ; POST annulé), `tests/relais-rapports.test.js`
+  (regroupement à moins de 15 s, ligne de journal sans IP, jeton ni texte du joueur), `tests/e2e/rapport-relais.spec.js`
+  (Chromium et profil iPhone : lent, coupé, sans réponse, défi résolu à 34 s après le délai de 30 s).
+- Envoi tardif en vol (**à valider par Milan**) : le jeton tardif fait partir le rapport où que soit le joueur, en vol
+  compris (un seul POST, le défi est déjà résolu ; ce n'est pas un renvoi de la file, qui reste au menu seulement).
+  Autre choix possible : le garder pour le prochain passage au menu (jeton perdu, nouveau défi au menu).
 - Messages au joueur (texte exact, **à valider par Milan**) — bouton du panneau P : « Rapport envoyé ✓ (n° N) » ;
   « Rapport pas encore parti (gardé) » (plus de coche) ; « Rapport non envoyé » ; message (bandeau et infobulle) :
   - vérification ratée : « Votre rapport n'est pas encore parti : la vérification anti-robot n'a pas abouti. Il est
@@ -1983,15 +2006,24 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
     bouton « Envoyer le rapport ». » (écran de chargement) ;
   - refusé : « Votre rapport n'est pas parti : le service des rapports l'a refusé, il ne sera pas renvoyé. » + même
     suite ; erreur imprévue : « Votre rapport n'est pas parti : une erreur imprévue l'en a empêché. » + même suite
-    (motif technique au journal seulement).
+    (motif technique au journal seulement) ;
+  - rapport parti plus tard tout seul (file, ou jeton tardif du même appui) : « Un rapport qui n'avait pas pu partir
+    plus tôt vient d'être envoyé (n° N). Rien à faire. » ; bouton du panneau P après un jeton tardif : « Rapport envoyé ✓
+    (n° N) ».
 - Redéploiement du relais (Milan, à part, avec son accord) : `cd relais`, `npx wrangler deploy --dry-run` puis
   `npx wrangler deploy` (secrets `GITHUB_TOKEN` et `TURNSTILE_SECRET` inchangés, aucun binding ni variable nouveaux,
   `wrangler.jsonc` inchangé), puis `node tools/relais-types.mjs noter` et commit de `relais/deploiement.json`. Ce qui
   change pour le relais : `gel` et `cadence-basse` reconnus (plus de `type-inconnu` pour eux), regroupement des rapports
-  de même signature à moins de 15 s dans un même isolat, champ `envoi` gardé dans l'issue. Avant le redéploiement, le
-  jeu fonctionne avec l'ancien relais (champ `envoi` retiré sans erreur par l'ancien schéma).
+  de même signature à moins de 15 s dans un même isolat, champ `envoi` gardé dans l'issue, **une ligne de journal par
+  requête** dans Workers Logs (`evt = esme-rapports` : statut, code d'erreur, codes de siteverify, signature, issue ;
+  sans IP ; `observability` déjà activée, rien à changer). Avant le redéploiement, le jeu fonctionne avec l'ancien
+  relais (champ `envoi` retiré sans erreur par l'ancien schéma). Fichiers du relais changés depuis le déploiement du
+  13/12 : `relais/src/relais.js`, `relais/src/rapport.js`, `relais/src/index.js` (et la liste des types lue dans
+  `js/AnomalyThresholds.js`).
 - Reste à vérifier sur l'iPhone de Milan (critère 1) : rapport du panneau P arrivé dans les 10 s, sans passer par la
-  file ; le banc ne reproduit pas la feuille « Télécharger ? » d'iOS.
+  file ; le banc ne reproduit pas la feuille « Télécharger ? » d'iOS. Avant la mise à jour, sans rien envoyer : panneau P,
+  « 1 rapport en attente d'envoi » (rapport de 20:0x encore en file s'il n'a pas relancé le jeu) et, dans le journal de
+  cette session, `rapport-verification` « pas de jeton en 30 s » (confirme le jeton jeté ; absent : POST annulé).
 - Sources : `docs/recherches/US-172-rapport-turnstile.md` ; issues #1 à #8 de `Milan2505/ESME-SIMU-2-rapports` (lues
   le 20/12/2026) ; `js/Turnstile.js:16, 26-44` ; `js/ReportRelay.js:14, 133-138, 202-223, 245` ;
   `js/sim/Diagnostic.js:349, 365-371, 419-431, 441-455` ; `relais/src/relais.js:161-166, 229-241` ;

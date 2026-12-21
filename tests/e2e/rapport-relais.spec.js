@@ -382,3 +382,31 @@ test('US-172 : script Turnstile sans réponse : échec « délai » à 15 s, bou
     await Promise.all(retenues.map((r) => r.abort().catch(() => {})));
     expect(errors).toEqual([]);
 });
+
+// US-172, tableau Cloudflare du 20/12/2026 (20 h : défi résolu, aucune requête au relais) : défi résolu 34 s après la
+// demande, après le délai de 30 s du jeu ; avant, le jeton était jeté et le rapport attendait le lancement suivant
+const TURNSTILE_LENT = TURNSTILE.replace("setTimeout(() => o.callback('jeton-simule-' + n))", "setTimeout(() => o.callback('jeton-simule-' + n), 34000)");
+test('US-172 : défi résolu après le délai de 30 s : « pas encore parti », puis le rapport part avec le jeton tardif, une seule fois', async ({ page, context }, info) => {
+    test.setTimeout(120_000);
+    expect(TURNSTILE_LENT).not.toBe(TURNSTILE);
+    const { errors, scripts, envois } = await ouvrir(page, context, info,
+        (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: TURNSTILE_LENT }));
+    await ouvrirPanneau(page);
+    await expect.poll(() => scripts.length).toBe(1);
+    await appuyer(page);
+    await finEnvoi(page);
+    await expect(page.locator('#perf-rapport')).toHaveText('Rapport pas encore parti (gardé)');
+    expect((await evenements(page, 'rapport-verification'))[0]).toMatch(/^verification sans-jeton, \d+ ms, essai 1, étape menu,/);
+    expect(envois).toHaveLength(0);
+    // Jeton tardif : rapport parti tout seul, retiré de la file, bouton à jour
+    await expect.poll(() => envois.length, { timeout: 20_000 }).toBe(1);
+    await expect(page.locator('#perf-rapport')).toHaveText('Rapport envoyé ✓ (n° 12)');
+    expect(envois[0].envoi.essai).toBe(1);
+    expect(envois[0].envoi.echecs.map((e) => e.cause)).toEqual(['sans-jeton']);
+    expect(envois[0].envoi.jetonMs).toBeGreaterThanOrEqual(30_000);
+    expect((await page.evaluate(() => window.__sim.anomalies.relay())).attente).toEqual([]);
+    expect((await evenements(page, 'rapport-jeton'))[0]).toMatch(/^jeton tardif en \d+ ms, essai 1, étape menu$/);
+    await page.waitForTimeout(2000);
+    expect(envois, 'une seule fois').toHaveLength(1);
+    expect(errors).toEqual([]);
+});

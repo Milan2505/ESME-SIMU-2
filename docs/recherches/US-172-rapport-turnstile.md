@@ -222,3 +222,95 @@ comportement réseau de WebKit). Un test e2e de ce cas ne prouverait rien sur l'
 | Un seul rapport par session dans la file | supprime le doublon côté jeu (#5 / #6) | à faire |
 | Relais : regroupement sûr | supprime le doublon même entre deux joueurs proches | à décider (Durable Object, déjà envisagé le 13/12) ; action de Milan pour le déploiement |
 | Relais redéployé avec les types à jour | `cadence-basse` et `gel` reconnus | action de Milan (`npx wrangler deploy`, secrets inchangés) ; garde-fou proposé pour ne plus l'oublier |
+
+## 6. Tableau Cloudflare (relevé par Milan, relayé le 21/12/2026, heures UTC)
+
+### 6.1 Relevés
+
+| Heure (UTC) | Worker `esme-rapports` | Turnstile (défis émis / résolus / siteverify) | Rapports du dépôt (§ 3.1) |
+|---|---|---|---|
+| 19/12 11 h | 2 requêtes, réussies | — | #4 (11:02:25) et son commentaire (11:02:37) : 2 |
+| 20/12 18 h | 0 | 0 / 0 / 0 (script jamais chargé) | appuis de 18:51:26 et 18:51:35 : « injoignable » |
+| 20/12 19 h | 4 requêtes, réussies | 5 / 5 / 5, dont l'échec « pas de jeton en 30 s » de 19:01 résolu plus tard | #5, #6, #7, #8 et le commentaire de #8 : 5 |
+| 20/12 20 h | 0 | 1 / 1 / **0** | aucun (vol 20:04-20:10) |
+
+Aucun échec côté serveur : toutes les requêtes reçues par le Worker ont réussi. Tous les rapports perdus ou retardés
+l'ont été **dans le jeu, avant le relais**.
+
+Écarts d'une unité, non expliqués (tableau non relu, sans accès au détail) : à 19 h, 4 requêtes du Worker pour 5
+siteverify (chaque siteverify est fait par le Worker, donc 5 requêtes au moins) et 5 rapports créés dans GitHub ; les
+rapports montrent 6 widgets rendus à 19 h (#5 et #6 par la file, l'appui de 19:00:30, #7 et #8 par la file, la boîte
+d'erreur) pour 5 défis comptés. Le compte du tableau sert d'ordre de grandeur, pas de preuve à l'unité.
+
+### 6.2 18 h : script jamais chargé
+
+0 défi émis à l'heure des deux échecs « injoignable » (18:51:26, 18:51:35) : la demande du script n'a jamais atteint
+Cloudflare, ou n'y a pas été servie jusqu'au bout. C'est ce qu'annonce le bogue WebKit 220621 (requête annulée par iOS
+pendant la demande de téléchargement, § 1) ; ce n'est pas un refus de Cloudflare (il aurait compté la demande). Confirme
+la cause retenue au § 1 sans la prouver (le tableau ne compte pas les demandes du script).
+
+### 6.3 20 h : défi résolu, rapport jamais envoyé — cause dans le code
+
+Code publié à cette heure (v1095, identique à `main` pour `js/Turnstile.js`, `js/ReportRelay.js`, `js/sim/Diagnostic.js`) :
+
+1. Appui sur « Envoyer le rapport » en vol : le fichier est téléchargé d'abord (feuille « Télécharger ? » d'iOS), puis
+   le jeton est demandé (`Diagnostic.js` de main, l. 421-424).
+2. Le widget n'a pas de jeton en 30 s (`TOKEN_TIMEOUT`) : `finish()` rejette, **retire le widget** et passe `done` à
+   vrai (`Turnstile.js` de main, `finish`) ; le rapport est mis en file (`verification`), message « repartira tout
+   seul au prochain lancement ».
+3. Le défi se résout ensuite (Cloudflare : 1 défi résolu à 20 h ; même schéma qu'à 19:01, où le tableau montre le défi
+   de l'échec « pas de jeton en 30 s » résolu plus tard). Le `callback` du widget appelle `finish(null, jeton)` :
+   `done` est vrai, **le jeton est jeté**. Aucun POST, donc 0 siteverify et 0 requête au Worker.
+4. La file de main n'est renvoyée que 20 s après le **lancement** de la page (et à l'événement `online`) : ni au
+   retour au menu, ni plus tard dans la même session. Sans nouveau lancement du jeu sur l'iPhone depuis 20:10, le
+   rapport y attend encore (7 jours au plus).
+
+Le défi lent s'explique par la même cause qu'au § 1 : les requêtes du cadre du défi sont gênées tant que la feuille de
+téléchargement d'iOS est ouverte, et le défi reprend quand le joueur la ferme, après le délai de 30 s. La charge du vol
+seule n'explique pas un défi de plus de 30 s (§ 3.2 : +9 % en WebKit à 5 i/s ; #5 et #6 en vol R44 en moins de 4 s).
+
+Pistes écartées par les chiffres : **jeton expiré** (300 s) : le POST aurait atteint le Worker (siteverify aurait
+répondu `timeout-or-duplicate`) ; **page fermée entre le jeton et le POST** : le POST part dans la même tâche que le
+`callback`. Piste non exclue : **POST annulé par iOS** avec le jeton en main (feuille encore ouverte au moment du
+jeton) : même relevé (0 siteverify) ; le code de main la confondait sans trace avec « hors ligne » (`catch` du `fetch`).
+
+À vérifier sur l'iPhone de Milan (sans rien envoyer) : panneau P, « 1 rapport en attente d'envoi » s'il n'a pas relancé
+le jeu depuis ; dans le journal de la session de 20:04, un événement `rapport-verification` « pas de jeton en 30 s »
+confirme le point 2 (absent : POST annulé, piste non exclue).
+
+### 6.4 Corrections (chantier `chantier/US-172-rapport-turnstile`)
+
+- Envoyer d'abord (jeton, POST), fichier ensuite ou sur « Enregistrer le fichier » (iOS) : plus de feuille de
+  téléchargement pendant le défi (décision de Milan du 21/12/2026).
+- **Jeton tardif gardé** : `Turnstile.js` `token({ onLate })` garde le widget `LATE_TOKEN_MS` (120 s, non relu) après le
+  délai de 30 s ; un jeton reçu entre-temps fait partir tout de suite le rapport de cet appui gardé dans la file
+  (`RelaySender.send` / `sendLate` : une fois, rien si le renvoi de la file est en cours, retiré de la file au succès ;
+  bouton du panneau P mis à jour, message « Un rapport qui n'avait pas pu partir plus tôt vient d'être envoyé (n° N) »).
+  Le délai de 30 s reste celui du message au joueur (le bouton ne reste pas plus longtemps sur « Envoi du rapport… »).
+- File renvoyée à **chaque arrivée au menu principal** (lancement compris), plus seulement 20 s après le lancement.
+- POST sans réponse avec un jeton en main : événement `rapport-post` au journal (nom de l'erreur, durée, étape,
+  téléchargement en cours ou non), au lieu d'un « hors ligne » muet.
+- Tests : `tests/rapport-envoi.test.js` « rejeu du 20/12 20 h » (vrai `Turnstile.js`, navigateur factice, vrai
+  `RelaySender` : rouge sans la correction, 0 POST ; vert, 1 POST avec le jeton tardif), fenêtre passée, erreur du widget,
+  renvoi en cours, relais en panne, POST annulé ; `tests/e2e/rapport-relais.spec.js` « défi résolu après le délai de
+  30 s » (Chromium et profil iPhone, défi simulé à 34 s).
+
+### 6.5 Journaux du relais (proposés, pas déployés)
+
+Le Worker n'écrivait que ses erreurs GitHub (`console.error`) : rien ne permettait de dire s'il avait reçu une requête,
+ni ce que siteverify avait répondu. Proposé (code dans `relais/src/relais.js` `ligneJournal`, `relais/src/index.js`,
+test dans `tests/relais-rapports.test.js`) : **une ligne JSON par requête** (`console.log`, gardée par Workers Logs :
+`observability` déjà activée dans `wrangler.jsonc`, journaux d'invocation coupés, donc sans les en-têtes) :
+
+```
+{"evt":"esme-rapports","methode":"POST","statut":202,"ms":812,"issue":9,"regroupe":false,"sig":"sig:gel/telephone-ios/v1100",
+ "origine":"panneau-p","essai":2,"jetonMs":41250,"echecs":["sans-jeton"],"memoire":false}
+{"evt":"esme-rapports","methode":"POST","statut":403,"ms":95,"erreur":"jeton-refuse","turnstile":["timeout-or-duplicate"]}
+{"evt":"esme-rapports","methode":"OPTIONS","statut":204,"ms":0}
+```
+
+Ni adresse IP, ni jeton, ni en-tête, ni pays, ni navigateur, ni texte libre du rapport (un texte venu du jeu qui n'a
+pas la forme d'un code, `[a-z0-9-]`, devient « autre ») ; la signature (type, classe d'appareil, version) et le numéro
+d'issue sont déjà dans le dépôt privé. Avec ces lignes, le cas de 20 h se lit directement : aucune ligne = rien reçu ;
+`jeton-refuse` + `timeout-or-duplicate` = jeton expiré ; ligne `OPTIONS` seule = POST annulé après la préparation CORS.
+Prend effet au prochain déploiement du relais par Milan (carte US-172).
