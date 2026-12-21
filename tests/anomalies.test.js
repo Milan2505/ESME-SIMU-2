@@ -452,7 +452,7 @@ test('US-135 : gel envoyé par l\'envoi automatique ; un gel plus long que le de
 // vol, moyenne glissante sous 30 i/s pendant plus de 10 s = alerte, sous 20 i/s = grave ; hors vol, information.
 // Moniteur nourri une fois par seconde, comme js/sim/Diagnostic.js (anomalySecond) : cadence(i/s, étape, options)
 const cadenceContext = () => ({ version: 955, appareil: 'téléphone iOS', carte: 'provence', avion: 'f15', vue: 'cabine', phase: 'vol', reglages: { preset: 'bas', auto: true } });
-const MESURES = { js: 19, appels: 420, triangles: 1800, resolution: 1.5, taille: '402x874', preset: 'bas', auto: true,
+const MESURES = { js: 19, appels: 420, triangles: 1800, resolution: 1.5, taille: '402x874', preset: 'bas', auto: true, qualite: 'auto (bas)',
     nuages: '0.5 leger', carte: 'provence', avion: 'f15', vue: 'cabine' };
 // secondes de cadence `fps` à l'étape `phase` (une mesure par seconde) ; rend les entrées notées pendant ce temps
 function cadenceSeconds(t, seconds, fps, phase = 'vol', options = {}) {
@@ -563,7 +563,7 @@ test('US-155 : détail de la cause probable (JS, appels, triangles, résolution,
     assert.equal(e.gravite, 'grave');
     assert.deepEqual(e.valeurs, {
         ifs: 18, min: 18, seuil: 20, limite: 0, secondes: 11, etape: 'vol',
-        js: 19, appels: 420, triangles: 1800, resolution: 1.5, taille: '402x874', preset: 'bas', auto: true,
+        js: 19, appels: 420, triangles: 1800, resolution: 1.5, taille: '402x874', preset: 'bas', auto: true, qualite: 'auto (bas)',
         nuages: '0.5 leger', carte: 'provence', avion: 'f15', vue: 'cabine', partJs: 0.34, cause: 'carte graphique',
     });
     // JS de 45 ms par image à 18 i/s : processeur

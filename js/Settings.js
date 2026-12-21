@@ -294,7 +294,7 @@ class Settings extends EventTarget {
         // Téléphone ou tablette, Auto éteint, sauvegarde d'avant la version 6 (US-175) : Auto remis une fois, réglages du
         // joueur gardés derrière « Personnalisé » ; ordinateurs inchangés ; sauvegarde de la version 6 : plus jamais
         const switchToAuto = !this.auto && this.mobile && (saved.version ?? 1) < 6;
-        if (this.auto) saved ={ ...saved, preset: this.defaultPreset, values: { ...saved.values, ...presetValues(PRESETS[this.defaultPreset]) } };
+        if (this.auto) saved = { ...saved, preset: this.defaultPreset, values: { ...saved.values, ...presetValues(PRESETS[this.defaultPreset]) } };
         // Réglage absent de la sauvegarde (ajouté depuis) : celui du préréglage enregistré
         if (PRESETS[saved.preset]) {
             Object.assign(this.values, presetValues(PRESETS[this._cap(saved.preset)]));
