@@ -1,0 +1,372 @@
+// Enquête US-183 (journal du rapport GitHub n° 9) : mémoire des cibles de rendu et des voix, poste par poste.
+// Rien du jeu n'est modifié : un script injecté avant ceux de la page (addInitScript) note chaque allocation WebGL au
+// niveau du prototype du contexte (texStorage2D, texImage2D, renderbufferStorage[Multisample], attachement à un
+// framebuffer, suppression) avec sa taille, son format, ses échantillons et la pile d'appels du jeu qui l'a faite (raison
+// de la cible). Les octets sont calculés par les fonctions de js/MemoryInventory.js (mêmes règles que le journal), et le
+// total est comparé à __sim.memory() de l'instant (inventaire du jeu).
+//
+//   node tools/memoire-cibles.mjs [--profil=pc|iphone] [--preset=ultra] [--largeur=1707 --hauteur=1000 --densite=1.5]
+//   node tools/memoire-cibles.mjs --voix [--modeles=fr_FR-tom-medium,fr_FR-siwis-medium,…]
+//
+// --profil=pc (défaut) : Chromium sur la carte graphique (options de mesure-commun.mjs), mode test, préréglage --preset
+//   (ultra par défaut), fenêtre --largeur x --hauteur en pixels CSS à la densité --densite (défaut 1707 x 1000 à 1,5 :
+//   écran 2560 x 1600 à 150 %, rapport de pixels ~1,1 donné par la résolution automatique, PIXEL_BUDGET de Graphics.js).
+// --profil=iphone : WebKit au profil iPhone 13 (tests/e2e/webkit-iphone.js), préréglage choisi par le jeu pour ce poste.
+// Étapes relevées : menu (carte Campagne), vol (F-15, carte Provence, en l'air), menu après le vol (carte Provence).
+// --voix : coût réel des modèles de voix Piper (js/VoiceWorker.js tel quel, dans un fil de calcul d'une page du serveur
+//   local ; modèles téléchargés de Hugging Face, ONNX Runtime et phonétiseur de jsDelivr, comme chez un joueur) : mémoire
+//   privée du processus de rendu de Chromium (Windows, Get-Process) avant, après chaque modèle préparé, après une phrase
+//   par modèle, après l'arrêt du fil ; taille des fichiers .onnx (ce que l'inventaire du jeu compte sous « voix »).
+// Verrou de la carte graphique (tools/verrou-gpu.mjs) pris avant le navigateur, rendu à la sortie.
+// Sortie : test-results/memoire-cibles/<profil>-<date>.json et tableau sur la console.
+import { createRequire } from 'node:module';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { serve, LAUNCH, ROOT, verrouGpu } from './mesure-commun.mjs';
+import { bytesPerTexel, storageBytes, MB } from '../js/MemoryInventory.js';
+import { iphoneInit, iphoneUse } from '../tests/e2e/webkit-iphone.js';
+
+const require = createRequire(resolve(ROOT, 'package.json'));
+const { chromium, webkit } = require('playwright');
+
+const args = process.argv.slice(2);
+const option = (name, fallback) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
+const PROFIL = option('profil', 'pc');
+const VOIX = args.includes('--voix');
+const OUT = resolve(ROOT, 'test-results/memoire-cibles');
+const LOADING = 15 * 60_000;
+
+// Noms des formats internes (constantes de la norme WebGL 2)
+const FORMATS = {
+    0x881A: 'RGBA16F', 0x8058: 'RGBA8', 0x8C43: 'SRGB8_A8', 0x81A6: 'DEPTH24', 0x88F0: 'DEPTH24_STENCIL8', 0x8CAC: 'DEPTH32F',
+    0x8CAD: 'DEPTH32F_S8', 0x81A5: 'DEPTH16', 0x822F: 'RG16F', 0x822D: 'R16F', 0x8C3A: 'R11G11B10F', 0x8814: 'RGBA32F',
+    0x822E: 'R32F', 0x8230: 'RG32F', 0x8229: 'R8', 0x822B: 'RG8', 0x1908: 'RGBA', 0x1907: 'RGB', 0x1902: 'DEPTH_COMPONENT',
+    0x84F9: 'DEPTH_STENCIL', 0x8051: 'RGB8', 0x881B: 'RGB16F', 0x8D62: 'RGB565',
+};
+const fmt = (n) => FORMATS[n] ?? `0x${Number(n).toString(16)}`;
+
+// --- Crochets dans la page (avant tout script du jeu) ----------------------------------------------------------------
+function glHooksInit() {
+    const records = new Map();   // objet WebGL -> enregistrement
+    const states = new WeakMap(); // contexte -> { unit, textures, renderbuffer }
+    let lastGl = null;
+    const state = (gl) => {
+        let s = states.get(gl);
+        if (!s) states.set(gl, s = { unit: 0, textures: new Map(), renderbuffer: null });
+        lastGl = gl;
+        return s;
+    };
+    // Pile du jeu : fichiers du site hors bibliothèques (three, mqtt dans node_modules), plus la première fonction de three
+    const stack = () => {
+        const lines = String(new Error().stack ?? '').split('\n');
+        const game = [], lib = [];
+        for (const line of lines) {
+            const m = line.match(/https?:\/\/[^/]+\/([^?:)\s]+\.m?js)(?:\?[^:)\s]*)?:(\d+)/);
+            if (!m) continue;
+            const fn = line.match(/at (?:new )?([\w$.<>]+) \(/)?.[1] ?? line.match(/^([\w$.<>]+)@/)?.[1] ?? '';
+            const where = `${m[1].split('/').pop()}:${m[2]}${fn ? ` ${fn}` : ''}`;
+            if (/MemoryInventory\.js|MemoryWatch\.js/.test(m[1])) continue;   // (crochets de l'inventaire du jeu)
+            if (/(^|\/)(node_modules|lib)\//.test(m[1])) {
+                if (lib.length < 3 && !game.length) lib.push(fn || where);
+            } else if (game.length < 4) game.push(where);
+        }
+        return { game, lib };
+    };
+    const CUBE_X = 0x8515;
+    const texTarget = (t) => (t >= CUBE_X && t < CUBE_X + 6 ? 0x8513 : t);
+    for (const Ctx of [globalThis.WebGL2RenderingContext, globalThis.WebGLRenderingContext]) {
+        const proto = Ctx?.prototype;
+        if (!proto) continue;
+        const wrap = (name, before) => {
+            const original = proto[name];
+            if (typeof original !== 'function') return;
+            proto[name] = function (...a) {
+                try { before(this, a); } catch { /* jamais bloquer le jeu */ }
+                return original.apply(this, a);
+            };
+        };
+        wrap('activeTexture', (gl, [unit]) => { state(gl).unit = unit - 0x84C0; });
+        wrap('bindTexture', (gl, [target, tex]) => { state(gl).textures.set(state(gl).unit * 0x10000 + target, tex); });
+        wrap('bindRenderbuffer', (gl, [, rb]) => { state(gl).renderbuffer = rb; });
+        const bound = (gl, target) => state(gl).textures.get(state(gl).unit * 0x10000 + texTarget(target));
+        wrap('texStorage2D', (gl, [target, levels, internal, w, h]) => {
+            const tex = bound(gl, target);
+            if (tex) records.set(tex, { kind: 'tex', ...(records.get(tex) ?? {}), target, levels, internal, w, h, d: 1, faces: target === 0x8513 ? 6 : 1, storage: true, ...stack() });
+        });
+        wrap('texStorage3D', (gl, [target, levels, internal, w, h, d]) => {
+            const tex = bound(gl, target);
+            if (tex) records.set(tex, { kind: 'tex', ...(records.get(tex) ?? {}), target, levels, internal, w, h, d, faces: 1, storage: true, three: target === 0x806F, ...stack() });
+        });
+        wrap('texImage2D', (gl, a) => {
+            const [target, level, internal] = a;
+            if (level !== 0) return;
+            const tex = bound(gl, target);
+            if (!tex) return;
+            let w, h, format, type;
+            if (a.length >= 8) [, , , w, h, , format, type] = a;
+            else {
+                [, , , format, type] = a;
+                const src = a[5];
+                w = src?.naturalWidth || src?.videoWidth || src?.width || 0;
+                h = src?.naturalHeight || src?.videoHeight || src?.height || 0;
+            }
+            const prev = records.get(tex);
+            const faces = target >= CUBE_X && target < CUBE_X + 6 ? new Set([...(prev?.cubeFaces ?? []), target]) : null;
+            records.set(tex, { kind: 'tex', ...(prev ?? {}), target: texTarget(target), levels: 1, internal, format, type, w, h, d: 1,
+                faces: faces ? faces.size : 1, cubeFaces: faces ? [...faces] : undefined, storage: false, ...(prev?.game ? {} : stack()) });
+        });
+        wrap('generateMipmap', (gl, [target]) => { const r = records.get(bound(gl, target)); if (r && !r.storage) r.mip = true; });
+        wrap('renderbufferStorage', (gl, [, internal, w, h]) => {
+            const rb = state(gl).renderbuffer;
+            if (rb) records.set(rb, { kind: 'rb', ...(records.get(rb) ?? {}), internal, w, h, samples: 0, ...stack() });
+        });
+        wrap('renderbufferStorageMultisample', (gl, [, samples, internal, w, h]) => {
+            const rb = state(gl).renderbuffer;
+            if (rb) records.set(rb, { kind: 'rb', ...(records.get(rb) ?? {}), internal, w, h, samples, ...stack() });
+        });
+        wrap('framebufferTexture2D', (gl, [, attachment, , tex]) => { const r = tex && records.get(tex); if (r) { r.rt = true; r.attachment = attachment; } else if (tex) records.set(tex, { kind: 'tex', rt: true, attachment }); });
+        wrap('framebufferTextureLayer', (gl, [, attachment, tex]) => { const r = tex && records.get(tex); if (r) { r.rt = true; r.attachment = attachment; } });
+        wrap('framebufferRenderbuffer', (gl, [, attachment, , rb]) => { const r = rb && records.get(rb); if (r) { r.rt = true; r.attachment = attachment; } });
+        wrap('deleteTexture', (gl, [tex]) => { records.delete(tex); });
+        wrap('deleteRenderbuffer', (gl, [rb]) => { records.delete(rb); });
+    }
+    window.__glAlloc = {
+        list: () => [...records.values()].map(({ cubeFaces, ...r }) => r),
+        drawingBuffer: () => (lastGl ? { width: lastGl.drawingBufferWidth, height: lastGl.drawingBufferHeight } : null),
+    };
+}
+
+// Octets d'un enregistrement (règles de MemoryInventory.js)
+function bytesOf(r) {
+    if (r.kind === 'rb') return Math.floor(r.w) * Math.floor(r.h) * bytesPerTexel(r.internal) * Math.max(1, r.samples);
+    if (!r.w) return 0;
+    const bpt = bytesPerTexel(r.internal, r.format, r.type);
+    if (r.storage) return storageBytes(r.levels, r.w, r.h, r.d ?? 1, bpt, r.faces ?? 1, r.three);
+    return r.w * r.h * (r.d ?? 1) * bpt * (r.faces ?? 1) * (r.mip ? 4 / 3 : 1);
+}
+
+// Raison d'une cible : premier fichier du jeu de la pile (et la fonction de three.js appelée de là)
+function reason(r) {
+    const first = r.game?.[0] ?? '?';
+    const lib = r.lib?.length ? ` <- ${r.lib.join(' <- ')}` : '';
+    return `${first}${lib}`;
+}
+
+async function relever(page, etape) {
+    const raw = await page.evaluate(() => ({
+        list: window.__glAlloc.list(), drawingBuffer: window.__glAlloc.drawingBuffer(), memory: window.__sim.memory(),
+        detail: window.__sim.memoryDetail(12), caps: window.__sim.graphicsCaps(), preset: window.__sim.preset, phase: window.__sim.phase,
+        dpr: window.devicePixelRatio, css: { width: innerWidth, height: innerHeight },
+    }));
+    const cibles = raw.list.filter((r) => r.rt).map((r) => ({
+        type: r.kind === 'rb' ? 'renderbuffer' : (r.faces === 6 ? 'cube' : r.d > 1 ? 'texture 3D/tableau' : 'texture'),
+        taille: `${Math.floor(r.w)}x${Math.floor(r.h)}${r.d > 1 ? `x${r.d}` : ''}${r.faces === 6 ? 'x6' : ''}`, format: fmt(r.internal),
+        echantillons: r.samples ?? 0, niveaux: r.levels ?? 1, mo: Math.round(bytesOf(r) / MB * 10) / 10, raison: reason(r), pile: r.game,
+    })).sort((a, b) => b.mo - a.mo);
+    const parRaison = {};
+    for (const c of cibles) parRaison[c.raison] = Math.round(((parRaison[c.raison] ?? 0) + c.mo) * 10) / 10;
+    const totalCibles = Math.round(cibles.reduce((s, c) => s + c.mo, 0) * 10) / 10;
+    const mbJeu = Object.fromEntries(Object.entries(raw.memory).map(([k, v]) => [k, Math.round(v / MB * 10) / 10]));
+    return { etape, phase: raw.phase, preset: raw.preset, dpr: raw.dpr, css: raw.css, rapportPixels: raw.caps.pixelRatio,
+        tamponAffichage: raw.drawingBuffer, caps: raw.caps, inventaireJeu: mbJeu, totalCiblesOutil: totalCibles, parRaison, cibles, plusGros: raw.detail };
+}
+
+function afficher(r) {
+    console.log(`\n== ${r.etape} (${r.phase}, ${r.preset}, densité ${r.dpr}, rapport de pixels ${r.rapportPixels}, tampon ${r.tamponAffichage?.width}x${r.tamponAffichage?.height})`);
+    console.log(`inventaire du jeu (Mo) : ${JSON.stringify(r.inventaireJeu)}`);
+    console.log(`cibles relevées par l'outil : ${r.totalCiblesOutil} Mo`);
+    for (const c of r.cibles.filter((x) => x.mo >= 0.5)) {
+        console.log(`  ${String(c.mo).padStart(7)} Mo  ${c.type.padEnd(12)} ${c.taille.padEnd(14)} ${c.format.padEnd(16)} x${c.echantillons}  ${c.raison}`);
+    }
+}
+
+const click = (page, selector) => page.evaluate((s) => document.querySelector(s).click(), selector);
+const waitPhase = (page, name) => page.waitForFunction((n) => window.__sim?.phase === n, name, { timeout: LOADING, polling: 250 });
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function parcours(page, base, preset, log) {
+    const query = (carte) => `${base}?test=1&carte=${carte}${preset ? `&qualite=${preset}` : ''}`;
+    const resultats = [];
+    await page.goto(query('campagne'));
+    await page.waitForFunction(() => window.__sim?.loadingDone && window.__sim.phase === 'menu', null, { timeout: LOADING, polling: 500 });
+    await pause(8000);   // (menu dessiné quelques secondes : cibles créées à leur premier dessin)
+    resultats.push(await relever(page, 'menu-campagne'));
+    log(resultats.at(-1));
+    // Vol libre -> Provence (la page se recharge) -> F-15 en l'air
+    await click(page, '#mp-vol-libre');
+    await waitPhase(page, 'carte');
+    await click(page, '#carte-liste button[data-carte="provence"]');
+    await Promise.all([page.waitForNavigation({ waitUntil: 'load', timeout: LOADING }), click(page, '#carte-continuer')]);
+    await waitPhase(page, 'aerodrome');
+    await click(page, '#aerodrome-liste button');
+    await waitPhase(page, 'hangar');
+    if (await page.evaluate(() => window.__sim.aircraftType) !== 'f15') {
+        await click(page, '#hangar-avions [data-avion="f15"]');
+        await page.waitForFunction(() => window.__sim.aircraftType === 'f15' && !document.querySelector('#hangar-avions button:disabled'), null, { timeout: LOADING, polling: 250 });
+    }
+    await click(page, '#hangar-partir');
+    await waitPhase(page, 'depart');
+    await click(page, '#depart-liste button');
+    await waitPhase(page, 'vol');
+    await page.evaluate(() => { window.__sim.placeInFlight({ altitudeFt: 3000, speedKt: 350, headingDeg: 140 }); window.__sim.setThrottle(0.8); });
+    await pause(15000);
+    resultats.push(await relever(page, 'vol-f15-provence'));
+    log(resultats.at(-1));
+    await page.evaluate(() => window.esmeDebug?.toggleView?.());
+    await pause(5000);
+    resultats.push(await relever(page, 'vol-f15-provence-autre-vue'));
+    log(resultats.at(-1));
+    page.once('dialog', (d) => d.accept());
+    await click(page, '#quitter-partie');
+    await waitPhase(page, 'menu');
+    await pause(8000);
+    resultats.push(await relever(page, 'menu-apres-vol'));
+    log(resultats.at(-1));
+    return resultats;
+}
+
+// --- Voix : mémoire réelle des modèles Piper ---------------------------------------------------------------------------
+function privateMB(pids) {
+    if (!pids.length) return null;
+    const out = execFileSync('powershell.exe', ['-NoProfile', '-Command',
+        `(Get-Process -Id ${pids.join(',')} -ErrorAction SilentlyContinue | Measure-Object -Property PrivateMemorySize64 -Sum).Sum`], { encoding: 'utf8' });
+    return Math.round(Number(out.trim()) / MB);
+}
+
+async function rendererPids(browser) {
+    const cdp = await browser.newBrowserCDPSession();
+    const { processInfo } = await cdp.send('SystemInfo.getProcessInfo');
+    await cdp.detach();
+    return processInfo.filter((p) => p.type === 'renderer').map((p) => p.id);
+}
+
+async function voix(base) {
+    const MODELS = {
+        'fr_FR-tom-medium': 'fr/fr_FR/tom/medium/fr_FR-tom-medium',
+        'fr_FR-siwis-medium': 'fr/fr_FR/siwis/medium/fr_FR-siwis-medium',
+        'fr_FR-upmc-medium': 'fr/fr_FR/upmc/medium/fr_FR-upmc-medium',
+        'en_GB-jenny_dioco-medium': 'en/en_GB/jenny_dioco/medium/en_GB-jenny_dioco-medium',
+    };
+    const URL_BASE = 'https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/';
+    const noms = option('modeles', Object.keys(MODELS).join(',')).split(',');
+    await verrouGpu();
+    const browser = await chromium.launch({ ...LAUNCH, args: [...LAUNCH.args.filter((a) => a !== '--in-process-gpu'), '--js-flags=--expose-gc'] });
+    try {
+        const context = await browser.newContext({ viewport: { width: 800, height: 600 } });
+        const page = await context.newPage();
+        await page.route(`${base}__voix.html`, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<!DOCTYPE html><title>voix</title>' }));
+        await page.goto(`${base}__voix.html`);
+        await page.evaluate(() => {
+            window.__sizes = {};
+            window.__start = () => {
+                window.__w = new Worker('/js/VoiceWorker.js', { type: 'module' });
+                window.__w.addEventListener('message', ({ data }) => { if (data.type === 'progress' && data.total) window.__sizes[data.model] = data.total; });
+            };
+            window.__ask = (msg) => new Promise((done, fail) => {
+                const id = Math.random(), t0 = performance.now();
+                const on = ({ data }) => {
+                    if (data.id !== id) return;
+                    window.__w.removeEventListener('message', on);
+                    const ms = Math.round(performance.now() - t0);
+                    if (data.type === 'error') fail(new Error(data.message));
+                    else done(data.type === 'audio' ? { n: data.samples.length, rate: data.sampleRate, ms } : { ms });
+                };
+                window.__w.addEventListener('message', on);
+                window.__w.postMessage({ ...msg, id });
+            });
+            window.__start();
+        });
+        const pids = await rendererPids(browser);
+        const gc = () => page.evaluate(() => window.gc?.());
+        const mesures = [];
+        const note = async (etape, ms = null) => {
+            await gc();
+            await pause(1500);
+            const mo = privateMB(pids);
+            mesures.push({ etape, privéeMo: mo, ms });
+            console.log(`${etape} : ${mo} Mo privés (processus de rendu ${pids.join(',')})${ms !== null ? `, ${ms} ms` : ''}`);
+        };
+        const load = (nom) => page.evaluate(({ model, base }) => window.__ask({ type: 'load', model, base }), { model: nom, base: URL_BASE + MODELS[nom] });
+        const say = (nom) => page.evaluate(({ model, base, text }) => window.__ask({ type: 'synth', model, base, text, speaker: 0, lengthScale: 1 }),
+            { model: nom, base: URL_BASE + MODELS[nom], text: nom.startsWith('fr') ? 'Aix Tour, Fox Alpha Bravo, au point d\'attente piste un quatre, prêt au départ.' : 'Pull up. Pull up.' });
+        await note('page seule, fil de calcul créé');
+        for (const nom of noms) await note(`+ ${nom} téléchargé et préparé`, (await load(nom)).ms);
+        for (const nom of noms) {
+            const r = await say(nom);
+            await note(`+ une phrase ${nom} (${(r.n / r.rate).toFixed(1)} s à ${r.rate} Hz)`, r.ms);
+        }
+        await page.evaluate(() => window.__w.terminate());
+        await pause(3000);
+        await note('fil de calcul arrêté');
+        // Préparation à la demande (correction proposée) : nouveau fil, modèle relu depuis le cache du navigateur
+        await page.evaluate(() => window.__start());
+        await note(`nouveau fil : ${noms[0]} relu du cache et préparé`, (await load(noms[0])).ms);
+        const r = await say(noms[0]);
+        await note(`nouveau fil : première phrase ${noms[0]} (${(r.n / r.rate).toFixed(1)} s)`, r.ms);
+        await page.evaluate(() => window.__w.terminate());
+        const tailles = await page.evaluate(() => window.__sizes);
+        return { mesures, fichiersOnnxMo: Object.fromEntries(Object.entries(tailles).map(([k, v]) => [k, Math.round(v / MB * 10) / 10])) };
+    } finally {
+        await browser.close();
+    }
+}
+
+async function main() {
+    mkdirSync(OUT, { recursive: true });
+    const server = await serve(ROOT);
+    const date = new Date().toISOString().replace(/[:.]/g, '-');
+    try {
+        if (VOIX) {
+            const r = await voix(server.url);
+            const file = resolve(OUT, `voix-${date}.json`);
+            writeFileSync(file, JSON.stringify(r, null, 2));
+            console.log(JSON.stringify(r.fichiersOnnxMo), '\n->', file);
+            return;
+        }
+        await verrouGpu();
+        let browser, context, preset;
+        if (PROFIL === 'iphone') {
+            browser = await webkit.launch();
+            const { browserName: _nom, defaultBrowserType: _type, ...use } = iphoneUse;   // (options d'un lancement, pas d'un contexte)
+            context = await browser.newContext(use);
+            await context.addInitScript(iphoneInit);
+            const probe = await context.newPage();
+            await probe.goto(`${server.url}__page-vide`);
+            preset = await probe.evaluate(async () => {
+                const { pickPreset } = await import('/js/QualityAuto.js');
+                const { isPhone, isTablet } = await import('/js/Device.js');
+                const gl = document.createElement('canvas').getContext('webgl2');
+                const ext = gl?.getExtension('WEBGL_debug_renderer_info');
+                const renderer = gl ? String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? '') : '';
+                return pickPreset({ renderer, phone: isPhone(), tablet: isTablet(), memoryGB: navigator.deviceMemory });
+            });
+            await probe.close();
+            preset = option('preset', preset);   // (--preset : réglage choisi par le joueur sur l'iPhone)
+        } else {
+            const width = Number(option('largeur', 1707)), height = Number(option('hauteur', 1000)), dpr = Number(option('densite', 1.5));
+            browser = await chromium.launch({ ...LAUNCH, args: LAUNCH.args.map((a) => (a.startsWith('--window-size=') ? `--window-size=${width + 20},${height + 140}` : a)) });
+            context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: dpr, serviceWorkers: 'block' });
+            preset = option('preset', 'ultra');
+        }
+        await context.addInitScript(glHooksInit);
+        const page = await context.newPage();
+        await page.route('**/*', (route) => {
+            const url = new URL(route.request().url());
+            return !url.protocol.startsWith('http') || url.hostname === 'localhost' || url.hostname === '127.0.0.1' ? route.continue() : route.abort();
+        });
+        page.on('pageerror', (e) => console.log(`pageerror : ${e.message}`));
+        try {
+            const resultats = await parcours(page, server.url, preset, afficher);
+            const file = resolve(OUT, `${PROFIL}-${preset}-${date}.json`);
+            writeFileSync(file, JSON.stringify({ profil: PROFIL, preset, resultats }, null, 2));
+            console.log(`\n-> ${file}`);
+        } finally {
+            await browser.close();
+        }
+    } finally {
+        server.close();
+    }
+}
+
+main().then(() => process.exit(0), (e) => { console.error(e); process.exit(1); });
