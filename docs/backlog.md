@@ -1882,10 +1882,10 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
 - Récit : En tant que joueur sur iPhone, je veux que « Envoyer le rapport » envoie mon rapport tout de suite, ou me
   dise clairement qu'il n'est pas parti et quand il partira, afin que les développeurs reçoivent une seule issue par
   problème, sans que j'aie à recommencer.
-- Statut : En attente de Milan (enquête faite le 20/12/2026 sur `chantier/US-172-rapport-turnstile`, aucun code ;
-  critères ci-dessous **proposés, à relire**) · Priorité : Haute (P1 : aucun rapport iPhone du panneau P n'arrive à
-  temps, doublons dans le dépôt ; ENF-8) · Points : 5 · Niveau : sécurité (envoi des rapports, Turnstile, relais) ·
-  ENF : ENF-8
+- Statut : À faire, critères relus par Milan le 21/12/2026 (enquête du 20/12/2026 sur
+  `chantier/US-172-rapport-turnstile`) · Priorité : Haute (P1 : aucun rapport iPhone du panneau P n'arrive à temps,
+  doublons dans le dépôt ; ENF-8) · Points : 5 · Niveau : sécurité (envoi des rapports, Turnstile, relais) · ENF :
+  ENF-8
 - Constat (`docs/recherches/US-172-rapport-turnstile.md`) : les 9 rapports `panneau-p` reçus depuis le 15/12 (#1 à #8,
   commentaire de #4) sont tous arrivés par la file, de 25 s à 2 jours après l'appui ; le seul envoi direct réussi sur
   l'iPhone vient de la boîte d'erreur du chargement (commentaire de #8, 1,6 s). Le bouton du panneau P télécharge le
@@ -1898,7 +1898,10 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
   ratés, et regroupement du relais aveugle à une issue créée 3 s plus tôt (marche à 12 s, #4). « type-inconnu » : Worker
   déployé assemblé avec les types du 13/12, sans `gel` ni `cadence-basse`. Chargement du script sans délai maximal :
   bouton bloqué sur « Envoi du rapport… » et file bloquée tant que le script ne répond pas (banc : 60 s).
-- Critères d'acceptation (**proposés le 20/12/2026, à relire par Milan**) :
+- Critères d'acceptation (Gherkin, relus par Milan le 21/12/2026 ; choix de Milan : sur iOS, fichier sur un bouton
+  séparé « Enregistrer le fichier » ; script Turnstile demandé à l'ouverture du panneau P, jamais au menu ; doublons
+  regroupés par le jeu et par le relais, sans Durable Object ; redéploiement du relais `esme-rapports` fait à part,
+  avec l'accord de Milan) :
   - Étant donné un joueur sur iPhone, quand il appuie sur « Envoyer le rapport » du panneau P, alors le jeton
     Turnstile est obtenu et le rapport posté au relais **avant** tout téléchargement de fichier ; le fichier n'est
     enregistré qu'après la réponse du relais (ou sur iOS par un bouton séparé « Enregistrer le fichier » : décision de
