@@ -38,6 +38,12 @@ Même source : projet FlightGear A310 (https://github.com/FGMEMBERS/A310, Sounds
 bank_angle_check.wav (le pilote : « Bank angle, check! »)
 Calculé pour ce projet avec la voix Piper en_GB-alan-medium (https://huggingface.co/rhasspy/piper-voices, voir sa
 fiche) ; il suit la licence de cette voix.
+
+f15/voix-*.wav (voix d'alarme du F-15 : « Pull up », « Engine fire left / right », « Over G », « Altitude »,
+« Left / Right engine out », « Hydraulic », « Flight controls », « Missile », « Lock », « Fox two »)
+Calculés pour ce projet par tools/alarmes-f15-voix.mjs avec la voix Piper en_GB-jenny_dioco-medium, « Jenny (Dioco) »
+(https://huggingface.co/rhasspy/piper-voices, fiche du modèle ; jeu de données https://github.com/dioco-group/jenny-tts-dataset :
+attribution non exigée pour les extraits produits, usage commercial permis) ; ils suivent la licence de cette voix.
 https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
 
 Ces fichiers restent sous GPL-2.0 ; le reste du projet est sous licence MIT.

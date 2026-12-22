@@ -97,12 +97,12 @@ test('réseau coupé : une seule anomalie « info », aucune erreur console, plu
         assert.equal(world.warnings.length, 1);
         const before = loads(world);
         assert.equal(before, 1, 'un seul téléchargement demandé (le premier modèle, en échec)');
-        // Fenêtre radio rouverte, leçon, langue, moniteur, alarmes du F-15 : aucun nouvel essai
+        // Fenêtre radio rouverte, leçon, langue, moniteur : aucun nouvel essai (alarmes du F-15 : fichiers son depuis le
+        // 22/12/2026, US-183)
         voices.preload();
         voices.setLanguage('en');
         voices.setLanguage('fr');
         voices.preloadInstructor('fr', true);
-        assert.equal(await voices.synthesize('Bingo'), null);
         const texts = ['ESME Tour, F-HESM, bonjour', 'F-HESM, piste 36, autorisé au décollage', 'Information Bravo. Piste 36.', 'Roulez point d\'arrêt'];
         const roles = ['pilot', 'tower', 'atis', 'ground'];
         for (let i = 0; i < texts.length; i++) await (await voices.prepare(texts[i], roles[i])).play();
@@ -281,7 +281,6 @@ test('abandon : fil de calcul libéré (modèles déjà préparés rendus), pas 
         assert.equal(voices.loadedBytes(), 0);
         await (await voices.prepare('Bonjour', 'pilot')).play();
         await voices.speakInstructor('Tirez doucement');
-        assert.equal(await voices.synthesize('Bingo'), null);
         for (let i = 0; i < 20; i++) await tick();
         assert.equal(world.workers, 1, 'pas de nouveau fil de calcul');
         assert.equal(world.errors.length, 0, world.errors.join('\n'));

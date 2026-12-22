@@ -8,7 +8,7 @@
 // Voix réalistes indisponibles (04/12/2026 ; tests/radio-voices.test.js) : réseau coupé, CDN en panne, modèle introuvable,
 // fil de calcul qui échoue. Le fil de calcul réessaie lui-même un téléchargement raté (3 essais, VoiceWorker.js) ; un
 // modèle encore en échec n'est plus jamais redemandé de la session (_unavailable : pas de nouvel essai à chaque message,
-// à chaque ouverture de la fenêtre radio ou à chaque alarme du F-15). Si aucune voix réaliste n'a encore parlé, elles
+// à chaque ouverture de la fenêtre radio). Si aucune voix réaliste n'a encore parlé, elles
 // sont abandonnées pour la session (_abandon) : tous les messages suivants passent par la voix de l'ordinateur, une
 // seule anomalie « cdn-indisponible » (gravité : voiceFailureGravity), un seul avertissement dans la console (pas
 // d'erreur : le repli est prévu). Si elles ont déjà parlé, seuls les rôles du modèle en échec prennent la voix de
@@ -317,19 +317,7 @@ class RadioVoices extends EventTarget {
         }
     }
 
-    // Phrase calculée sans être jouée ({ samples, sampleRate }) : voix d'alarme du F-15 (voir F15Warnings.js), en
-    // priorité basse (la radio passe avant) ; null si les voix réalistes sont indisponibles
-    async synthesize(text, { model = 'en_GB-jenny_dioco-medium', lengthScale = 0.85 } = {}) {
-        // (voix réalistes abandonnées ou modèle en échec : pas de nouvel essai à chaque alarme)
-        if (this.mode !== 'neural' || this.status.state === 'error' || this._unavailable.has(model)) return null;
-        // (mémoire comptée : pas de modèle de plus pour les alarmes ; voix de l'ordinateur à la place)
-        if (this.lowMemory && !this._loaded.has(model)) return null;
-        try {
-            return await this._synthesizeRetry({ model, lengthScale }, text, null, 0);
-        } catch {
-            return null;
-        }
-    }
+    // (voix d'alarme du F-15 : plus calculée ici depuis le 22/12/2026, fichiers son, voir js/F15Phrases.js ; US-183, V1)
 
     // --- Voix réalistes ---------------------------------------------------------------------------
     // Morceaux coupés après une virgule ou un point : le premier court (~30 caractères, prêt en ~1,5 s), puis chacun

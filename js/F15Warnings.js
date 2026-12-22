@@ -1,5 +1,6 @@
 import { sharedAudioContext, audioOutput, loadSound } from './AudioUnlock.js';
 import { AlarmGate } from './AlarmGate.js';
+import { PHRASES, RECORDED, VOICE_KEYS, VOICE_RATE, voiceFile } from './F15Phrases.js';
 
 // Alarmes de vol (HUD, voix) : même règle que les bandeaux du Cessna (AlarmGate.js : seulement en vol, allumées après
 // 0,3 s, éteintes après 1 s, jamais de bascule image par image). Les voyants de pannes (feu, génératrices, carburant…)
@@ -22,9 +23,10 @@ const FLIGHT_ALARMS = ['pullUp', 'overG', 'gearWarning', 'altLow'];
 // asset/sounds/LICENSE.txt), joués dans les mêmes conditions que dans FlightGear (f15-sound.xml) : « WARNING » à
 // l'allumage du MASTER CAUTION, « BINGO FUEL », « FUEL LOW », avertisseur de surcharge (OWS : tonalités à 85, 92 et 96 %
 // du facteur de charge permis, puis la voix « OVER G » au-delà), tonalité d'alarme du train. Les autres annonces, sans
-// enregistrement libre de droits : voix neuronale de la radio (RadioVoices.synthesize), filtrée comme un casque ; en
-// attendant qu'elle soit calculée, ou si elle est indisponible, voix de l'ordinateur. Même repli pour un enregistrement
-// pas encore chargé.
+// enregistrement libre de droits : voix Piper en_GB-jenny_dioco-medium, calculée une fois par tools/alarmes-f15-voix.mjs
+// et livrée en fichiers son (js/F15Phrases.js ; US-183, V1, 22/12/2026 : avant, calculée en vol par RadioVoices.synthesize,
+// avec un modèle de synthèse de 60 Mo chargé à chaque vol en F-15), filtrée comme un casque ; en attendant qu'un fichier
+// soit chargé : voix de l'ordinateur.
 
 const FT = 0.3048, KT = 1.944;
 const BINGO_KG = 1360;          // 3 000 lb : réglage du BINGO
@@ -35,23 +37,6 @@ const HEAVY_MASS = 17000;       // kg : au-delà, facteur de charge permis 7,33 
 const GEAR_SPEED_KT = 200, GEAR_ALT_FT = 10000, GEAR_SINK_FPM = 250;
 const PULL_UP_HOLD = 1.2;       // s : « PULL UP » continue un peu après la sortie de l'enveloppe
 
-// Phrases, priorité (0 : la plus urgente, coupe les autres) et répétition (s ; 0 : une fois par apparition)
-const PHRASES = {
-    pullUp:   { text: 'Pull up. Pull up.', priority: 0, repeat: 0.3 },
-    missile:  { text: 'Missile. Missile.', priority: 1, repeat: 0 },     // missile air-air tiré sur nous
-    fireL:    { text: 'Warning. Engine fire left. Engine fire left.', priority: 1, repeat: 5 },
-    fireR:    { text: 'Warning. Engine fire right. Engine fire right.', priority: 1, repeat: 5 },
-    overG:    { text: 'Over G. Over G.', priority: 2, repeat: 0.3 },   // (en boucle tant que dure la surcharge, comme dans FlightGear)
-    lock:     { text: 'Lock. Lock.', priority: 2, repeat: 0 },
-    fox2:     { text: 'Fox two!', priority: 2, repeat: 0 },                 // missile air-air tiré           // autodirecteur de l'AIM-9 verrouillé : tirez
-    altitude: { text: 'Altitude. Altitude.', priority: 2, repeat: 0 },
-    engineL:  { text: 'Left engine out.', priority: 3, repeat: 0 },
-    engineR:  { text: 'Right engine out.', priority: 3, repeat: 0 },
-    hydraulic: { text: 'Warning. Hydraulic.', priority: 3, repeat: 0 },
-    flightControls: { text: 'Warning. Flight controls.', priority: 3, repeat: 0 },
-    fuelLow:  { text: 'Fuel low. Fuel low.', priority: 4, repeat: 60 },
-    bingo:    { text: 'Bingo. Bingo.', priority: 5, repeat: 0 },
-};
 // Voyants qui allument MASTER CAUTION (panneau d'alarmes)
 const CAUTIONS = ['genL', 'genR', 'oilPress', 'hydraulic', 'engContrL', 'engContrR', 'inletL', 'inletR', 'casPitch',
     'casRoll', 'casYaw', 'rollRatio', 'bingo', 'fuelLow', 'totTemp', 'bstPmp'];
@@ -66,14 +51,13 @@ const LABELS = {
 };
 const WARNINGS = ['pullUp', 'fireL', 'fireR', 'amadFire', 'overG', 'altLow', 'gearWarning'];
 const SOUND_DIR = 'asset/sounds/f15/';
-// Annonces enregistrées (voix du F-15) : phrase -> fichier. (« Over G » : plus l'enregistrement betty-ows-overload,
-// écrêté dans l'original, 4 % des échantillons au maximum, son saturé quel que soit le volume : voix d'alarme calculée)
-const RECORDED = { bingo: 'betty-bingo-fuel', fuelLow: 'betty-fuel-low' };
+// (annonces enregistrées du F-15 : RECORDED, js/F15Phrases.js)
 const CAUTION_VOICE = 'betty-warning';
 const GEAR_TONE = 'f-15-warning-tone';
 // Avertisseur de surcharge (OWS) : part du facteur de charge permis -> tonalité, en boucle (f-15-cadc.xml : ows-overg-*)
 const OWS_TONES = [[0.96, 'ows-overload-96'], [0.92, 'ows-overload-92'], [0.85, 'ows-overload-85']];
-const SAMPLE_FILES = [...Object.values(RECORDED), CAUTION_VOICE, GEAR_TONE, ...OWS_TONES.map(([, f]) => f)];
+// (voix d'alarme : un fichier par phrase sans enregistrement, voir F15Phrases.js)
+const SAMPLE_FILES = [...Object.values(RECORDED), CAUTION_VOICE, GEAR_TONE, ...OWS_TONES.map(([, f]) => f), ...VOICE_KEYS.map(voiceFile)];
 // Niveau de chaque enregistrement, calculé sur les fichiers : volume perçu égalisé (voix ~0,2 efficace en sortie,
 // tonalités un peu moins), crête sous 0,95 (pas de saturation) ; les originaux vont du faible à la saturation
 const SAMPLE_GAIN = {
@@ -83,16 +67,10 @@ const SAMPLE_GAIN = {
 // Tonalités de l'avertisseur de surcharge : ~900 Hz, écrêtées dans les originaux (2 à 4 % des échantillons) ; passe-bas :
 // la note reste, le grésillement des harmoniques aiguës de l'écrêtage part
 const OWS_CUTOFF = 2000;   // Hz
-// Voix d'alarme calculée (voix neuronale) : niveau efficace et crête visés avant la chaîne du casque (×1,8, puis ×1,3 en
-// sortie) ; elle arrivait sans réglage, jusqu'à ~2,3 fois le maximum : saturée
-const VOICE_RMS = 0.085, VOICE_PEAK = 0.4;
 
 class F15Warnings {
-    constructor({ voices = null } = {}) {
-        this.voices = voices;
+    constructor() {
         this.alarms = {};                 // voyants allumés (lus par F15Cockpit, le HUD, le panneau extérieur)
-        this._buffers = new Map();        // phrase -> AudioBuffer (voix neuronale)
-        this._preparing = false;
         this._next = new Map();           // phrase -> moment (s) où elle peut être redite
         this._active = new Set();         // phrases dont la condition est vraie
         this._said = new Set();           // phrases « une fois » déjà dites pour cette apparition
@@ -109,7 +87,7 @@ class F15Warnings {
         this._audio = null;
         this.volume = 1;
         this._announced = new Set();      // annonces ponctuelles demandées (lock, missile)
-        this._samples = new Map();        // fichier -> AudioBuffer (sons enregistrés du F-15)
+        this._samples = new Map();        // fichier -> AudioBuffer (sons enregistrés du F-15, voix d'alarme)
         this._ows = null;                 // tonalité de l'avertisseur de surcharge en cours : { file, source, gain }
     }
 
@@ -151,38 +129,6 @@ class F15Warnings {
         if (!played) return;
         played.source.loop = true;
         this._ows = { file, ...played };
-    }
-
-    // Calcul des phrases à l'avance (une fois, voix neuronale)
-    _prepare() {
-        if (this._preparing || !this.voices) return;
-        this._preparing = true;
-        (async () => {
-            for (const [key, phrase] of Object.entries(PHRASES)) {
-                const audio = await this.voices.synthesize(phrase.text);
-                if (!audio) {
-                    this._preparing = false;   // réessayé dans 30 s (voix pas encore prêtes, ou indisponibles)
-                    this._retryAt = this._time + 30;
-                    return;
-                }
-                const ctx = this._context();
-                if (!ctx) return;
-                const samples = Float32Array.from(audio.samples);
-                let peak = 0, sum = 0;
-                for (const v of samples) {
-                    peak = Math.max(peak, Math.abs(v));
-                    sum += v * v;
-                }
-                const rms = Math.sqrt(sum / Math.max(1, samples.length));
-                if (peak > 0) {
-                    const scale = Math.min(VOICE_RMS / Math.max(rms, 1e-6), VOICE_PEAK / peak);
-                    for (let i = 0; i < samples.length; i++) samples[i] *= scale;
-                }
-                const buffer = ctx.createBuffer(1, samples.length, audio.sampleRate);
-                buffer.copyToChannel(samples, 0);
-                this._buffers.set(key, buffer);
-            }
-        })();
     }
 
     _context() {
@@ -251,12 +197,13 @@ class F15Warnings {
             this._speaking = speaking;
             return;
         }
-        const buffer = this._buffers.get(key);
+        // Voix d'alarme (fichier son de la phrase, voir F15Phrases.js)
+        const buffer = this._samples.get(voiceFile(key));
         const ctx = this._context();
         if (buffer && ctx && ctx.state === 'running') {
             const source = ctx.createBufferSource();
             source.buffer = buffer;
-            source.playbackRate.value = 1.08;
+            source.playbackRate.value = VOICE_RATE;
             const gain = ctx.createGain();
             gain.gain.value = this.volume;
             source.connect(gain).connect(this._voiceIn);
@@ -322,7 +269,9 @@ class F15Warnings {
             this._owsTone(null);
             return;
         }
-        if (!this._buffers.size && this._time >= (this._retryAt ?? 0)) this._prepare();
+        // Sons du F-15 et voix d'alarme chargés dès le premier instant en F-15 (avant le 22/12/2026, après le calcul de la
+        // première phrase par la voix de synthèse ; sans contexte audio : réessayé à l'image suivante)
+        if (!this._audio) this._context();
         const a = {};
         const d = s.damage;
         const flying = s.airborne && !s.crashed;
@@ -488,4 +437,4 @@ class F15Warnings {
     }
 }
 
-export { F15Warnings };
+export { F15Warnings, SAMPLE_FILES };

@@ -1053,7 +1053,7 @@ let windClock = 0;
 if (TEST_MODE) wind.now = () => 1.8e9 + windClock;
 // Voix de la radio : voix réalistes (téléchargées à la première ouverture de la fenêtre), sinon voix de l'ordinateur
 const radioVoices = new RadioVoices();
-const f15Warnings = new F15Warnings({ voices: radioVoices });   // alarmes du F-15 (voyants, voix, HUD)
+const f15Warnings = new F15Warnings();   // alarmes du F-15 (voyants, voix en fichiers son, HUD)
 const atc = new ATC({ airport, wind, voices: radioVoices, sounds, registration: 'F-HESM', aircraftType: 'Cessna 172' });
 const radio = new Radio(multiplayer);
 

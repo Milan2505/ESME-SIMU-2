@@ -1,0 +1,160 @@
+{
+  "voix": {
+    "model": "en_GB-jenny_dioco-medium",
+    "speaker": 0,
+    "lengthScale": 0.85
+  },
+  "fichiers": {
+    "pullUp": {
+      "texte": "Pull up. Pull up.",
+      "fichier": "asset/sounds/f15/voix-pullUp.wav",
+      "duree_s": 0.98,
+      "frequence": 22050,
+      "octets": {
+        "wav": 43286,
+        "ogg": 11776,
+        "m4a": 10435
+      }
+    },
+    "missile": {
+      "texte": "Missile. Missile.",
+      "fichier": "asset/sounds/f15/voix-missile.wav",
+      "duree_s": 1.31,
+      "frequence": 22050,
+      "octets": {
+        "wav": 57650,
+        "ogg": 15219,
+        "m4a": 14184
+      }
+    },
+    "fireL": {
+      "texte": "Warning. Engine fire left. Engine fire left.",
+      "fichier": "asset/sounds/f15/voix-fireL.wav",
+      "duree_s": 3.02,
+      "frequence": 22050,
+      "octets": {
+        "wav": 133212,
+        "ogg": 34876,
+        "m4a": 35032
+      }
+    },
+    "fireR": {
+      "texte": "Warning. Engine fire right. Engine fire right.",
+      "fichier": "asset/sounds/f15/voix-fireR.wav",
+      "duree_s": 3.09,
+      "frequence": 22050,
+      "octets": {
+        "wav": 136488,
+        "ogg": 34982,
+        "m4a": 35200
+      }
+    },
+    "overG": {
+      "texte": "Over G. Over G.",
+      "fichier": "asset/sounds/f15/voix-overG.wav",
+      "duree_s": 1.6,
+      "frequence": 22050,
+      "octets": {
+        "wav": 70502,
+        "ogg": 19267,
+        "m4a": 18525
+      }
+    },
+    "lock": {
+      "texte": "Lock. Lock.",
+      "fichier": "asset/sounds/f15/voix-lock.wav",
+      "duree_s": 1.05,
+      "frequence": 22050,
+      "octets": {
+        "wav": 46210,
+        "ogg": 11692,
+        "m4a": 10944
+      }
+    },
+    "fox2": {
+      "texte": "Fox two!",
+      "fichier": "asset/sounds/f15/voix-fox2.wav",
+      "duree_s": 0.84,
+      "frequence": 22050,
+      "octets": {
+        "wav": 37076,
+        "ogg": 10064,
+        "m4a": 10266
+      }
+    },
+    "altitude": {
+      "texte": "Altitude. Altitude.",
+      "fichier": "asset/sounds/f15/voix-altitude.wav",
+      "duree_s": 1.62,
+      "frequence": 22050,
+      "octets": {
+        "wav": 71558,
+        "ogg": 19855,
+        "m4a": 20262
+      }
+    },
+    "engineL": {
+      "texte": "Left engine out.",
+      "fichier": "asset/sounds/f15/voix-engineL.wav",
+      "duree_s": 1.13,
+      "frequence": 22050,
+      "octets": {
+        "wav": 49662,
+        "ogg": 13506,
+        "m4a": 14539
+      }
+    },
+    "engineR": {
+      "texte": "Right engine out.",
+      "fichier": "asset/sounds/f15/voix-engineR.wav",
+      "duree_s": 1.25,
+      "frequence": 22050,
+      "octets": {
+        "wav": 55232,
+        "ogg": 14102,
+        "m4a": 15731
+      }
+    },
+    "hydraulic": {
+      "texte": "Warning. Hydraulic.",
+      "fichier": "asset/sounds/f15/voix-hydraulic.wav",
+      "duree_s": 1.4,
+      "frequence": 22050,
+      "octets": {
+        "wav": 61664,
+        "ogg": 16649,
+        "m4a": 15429
+      }
+    },
+    "flightControls": {
+      "texte": "Warning. Flight controls.",
+      "fichier": "asset/sounds/f15/voix-flightControls.wav",
+      "duree_s": 1.66,
+      "frequence": 22050,
+      "octets": {
+        "wav": 73180,
+        "ogg": 18599,
+        "m4a": 19221
+      }
+    }
+  },
+  "total_octets": {
+    "wav": 835720,
+    "ogg": 220587,
+    "m4a": 219768
+  },
+  "ordre": [
+    "pullUp",
+    "missile",
+    "fireL",
+    "fireR",
+    "overG",
+    "lock",
+    "fox2",
+    "altitude",
+    "engineL",
+    "engineR",
+    "hydraulic",
+    "flightControls"
+  ]
+}
