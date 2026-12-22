@@ -213,8 +213,18 @@ export async function traiter(request, env = {}, ctx, outils = {}) {   // (ctx :
 // sans en-tête, sans pays ni navigateur, sans contenu libre du rapport** : méthode, statut, code d'erreur rendu au jeu,
 // durée, codes de siteverify, signature (type/appareil/version), issue, regroupement (mémoire de l'isolat ou GitHub),
 // origine du rapport (panneau-p, erreur), essai et durée jusqu'au jeton, causes des vérifications ratées avant (champ
-// « envoi » du rapport, liste fermée côté jeu). tests/relais-rapports.test.js vérifie qu'aucune donnée personnelle n'y passe.
-const code = (v) => (typeof v === 'string' && /^[a-z0-9-]{1,30}$/.test(v) ? v : 'autre');
+// « envoi » du rapport). tests/relais-rapports.test.js vérifie qu'aucune donnée personnelle n'y passe.
+// Origine et causes : listes fermées (réserve de sécurité de la relecture du 22/12/2026 : un simple filtre de forme
+// laissait passer tout texte en minuscules et tirets, « jean-dupont » par exemple) ; toute autre valeur : « autre ».
+// Origines : celles envoyées par js/sim/Diagnostic.js (relayBody) ; causes : celles de js/Turnstile.js (échecs du script
+// et du widget, repli « inconnue ») et les replis de js/ReportRelay.js (code de l'erreur : « chargement »,
+// « verification »). Le test vérifie que ces listes suivent le jeu.
+export const ORIGINES_JOURNAL = Object.freeze([ 'panneau-p', 'erreur' ]);
+export const CAUSES_JOURNAL = Object.freeze([ 'onerror', 'delai', 'sans-turnstile', 'sans-jeton', 'codes', 'expire', 'case-sans-reponse',
+    'widget-impossible', 'inconnue', 'chargement', 'verification' ]);
+const dansListe = (liste) => (v) => (typeof v === 'string' && liste.includes(v) ? v : 'autre');
+const origineJournal = dansListe(ORIGINES_JOURNAL);
+const causeJournal = dansListe(CAUSES_JOURNAL);
 async function ligneJournal(request, reponse, trace, ms) {
     let corps = {};
     try { corps = await reponse.clone().json(); } catch { /* 204 : pas de corps */ }
@@ -269,14 +279,14 @@ async function traiterSansFilet(request, env, outils, trace = {}) {
     if (!ok) return erreur(motif, 400, autorisee);
 
     const sig = signature(rapport);
-    // (journal : rien que des champs fermés, voir ligneJournal ; texte venu du jeu gardé seulement s'il a la forme d'un
-    // code : sinon « autre »)
+    // (journal : rien que des champs fermés, voir ligneJournal ; origine et causes venues du jeu gardées seulement si
+    // elles sont dans leur liste fermée : sinon « autre »)
     trace.sig = sig.libelle;
-    if (typeof rapport.origine === 'string') trace.origine = code(rapport.origine);
+    if (typeof rapport.origine === 'string') trace.origine = origineJournal(rapport.origine);
     if (rapport.envoi) {
         if (Number.isFinite(rapport.envoi.essai)) trace.essai = rapport.envoi.essai;
         if (Number.isFinite(rapport.envoi.jetonMs)) trace.jetonMs = rapport.envoi.jetonMs;
-        if (Array.isArray(rapport.envoi.echecs) && rapport.envoi.echecs.length) trace.echecs = rapport.envoi.echecs.map((e) => code(e?.cause));
+        if (Array.isArray(rapport.envoi.echecs) && rapport.envoi.echecs.length) trace.echecs = rapport.envoi.echecs.map((e) => causeJournal(e?.cause));
     }
     const recu = new Date(maintenant).toISOString();
     const api = github(env, fetcher);

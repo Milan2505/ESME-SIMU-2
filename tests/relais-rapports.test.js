@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { traiter, REGROUPEMENT_MS } from '../relais/src/relais.js';
+import { traiter, REGROUPEMENT_MS, ORIGINES_JOURNAL, CAUSES_JOURNAL } from '../relais/src/relais.js';
 import { nettoyerRapport, anomaliePrincipale, signature, blocDeCode, corpsIssue, corpsCommentaire, TAILLE_MAX, CORPS_ISSUE_MAX, AVERTISSEMENT,
     TYPES_CONNUS } from '../relais/src/rapport.js';
 import { isPublished } from '../tools/publication.mjs';
@@ -779,4 +779,41 @@ test('US-172 : une ligne de journal par requête (statut, code, siteverify, sign
         assert.ok(!tout.includes(interdit), `« ${interdit} » absent du journal`);
     // Sans outils.journal (tests) : rien ; Worker déployé : console.log (index.js)
     assert.match(readFileSync(resolve(RELAIS, 'src', 'index.js'), 'utf8'), /traiter\(request, env, ctx, \{ journal: \(ligne\) => console\.log\(ligne\) \}\)/);
+});
+
+// US-172, réserve de sécurité du relecteur (22/12/2026) : origine et causes du journal en listes fermées. Un texte en
+// minuscules et tirets (« jean-dupont ») avait la forme d'un code et passait tel quel : il devient « autre ».
+test('US-172 : origine et causes du journal en listes fermées (hors liste : « autre »), listes à jour avec le jeu', async () => {
+    const ligne = async (origine, causes) => {
+        const lignes = [];
+        const m = monde();
+        const corps = rapportExemple({ origine, envoi: { essai: 2, jetonMs: 1000, echecs: causes.map((cause) => ({ cause, essai: 1 })) } });
+        const r = await traiter(requete({ corps }), environnement(), {},
+            { fetch: m.fetch, maintenant: () => MAINTENANT, memoire: new Map(), signatures: new Map(), journal: (l) => lignes.push(l) });
+        assert.equal(r.status, 202);
+        return JSON.parse(lignes[0]);
+    };
+    // hors liste : « autre », même avec la forme d'un code
+    const hors = await ligne('jean-dupont', [ 'jean-dupont', 'sans-jeton', 'dupont', 'a-b-c' ]);
+    assert.equal(hors.origine, 'autre');
+    assert.deepEqual(hors.echecs, [ 'autre', 'sans-jeton', 'autre', 'autre' ]);
+    assert.ok(!JSON.stringify(hors).includes('dupont'), 'aucun texte venu du jeu hors liste');
+    // chaque valeur connue passe
+    for (const origine of ORIGINES_JOURNAL) assert.equal((await ligne(origine, [])).origine, origine);
+    for (const cause of CAUSES_JOURNAL) assert.deepEqual((await ligne('erreur', [ cause ])).echecs, [ cause ], `cause ${cause}`);
+    // Listes à jour avec le jeu : origines envoyées par js/sim/Diagnostic.js, causes produites par js/Turnstile.js et
+    // replis de js/ReportRelay.js (code de l'erreur, « inconnue »)
+    const jeu = (f) => readFileSync(resolve(RELAIS, '..', 'js', f), 'utf8');
+    const origines = new Set([ ...jeu('sim/Diagnostic.js').matchAll(/origine: '([a-z0-9-]+)'/g) ].map((x) => x[1]));
+    assert.deepEqual([ ...origines ].sort(), [ ...ORIGINES_JOURNAL ].sort(), 'origines du jeu');
+    const turnstile = jeu('Turnstile.js');
+    const causes = new Set([
+        ...[ ...turnstile.matchAll(/\b(?:failed|echec)\('([a-z0-9-]+)'/g) ].map((x) => x[1]),
+        ...[ ...turnstile.matchAll(/failure\('([a-z0-9-]+)', '([a-z0-9-]+)'/g) ].flatMap((x) => [ x[1], x[2] ]),
+        ...[ ...turnstile.matchAll(/error\.code \?\? '([a-z0-9-]+)', error\.cause \?\? '([a-z0-9-]+)'/g) ].flatMap((x) => [ x[1], x[2] ]),
+        ...[ ...jeu('ReportRelay.js').matchAll(/cause: String\(error\?\.cause \?\? error\?\.code \?\? '([a-z0-9-]+)'\)/g) ].map((x) => x[1]),
+        'verification',   // (code des erreurs de jeton de js/Turnstile.js, repli de la cause)
+    ]);
+    assert.ok(causes.size >= 10, `causes relevées dans le jeu (${[ ...causes ]})`);
+    assert.deepEqual([ ...causes ].sort(), [ ...CAUSES_JOURNAL ].sort(), 'causes du jeu');
 });
