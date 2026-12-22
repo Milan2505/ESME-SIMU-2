@@ -2297,7 +2297,7 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
   joueur ; exclue du passage unique en Auto. Réalisation : `Settings.crashLowered`, enregistré `baisse: 'plantage'`
   (`applyPreset(…, { afterCrash: true })`, simulator.js), effacé par tout choix de qualité du joueur ; sauvegarde d'avant
   la version 6 (sans marque) à « Bas » ou « Très bas », Auto éteint, sous le préréglage de l'appareil : gardée aussi
-  (indiscernable d'un choix du joueur). Preuves : `tests/settings.test.js` (3 cas, rouges sans la correction).
+  (indiscernable d'un choix du joueur ; règle des anciennes sauvegardes validée par Milan le 22/12/2026). Preuves : `tests/settings.test.js` (3 cas, rouges sans la correction).
 - Hors de ce récit : Auto qui remonte d'un cran (non retenu le 20/12/2026) ; plafond du rapport de pixels et densité du
   décor sur téléphone (enquête US-171).
 - Sources : décision de Milan du 20/12/2026 ; demande relayée par l'analyste le 20/12/2026 (20:43).
