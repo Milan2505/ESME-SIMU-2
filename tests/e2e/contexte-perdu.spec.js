@@ -20,8 +20,8 @@ const lose = (page) => page.evaluate(() => {
 // (échec de la restauration : sa raison avec, pour le message d'échec du test)
 const contextTypes = (page) => page.evaluate(() => window.__sim.contextEvents.map((e) => (e.type === 'echec' && !/simulé/.test(e.raison) ? `echec : ${e.raison}` : e.type)));
 // (événements du contexte et du rechargement ; l'instantané de l'anomalie grave « contexte-perdu » (diagnostic en temps réel)
-// est vérifié à part)
-const journalTypes = (page) => page.evaluate(() => window.__sim.journal.current.evenements.map((e) => e.type).filter((t) => t !== 'instantane'));
+// est vérifié à part ; la ligne « qualité » du début de partie (US-175) aussi : tests/qualite-journal.test.js)
+const journalTypes = (page) => page.evaluate(() => window.__sim.journal.current.evenements.map((e) => e.type).filter((t) => t !== 'instantane' && t !== 'qualité'));
 const snapshots = (page) => page.evaluate(() => window.__sim.journal.current.evenements.filter((e) => e.type === 'instantane').length);
 const spreads = (page) => page.evaluate((names) => names.map((n) => window.__sim.textureSpread(n)[0] ?? -1), PANEL);
 
