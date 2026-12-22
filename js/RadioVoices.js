@@ -18,6 +18,7 @@
 import { sharedAudioContext, audioOutput } from './AudioUnlock.js';
 import { wait, timeScale } from './TimeScale.js';   // attentes au temps de jeu (accéléré en mode test)
 import { signalCdnFailure } from './AnomalyMonitor.js';
+import { voiceModelBytes } from './MemoryInventory.js';
 
 const VOICES_URL = 'https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/';
 const MODELS = {
@@ -131,6 +132,7 @@ class RadioVoices extends EventTarget {
         // (enterGame), voix préparées si preloadInGame (voiceStartup.preload, AtcWindow.js). Vrai à la création (bancs)
         this.inGame = true;
         this.preloadInGame = true;
+        this._spoken = false;             // une phrase calculée par le fil de calcul en cours (coût réel, voir loadedBytes)
     }
 
     // Sortie du menu principal pour une partie (choix de l'aérodrome, hangar, départ, leçon) : voix préparées d'avance
@@ -159,11 +161,12 @@ class RadioVoices extends EventTarget {
         this._cast = this.lowMemory ? LOW_MEMORY_CAST : CAST;
     }
 
-    // Taille des modèles chargés (octets des fichiers : la mémoire de calcul en prend plusieurs fois plus)
+    // Mémoire des voix réalistes (poste « voix » de l'inventaire) : coût réel des modèles préparés dans le fil de calcul
+    // (MemoryInventory.voiceModelBytes ; avant le 22/12/2026, la taille des fichiers, 2,7 fois moins : US-183, V4) ; 0 sans
+    // fil de calcul
     loadedBytes() {
-        let bytes = 0;
-        for (const model of this._loaded) bytes += this._bytes.get(model)?.total || 70e6;
-        return bytes;
+        if (!this._voiceWorker) return 0;
+        return voiceModelBytes({ files: [...this._loaded].map((model) => this._bytes.get(model)?.total || 70e6), spoken: this._spoken });
     }
 
     setMode(mode) {
@@ -411,6 +414,7 @@ class RadioVoices extends EventTarget {
                 this._voiceWorker.terminate();
                 this._voiceWorker = null;
                 this._models.clear();
+                this._spoken = false;
             };
         }
         return this._voiceWorker;
@@ -472,6 +476,7 @@ class RadioVoices extends EventTarget {
         try { worker.terminate(); } catch { /* déjà arrêté */ }
         this._models.clear();
         this._loaded.clear();
+        this._spoken = false;
         this._preloading = null;
         for (const request of requests.values()) request.reject(Object.assign(new Error('voix : fil de calcul libéré'), { kind: 'abandon' }));
     }
@@ -493,6 +498,7 @@ class RadioVoices extends EventTarget {
         // (résultat arrivé après l'abandon : il n'est pas joué, voir prepare ; la voix réaliste n'a donc pas « marché »)
         if (this.status.state === 'error') return { samples, sampleRate };
         this._loaded.add(cast.model);
+        this._spoken = true;
         this._failures = 0;
         this._worked = true;
         return { samples, sampleRate };

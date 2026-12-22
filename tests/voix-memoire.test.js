@@ -10,7 +10,7 @@ const listen = { addEventListener() {} };
 globalThis.window ??= listen;
 globalThis.document ??= { ...listen, hidden: false };
 const { RadioVoices } = await import('../js/RadioVoices.js');
-const { MB } = await import('../js/MemoryInventory.js');
+const { voiceModelBytes, MB } = await import('../js/MemoryInventory.js');
 
 const tick = async (n = 3) => { for (let i = 0; i < n; i++) await new Promise((resolve) => setTimeout(resolve, 0)); };
 
@@ -132,3 +132,41 @@ test('retour au menu pendant la préparation : préparation abandonnée sans ano
     } finally { world.restore(); }
 });
 
+// --- V4 : coût réel ----------------------------------------------------------------------------------------------------
+// Mesures de tools/memoire-cibles.mjs --voix (Chromium de Playwright, Windows, 22/12/2026, note US-183 § 4) : mémoire privée des
+// processus de rendu, page avec le fil de calcul seul à 86 Mo. Le poste « voix » doit en être à 20 % près (critère V4).
+const FILES = { tom: 60.6, siwis: 60.3, upmc: 73.2, jenny: 60.3 };   // Mo des fichiers .onnx
+const MEASURED = [
+    { files: ['tom'], spoken: false, mo: 418 - 86 },
+    { files: ['tom', 'siwis'], spoken: false, mo: 491 - 86 },
+    { files: ['tom', 'siwis', 'upmc'], spoken: false, mo: 614 - 86 },
+    { files: ['tom', 'siwis', 'upmc', 'jenny'], spoken: false, mo: 673 - 86 },
+    { files: ['tom', 'siwis', 'upmc', 'jenny'], spoken: true, mo: 799 - 86 },
+    { files: ['tom'], spoken: true, mo: 539 - 100 },   // (nouveau fil après l'arrêt du premier : page à 100 Mo)
+];
+
+test('poste « voix » : coût réel des modèles préparés, à 20 % près de la mémoire privée mesurée (et plus la taille des fichiers)', () => {
+    assert.equal(voiceModelBytes({ files: [] }), 0, 'aucun modèle : rien');
+    for (const { files, spoken, mo } of MEASURED) {
+        const bytes = voiceModelBytes({ files: files.map((f) => FILES[f] * MB), spoken });
+        const ratio = bytes / MB / mo;
+        assert.ok(ratio >= 0.8 && ratio <= 1.2, `${files.join(' + ')}${spoken ? ', après une phrase' : ''} : ${(bytes / MB).toFixed(0)} Mo pour ${mo} mesurés (${ratio.toFixed(2)})`);
+    }
+});
+
+test('poste « voix » de RadioVoices : coût réel tant que le fil de calcul vit, 0 une fois arrêté', async () => {
+    const world = fakeWorkers();
+    try {
+        const voices = atMenu();
+        voices.enterGame();
+        await tick(10);
+        const prepared = voices.loadedBytes();
+        assert.equal(prepared, voiceModelBytes({ files: [60 * MB, 60 * MB, 60 * MB] }), 'trois modèles préparés, aucune phrase');
+        assert.ok(prepared / MB > 3 * 60 * 2, `bien plus que la taille des fichiers (${(prepared / MB).toFixed(0)} Mo)`);
+        await voices.prepare('Bonjour', 'tower');
+        await tick(5);
+        assert.equal(voices.loadedBytes(), voiceModelBytes({ files: [60 * MB, 60 * MB, 60 * MB], spoken: true }), 'après la première phrase');
+        voices.leaveGame();
+        assert.equal(voices.loadedBytes(), 0);
+    } finally { world.restore(); }
+});

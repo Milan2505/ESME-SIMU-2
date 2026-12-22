@@ -7,6 +7,7 @@
 //
 //   node tools/memoire-cibles.mjs [--profil=pc|iphone] [--preset=ultra] [--largeur=1707 --hauteur=1000 --densite=1.5]
 //   node tools/memoire-cibles.mjs --voix [--modeles=fr_FR-tom-medium,fr_FR-siwis-medium,…]
+//   node tools/memoire-cibles.mjs --voix-jeu [--copie=<dossier d'une autre copie>]
 //
 // --profil=pc (défaut) : Chromium sur la carte graphique (options de mesure-commun.mjs), mode test, préréglage --preset
 //   (ultra par défaut), fenêtre --largeur x --hauteur en pixels CSS à la densité --densite (défaut 1707 x 1000 à 1,5 :
@@ -16,7 +17,14 @@
 // --voix : coût réel des modèles de voix Piper (js/VoiceWorker.js tel quel, dans un fil de calcul d'une page du serveur
 //   local ; modèles téléchargés de Hugging Face, ONNX Runtime et phonétiseur de jsDelivr, comme chez un joueur) : mémoire
 //   privée du processus de rendu de Chromium (Windows, Get-Process) avant, après chaque modèle préparé, après une phrase
-//   par modèle, après l'arrêt du fil ; taille des fichiers .onnx (ce que l'inventaire du jeu compte sous « voix »).
+//   par modèle, après l'arrêt du fil ; taille des fichiers .onnx (ce que l'inventaire du jeu comptait sous « voix »
+//   jusqu'au 22/12/2026) ; à chaque étape, le poste « voix » que l'inventaire du jeu en donne (MemoryInventory.voiceModelBytes,
+//   US-183 V4) et son écart à la mémoire privée mesurée (au-dessus de la page avec le fil de calcul seul : critère à 20 %).
+// --voix-jeu : le vrai jeu SANS mode test (voix réalistes comme chez un joueur, réseau ouvert vers Hugging Face et
+//   jsDelivr ; fenêtre 1707 x 1000 à la densité 1,5) : au menu 20 s après l'ouverture, 25 s après la sortie du menu (Vol
+//   libre : choix de la carte), 10 s après le retour au menu ; à chaque étape, fils de calcul des voix (page.workers()),
+//   mémoire privée des processus de rendu et poste « voix » du journal (esmeFreezes().journal.memoire). --copie : sert une
+//   autre copie du dépôt (mesure avant / après : par exemple celle où main est extraite).
 // Verrou de la carte graphique (tools/verrou-gpu.mjs) pris avant le navigateur, rendu à la sortie.
 // Sortie : test-results/memoire-cibles/<profil>-<date>.json et tableau sur la console.
 import { createRequire } from 'node:module';
@@ -24,7 +32,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { serve, LAUNCH, ROOT, verrouGpu } from './mesure-commun.mjs';
-import { bytesPerTexel, storageBytes, MB } from '../js/MemoryInventory.js';
+import { bytesPerTexel, storageBytes, MB, voiceModelBytes } from '../js/MemoryInventory.js';
 import { iphoneInit, iphoneUse } from '../tests/e2e/webkit-iphone.js';
 import { ouvrirPartieF15, volRealiste, texteResume } from '../tests/helpers/vol-realiste.js';
 
@@ -35,6 +43,8 @@ const args = process.argv.slice(2);
 const option = (name, fallback) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
 const PROFIL = option('profil', 'pc');
 const VOIX = args.includes('--voix');
+const VOIX_JEU = args.includes('--voix-jeu');
+const COPIE = option('copie', ROOT);
 const OUT = resolve(ROOT, 'test-results/memoire-cibles');
 const LOADING = 15 * 60_000;
 // Vol réaliste : durée en s de temps simulé, vitesse du temps (1 : temps réel, comme une partie ; mémoire et géométries :
@@ -291,29 +301,39 @@ async function voix(base) {
         const pids = await rendererPids(browser);
         const gc = () => page.evaluate(() => window.gc?.());
         const mesures = [];
+        // État du fil de calcul pour l'inventaire du jeu (V4) : modèles préparés (taille de leur fichier), phrase calculée
+        let prepared = [], spoken = false, baseMo = null;
         const note = async (etape, ms = null) => {
             await gc();
             await pause(1500);
             const mo = privateMB(pids);
-            mesures.push({ etape, privéeMo: mo, ms });
-            console.log(`${etape} : ${mo} Mo privés (processus de rendu ${pids.join(',')})${ms !== null ? `, ${ms} ms` : ''}`);
+            baseMo ??= mo;   // (première étape : page avec le fil de calcul seul)
+            const sizes = await page.evaluate(() => window.__sizes);
+            const inventaireMo = Math.round(voiceModelBytes({ files: prepared.map((m) => sizes[m] ?? 70e6), spoken }) / MB);
+            const voixMo = mo - baseMo, ecart = voixMo > 0 ? Math.round((inventaireMo / voixMo - 1) * 100) : null;
+            mesures.push({ etape, privéeMo: mo, voixMo, inventaireMo, ecartPourcent: ecart, ms });
+            console.log(`${etape} : ${mo} Mo privés (processus de rendu ${pids.join(',')})${ms !== null ? `, ${ms} ms` : ''} ; voix ${voixMo} Mo, inventaire du jeu ${inventaireMo} Mo${ecart !== null ? ` (${ecart >= 0 ? '+' : ''}${ecart} %)` : ''}`);
         };
         const load = (nom) => page.evaluate(({ model, base }) => window.__ask({ type: 'load', model, base }), { model: nom, base: URL_BASE + MODELS[nom] });
         const say = (nom) => page.evaluate(({ model, base, text }) => window.__ask({ type: 'synth', model, base, text, speaker: 0, lengthScale: 1 }),
             { model: nom, base: URL_BASE + MODELS[nom], text: nom.startsWith('fr') ? 'Aix Tour, Fox Alpha Bravo, au point d\'attente piste un quatre, prêt au départ.' : 'Pull up. Pull up.' });
         await note('page seule, fil de calcul créé');
-        for (const nom of noms) await note(`+ ${nom} téléchargé et préparé`, (await load(nom)).ms);
+        for (const nom of noms) { const r = await load(nom); prepared.push(nom); await note(`+ ${nom} téléchargé et préparé`, r.ms); }
         for (const nom of noms) {
             const r = await say(nom);
+            spoken = true;
             await note(`+ une phrase ${nom} (${(r.n / r.rate).toFixed(1)} s à ${r.rate} Hz)`, r.ms);
         }
         await page.evaluate(() => window.__w.terminate());
         await pause(3000);
+        prepared = []; spoken = false;
         await note('fil de calcul arrêté');
+        baseMo = mesures.at(-1).privéeMo;   // (nouveau fil : comparé à la page après l'arrêt du premier)
         // Préparation à la demande (correction proposée) : nouveau fil, modèle relu depuis le cache du navigateur
         await page.evaluate(() => window.__start());
-        await note(`nouveau fil : ${noms[0]} relu du cache et préparé`, (await load(noms[0])).ms);
+        { const r0 = await load(noms[0]); prepared = [noms[0]]; await note(`nouveau fil : ${noms[0]} relu du cache et préparé`, r0.ms); }
         const r = await say(noms[0]);
+        spoken = true;
         await note(`nouveau fil : première phrase ${noms[0]} (${(r.n / r.rate).toFixed(1)} s)`, r.ms);
         await page.evaluate(() => window.__w.terminate());
         const tailles = await page.evaluate(() => window.__sizes);
@@ -323,11 +343,53 @@ async function voix(base) {
     }
 }
 
+// --- Voix dans le vrai jeu (V2) : fils de calcul et mémoire au menu, hors du menu, au retour au menu -------------------
+async function voixJeu(base) {
+    await verrouGpu();
+    const width = 1707, height = 1000;
+    const browser = await chromium.launch({ ...LAUNCH, args: LAUNCH.args.map((a) => (a.startsWith('--window-size=') ? `--window-size=${width + 20},${height + 140}` : a)) });
+    try {
+        const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1.5, serviceWorkers: 'block' });
+        const page = await context.newPage();
+        page.on('pageerror', (e) => console.log(`pageerror : ${e.message}`));
+        await page.goto(base);   // (sans ?test=1 : voix réalistes par défaut sur ordinateur, comme chez un joueur)
+        await page.waitForFunction(() => { const b = document.querySelector('#mp-vol-libre'); return b?.offsetParent && !document.getElementById('menu-principal')?.hidden && window.esmeFreezes; },
+            null, { timeout: LOADING, polling: 500 });
+        const pids = await rendererPids(browser);
+        const mesures = [];
+        const note = async (etape) => {
+            const workers = page.workers().filter((w) => /VoiceWorker/.test(w.url())).length;
+            const voix = await page.evaluate(() => window.esmeFreezes?.().journal.memoire.voices ?? null);
+            const mo = privateMB(pids);
+            mesures.push({ etape, filsVoix: workers, privéeMo: mo, inventaireVoixMo: voix });
+            console.log(`${etape} : ${workers} fil(s) de calcul des voix, ${mo} Mo privés (processus de rendu), poste « voix » du journal ${voix} Mo`);
+        };
+        await pause(20_000);
+        await note('menu, 20 s après l\'ouverture');
+        await click(page, '#mp-vol-libre');
+        await pause(25_000);
+        await note('sortie du menu (Vol libre, choix de la carte), 25 s');
+        await click(page, '#carte-menu');
+        await pause(10_000);
+        await note('retour au menu, 10 s');
+        return { copie: COPIE, mesures };
+    } finally {
+        await browser.close();
+    }
+}
+
 async function main() {
     mkdirSync(OUT, { recursive: true });
-    const server = await serve(ROOT);
+    const server = await serve(COPIE);
     const date = new Date().toISOString().replace(/[:.]/g, '-');
     try {
+        if (VOIX_JEU) {
+            const r = await voixJeu(server.url);
+            const file = resolve(OUT, `voix-jeu-${date}.json`);
+            writeFileSync(file, JSON.stringify(r, null, 2));
+            console.log('->', file);
+            return;
+        }
         if (VOIX) {
             const r = await voix(server.url);
             const file = resolve(OUT, `voix-${date}.json`);

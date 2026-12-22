@@ -5,7 +5,7 @@
 // - tampon d'affichage du canvas WebGL : largeur x hauteur x 4 octets, x échantillons, profondeur, copie présentée ;
 // - canvas 2D vivants : largeur x hauteur x 4 octets (un canvas réduit à 1 x 1 par CanvasMemory ne pèse plus rien) ;
 // - tampons audio décodés ou créés : longueur x canaux x 4 octets (Web Audio range tout en flottants de 32 bits) ;
-// - postes déclarés à part (voix neuronales : taille des modèles chargés).
+// - postes déclarés à part (voix neuronales : coût réel des modèles préparés, voiceModelBytes).
 // Pourquoi : sur iPhone / iPad, WebKit tue l'onglet qui dépasse sa limite de mémoire, sans erreur JavaScript (page
 // rechargée, « Un problème est survenu de manière répétée »). Ce module donne les chiffres du journal (Journal.js), du
 // panneau P et du test e2e WebKit (tests/e2e/iphone.spec.js), contre le budget iPhone (IPHONE_BUDGET).
@@ -295,6 +295,20 @@ const CATEGORIES = {
     canvas2d: 'canvas 2D', audio: 'sons décodés', voices: 'voix (modèles)',
 };
 
+// Voix neuronales (Piper dans ONNX Runtime, fil de calcul de RadioVoices.js) : coût réel en mémoire, pas la taille des
+// fichiers .onnx comptée jusqu'au 22/12/2026, 2,7 fois moins (US-183, V4). Relevé de tools/memoire-cibles.mjs --voix
+// (Chromium de Playwright, Windows, 22/12/2026 ; mémoire privée des processus de rendu, page avec le fil de calcul seul : 86 Mo) :
+// premier modèle 332 Mo (ONNX Runtime et phonétiseur compris), chaque modèle suivant 1,0 à 1,7 fois son fichier (moyenne
+// 1,32), première phrase calculée par le fil +125 Mo (données d'espeak-ng et tampons de calcul : 124 à 129 Mo mesurés,
+// une fois par fil, quel que soit le nombre de voix). Tout est rendu à l'arrêt du fil (100 Mo). WebKit : ~400 Mo par
+// modèle relevés sur iPhone (RadioVoices.js), non relu au même banc.
+// files : octets du fichier de chaque modèle préparé ; spoken : au moins une phrase calculée par ce fil
+const VOICE_RUNTIME = 252 * MB, VOICE_PER_FILE = 1.32, VOICE_FIRST_PHRASE = 125 * MB;
+function voiceModelBytes({ files = [], spoken = false } = {}) {
+    if (!files.length && !spoken) return 0;
+    return Math.round(VOICE_RUNTIME + files.reduce((sum, bytes) => sum + bytes * VOICE_PER_FILE, 0) + (spoken ? VOICE_FIRST_PHRASE : 0));
+}
+
 // gl : résumé d'un GLMemoryTracker ; drawingBuffer, canvas2d, audio, voices : octets
 function inventory({ gl = {}, drawingBuffer = 0, canvas2d = 0, audio = 0, voices = 0 } = {}) {
     const inv = {
@@ -349,5 +363,5 @@ function formatInventory(inv) {
 
 export {
     MB, GL, bytesPerTexel, storageBytes, drawingBufferBytes, audioBufferBytes, canvasBytes, GLMemoryTracker, WeakTally,
-    CATEGORIES, inventory, IPHONE_BUDGET, overBudget, inventoryMB, formatInventory, toMB,
+    CATEGORIES, inventory, IPHONE_BUDGET, overBudget, inventoryMB, formatInventory, toMB, voiceModelBytes,
 };
