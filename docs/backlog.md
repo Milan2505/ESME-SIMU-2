@@ -2199,8 +2199,9 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
   en mémoire que ce qui sert à l'image et au son du moment, afin de ne pas perdre la partie ou la fluidité quand la
   mémoire manque.
 - Statut : Enquête faite le 21-22/12/2026 sur `chantier/US-183-memoire-pc` ; critères relus par Milan le 22/12/2026 ;
-  voix en cours de correction (V1, V2, V4) ; cibles (C1, C3, C4, C5) en attente : cible de 250 Mo non tenable sans C2
-  (327 Mo calculés), à redire par Milan · Priorité : Moyenne (P2 : ordinateur Ultra à 1,7 Go d'inventaire, pas de plantage
+  voix corrigées le 22-23/12/2026 (V1, V2, V4 ; note § 8 : au menu −493 Mo de mémoire privée, poste « voix » à
+  20 % près partout) ; cibles (C1, C3, C4, C5) en attente : cible de 250 Mo non tenable sans C2 (327 Mo calculés), à
+  redire par Milan · Priorité : Moyenne (P2 : ordinateur Ultra à 1,7 Go d'inventaire, pas de plantage
   signalé ; sur iPhone les postes en cause sont déjà petits ou coupés) · Points : 1 (enquête) ; corrections : 3 à 5 selon
   le choix · Niveau : B · ENF : ENF-8 (aucun budget mémoire écrit pour l'ordinateur : ENF-1 ne couvre que
   l'iPhone)

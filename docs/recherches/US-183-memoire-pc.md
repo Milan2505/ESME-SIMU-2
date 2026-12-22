@@ -208,3 +208,40 @@ en vol (inventaire). Journal du joueur estimé : menu ~1 053 → ~620 Mo, vol ~1
 Critères Gherkin des corrections (V1 à V4, C1 à C5) : carte US-183 de `docs/backlog.md`. Mesure de contrôle commune :
 `node tools/memoire-cibles.mjs --profil=pc` (Ultra, 1707 x 1000 à la densité 1,5, vol réaliste de 180 s en temps réel)
 et `--profil=iphone [--preset=haut]`, sous le verrou GPU.
+
+## 8. Corrections faites (22-23/12/2026, décision de Milan du 22/12/2026)
+
+Retenues : V1, V2, V4, C1, C3, C4, C5 ; écartées : C2 et V3. **Voix faites (V1, V2, V4) ; cibles (C1, C3, C4, C5) en
+attente** : sans C2, la cible de 250 Mo n'est pas tenable d'après le calcul de cette note (478,2 − 96 − 48 − 7,5 =
+**326,7 Mo**, § 3 et § 5 ; 318,7 Mo même avec la profondeur de la passe du HUD, § 6). Signalé à Milan avant de coder
+les cibles : cible à redire (par exemple ~330 Mo avec C1 + C3 + C4), ou C2 repris (~246 Mo), ou un autre levier.
+
+- **V1** (`js/F15Phrases.js`, `js/F15Warnings.js`, `tools/alarmes-f15-voix.mjs`) : 12 phrases d'alarme calculées une
+  fois par `js/VoiceWorker.js` tel quel dans Chromium, même voix (`en_GB-jenny_dioco-medium`, locuteur 0), même débit
+  (0,85), même niveau (efficace 0,085, crête 0,4), jouées comme avant (débit 1,08, bande du casque). Fichiers :
+  `asset/sounds/f15/voix-<clé>.wav`, 19,0 s de parole en tout, WAV 816 Ko (original du dépôt), publiés en Opus 215 Ko et
+  AAC 215 Ko ; relevé `tools/alarmes-f15-voix.json`. Plus aucun modèle de synthèse chargé pour les alarmes. Sons décodés
+  du F-15 : +4,2 Mo au pic du vol (54,2 → 58,4 Mo, tampons à 48 kHz), contre 60 Mo de fichier et 59 Mo réels mesurés
+  pour le modèle jenny (relevé du 22/12, ci-dessous). Sur iPhone, les alarmes passent elles aussi de la voix de
+  l'ordinateur à la voix Jenny (~2 Mo de sons à 24 kHz, non mesuré au profil iPhone).
+- **V2** (`RadioVoices.enterGame` / `leaveGame`, appelés par `closeMainMenu` / `openMainMenu`) : vrai jeu sans mode test,
+  réseau ouvert, Ultra, 1707 x 1000 à 1,5 (`node tools/memoire-cibles.mjs --voix-jeu [--copie=…]`, sous le verrou GPU) :
+
+| Étape | avant (main 75522d4) | après |
+|---|---|---|
+| menu, 20 s après l'ouverture | 1 fil des voix, 1 180 Mo privés, poste « voix » 194 Mo | **0 fil, 687 Mo**, 0 |
+| sortie du menu (Vol libre, même carte : choix de l'aérodrome), 25 s | 1 fil, 1 105 Mo, 194 | 1 fil, 1 199 Mo, 508 (trois modèles préparés) |
+| retour au menu, 10 s | 1 fil, 1 075 Mo, 194 | **0 fil, 688 Mo**, 0 |
+
+  Au menu : **−493 Mo** de mémoire privée (−387 au retour d'un vol). Les modèles sont relus du cache du navigateur à la
+  sortie du menu (1,98 s pour le premier, relevé ci-dessous) : prêts bien avant la mise en place. Premier lancement
+  (rien dans le cache) : le téléchargement (~194 Mo) commence à la sortie du menu et non plus à l'ouverture de la page.
+- **V4** (`MemoryInventory.voiceModelBytes`) : 252 Mo pour le premier modèle (ONNX Runtime et phonétiseur compris),
+  1,32 fois le fichier par modèle suivant, +100 Mo après la première phrase d'un fil, 0 sans fil. Relevé du 22/12
+  (`--voix`, après la correction) : 0 % / +1 % / −4 % / 0 % pour 1 à 4 modèles préparés, −1 à 0 % après les phrases,
+  +6 % puis +13 % pour un fil neuf (premier modèle relu du cache, puis première phrase : +69 Mo ce jour-là, +129 le
+  21/12) ; dans le vrai jeu, 508 Mo d'inventaire pour 512 Mo mesurés (1 199 − 687). Critère des 20 % tenu partout.
+- Vol réaliste du F-15 (`--profil=pc`, Ultra, 1707 x 1000 à 1,5, Provence, 180 s en temps réel, même vol que le § 2 bis :
+  93 % de postcombustion, −2,34 à 9,17 g, 15 blocs, aucune erreur de page), mode test (voix muettes, poste « voix » à 0
+  avant comme après) : cibles inchangées (466,1 au menu, 454,1 / 478,2 en vol, 438,1 au menu après le vol : C1 à C5 pas
+  faits) ; sons 58,4 Mo au pic (54,2 avant : V1) ; total au pic 1 245 Mo (1 241 avant).
