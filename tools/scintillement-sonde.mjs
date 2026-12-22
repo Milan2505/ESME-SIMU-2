@@ -24,7 +24,7 @@
 //                    explosion-60, coup-recu : explosions proches et coups reçus répétés, par les événements du jeu
 // Les variantes se font au cap où l'écart médian est le plus fort.
 //   node tools/scintillement-sonde.mjs [--avion=f15] [--carte=provence] [--preset=ultra] [--resolution=1.1]
-//        [--ecran=1920x1080] [--dpr=1.25] [--x=-1357 --y=472 --z=490] [--vitesse=313 (kt)] [--caps=0,90,180,270] [--secondes=20]
+//        [--fps=0] [--ecran=1920x1080] [--dpr=1.25] [--x=-1357 --y=472 --z=490] [--vitesse=313 (kt)] [--caps=0,90,180,270] [--secondes=20]
 //        [--phases=sans-hud,sonde-dense,immobile,sans-taa,regime-test] [--images=cap,<phase>…]
 // Sortie : test-results/US-182/<horodatage>/ (resultats.json, carte-<phase>.png, image-a|b|c.png, ecart-image.png).
 process.env.MESURE_VSYNC ??= '1';
@@ -38,6 +38,8 @@ const args = process.argv.slice(2);
 const option = (name, fallback) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
 const AIRCRAFT = option('avion', 'f15'), MAP = option('carte', 'provence'), PRESET = option('preset', 'ultra');
 const RES = Number(option('resolution', '1.1'));
+// --fps : limite d'images du joueur (réglage « Images par seconde » ; 0 : fréquence de l'écran, comme Ultra)
+const FPS = Number(option('fps', '0'));
 const [W, H] = option('ecran', '1920x1080').split('x').map(Number);
 const START = { x: Number(option('x', '-1357')), y: Number(option('y', '472')), z: Number(option('z', '490')) };
 const KT = 0.514444;
@@ -62,7 +64,7 @@ mkdirSync(OUT, { recursive: true });
 
 const server = await serve(ROOT);
 const browser = await open();
-const results = { quand: new Date().toISOString(), avion: AIRCRAFT, carte: MAP, preset: PRESET, resolution: RES, ecran: [W, H], depart: START, vitesseKt: SPEED / KT, seuils: THRESHOLDS.flicker, phases: [] };
+const results = { quand: new Date().toISOString(), avion: AIRCRAFT, carte: MAP, preset: PRESET, resolution: RES, fps: FPS, ecran: [W, H], depart: START, vitesseKt: SPEED / KT, seuils: THRESHOLDS.flicker, phases: [] };
 try {
     const page = await gamePage(browser.context);
     const errors = [];
@@ -82,7 +84,7 @@ try {
             grab.want--;
         });
     });
-    await startFlight(page, server, MAP, PRESET, { resolution: RES }, false, 35, AIRCRAFT);
+    await startFlight(page, server, MAP, PRESET, { resolution: RES, ...(FPS ? { fps: FPS } : {}) }, false, 35, AIRCRAFT);
     await page.evaluate(() => window.esmeDebug.setWeather('jour'));
     // Enregistreur : chaque image relue par la sonde, même calcul que AnomalyMonitor.output
     await page.evaluate(({ fl }) => {
