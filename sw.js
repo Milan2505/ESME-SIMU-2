@@ -147,9 +147,10 @@ async function contentHash(body) {
     return Array.from(digest.subarray(0, 5), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-// Anciennes versions d'un fichier à empreinte retirées du cache (pas d'accumulation)
+// Anciennes versions d'un fichier à empreinte retirées du cache (pas d'accumulation) ; seules les entrées de la même
+// adresse sont relues (ignoreSearch) : à la première visite, ~210 modules rangés, chacun relisait tout le cache
 async function evictOthers(cache, url) {
-    for (const key of await cache.keys()) {
+    for (const key of await cache.keys(url.origin + url.pathname, { ignoreSearch: true })) {
         const other = new URL(key.url);
         if (other.pathname === url.pathname && other.searchParams.get('h') !== url.searchParams.get('h')) await cache.delete(key);
     }

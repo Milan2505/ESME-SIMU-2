@@ -131,11 +131,15 @@ function executed(page) {
     });
 }
 
-const mesures = {};
+// (fichier relu avant chaque écriture : les tests tournent dans plusieurs workers, chacun avec son module ; avant, le
+// dernier worker effaçait les mesures des autres ; passages répétés (--repeat-each) : n° du passage dans la clé)
 function noter(info, key, value) {
-    mesures[key] = value;
     mkdirSync('test-results', { recursive: true });
-    writeFileSync(join('test-results', `melange-versions-${info.project.name}${process.env.ESME_BANC_RACINE ? '-reference' : ''}${process.env.ESME_BANC_SANS_PRELOAD === '1' ? '-sans-preload' : ''}.json`), JSON.stringify(mesures, null, 1));
+    const file = join('test-results', `melange-versions-${info.project.name}${process.env.ESME_BANC_RACINE ? '-reference' : ''}${process.env.ESME_BANC_SANS_PRELOAD === '1' ? '-sans-preload' : ''}.json`);
+    let mesures = {};
+    try { mesures = JSON.parse(readFileSync(file, 'utf8')); } catch { /* premier relevé */ }
+    mesures[info.repeatEachIndex ? `${key} #${info.repeatEachIndex}` : key] = value;
+    writeFileSync(file, JSON.stringify(mesures, null, 1));
 }
 
 // Partie d'avant chargée (première visite : service worker installé ; puis page contrôlée), mise en ligne à 0,58 max-age
