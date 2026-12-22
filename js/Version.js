@@ -1,3 +1,3 @@
 // Généré par tools/version.sh avant chaque commit : ne pas modifier à la main
-export const VERSION = 1147;
-export const VERSION_DATE = '2026-12-22';
+export const VERSION = 1151;
+export const VERSION_DATE = '2026-12-23';
