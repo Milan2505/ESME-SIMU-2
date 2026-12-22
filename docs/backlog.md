@@ -2131,6 +2131,49 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
 
 ### Priorité moyenne
 
+#### US-182 — Scintillement grave en Ultra sur ordinateur (rapport n° 9)
+
+- Récit : En tant que joueur en F-15, je veux que le diagnostic ne signale un « scintillement » grave que quand l'image
+  scintille vraiment, afin que mes rapports et le bandeau d'anomalie ne crient pas au défaut à chaque tonneau, et que
+  les développeurs ne perdent pas de temps sur de fausses alertes.
+- Statut : Enquête finie le 22/12/2026 sur `chantier/US-182-scintillement-pc` (aucune correction du jeu ni des seuils) ;
+  critères Gherkin ci-dessous à relire par Milan avant la correction · Priorité : Moyenne (fausse alerte « grave » dans
+  les rapports des joueurs ; aucun défaut d'image vu ; ENF-8) · Points : 2 · Niveau : C (diagnostic)
+- Données du rapport n° 9 (données seulement) : « scintillement » GRAVE, v1117, ordinateur (RTX 5070 Ti, Chrome 159,
+  D3D11), Provence, F-15, vue cabine, jour, 313 kt, 1 550 ft, réglages Ultra (TAA, ombres 4096, nuages complets, rapport
+  de pixels 1,1) ; valeurs { images 13, sur 24, écart 0,122, seuil 0,12 }, fois 2, t 158,9 s. Cas voisin sur iPhone le
+  20/12 (R44, écart 0,133) : pas repris ici.
+- Constat chiffré (`docs/recherches/US-182-scintillement-pc.md`, `tools/scintillement-vol-realiste.mjs`) : reproduit au
+  banc avec le pilote de mesure commun (Provence, F-15, cabine, Ultra avec TAA, temps réel, 118 à 123 i/s, 2 vols de
+  6 min) : le vrai moniteur lève 2 alertes par vol, toutes pendant un tonneau ou un piqué avec roulis (images 13/24,
+  écart 0,116 à 0,19 : même signature que le rapport n° 9, « fois 2 »). 100 % des images au-dessus du seuil (62 sur
+  40 532, graine 2) ont une caméra qui tourne de 1,3 à 2,3° par image ; la porte de mouvement (`flicker.turn`, 0,6°) ne
+  mesure que l'angle entre deux axes de visée et le défilement du sol, pas le roulis autour de l'axe de visée : elle
+  lit 0,2 à 0,5° et laisse juger ces images. Écart né au bord de l'image (arceau de la verrière, soleil, nuages et
+  horizon qui tournent : jusqu'à ~30 px par image au bord), pas au centre. Aucun scintillement visible : les trois
+  images consécutives montrent le soleil, les nuages et l'horizon à trois positions successives (mouvement), sans
+  alternance. Hors roulis (virages serrés à 9 g, boucles, passages bas, montées) : au plus 0,1 % d'images au-dessus
+  du seuil, aucune alerte.
+  Contre-épreuve : la même fenêtre avec une porte sur la rotation complète de la caméra ne lève aucune alerte (0 sur
+  2 vols), au prix de 11 à 12 % d'images en plus non jugées. Hypothèse « bruit de TAA » écartée : sans TAA, les
+  alertes de roulis restent (écarts jusqu'à 1,1) et 2 autres s'y ajoutent, venues d'un vrai bruit des cumulus
+  volumiques en virage (Ultra sans TAA seulement, hors du rapport n° 9 : à ouvrir à part si Milan le juge utile).
+- Critères d'acceptation (Gherkin, à relire par Milan ; seuils inchangés : `flicker` score 0,12, 24 images, part 0,5,
+  porte 0,6°) :
+  - Étant donné le F-15 en vue cabine sur la carte Provence en Ultra avec TAA, en temps réel, quand le pilote de mesure
+    commun vole 6 min (graines 1 et 2, tonneaux et piqués compris), alors le moniteur ne lève aucune alerte
+    « scintillement » (`tools/scintillement-vol-realiste.mjs`, aujourd'hui : 2 par vol).
+  - Étant donné une caméra qui tourne autour de son axe de visée de plus de 0,6° par image (roulis pur, axe de visée
+    immobile), quand la sonde relit ces images, alors elles ne sont pas jugées pour le scintillement, comme une caméra
+    dont l'axe de visée tourne de plus de 0,6° (test Node du moniteur et de la sonde, faux contexte WebGL).
+  - Étant donné une vraie alternance de l'image (salve de `tests/sonde-scintillement.test.js`) à caméra immobile, ou en
+    roulis lent de moins de 0,6° par image, quand la sonde la relit, alors l'alerte est levée comme aujourd'hui (plus
+    courte salve alertée inchangée : 11 images).
+  - Étant donné les vols de `tests/e2e/anomalies-vol.spec.js` (Cessna, 4 cartes, 5 préréglages), quand ils sont
+    rejoués après la correction, alors aucune fausse alerte nouvelle et aucune alerte en moins sur les cas déjà alertés.
+- Sources : `js/OutputProbe.js` (`_turn`), `js/AnomalyMonitor.js` (`output`), `js/AnomalyThresholds.js` (`flicker`),
+  `js/sim/Diagnostic.js` (`probe.judged`), `tests/helpers/vol-realiste.js`.
+
 #### US-174 — Test `verrou-gpu-tous.test.js:62` (lancement Playwright enfant du tenant) rouge sous charge : « sans attente » jugé au chronomètre
 
 - Récit : En tant que mainteneur, je veux que `tests/verrou-gpu-tous.test.js` (« lancement Playwright enfant du tenant :
