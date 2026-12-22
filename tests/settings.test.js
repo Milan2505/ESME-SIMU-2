@@ -200,3 +200,84 @@ test('US-175 : qualité en clair pour le journal et les rapports : « auto (bas)
     settings.set('shadows', 0);
     assert.equal(settings.qualityText(), 'choisie (personnalisé)');
 });
+
+// Baisse de qualité après un plantage au chargement (simulator.js, LoadMark) : choix du jeu pour protéger l'appareil, pas
+// du joueur ; exclue du passage unique en Auto (décision de Milan du 22/12/2026, réserve de la relecture d'US-175)
+test('US-175 : baisse après un plantage au chargement : marquée dans la sauvegarde, jamais remise en Auto par le passage unique', () => {
+    // Baisse faite par cette version : marquée, gardée d'une visite à l'autre
+    storage(null);
+    const phone = new Settings({ defaultPreset: 'bas', mobile: true });
+    phone.applyPreset('tresbas', { auto: false, afterCrash: true });
+    let saved = JSON.parse(globalThis.localStorage.getItem(KEY));
+    assert.equal(saved.baisse, 'plantage', 'baisse marquée dans la sauvegarde');
+    assert.equal(saved.auto, false);
+    const next = new Settings({ defaultPreset: 'bas', mobile: true });
+    assert.equal(next.auto, false);
+    assert.equal(next.preset, 'tresbas');
+    assert.equal(next.crashLowered, true);
+    assert.equal(next.switchedToAutoNotice, '');
+    // Sauvegarde marquée d'avant la version 6 : pas de passage en Auto
+    storage({ version: 5, preset: 'tresbas', auto: false, baisse: 'plantage', values: {} });
+    const marked = new Settings({ defaultPreset: 'bas', mobile: true });
+    assert.equal(marked.auto, false);
+    assert.equal(marked.preset, 'tresbas');
+    assert.equal(marked.switchedToAutoNotice, '');
+    // Sauvegarde de la version 5 (publiée, sans marque) : la baisse d'alors donnait « Bas » ou « Très bas », Auto éteint ;
+    // sous le préréglage de l'appareil, Auto le remonterait : préréglage gardé, sauvegarde non touchée
+    for (const [preset, defaultPreset] of [['tresbas', 'bas'], ['bas', 'moyen'], ['tresbas', 'moyen']]) {
+        const before = JSON.stringify({ version: 5, preset, auto: false, values: {} });
+        storage(JSON.parse(before));
+        const legacy = new Settings({ defaultPreset, mobile: true });
+        assert.equal(legacy.auto, false, `${preset} sur un appareil ${defaultPreset} : Auto éteint`);
+        assert.equal(legacy.preset, preset);
+        assert.equal(legacy.switchedToAutoNotice, '');
+        assert.equal(globalThis.localStorage.getItem(KEY), before, 'sauvegarde non touchée');
+    }
+});
+
+test('US-175 : préréglage choisi par le joueur (sauvegarde d\'avant la version 6) : passage unique en Auto comme avant', () => {
+    // Bas sur téléphone (préréglage de l'appareil : Auto ne remonte rien), Moyen ou Haut sur tablette, Personnalisé
+    for (const [preset, defaultPreset] of [['bas', 'bas'], ['moyen', 'moyen'], ['haut', 'moyen'], ['moyen', 'bas'], ['perso', 'bas']]) {
+        storage({ version: 5, preset, auto: false, values: preset === 'perso' ? { shadows: 4096 } : {} });
+        const settings = new Settings({ defaultPreset, mobile: true });
+        assert.equal(settings.auto, true, `${preset} sur un appareil ${defaultPreset} : Auto remis`);
+        assert.equal(settings.preset, defaultPreset);
+        assert.equal(settings.crashLowered, false);
+        assert.notEqual(settings.switchedToAutoNotice, '');
+        const saved = JSON.parse(globalThis.localStorage.getItem(KEY));
+        assert.equal(saved.version, 6);
+        assert.equal(saved.baisse, undefined);
+    }
+});
+
+test('US-175 : baisse après un plantage puis choix du joueur : traité comme un choix (marque effacée)', () => {
+    const lowered = () => {
+        storage(null);
+        const settings = new Settings({ defaultPreset: 'bas', mobile: true });
+        settings.applyPreset('tresbas', { auto: false, afterCrash: true });
+        assert.equal(JSON.parse(globalThis.localStorage.getItem(KEY)).baisse, 'plantage');
+        return settings;
+    };
+    const choices = [
+        ['même préréglage choisi', (s) => s.choose('tresbas'), false],
+        ['autre préréglage', (s) => s.choose('moyen'), false],
+        ['Personnalisé', (s) => s.choose('perso'), false],
+        ['réglage de qualité', (s) => s.set('shadows', 1024), false],
+        ['Auto', (s) => s.choose('auto'), true],
+    ];
+    for (const [label, choose, auto] of choices) {
+        const settings = lowered();
+        choose(settings);
+        assert.equal(settings.crashLowered, false, label);
+        const saved = JSON.parse(globalThis.localStorage.getItem(KEY));
+        assert.equal(saved.baisse, undefined, `${label} : marque effacée`);
+        assert.equal(saved.auto, auto, label);
+        const next = new Settings({ defaultPreset: 'bas', mobile: true });
+        assert.equal(next.crashLowered, false, `${label} : relu sans marque`);
+        assert.equal(next.switchedToAutoNotice, '');
+    }
+    // Réglage hors qualité (affichage, pilotage) : pas un choix de qualité, marque gardée
+    const settings = lowered();
+    settings.set('hud', false);
+    assert.equal(JSON.parse(globalThis.localStorage.getItem(KEY)).baisse, 'plantage');
+});

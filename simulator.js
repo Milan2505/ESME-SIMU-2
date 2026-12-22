@@ -3835,8 +3835,9 @@ const crashedWhileLoading = LoadMark.takeCrash(pageStorage) !== null;
 const lowerPreset = settings.preset === 'tresbas' ? null : settings.preset === 'bas' ? 'tresbas' : 'bas';
 if (crashedWhileLoading && lowerPreset) {
     // (choix du jeu pour protéger l'appareil, gardé d'une visite à l'autre : avec auto, le préréglage enregistré était
-    // remplacé au chargement suivant par celui de l'appareil, et la page se refaisait tuer une visite sur deux)
-    settings.applyPreset(lowerPreset, { auto: false });
+    // remplacé au chargement suivant par celui de l'appareil, et la page se refaisait tuer une visite sur deux) ; baisse marquée
+    // dans la sauvegarde : pas un choix du joueur, jamais remise en Auto par le passage unique (US-175, décision du 22/12/2026)
+    settings.applyPreset(lowerPreset, { auto: false, afterCrash: true });
     menuNotice('Qualité réduite automatiquement', 'La page s\'est fermée pendant le dernier chargement (mémoire de l\'appareil dépassée) : la qualité graphique '
         + `est passée à « ${lowerPreset === 'tresbas' ? 'Très bas' : 'Bas'} ». Vous pourrez la remonter dans Paramètres.`);
 } else if (settings.switchedToAutoNotice) {

@@ -144,6 +144,10 @@ class Settings extends EventTarget {
         // auto : préréglage choisi par le jeu (premier lancement, puis baisse en vol si les i/s restent bas : FpsGovernor).
         // Faux dès que le joueur choisit un préréglage ou change un réglage de qualité : le jeu n'y touche plus
         this.auto = true;
+        // crashLowered : préréglage baissé par le jeu après un plantage au chargement (simulator.js, LoadMark), pas choisi par
+        // le joueur ; enregistré (« baisse: 'plantage' ») et jamais remis en Auto par le passage unique (décision de Milan du
+        // 22/12/2026) ; effacé dès que le joueur choisit un préréglage, Auto, Personnalisé ou un réglage de qualité
+        this.crashLowered = false;
         this._selects = {};
         this._load();
         if (this.switchedToAutoNotice) this._save();
@@ -190,13 +194,15 @@ class Settings extends EventTarget {
     applyCustom() {
         this.notice = '';
         this.auto = false;
+        this.crashLowered = false;
         if (this.customValues) Object.assign(this.values, this.customValues);
         this.preset = this._matchingPreset();
         this._changed();
     }
 
     // auto : vrai quand c'est le jeu qui choisit (appareil, i/s trop bas), faux quand c'est le joueur ; absent : inchangé
-    applyPreset(name, { auto = this.auto } = {}) {
+    // afterCrash : baisse du jeu après un plantage au chargement (Auto éteint, marque crashLowered) ; sinon marque effacée
+    applyPreset(name, { auto = this.auto, afterCrash = false } = {}) {
         if (!PRESETS[name]) return;
         this._keepCustom();
         const capped = this._cap(name);
@@ -204,6 +210,7 @@ class Settings extends EventTarget {
         name = capped;
         this.preset = name;
         this.auto = auto;
+        this.crashLowered = afterCrash;
         Object.assign(this.values, presetValues(PRESETS[name]));
         this._changed();
     }
@@ -238,7 +245,10 @@ class Settings extends EventTarget {
         if (this.values[key] === value) return;
         this.values[key] = value;
         // Réglage de qualité changé par le joueur : le jeu ne touche plus au préréglage
-        if (Object.hasOwn(PRESETS.haut, key)) this.auto = false;
+        if (Object.hasOwn(PRESETS.haut, key)) {
+            this.auto = false;
+            this.crashLowered = false;
+        }
         // Modifier un réglage de qualité passe en "Personnalisé" (les autres réglages n'y changent rien)
         this.preset = this._matchingPreset();
         this._changed();
@@ -278,7 +288,7 @@ class Settings extends EventTarget {
         if (!this.persist) return;
         try {
             localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: VERSION, preset: this.preset, auto: this.auto, values: this.values,
-                ...(this.customValues ? { perso: this.customValues } : {}) }));
+                ...(this.crashLowered ? { baisse: 'plantage' } : {}), ...(this.customValues ? { perso: this.customValues } : {}) }));
         } catch { /* stockage indisponible : réglages valables pour cette visite seulement */ }
     }
 
@@ -293,7 +303,14 @@ class Settings extends EventTarget {
         this.auto = saved.auto ?? ['haut', 'moyen', 'bas'].includes(saved.preset);
         // Téléphone ou tablette, Auto éteint, sauvegarde d'avant la version 6 (US-175) : Auto remis une fois, réglages du
         // joueur gardés derrière « Personnalisé » ; ordinateurs inchangés ; sauvegarde de la version 6 : plus jamais
-        const switchToAuto = !this.auto && this.mobile && (saved.version ?? 1) < 6;
+        // Sauf préréglage baissé par le jeu après un plantage au chargement (décision de Milan du 22/12/2026) : marqué dans la
+        // sauvegarde ; sauvegarde d'avant la version 6, sans marque possible : la baisse d'alors donnait « Bas » ou
+        // « Très bas », Auto éteint ; plus bas que le préréglage de l'appareil, Auto le remonterait et la page risquerait de
+        // replanter : gardé (un tel préréglage choisi par le joueur est gardé aussi, indiscernable)
+        this.crashLowered = !this.auto && saved.baisse === 'plantage';
+        const legacyCrashLowered = !this.auto && (saved.version ?? 1) < 6 && ['bas', 'tresbas'].includes(saved.preset)
+            && PRESET_RANK.indexOf(saved.preset) < PRESET_RANK.indexOf(this.defaultPreset);
+        const switchToAuto = !this.auto && this.mobile && (saved.version ?? 1) < 6 && !this.crashLowered && !legacyCrashLowered;
         if (this.auto) saved = { ...saved, preset: this.defaultPreset, values: { ...saved.values, ...presetValues(PRESETS[this.defaultPreset]) } };
         // Réglage absent de la sauvegarde (ajouté depuis) : celui du préréglage enregistré
         if (PRESETS[saved.preset]) {
