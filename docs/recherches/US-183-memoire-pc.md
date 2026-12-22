@@ -36,6 +36,52 @@ Trois passages (pc-2, pc-3, pc-4) : mêmes valeurs à 0,1 Mo près.
 L'outil retrouve l'inventaire du jeu à 0,2 Mo près : l'inventaire compte juste. Le poste « voix » vaut 0 au banc
 (réseau extérieur coupé, voix non téléchargées) : mesuré à part (§ 4).
 
+Ces relevés du 21/12/2026 sont faits **en ligne droite** (`placeInFlight` à 3 000 ft, 350 kt, cap 140, 15 s à 80 % des
+gaz) : gardés en comparaison. Ils sont refaits ci-dessous (§ 2 bis) avec le vol réaliste demandé par Milan le 22/12/2026.
+
+## 2 bis. Vol réaliste du F-15 (22/12/2026)
+
+Pilote commun des mesures en vol (`tests/helpers/vol-realiste.js`, branche `chantier/vol-mesure-realiste`, repris ici
+par `git cherry-pick`) : partie ouverte par les vrais boutons (Vol libre, Provence, LFMA, F-15, départ en piste),
+décollage, 180 s de temps simulé **en temps réel** (graine 1), relevé de l'inventaire toutes les 15 s, cibles une par
+une à mi-vol (demi-boucle, 2 582 m sol) et en fin de vol dans les deux vues. Vol obtenu, identique sur les trois bancs :
+93 % du temps en postcombustion, -2,3 à 9,2 g, inclinaison jusqu'à 180°, jamais plus de 7,7 s en ligne droite, 14 à 15
+blocs de 2 km survolés (2 retours), virages serrés x3, piqué, montée, demi-boucles x2, boucle, tonneau, passages bas
+sur Aix et l'étang de Berre, aucun crash, aucune erreur de page. Relevés : `pc-vol-realiste-1.log`,
+`iphone-vol-realiste-1.log` (Bas), `iphone-vol-realiste-2.log` (Haut) et leurs `.json`.
+
+| Poste (Mo), vol F-15 Provence | PC Ultra, ligne droite (21/12) | PC Ultra, vol réaliste (pic) | journal n° 9 |
+|---|---|---|---|
+| cibles de rendu (extérieure / cabine) | 454,1 / 478,2 | 454,1 / 478,2 | 484 |
+| géométries | 271,8 à 275,9 | 290,2 (pic du vol), 298,6 en fin | 301 |
+| textures | 388,8 | 388,8 | 523 |
+| sons | 54,3 à 54,8 | 54,2 | 66 |
+| canvas 2D | 37,7 | 37,7 | 40 |
+| total (sans voix) | 1 225 à 1 251 | 1 241 (pic), 1 273 en cabine en fin | 1 430 sans voix |
+
+- **Cibles de rendu : inchangées** par le vol réaliste (aucune variation pendant les 180 s, même liste cible par cible) :
+  elles suivent la taille de l'écran, le préréglage et la vue, pas le décor ni les figures. Toute l'analyse du § 3 tient.
+- **Géométries : +15 à +23 Mo** par rapport à la ligne droite (le décor balayé charge plus de blocs) ; le vol réaliste
+  rejoint le journal (299 contre 301). Montée régulière de 268 (au sol) à 299 Mo, sans palier : à suivre dans US-177.
+- Textures : 389 au banc contre 523 au journal, en ligne droite comme en vol réaliste : l'écart (134 Mo) ne vient pas du
+  vol (non élucidé ici : partie plus longue, autre aérodrome, multijoueur, ou textures du réseau coupées au banc).
+
+**Profil iPhone : le vol réaliste change le constat.**
+
+| Poste (Mo), vol F-15 Provence | iPhone Bas, ligne droite | iPhone Bas, vol réaliste | iPhone Haut, ligne droite | iPhone Haut, vol réaliste |
+|---|---|---|---|---|
+| géométries | 99,7 à 100,1 | 93 (au sol) → **198,6** (pic) → 199,1 en fin | 150,2 à 152,1 | 132 (au sol) → **233,9** en fin |
+| cibles de rendu | 8,3 | 8,3 | 42,6 | 42,6 à 44,7 |
+| textures | 119,2 | 119,2 | 119,4 | 119,4 |
+| total | 267,5 à 268,8 | **369,3** (pic), 366,8 au menu après le vol | 352,5 à 354,4 | **440,1** en fin, 437,8 au menu après le vol |
+
+Sur iPhone, les géométries **doublent** en vol réaliste (+99 Mo en Bas, +82 Mo en Haut) et **ne redescendent pas au
+retour au menu** (199 et 232 Mo). Au préréglage Haut (choix du joueur, plafond de l'iPhone), le total passe le budget
+de 400 Mo d'ENF-1 à partir de 83 s de vol (402,9 Mo) et finit à 440 Mo ; en Bas (choix automatique), 369 Mo, à 31 Mo
+du budget. Le budget des géométries n'est pas un poste d'ENF-1 (textures 200, canvas 64, sons 32, cibles 32) : seul le
+total est jugé. `tests/e2e/iphone.spec.js` ne voit pas ce cas (vol court, sans figures). Hors du champ d'US-183 (voix et
+cibles) : relève d'US-177 (géométries en vol) ; signalé à Milan.
+
 ## 3. Cibles de rendu, une par une (Ultra, vol, vue cabine, 478 Mo)
 
 | Mo | Cible | Taille, format, échantillons | Raison (pile du jeu) |
@@ -89,8 +135,10 @@ la résolution à la main.)
 | Haut (plafond iPhone) | 32,4 | 42,6 | 16 (2 x 1024 : 4 + 4) | 6 (x2) |
 | Bas (choix automatique) | 12,0 | 8,3 | 0 | 0 |
 
-Sur iPhone, les cibles ne sont pas le problème (8 à 43 Mo sur un budget de 400) ; les voix y sont coupées d'office
-(`voiceStartup`, `setLowMemory`) ; le poste lourd y est la géométrie (100 à 152 Mo en vol) et les textures (119 Mo).
+(Relevés en ligne droite du 21/12/2026 ; en vol réaliste, mêmes cibles : 8,3 Mo en Bas, 42,6 à 44,7 en Haut, § 2 bis.)
+Sur iPhone, les cibles ne sont pas le problème (8 à 45 Mo sur un budget de 400) ; les voix y sont coupées d'office
+(`voiceStartup`, `setLowMemory`) ; le poste lourd y est la géométrie (100 à 152 Mo en ligne droite, **199 à 234 Mo en
+vol réaliste**) et les textures (119 Mo).
 
 ## 4. Voix
 
@@ -145,7 +193,18 @@ en vol (inventaire). Journal du joueur estimé : menu ~1 053 → ~620 Mo, vol ~1
 ## 6. Ce qui reste ouvert
 
 - La carte d'ombre fine sert-elle au menu (C5) ? Le menu survole l'aérodrome : un avion garé peut y porter une ombre.
-- La passe du HUD a-t-elle besoin de sa profondeur (8 Mo) ?
+- La passe du HUD a-t-elle besoin de sa profondeur (8 Mo) ? Indice : `HudPass.render` (`Graphics.js:162`) écrit « la
+  cible du HUD n'a pas la profondeur de la scène : test fait dans le shader » (profondeur de la scène lue dans
+  `tHudDepth`) ; le tampon de profondeur de sa propre cible semble donc inutile (non vérifié par une mesure d'image).
+- Géométries sur iPhone en vol réaliste (§ 2 bis) : 199 à 234 Mo, total au-delà de 400 Mo en Haut, non rendues au
+  menu ; à confier à US-177.
+- Textures : 389 Mo au banc contre 523 au journal (§ 2 bis), écart non expliqué.
 - Les mesures de la voix sont faites sur page vide : la part d'ONNX Runtime et du phonétiseur (~270 Mo avec le
   premier modèle) n'est pas séparée de celle du modèle.
 - « sons » (40 à 66 Mo sur PC, 22 à 27 sur iPhone à 24 kHz) : non étudié ici.
+
+## 7. Critères proposés à Milan
+
+Critères Gherkin des corrections (V1 à V4, C1 à C5) : carte US-183 de `docs/backlog.md`. Mesure de contrôle commune :
+`node tools/memoire-cibles.mjs --profil=pc` (Ultra, 1707 x 1000 à la densité 1,5, vol réaliste de 180 s en temps réel)
+et `--profil=iphone [--preset=haut]`, sous le verrou GPU.

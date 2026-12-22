@@ -2193,6 +2193,59 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
     rejoués après la correction, alors aucune fausse alerte nouvelle et aucune alerte en moins sur les cas déjà alertés.
 - Sources : `js/OutputProbe.js` (`_turn`), `js/AnomalyMonitor.js` (`output`), `js/AnomalyThresholds.js` (`flicker`),
   `js/sim/Diagnostic.js` (`probe.judged`), `tests/helpers/vol-realiste.js`.
+#### US-183 — Voix et cibles de rendu trop lourdes en mémoire (journal du rapport n° 9)
+
+- Récit : En tant que joueur sur ordinateur (et sur un appareil à mémoire comptée), je veux que le simulateur ne garde
+  en mémoire que ce qui sert à l'image et au son du moment, afin de ne pas perdre la partie ou la fluidité quand la
+  mémoire manque.
+- Statut : Enquête faite le 21-22/12/2026 sur `chantier/US-183-memoire-pc`, sans correction ; corrections chiffrées et
+  critères à valider par Milan · Priorité : Moyenne (P2 : ordinateur Ultra à 1,7 Go d'inventaire, pas de plantage
+  signalé ; sur iPhone les postes en cause sont déjà petits ou coupés) · Points : 1 (enquête) ; corrections : 3 à 5 selon
+  le choix · Niveau : B · ENF : ENF-8 (aucun budget mémoire écrit pour l'ordinateur : ENF-1 ne couvre que
+  l'iPhone)
+- Constat (journal joint au rapport GitHub n° 9, v1117, Ultra, RTX 5070 Ti) : en vol F-15 Provence 1 684 Mo (textures
+  523, géométries 301, cibles de rendu 484, voix 254) ; au menu Campagne 1 053-1 077 Mo (cibles 444-472, canvas 128,
+  voix 194). Note : `docs/recherches/US-183-memoire-pc.md` ; outil : `tools/memoire-cibles.mjs` (crochets WebGL,
+  `--voix` : mémoire réelle des modèles Piper).
+- Mesures (banc reproduisant le journal à 0,2 Mo près ; vol réaliste du F-15, `tests/helpers/vol-realiste.js`, 180 s en
+  temps réel, 93 % en postcombustion, -2,3 à 9,2 g, 15 blocs de 2 km) :
+  - cibles de rendu, Ultra, rapport de pixels 1,13 : 454 Mo en vue extérieure, 478 en cabine, 466 au menu, sans
+    variation pendant le vol (elles suivent la taille de l'écran et le réglage, pas le décor) ; dont **ombres 256 Mo**
+    (deux cartes de 4096, chacune en couleur RGBA8 + profondeur), **MSAA 4x 96 Mo** sous le lissage temporel ; au rapport
+    de pixels 1,5 (calculé) : 643 Mo ;
+  - voix : ce ne sont pas des sons décodés mais des modèles de synthèse Piper (`.onnx`, 60 à 73 Mo chacun) ; 3 préparés
+    dès l'ouverture de la page (194 Mo, le chiffre du menu) + celui des alarmes du F-15 en vol (254 Mo) ; coût réel en
+    mémoire privée ~530 Mo au menu, ~715 Mo en vol (l'inventaire sous-estime d'un facteur 2,7) ; au menu, aucune phrase
+    n'est dite ;
+  - géométries en vol réaliste : PC 290 à 299 Mo (271 à 276 en ligne droite le 21/12, journal 301) ;
+  - iPhone (WebKit, profil iPhone 13) : cibles 8 à 45 Mo, voix coupées d'office : pas en cause sur ce poste ; mais en
+    vol réaliste les **géométries doublent** (Bas 100 → 199 Mo, Haut 152 → 234 Mo), ne sont pas rendues au retour au
+    menu, et le total passe le budget de 400 Mo d'ENF-1 en Haut (440 Mo en fin de vol, dès 83 s) ; Bas 369 Mo. Hors
+    champ (géométries) : à confier à US-177.
+- Corrections proposées (aucune faite ; gains Ultra, PC ; détail et risques dans la note, § 5) : V1 alarmes du F-15 en
+  fichiers son (60 Mo inventaire, 60 à 130 réels) ; V2 voix préparées au départ du vol, fil arrêté au menu (194 Mo
+  inventaire, ~530 réels, au menu) ; V3 un seul modèle français (121 Mo) ; V4 inventaire au coût réel (justesse) ; C1
+  carte d'ombre fine à la moitié du réglage (96 Mo) ; C2 ombres en profondeur seule (128 Mo, à juger par test:images) ;
+  C3 MSAA 2x sous le lissage temporel (48 Mo, 88 au rapport 1,5) ; C4 sans profondeur pour le cube du ciel et le flou
+  lumineux (7,5 Mo) ; C5 carte d'ombre fine coupée au menu (128 Mo au menu, à vérifier).
+- Critères d'acceptation proposés (Gherkin, à valider par Milan) :
+  - Étant donné un joueur sur ordinateur, voix réalistes actives, au menu depuis 10 s, quand l'inventaire est relevé,
+    alors le poste « voix » vaut 0 et aucun fil de synthèse ne tourne (V2).
+  - Étant donné une partie lancée avec les voix réalistes, quand le joueur appelle la tour 5 s après la mise en place,
+    alors la réponse est dite avec la voix prévue, sans image de plus de 100 ms (V2 ; délai de la première réponse « non
+    relu », mesuré à 2,2 s de préparation depuis le cache).
+  - Étant donné une partie en F-15, quand une alarme sonne, alors la même phrase est jouée et aucun modèle de synthèse
+    anglais n'est chargé (V1).
+  - Étant donné un modèle de voix préparé, quand l'inventaire est relevé, alors le poste « voix » est à 20 % près de la
+    mémoire privée mesurée par `tools/memoire-cibles.mjs --voix` (V4).
+  - Étant donné le réglage Ultra, une fenêtre de 1707 x 1000 px à la densité 1,5, en vol réaliste du F-15 sur la carte
+    Provence en vue cabine, quand les cibles sont relevées, alors elles pèsent au plus 250 Mo (C1 à C4 : 478 aujourd'hui)
+    et test:images reste vert.
+  - Étant donné le menu au réglage Ultra, quand les cibles sont relevées, alors la carte d'ombre fine n'y est pas, sauf
+    si un avion garé du menu porte une ombre (C5).
+- Liens : US-177 (géométries en vol), rapport GitHub n° 9.
+- Sources : journal du rapport GitHub n° 9 (données de joueur) ; mesures du 21/12/2026 (ligne droite) et du 22/12/2026
+  (vol réaliste) ; three.js r174 (`WebGLShadowMap`, profondeur empaquetée en RGBA, lu dans `lib/`).
 
 #### US-174 — Test `verrou-gpu-tous.test.js:62` (lancement Playwright enfant du tenant) rouge sous charge : « sans attente » jugé au chronomètre
 
