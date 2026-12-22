@@ -2260,6 +2260,53 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
 - Liens : US-177 (géométries en vol), rapport GitHub n° 9.
 - Sources : journal du rapport GitHub n° 9 (données de joueur) ; mesures du 21/12/2026 (ligne droite) et du 22/12/2026
   (vol réaliste) ; three.js r174 (`WebGLShadowMap`, profondeur empaquetée en RGBA, lu dans `lib/`).
+#### US-185 — Vitesse du décor de Provence en vol réaliste (appels de dessin, triangles, temps du décor, JS par image)
+
+- Récit : En tant que joueur sur iPhone, je veux que le décor de Provence (maisons, rochers et fleurs, relief, routes)
+  coûte peu à dessiner et à tenir à jour pendant un vol réaliste du F-15, afin de garder une cadence fluide en virage
+  comme en ligne droite.
+- Statut : À faire, **critères à écrire** (décisions de Milan du 22/12/2026 : critères de vitesse d'US-177 séparés de
+  ce récit, « séparer, puis fusionner » : US-177 se fusionne sans eux) · Priorité : Moyenne (P2 ; ENF-4 cadence) ·
+  Points : 5 (à confirmer à l'écriture des critères) · Niveau : A (rendu, travail par image) · ENF : ENF-4, ENF-8
+- Critères repris d'US-177, non tenus au 22/12/2026 (à remettre au format Gherkin, protocole du vol réaliste) :
+  - pendant le tour (vol réaliste du F-15, carte Provence, Moyen, profil téléphone), au plus **700 appels de dessin et
+    600 k triangles par image** ;
+  - relief, forêts, rochers et fleurs et routes (`Terrain.js`, `Scenery.js`, `Nature.js`, `Roads.js`) au plus
+    **1,5 ms par image** en moyenne, processeur ralenti 4 fois (`--cpu-lent=4 --profil`) ;
+  - JS par image de la dernière minute, ralenti 4 fois : **moyenne au plus 60 ms, p95 au plus 75 ms**.
+- Mesures d'US-177 (22/12/2026, après sa correction, `chantier/US-177-fuite-geometries`, pilote commun
+  `tests/helpers/vol-realiste.js`, banc `tools/mesure-fuite-geometries.mjs --vol-realiste` ; relevés dans
+  `ESME-SIMU-2-chantiers/sorties/mesures/US-177/logs/realiste-*.log`) : pendant le tour sur place au-dessus de LFMA
+  **863 à 911 appels et 0,76 à 1,16 M triangles** par image (maisons : 576 k triangles pour 442 maisons dessinées,
+  1 300 par maison, toutes jusqu'au bord ; passe d'ombre 117 à 270 appels) ; en vol réaliste 530 à 710 appels (920 au
+  sol à LFMA), 1,47 à 1,76 M triangles ; décor **4,0 ms** par image ralentie (`Nature.js` 2,3, `Terrain.js` 1,1,
+  `Scenery.js` 0,6) ; JS par image **65 à 70 ms** en moyenne, p95 78 à 83 ms.
+- Cause principale relevée (non corrigée) : `Nature.js` (rochers et fleurs) pour le temps du décor ; triangles des
+  maisons visibles jusqu'au bord et appels hors maisons (passe d'ombre, aérodrome, arbres) pour le dessin.
+- Option déjà nommée (changement visible : à montrer en captures avant / après à Milan, `tools/captures-maisons.mjs`,
+  comme US-177) : **maisons au loin simplifiées** (modèle allégé au-delà d'une distance, ou imposteurs). Autres pistes
+  d'US-177 : passe d'ombre (120 à 390 appels), matrices de l'avion recalculées deux fois par image (1,5 ms sans
+  ralenti).
+- Liens : US-177 (même vol, même banc ; fusion d'abord), US-155 (cadence basse), US-184 (parcours iPhone).
+- Sources : carte US-177 et `docs/recherches/US-177-fuite-geometries.md` (`chantier/US-177-fuite-geometries`) ;
+  décisions de Milan du 22/12/2026.
+
+#### US-186 — Test « deux démarrages » de `melange-versions.spec.js` : 4 min par passage sous Chromium au lieu de quelques secondes
+
+- Récit : En tant que mainteneur, je veux que le test « deux démarrages sans mise en ligne » de
+  `tests/e2e/melange-versions.spec.js` dure sous Chromium ce que durent trois démarrages du jeu, afin que check:full ne
+  perde pas 12 minutes et que le train avance.
+- Statut : À faire, **critères à écrire** (décision de Milan du 22/12/2026) · Priorité : Moyenne (P2 ; durée de
+  check:full, ENF-7) · Points : 2 (à confirmer) · Niveau : E (banc d'essai, si la cause y est ; A si elle est dans le
+  service worker ou le chargement) · ENF : ENF-7
+- Constat (US-173, relayé le 22/12/2026) : sous Chromium, le test prend **environ 4 min par passage**, 3 passages
+  = **12,7 min** dans check:full ; au check:full n°1 d'US-173 il durait 9,6 s sous Chromium et 30,2 s sous WebKit
+  (`sorties/chaine/logs/check-full-US-173-melange-versions-1.log:1660, 1892`). Temps jusqu'au menu mesurés par US-173 :
+  Chromium 7,4 / 1,1 / 1,0 s (1er / 2e / 3e démarrage) : le jeu ne prend pas ces minutes. Cause non cherchée.
+- Pistes (aucune prouvée) : attente du banc (`waitMenu`, `reload`, fermeture du serveur `pagesServer` ou du contexte)
+  qui court jusqu'à un délai ; service worker qui ne prend pas la main ; charge du poste pendant le train.
+- Liens : US-173 (le test), US-007 / US-008 (durée du train).
+- Sources : compte rendu d'US-173 relayé le 22/12/2026 ; décision de Milan du 22/12/2026.
 
 #### US-174 — Test `verrou-gpu-tous.test.js:62` (lancement Playwright enfant du tenant) rouge sous charge : « sans attente » jugé au chronomètre
 
