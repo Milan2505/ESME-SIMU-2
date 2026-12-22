@@ -1,6 +1,7 @@
 # US-182 — Scintillement grave en Ultra sur ordinateur (rapport n° 9) : enquête
 
-Enquête du 21 au 22/12/2026, branche `chantier/US-182-scintillement-pc`. Aucune correction du jeu ni des seuils.
+Enquête du 21 au 22/12/2026, branche `chantier/US-182-scintillement-pc` ; correction de la porte de mouvement le
+22/12/2026 (§ 7), seuils inchangés.
 Carte : `docs/backlog.md`, US-182.
 
 ## 1. Le rapport (données seulement)
@@ -151,3 +152,30 @@ sont plus jugées (roulis rapide), contre 4 % aujourd'hui ; un vrai scintillemen
 - Relevés (non versionnés) : `test-results/US-182/vol-2026-12-22T18-00-39-868Z` (graine 1, TAA),
   `vol-2026-12-22T18-31-41-849Z` (graine 2, TAA), `vol-2026-12-22T18-40-46-224Z` (graine 1, sans TAA) ; ligne droite :
   `2026-12-21T17-28-53-217Z` à `2026-12-22T16-50-58-295Z`.
+
+## 7. Correction (22/12/2026, après la relecture des critères)
+
+Critères du § 5 relus par Milan le 22/12/2026, validés tels quels (seuils inchangés), contrepartie acceptée ; pas de
+carte pour le bruit des nuages sans TAA (3.3) ; cas R44 sur iPhone repris seulement s'il revient.
+
+- `js/OutputProbe.js`, `_turn()` : rotation complète de la caméra d'une image à l'autre, angle de R_après · R_avant^T
+  (cos = (trace − 1) / 2, axes x, y, z ramenés à l'unité), jamais moins que l'angle entre les deux axes de visée ;
+  défilement du sol inchangé, le plus grand des deux. `AnomalyMonitor.output` et `flicker` inchangés.
+- Tests : `tests/sonde-roulis.test.js` (vraie sonde, vrai moniteur, faux contexte WebGL de `tests/helpers/sonde-salves.js`
+  avec une caméra posée image par image) : porte égale au roulis pur et au lacet de 0,3 à 2,3° par image, sous
+  plusieurs assiettes ; critère 2 : roulis pur de 0,7 à 2,3° par image, alternance qui dure, aucune alerte (avant la
+  correction : porte à 0,000°, alerte à l'image 131 à 0,7° par image) ; critère 3 : caméra immobile, roulis de 0,3 et
+  0,5° par image, mêmes décalages alertés que sans caméra pour les salves de 10 à 14 images (plus courte : 11 images),
+  alternance qui dure alertée à la même image.
+- Critère 1, `node tools/scintillement-vol-realiste.mjs --graine=1|2` après la correction (Ultra avec TAA, cabine,
+  temps réel, 6 min, verrou GPU, pendant un `npm run check` du train) :
+
+| Vol | i/s | Écarts calculés | Médian | 99e | max | Au-dessus | Alertes du vrai moniteur | Non jugées (mouvement) |
+|---|---|---|---|---|---|---|---|---|
+| graine 1 (avant : § 3.2) | 119 | 35 939 | 0,007 | 0,023 | 0,153 | 2 (0,0 %) | **0** (avant : 2) | 15,8 % (avant : 3,5 %) |
+| graine 2 (avant : § 3.2) | 115 | 35 055 | 0,007 | 0,027 | 0,092 | 0 | **0** (avant : 2) | 15,4 % (avant : 4,3 %) |
+
+  Les 2 images au-dessus du seuil (graine 1) : montée (0,153) et virage serré (0,126), caméra à 0,48 et 0,56° par
+  image, isolées. Aucune image jugée malgré une rotation au-delà de 0,6° (avant : 4 609 à 4 747). Relevés :
+  `test-results/US-182/vol-2026-12-22T21-45-15-110Z` (graine 1), `vol-2026-12-22T21-52-10-532Z` (graine 2).
+- Critère 4 (vols du Cessna de `tests/e2e/anomalies-vol.spec.js`) : `npm run test:anomalies`, joué par le train.

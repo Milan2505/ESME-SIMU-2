@@ -121,15 +121,24 @@ class OutputProbePass extends Pass {
     // Mouvement de la caméra depuis l'image précédente (°) : rotation, ou défilement du sol (déplacement rapporté à la
     // hauteur au-dessus du sol), le plus grand des deux. Un passage bas et rapide fait défiler vagues et relief d'une image à
     // l'autre sans rotation : mouvement réel, pas scintillement (carte Mer, 187 kt à 50 ft, 03/12/2026)
+    // Rotation complète de la caméra, roulis autour de l'axe de visée compris (US-182, rapport n° 9 : en tonneau, la caméra
+    // du F-15 tournait de 1,3 à 2,3° par image quand l'angle entre deux axes de visée, seul mesuré jusque-là, lisait 0,2 à
+    // 0,5° : le bord de l'image qui tourne, arceau, soleil, horizon, était jugé comme une alternance ;
+    // docs/recherches/US-182-scintillement-pc.md)
     _turn() {
         const camera = this.camera;
         if (!camera) return 0;
         const m = camera.matrixWorld.elements, p = this._lastCamera.elements;
         let turn = 0;
         if (this._hasCamera) {
-            // (angle entre les deux axes de visée, -z de la caméra)
-            const dot = m[8] * p[8] + m[9] * p[9] + m[10] * p[10];
-            turn = Math.acos(Math.min(1, Math.max(-1, dot))) * 180 / Math.PI;
+            // (angle de la rotation qui mène d'une orientation à l'autre, R_après · R_avant^T : cos = (trace - 1) / 2, trace
+            // = somme des produits scalaires des axes x, y, z de la caméra, ramenés à l'unité ; jamais moins que l'angle
+            // entre les deux axes de visée, -z de la caméra, gardé pour les rotations infimes, où l'arc cosinus de la trace
+            // perd en précision)
+            const axis = (e, i) => Math.hypot(e[i], e[i + 1], e[i + 2]) || 1;
+            const cos = (i) => (m[i] * p[i] + m[i + 1] * p[i + 1] + m[i + 2] * p[i + 2]) / (axis(m, i) * axis(p, i));
+            const dot = cos(8), trace = cos(0) + cos(4) + dot;
+            turn = Math.max(Math.acos(Math.min(1, Math.max(-1, (trace - 1) / 2))), Math.acos(Math.min(1, Math.max(-1, dot)))) * 180 / Math.PI;
             const moved = Math.hypot(m[12] - p[12], m[13] - p[13], m[14] - p[14]);
             const ground = this.groundHeight?.(m[12], m[14]);
             const height = Math.max(1, m[13] - (Number.isFinite(ground) ? ground : 0));

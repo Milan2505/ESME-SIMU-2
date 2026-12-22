@@ -150,9 +150,10 @@ try {
                 rec.window.length = 0;
                 if (rec.alerts.length <= 3) window.__grab.want = 3;
             }
-            // Contre-épreuve (piste de correction, pas le jeu) : même fenêtre, mais la porte de mouvement prend la rotation
-            // complète de la caméra (roulis autour de l'axe de visée compris) : images b et c tournant de plus de flicker.turn
-            // pas jugées, chaîne coupée comme dans le moniteur
+            // Contre-épreuve : même fenêtre, mais la porte de mouvement prend la rotation complète de la caméra (roulis autour
+            // de l'axe de visée compris) : images b et c tournant de plus de flicker.turn pas jugées, chaîne coupée comme dans
+            // le moniteur. (Piste de l'enquête ; depuis la correction d'US-182, la porte du jeu, OutputProbe._turn, prend
+            // elle aussi la rotation complète, avec le défilement du sol en plus : contre-épreuve et jeu concordent)
             const w2 = rec.window2;
             if ((b.rot ?? 0) > fl.turn || (cc.rot ?? 0) > fl.turn) { rec.horsPorteComplete++; return; }
             w2.push(score > fl.score);

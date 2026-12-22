@@ -2136,13 +2136,16 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
 - Récit : En tant que joueur en F-15, je veux que le diagnostic ne signale un « scintillement » grave que quand l'image
   scintille vraiment, afin que mes rapports et le bandeau d'anomalie ne crient pas au défaut à chaque tonneau, et que
   les développeurs ne perdent pas de temps sur de fausses alertes.
-- Statut : Enquête finie le 22/12/2026 sur `chantier/US-182-scintillement-pc` (aucune correction du jeu ni des seuils) ;
-  critères Gherkin ci-dessous à relire par Milan avant la correction · Priorité : Moyenne (fausse alerte « grave » dans
-  les rapports des joueurs ; aucun défaut d'image vu ; ENF-8) · Points : 2 · Niveau : C (diagnostic)
+- Statut : Corrigé le 22/12/2026 sur `chantier/US-182-scintillement-pc`, pas fusionné (enquête finie le même jour ;
+  critères 1 à 3 tenus, critère 4 jugé par `npm run test:anomalies` dans le train) · Priorité : Moyenne (fausse alerte
+  « grave » dans les rapports des joueurs ; aucun défaut d'image vu ; ENF-8) · Points : 2 · Niveau : C (diagnostic)
+- Décisions de Milan du 22/12/2026 : critères Gherkin validés tels quels, seuils inchangés ; contrepartie acceptée (11 à
+  12 % des images d'un vol de F-15 en figures non jugées : un vrai scintillement pendant un tonneau rapide ne serait plus
+  vu) ; pas de carte pour le bruit des nuages sans TAA ; cas R44 sur iPhone repris seulement s'il revient.
 - Données du rapport n° 9 (données seulement) : « scintillement » GRAVE, v1117, ordinateur (RTX 5070 Ti, Chrome 159,
   D3D11), Provence, F-15, vue cabine, jour, 313 kt, 1 550 ft, réglages Ultra (TAA, ombres 4096, nuages complets, rapport
   de pixels 1,1) ; valeurs { images 13, sur 24, écart 0,122, seuil 0,12 }, fois 2, t 158,9 s. Cas voisin sur iPhone le
-  20/12 (R44, écart 0,133) : pas repris ici.
+  20/12 (R44, écart 0,133) : pas repris ici (repris seulement s'il revient, décision de Milan du 22/12/2026).
 - Constat chiffré (`docs/recherches/US-182-scintillement-pc.md`, `tools/scintillement-vol-realiste.mjs`) : reproduit au
   banc avec le pilote de mesure commun (Provence, F-15, cabine, Ultra avec TAA, temps réel, 118 à 123 i/s, 2 vols de
   6 min) : le vrai moniteur lève 2 alertes par vol, toutes pendant un tonneau ou un piqué avec roulis (images 13/24,
@@ -2154,15 +2157,32 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
   images consécutives montrent le soleil, les nuages et l'horizon à trois positions successives (mouvement), sans
   alternance. Hors roulis (virages serrés à 9 g, boucles, passages bas, montées) : au plus 0,1 % d'images au-dessus
   du seuil, aucune alerte.
-  Contre-épreuve : la même fenêtre avec une porte sur la rotation complète de la caméra ne lève aucune alerte (0 sur
-  2 vols), au prix de 11 à 12 % d'images en plus non jugées. Hypothèse « bruit de TAA » écartée : sans TAA, les
-  alertes de roulis restent (écarts jusqu'à 1,1) et 2 autres s'y ajoutent, venues d'un vrai bruit des cumulus
-  volumiques en virage (Ultra sans TAA seulement, hors du rapport n° 9 : à ouvrir à part si Milan le juge utile).
-- Critères d'acceptation (Gherkin, à relire par Milan ; seuils inchangés : `flicker` score 0,12, 24 images, part 0,5,
-  porte 0,6°) :
+  Contre-épreuve (dans l'outil, vol de graine 2 seulement : le vol de graine 1 a été fait avant qu'elle n'existe) : la
+  même fenêtre avec une porte sur la rotation complète de la caméra ne lève aucune alerte, au prix de 4 824 images en
+  plus non jugées (11,9 % des images jugées ; graine 1, estimé sur les images jugées malgré une rotation au-delà de
+  0,6° : 4 747, 11,1 %). Hypothèse « bruit de TAA » écartée : sans TAA (6 alertes), les alertes de roulis restent
+  (4, écarts jusqu'à 1,1) et 2 autres s'y ajoutent, venues d'un vrai bruit des cumulus volumiques en virage (Ultra sans
+  TAA seulement, hors du rapport n° 9 ; pas de carte, décision de Milan du 22/12/2026).
+- Correction (22/12/2026) : `OutputProbe._turn` mesure la rotation complète de la caméra d'une image à l'autre (angle
+  de R_après · R_avant^T, cos = (trace − 1) / 2, axes ramenés à l'unité ; jamais moins que l'angle entre les deux axes
+  de visée), roulis autour de l'axe de visée compris, toujours avec le défilement du sol (le plus grand des deux).
+  `AnomalyMonitor.output` et les seuils inchangés. Tests : `tests/sonde-roulis.test.js` (vraie sonde et vrai moniteur sur
+  le faux contexte WebGL de `tests/helpers/sonde-salves.js`, caméra posée image par image) ; rouge avant la correction
+  (porte à 0,000° en roulis pur, alerte à l'image 131 en roulis de 0,7° par image), vert après ;
+  `tests/sonde-scintillement.test.js`, `tests/anomalies.test.js` inchangés et verts.
+- Mesures après la correction (`tools/scintillement-vol-realiste.mjs`, Ultra avec TAA, cabine, temps réel, 6 min,
+  pendant un `npm run check` du train) : graine 1, 119 i/s, 2 tonneaux, 2 piqués, 9,2 g : **0 alerte** du vrai moniteur
+  (2 avant), 2 images au-dessus du seuil sur 35 939 jugées (montée et virage serré, caméra à 0,48 et 0,56° par image),
+  écart max 0,153 ; graine 2, 115 i/s, 2 tonneaux, 2 piqués, 9,1 g : **0 alerte** (2 avant), 0 image au-dessus du seuil
+  sur 35 055, écart max 0,092. Aucune image jugée malgré une rotation au-delà de 0,6° (4 609 à 4 747 avant). Images non
+  jugées pour le mouvement : 15,8 et 15,4 % des images relues (3,5 et 4,3 % avant) : 12,3 et 11,1 points de plus, la
+  contrepartie acceptée. Relevés : `test-results/US-182/vol-2026-12-22T21-45-15-110Z` (graine 1),
+  `vol-2026-12-22T21-52-10-532Z` (graine 2).
+- Critères d'acceptation (Gherkin), relus par Milan le 22/12/2026, validés tels quels (seuils inchangés : `flicker`
+  score 0,12, 24 images, part 0,5, porte 0,6°) :
   - Étant donné le F-15 en vue cabine sur la carte Provence en Ultra avec TAA, en temps réel, quand le pilote de mesure
     commun vole 6 min (graines 1 et 2, tonneaux et piqués compris), alors le moniteur ne lève aucune alerte
-    « scintillement » (`tools/scintillement-vol-realiste.mjs`, aujourd'hui : 2 par vol).
+    « scintillement » (`tools/scintillement-vol-realiste.mjs`, avant la correction : 2 par vol).
   - Étant donné une caméra qui tourne autour de son axe de visée de plus de 0,6° par image (roulis pur, axe de visée
     immobile), quand la sonde relit ces images, alors elles ne sont pas jugées pour le scintillement, comme une caméra
     dont l'axe de visée tourne de plus de 0,6° (test Node du moniteur et de la sonde, faux contexte WebGL).
