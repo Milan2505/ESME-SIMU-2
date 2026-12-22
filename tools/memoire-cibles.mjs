@@ -26,6 +26,7 @@ import { resolve } from 'node:path';
 import { serve, LAUNCH, ROOT, verrouGpu } from './mesure-commun.mjs';
 import { bytesPerTexel, storageBytes, MB } from '../js/MemoryInventory.js';
 import { iphoneInit, iphoneUse } from '../tests/e2e/webkit-iphone.js';
+import { ouvrirPartieF15, volRealiste, texteResume } from '../tests/helpers/vol-realiste.js';
 
 const require = createRequire(resolve(ROOT, 'package.json'));
 const { chromium, webkit } = require('playwright');
@@ -36,6 +37,10 @@ const PROFIL = option('profil', 'pc');
 const VOIX = args.includes('--voix');
 const OUT = resolve(ROOT, 'test-results/memoire-cibles');
 const LOADING = 15 * 60_000;
+// Vol réaliste : durée en s de temps simulé, vitesse du temps (1 : temps réel, comme une partie ; mémoire et géométries :
+// 2 à 32 permis en mode test)
+const DUREE_VOL = Number(option('duree', 180));
+const VITESSE_VOL = Number(option('vitesse', 1));
 
 // Noms des formats internes (constantes de la norme WebGL 2)
 const FORMATS = {
@@ -193,30 +198,36 @@ async function parcours(page, base, preset, log) {
     await pause(8000);   // (menu dessiné quelques secondes : cibles créées à leur premier dessin)
     resultats.push(await relever(page, 'menu-campagne'));
     log(resultats.at(-1));
-    // Vol libre -> Provence (la page se recharge) -> F-15 en l'air
-    await click(page, '#mp-vol-libre');
-    await waitPhase(page, 'carte');
-    await click(page, '#carte-liste button[data-carte="provence"]');
-    await Promise.all([page.waitForNavigation({ waitUntil: 'load', timeout: LOADING }), click(page, '#carte-continuer')]);
-    await waitPhase(page, 'aerodrome');
-    await click(page, '#aerodrome-liste button');
-    await waitPhase(page, 'hangar');
-    if (await page.evaluate(() => window.__sim.aircraftType) !== 'f15') {
-        await click(page, '#hangar-avions [data-avion="f15"]');
-        await page.waitForFunction(() => window.__sim.aircraftType === 'f15' && !document.querySelector('#hangar-avions button:disabled'), null, { timeout: LOADING, polling: 250 });
-    }
-    await click(page, '#hangar-partir');
-    await waitPhase(page, 'depart');
-    await click(page, '#depart-liste button');
-    await waitPhase(page, 'vol');
-    await page.evaluate(() => { window.__sim.placeInFlight({ altitudeFt: 3000, speedKt: 350, headingDeg: 140 }); window.__sim.setThrottle(0.8); });
-    await pause(15000);
-    resultats.push(await relever(page, 'vol-f15-provence'));
+    // Partie F-15 Provence par les vrais boutons (Vol libre, carte, aérodrome, hangar, départ en piste à LFMA), puis vol
+    // réaliste (pilote commun des mesures en vol, tests/helpers/vol-realiste.js, demande de Milan du 22/12/2026 : plein
+    // gaz, figures, décor balayé) au lieu de l'ancienne ligne droite (placeInFlight à 3 000 ft, 350 kt, cap 140, 15 s :
+    // relevés du 21/12/2026 gardés en comparaison dans docs/recherches/US-183-memoire-pc.md).
+    await ouvrirPartieF15(page, { carte: 'provence', depart: 'piste', qualite: preset });
+    // Inventaire du jeu toutes les 15 s de vol (pics des postes, où le relevé est pris), cibles une par une à mi-vol
+    let releveCibles = null;
+    const vol = await volRealiste(page, {
+        duree: DUREE_VOL, vitesseTemps: VITESSE_VOL, graine: 1, intervalleReleve: 15,
+        releve: async (p, ligne) => {
+            if (!releveCibles && ligne.t >= DUREE_VOL / 2) releveCibles = await relever(p, `vol-f15-provence-mi-vol (${ligne.phase}, ${Math.round(ligne.agl)} m sol)`);
+            const mem = await p.evaluate(() => window.__sim.memory());
+            return Object.fromEntries(Object.entries(mem).map(([k, v]) => [k, Math.round(v / MB * 10) / 10]));
+        },
+        log: (texte) => console.log(texte),
+    });
+    if (releveCibles) { resultats.push(releveCibles); log(releveCibles); }
+    const pics = {};
+    for (const r of vol.releves) for (const [k, v] of Object.entries(r.valeur)) pics[k] = Math.max(pics[k] ?? 0, v);
+    console.log(`\nvol réaliste : ${texteResume(vol.resume)}`);
+    console.log(`inventaire du jeu, pics en vol (Mo) : ${JSON.stringify(pics)}`);
+    for (const r of vol.releves) console.log(`  t ${r.t.toFixed(0).padStart(4)} s ${r.phase.padEnd(13)} ${String(Math.round(r.agl)).padStart(5)} m sol : ${JSON.stringify(r.valeur)}`);
+    const vue = () => page.evaluate(() => (window.__sim.cameras.info().chaseView ? 'vue extérieure' : 'vue cabine'));
+    resultats.push(await relever(page, `vol-f15-provence-fin (${await vue()})`));
     log(resultats.at(-1));
     await page.evaluate(() => window.esmeDebug?.toggleView?.());
     await pause(5000);
-    resultats.push(await relever(page, 'vol-f15-provence-autre-vue'));
+    resultats.push(await relever(page, `vol-f15-provence-fin (${await vue()})`));
     log(resultats.at(-1));
+    resultats.vol = { resume: vol.resume, phases: vol.phases, releves: vol.releves, pics };
     page.once('dialog', (d) => d.accept());
     await click(page, '#quitter-partie');
     await waitPhase(page, 'menu');
@@ -329,7 +340,7 @@ async function main() {
         if (PROFIL === 'iphone') {
             browser = await webkit.launch();
             const { browserName: _nom, defaultBrowserType: _type, ...use } = iphoneUse;   // (options d'un lancement, pas d'un contexte)
-            context = await browser.newContext(use);
+            context = await browser.newContext({ ...use, baseURL: server.url });
             await context.addInitScript(iphoneInit);
             const probe = await context.newPage();
             await probe.goto(`${server.url}__page-vide`);
@@ -346,7 +357,7 @@ async function main() {
         } else {
             const width = Number(option('largeur', 1707)), height = Number(option('hauteur', 1000)), dpr = Number(option('densite', 1.5));
             browser = await chromium.launch({ ...LAUNCH, args: LAUNCH.args.map((a) => (a.startsWith('--window-size=') ? `--window-size=${width + 20},${height + 140}` : a)) });
-            context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: dpr, serviceWorkers: 'block' });
+            context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: dpr, serviceWorkers: 'block', baseURL: server.url });
             preset = option('preset', 'ultra');
         }
         await context.addInitScript(glHooksInit);
@@ -359,7 +370,7 @@ async function main() {
         try {
             const resultats = await parcours(page, server.url, preset, afficher);
             const file = resolve(OUT, `${PROFIL}-${preset}-${date}.json`);
-            writeFileSync(file, JSON.stringify({ profil: PROFIL, preset, resultats }, null, 2));
+            writeFileSync(file, JSON.stringify({ profil: PROFIL, preset, resultats, vol: resultats.vol }, null, 2));
             console.log(`\n-> ${file}`);
         } finally {
             await browser.close();
