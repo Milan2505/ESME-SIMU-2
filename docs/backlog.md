@@ -1938,6 +1938,124 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
 - Liens : US-155 (piste chiffrée), US-140 (téléphone).
 - Sources : rejeu US-155 du 16/12/2026 ; décision de Milan du 16/12/2026 (« Oui, en P1 »).
 
+#### US-184 — Cibles de rendu du parcours iPhone sous 32 Mo à chaque étape, au préréglage Moyen
+
+- Récit : En tant que joueur sur iPhone qui joue en Moyen (préréglage du journal de l'iPhone 16 Pro de Milan), je veux
+  que les cibles de rendu et le tampon d'affichage tiennent dans leur budget de 32 Mo du menu au vol, afin que iOS ne
+  ferme pas le jeu et que le parcours iPhone en Moyen puisse être vert.
+- Statut : À faire, **critères à relire par Milan** (enquête du 22/12/2026, branche `chantier/US-184-cibles-iphone` ;
+  aucune correction du jeu avant la relecture) · Priorité : Haute (P1, décision de Milan du 22/12/2026 : passe avant
+  US-177, qu'il bloque) · Points : 3 (à confirmer selon les options choisies) · Niveau : A (mémoire iPhone, rendu ;
+  check:full) · ENF : ENF-1 (poste « cibles de rendu et tampon d'affichage » 32 Mo, `IPHONE_BUDGET`,
+  `js/MemoryInventory.js:314-321`, budget inchangé)
+- Constat : le troisième test de `tests/e2e/iphone.spec.js` d'US-177 (Provence au préréglage Moyen, F-15 en vol réaliste
+  puis R44) est rouge dès le menu : poste `renderTargets` (cibles + tampon d'affichage, `overBudget`) à 39 Mo pour 32.
+- Mesure (22/12/2026, sous le verrou GPU, `tools/mesure-cibles-iphone.spec.js`, même parcours, WebKit au profil iPhone 13,
+  écran 390 × 664, `?test=1&carte=provence&qualite=…`, vol réaliste 120 s ×4 par le pilote commun ; relevés JSON et
+  journaux dans `ESME-SIMU-2-chantiers/sorties/mesures/US-184/`) :
+  | Étape | main 75522d4 Moyen | main Haut | US-177 b37a3e0 Moyen | US-177 Haut |
+  |---|---|---|---|---|
+  | menu, hangar LFMA | 38,7 Mo | 38,7 | 38,7 | 38,7 |
+  | départ du F-15, tout le vol réaliste, hangar après | 44,6 Mo | 44,6 | 44,6 | 44,6 |
+  | R44 choisi, départ du R44 | 44,6 Mo (total 428 Mo, aussi au-dessus de 400) | 44,6 (total 417) | 44,6 (total 268 Mo) | 44,6 (total 275) |
+  - **Rouge sur main**, sans lien avec US-177 : mêmes chiffres sur les deux branches (US-177 ne touche à aucune cible de
+    rendu) ; **Haut = Moyen** sur iPhone (le jeu y plafonne déjà ombres 1024, MSAA 2, cubemap du ciel 256, lissage
+    temporel coupé : `simulator.js:1015`).
+  - **La mesure n'est pas fausse** : la liste indépendante du banc (chaque texture attachée à un framebuffer et chaque
+    renderbuffer, sur le prototype de WebGL2) donne au Mo près ce que compte `MemoryInventory.js` (36,7 et 42,6 Mo de
+    cibles, + 2,0 Mo de tampon d'affichage) : rien à corriger dans `tests/helpers/`.
+  - **Depuis quand : pas récent.** Mesuré sur 6529295 (16/12/2026, copie détachée retirée ensuite) : 38,6 Mo au menu,
+    44,5 Mo au hangar, mêmes cibles, mêmes tailles. Plus tôt, d'après l'historique (non mesuré : la version da20dc2
+    du 29/11/2026 ne démarre pas sur le banc d'aujourd'hui, « Le simulateur n'a pas pu démarrer ») : le poste de 32 Mo
+    et les plafonds de l'iPhone (ombres 1024, MSAA 2, ciel 256) sont du même commit (e293c82, 29/11/2026) ; les deux
+    ombres à 1024 (16 Mo) existaient (ombre fine : 546c75d, 12/10/2026), l'éclairage par le ciel (PMREM) arrive le
+    29/11 (f37e0aa), les nuages volumiques les 29-30/11 (8d90fd5, ee1e467) et à un point par pixel CSS sur iPhone le
+    02/12 (03c4f9c). Moyen sur iPhone n'a donc jamais tenu 32 Mo depuis que ce poste existe ; personne ne l'a vu
+    parce qu'aucun test ne jouait Moyen sur iPhone.
+  - Pourquoi les deux premiers tests sont verts : ils jouent le préréglage du mode test, Bas (`simulator.js:3796-3799`,
+    préréglage par défaut du téléphone, `js/QualityAuto.js:43`) : 12 + 4,4 Mo au menu, 8,3 + 2,0 Mo en vol (journal du
+    check:full d'US-175 du 22/12/2026). Aucun test ne jouait Moyen sur iPhone avant US-177 ; la colonne « Tenu » d'ENF-1
+    (« `iphone.spec.js` vert sur main ») ne vaut que pour Bas.
+- D'où viennent les 44,6 Mo (départ du F-15, main, Moyen ; rapport de pixels 1,0 au banc) :
+  | Cible | Taille, format | Mo |
+  |---|---|---|
+  | Ombre du soleil : couleur (profondeur rangée en RGBA, three.js 0.174 `WebGLShadowMap`) + profondeur | 1024², RGBA8 + DEPTH24 | 8,0 |
+  | Ombre fine de l'avion (`detailLight`, `js/Graphics.js:609-621`) : idem | 1024², RGBA8 + DEPTH24 | 8,0 |
+  | Nuages volumiques (`js/VolumetricClouds.js:420-421`) : `current` (2 sorties) et les deux historiques, un point par pixel CSS sur iPhone (`Graphics._updateCloudResolution`) | 390 × 664, RGBA16F × 4 | 7,9 |
+  | Cible de la scène (`js/Graphics.js:669`) : couleur et profondeur MSAA ×2, couleur résolue, texture de profondeur | 390 × 664, RGBA16F / DEPTH24 | 8,9 |
+  | Cubemap du ciel (`skyCamera`, 256) et sa profondeur | 256² × 6, RGBA16F + DEPTH24 | 4,5 |
+  | Éclairage par le ciel (`js/Lighting.js` : carte PMREM et ping-pong du générateur ; cube 128 et sa profondeur) | 384 × 512 × 2, 128² × 6 | 4,1 |
+  | Halo (bloom), exposition, atmosphère, divers | | 1,2 |
+  | Tampon d'affichage du canvas (couleur, profondeur, copie présentée) | 390 × 664 | 2,0 |
+  Au menu (38,7 Mo), les nuages n'ont que leur premier historique, précompilé (2,0 Mo au lieu de 7,9).
+- Rapport de pixels : le banc mesure au **plancher** de la résolution automatique (1,0 : WebKit logiciel sous Windows,
+  ~10 i/s, la fait descendre dès le menu en Moyen ; en Bas, 1,5 au menu). Un iPhone qui tient ses images reste au
+  plafond, 1,5 (`simulator.js:1010`, budget de 0,9 Mpx du téléphone non atteint à 390 × 664) : les cibles liées à la
+  taille de l'image (scène, halo, tampon d'affichage ; pas les nuages, à un point par pixel CSS) y pèsent 2,25 fois plus.
+  Calculé d'après le relevé (non mesuré) : ~54 Mo au menu et ~62 Mo en vol au rapport 1,5.
+- Critères d'acceptation proposés (Gherkin, **à relire par Milan**) :
+  ```gherkin
+  Scénario: menu et hangar de Provence sous le budget en Moyen
+    Étant donné le parcours iPhone (WebKit, profil iPhone 13), carte Provence, préréglage Moyen (?qualite=moyen),
+      rapport de pixels fixé par le test (voir le dernier scénario)
+    Quand le menu est prêt (chargement fini), puis au hangar de LFMA
+    Alors renderTargets + tampon d'affichage ≤ 32 Mo (mesuré sur main : 38,7 Mo au rapport 1,0)
+    Et le budget IPHONE_BUDGET est inchangé
+
+  Scénario: F-15 en vol réaliste sous le budget
+    Étant donné le départ du F-15 en piste à LFMA et le vol réaliste du pilote commun (tests/helpers/vol-realiste.js,
+      120 s de temps simulé à ×4, plein gaz, postcombustion, figures)
+    Quand la mémoire est relevée au départ, toutes les 20 s du vol et à la fin
+    Alors renderTargets + tampon d'affichage ≤ 32 Mo à chaque relevé (mesuré : 44,6 Mo dès le départ, nuages compris)
+
+  Scénario: R44 choisi après le F-15 sous le budget
+    Étant donné le retour au hangar après le vol du F-15
+    Quand le R44 est choisi puis part
+    Alors renderTargets + tampon d'affichage ≤ 32 Mo (mesuré : 44,6 Mo) et le total ≤ 400 Mo (main : 417 à 428 Mo ;
+      tenu par US-177, qui libère le F-15)
+
+  Scénario: même relevé en Haut, ordinateur inchangé
+    Étant donné le même parcours au préréglage Haut, puis le jeu sur ordinateur (Chromium, hors appareils à mémoire
+      comptée, memoryLimited)
+    Quand les cibles sont relevées
+    Alors en Haut, ≤ 32 Mo à chaque étape aussi ; sur ordinateur, cibles et images inchangées (captures avant / après)
+    Et sur iPhone, seules changent à l'image les options visibles choisies par Milan, montrées en captures avant / après
+      (menu, hangar, vol extérieur et cabine du F-15, R44 ; tools/captures.mjs au profil iPhone, Moyen)
+
+  Scénario (à trancher par Milan): rapport de pixels du relevé
+    Étant donné la résolution automatique du téléphone, plancher 1,0 et plafond 1,5
+    Quand le test relève les cibles
+    Alors il les relève au rapport [A : 1,5 imposé par le test, ce que garde un iPhone qui tient ses images ;
+      B : 1,0 imposé, le plancher ; C : celui du moment, comme aujourd'hui, 1,0 au banc en Moyen et 1,5 en Bas]
+  ```
+- Options de correction chiffrées (Mo gagnés au rapport 1,0 / 1,5, d'après le relevé ; aucune codée) :
+  | Option | Gain | Image |
+  |---|---|---|
+  | (1) Cubemap du ciel et cube 128 de l'éclairage sans tampon de profondeur (le ciel seul y est dessiné) | 1,9 / 1,9 | inchangée (à vérifier en capture) |
+  | (2) Ping-pong du PMREM rendu à la carte graphique après chaque calcul de l'éclairage (refait au palier d'altitude suivant) | 1,5 / 1,5 | inchangée ; coût d'une réallocation par calcul à mesurer |
+  | (3) Profondeur des deux cartes d'ombre en 16 bits (texture de profondeur DEPTH16 posée sur `shadow.map` avant three.js, au lieu du renderbuffer DEPTH24) | 4,0 / 4,0 | ombres « non relu » : très probablement inchangées (la profondeur lue reste celle rangée en RGBA) |
+  | (4) Ombre fine de l'avion à 512 sur iPhone (au lieu de 1024) ; coupée sur iPhone | 6,0 ; 8,0 / idem | visible : ombre de l'avion 2,3 cm par texel au lieu de 1,2 ; coupée : ombre du soleil seule, plus grossière |
+  | (5) Ombre du soleil à 512 sur iPhone en Moyen | 6,0 / 6,0 | visible : ombres du décor deux fois plus grossières |
+  | (6) MSAA coupé sur iPhone en Moyen (le lissage temporel l'est déjà) | 5,9 / 13,3 | visible : crénelage |
+  | (7) Nuages volumiques à demi-résolution sur iPhone | 5,9 / 5,9 | visible : retour sur un correctif (nuages pixelisés, `js/Graphics.js:1145-1151`) |
+  Combinaisons qui tiennent 32 Mo à chaque étape (pire étape : 44,6 Mo au rapport 1,0, ~62 Mo au rapport 1,5) :
+  (gains non additifs sur une même ombre : (3) + (4 à 512) gagnent 8,5 Mo, pas 10)
+  - rapport 1,0 (options B, ou C tant que le banc reste au plancher ; il faut 12,6 Mo) : sans rien de visible hors
+    ombres, (1) + (2) + (3 sur le soleil, 2,0) + (4 coupée) = 13,4 Mo → **31,2 Mo** (marge 0,8) ; (1) + (2) + (3) +
+    (4 à 512) = 11,9 → 32,7, **pas assez** ; (1) + (2) + (4 à 512) + (6) = 15,3 → 29,3 ; (1) + (2) + (3) + (4 à 512)
+    + (7) = 17,8 → 26,8 ;
+  - rapport 1,5 (option A ; ~62 Mo, il faut ~30 Mo) : (1) + (2) + (3 sur le soleil) + (4 coupée) + (6) = 26,7 →
+    ~35 Mo, encore au-dessus ; + (7) (5,9) → ~29 Mo, ou + (5) (4,5 de plus que (3) sur le soleil) → ~31 Mo. Au
+    rapport 1,5, Moyen sur iPhone ne tient 32 Mo qu'en coupant MSAA et ombre fine et en réduisant aussi l'ombre du
+    soleil ou les nuages.
+- Décisions pour Milan : (a) rapport de pixels du relevé (dernier scénario) ; (b) options visibles acceptées, à voir en
+  captures ; (c) ENF-1 : écrire que le parcours iPhone est tenu en Bas aujourd'hui, et en Moyen après US-184.
+- Liens : US-177 (attend ce récit ; son troisième test est le parcours mesuré ici), US-138 (iPad : cibles de rendu 128
+  Mo au hangar en Moyen, journal v767), US-134 (cible de la scène gardée à la baisse automatique), US-185.
+- Sources : relevés du 22/12/2026 (ci-dessus) ; `js/MemoryInventory.js:314-332` ; `js/Graphics.js:578-680, 1145-1153` ;
+  `simulator.js:1010-1020` ; three.js 0.174 `WebGLShadowMap` (`lib/three@0.174.0/build/three.module.js:8503-8513`) ;
+  décision de Milan du 22/12/2026 (US-184 d'abord, budget inchangé, Moyen gardé).
+
 #### US-160 — Rapports des joueurs : routine des issues et jeton d'accès
 
 - Récit : En tant que Milan, Product Owner, je veux que chaque rapport de joueur arrivé sur GitHub soit lu, rattaché à
