@@ -143,6 +143,14 @@ const MEASURED = [
     { files: ['tom', 'siwis', 'upmc', 'jenny'], spoken: false, mo: 673 - 86 },
     { files: ['tom', 'siwis', 'upmc', 'jenny'], spoken: true, mo: 799 - 86 },
     { files: ['tom'], spoken: true, mo: 539 - 100 },   // (nouveau fil après l'arrêt du premier : page à 100 Mo)
+    // Second relevé, 22/12/2026, après la correction (page avec le fil seul : 92 Mo ; après l'arrêt : 105 Mo)
+    { files: ['tom'], spoken: false, mo: 425 - 92 },
+    { files: ['tom', 'siwis'], spoken: false, mo: 500 - 92 },
+    { files: ['tom', 'siwis', 'upmc'], spoken: false, mo: 620 - 92 },
+    { files: ['tom', 'siwis', 'upmc', 'jenny'], spoken: false, mo: 679 - 92 },
+    { files: ['tom', 'siwis', 'upmc', 'jenny'], spoken: true, mo: 806 - 92 },
+    { files: ['tom'], spoken: false, mo: 417 - 105 },
+    { files: ['tom'], spoken: true, mo: 486 - 105 },
 ];
 
 test('poste « voix » : coût réel des modèles préparés, à 20 % près de la mémoire privée mesurée (et plus la taille des fichiers)', () => {

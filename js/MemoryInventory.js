@@ -299,11 +299,12 @@ const CATEGORIES = {
 // fichiers .onnx comptée jusqu'au 22/12/2026, 2,7 fois moins (US-183, V4). Relevé de tools/memoire-cibles.mjs --voix
 // (Chromium de Playwright, Windows, 22/12/2026 ; mémoire privée des processus de rendu, page avec le fil de calcul seul : 86 Mo) :
 // premier modèle 332 Mo (ONNX Runtime et phonétiseur compris), chaque modèle suivant 1,0 à 1,7 fois son fichier (moyenne
-// 1,32), première phrase calculée par le fil +125 Mo (données d'espeak-ng et tampons de calcul : 124 à 129 Mo mesurés,
-// une fois par fil, quel que soit le nombre de voix). Tout est rendu à l'arrêt du fil (100 Mo). WebKit : ~400 Mo par
+// 1,32), première phrase calculée par le fil +100 Mo (données d'espeak-ng et tampons de calcul : 69 à 131 Mo mesurés sur
+// trois relevés des 21 et 22/12/2026, une fois par fil, quel que soit le nombre de voix). Tout est rendu à l'arrêt du fil
+// (100 à 105 Mo). WebKit : ~400 Mo par
 // modèle relevés sur iPhone (RadioVoices.js), non relu au même banc.
 // files : octets du fichier de chaque modèle préparé ; spoken : au moins une phrase calculée par ce fil
-const VOICE_RUNTIME = 252 * MB, VOICE_PER_FILE = 1.32, VOICE_FIRST_PHRASE = 125 * MB;
+const VOICE_RUNTIME = 252 * MB, VOICE_PER_FILE = 1.32, VOICE_FIRST_PHRASE = 100 * MB;
 function voiceModelBytes({ files = [], spoken = false } = {}) {
     if (!files.length && !spoken) return 0;
     return Math.round(VOICE_RUNTIME + files.reduce((sum, bytes) => sum + bytes * VOICE_PER_FILE, 0) + (spoken ? VOICE_FIRST_PHRASE : 0));
