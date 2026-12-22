@@ -686,6 +686,9 @@ export function installSpawnChoice(S) {
         spawnDialog.hidden = true;
         spawnMarkers.visible = false;
         S.game.menu();
+        // Voix réalistes rendues : fil de calcul et modèles (~530 Mo réels) arrêtés au menu, où rien n'est dit ; préparées de
+        // nouveau à la sortie du menu (RadioVoices.enterGame, closeMainMenu ; US-183, V2)
+        S.radioVoices.leaveGame();
         S.aircraft.visible = false;
         mainMenu.hidden = false;
         S.showFullscreenGuideOnce();

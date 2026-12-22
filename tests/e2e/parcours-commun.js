@@ -80,6 +80,8 @@ export function journey(page, { touch = false } = {}) {
         await waitPhase(page, 'depart');
         await click('#depart-liste button');
         await waitPhase(page, 'vol');
+        // (voix réalistes préparées hors du menu, US-183 V2 : en mode test elles sont muettes, seul le branchement est jugé)
+        expect((await sim(() => window.__sim.voices())).inGame, 'voix : partie en cours').toBe(true);
         await sim(() => window.__sim.setTimeScale(8));
         await sim((a) => window.__sim.setThrottle(a === 'r44' ? 0.6 : 1), type);
         await waitSimSeconds(page, seconds);
@@ -100,6 +102,8 @@ export function journey(page, { touch = false } = {}) {
     async function quitToMenu() {
         await press('#quitter-partie');
         await waitPhase(page, 'menu');
+        // Voix réalistes rendues au menu (US-183, V2) : plus de partie, aucun fil de calcul
+        expect(await sim(() => window.__sim.voices())).toMatchObject({ inGame: false, worker: false });
         await noErrors('retour au menu');
     }
 

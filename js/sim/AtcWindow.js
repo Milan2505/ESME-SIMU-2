@@ -167,11 +167,13 @@ export function installAtcWindow(S) {
         } catch { /* stockage indisponible */ }
         S.radioVoices.setLowMemory(startup.lowMemory);
         atcVoiceType.value = S.radioVoices.mode;
-        // Voix réalistes téléchargées et préparées dès l'ouverture de la page (fil séparé : rien ne se fige), pour être
-        // prêtes au premier message radio. Pas sur iPhone / iPad ni sur les appareils de 4 Go ou moins (memorySaving :
-        // chargées à l'ouverture de la fenêtre radio ou au premier message, voir RadioVoices : chaque modèle coûte ~400 Mo
-        // jamais rendus), ni avec l'économiseur de données (~200 Mo de modèles)
-        if (startup.preload) S.radioVoices.preload();
+        // Voix réalistes téléchargées et préparées à la sortie du menu principal (RadioVoices.enterGame, appelé par
+        // closeMainMenu ; fil séparé : rien ne se fige), pour être prêtes au premier message radio, et rendues au retour au
+        // menu (leaveGame, openMainMenu) : US-183, V2, 22/12/2026 (avant : dès l'ouverture de la page, ~530 Mo réels gardés
+        // au menu, où aucune phrase n'est dite). Pas d'avance sur iPhone / iPad ni sur les appareils de 4 Go ou moins
+        // (memorySaving : chargées à l'ouverture de la fenêtre radio ou au premier message), ni avec l'économiseur de
+        // données (~200 Mo de modèles)
+        S.radioVoices.preloadInGame = startup.preload;
         setAtcLanguage(lang);
         setAtcVoice(voice);
         S.atc.setPersons(persons);

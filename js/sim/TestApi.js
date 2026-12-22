@@ -37,6 +37,9 @@ export function installTestApi(S) {
         // Mémoire de l'instant, octets par poste (MemoryInventory.js) ; budget iPhone ; pertes et retours du contexte WebGL ;
         // journal des sessions (Journal.js)
         memory: () => S.currentMemory(),
+        // Voix réalistes (US-183, V2) : partie en cours (préparées), fil de calcul vivant, mode, état de la préparation
+        voices: () => ({ inGame: S.radioVoices.inGame, worker: Boolean(S.radioVoices._voiceWorker), mode: S.radioVoices.mode,
+            state: S.radioVoices.status.state }),
         memoryDetail: (n) => memoryDetails(n),
         // Tout ce qui se charge derrière le menu est prêt (fichiers, sons, instruments)
         get loadingDone() { return loadingSummary().pending.length === 0; },

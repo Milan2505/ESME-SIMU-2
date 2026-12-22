@@ -99,6 +99,9 @@ export function installMainMenu(S) {
         S.mainMenu.hidden = true;
         S.holdUncompiled();   // (plus rien de retenu hors du menu : l'écran de chargement prépare tout, voir warmUpWorld)
         frameBudget.setSpread(false);   // (décodages en attente lancés tout de suite : voir FrameBudget.oneByFrame)
+        // Voix réalistes préparées dès la sortie du menu (choix de l'aérodrome, hangar, départ : prêtes au premier message ;
+        // rendues au retour au menu, voir openMainMenu ; US-183, V2)
+        S.radioVoices.enterGame();
     }
     document.getElementById('mp-vol-libre').addEventListener('click', () => {
         if (S.multiplayer.code) {

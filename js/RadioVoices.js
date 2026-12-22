@@ -93,14 +93,15 @@ export function voiceFailureGravity({ kind = 'calcul', status = 0 } = {}, { fall
 }
 
 // Démarrage des voix réalistes selon l'appareil (branché par js/sim/AtcWindow.js ; tests/device.test.js) :
-// - preload : préparées dès l'ouverture de la page (prêtes au premier message), sauf en économie de mémoire
+// - preload : préparées dès la sortie du menu principal (enterGame ; prêtes au premier message ; avant le 22/12/2026,
+//   dès l'ouverture de la page, US-183), sauf en économie de mémoire
 //   (memorySaving de Device.js : iPhone, iPad, appareils de 4 Go ou moins, Android sans deviceMemory ; chaque modèle
 //   préparé garde ~400 Mo, mesurés dans WebKit) ou de données (saveData : ~200 Mo de modèles téléchargés sans rien
 //   avoir demandé) ; elles sont alors préparées à l'ouverture de la fenêtre radio, ou au premier message ;
 // - lowMemory : un seul modèle à plusieurs voix (LOW_MEMORY_CAST) sur iPhone / iPad (memoryLimited) et sur les
 //   appareils qui annoncent 2 Go ou moins (memoryGB : navigator.deviceMemory, null si non annoncé) ;
 // - systemDefault : voix de l'ordinateur par défaut, iPhone / iPad seulement (ailleurs : voix réalistes, comme avant).
-// Ordinateur bien doté : tout comme avant (préparées d'avance, trois modèles, voix réalistes par défaut)
+// Ordinateur bien doté : préparées d'avance (à la sortie du menu), trois modèles, voix réalistes par défaut
 export function voiceStartup({ memoryLimited = false, memorySaving = false, memoryGB = null, saveData = false } = {}) {
     return {
         preload: !memorySaving && !saveData,
@@ -125,6 +126,31 @@ class RadioVoices extends EventTarget {
         this.lowMemory = false;
         this._unavailable = new Map();    // modèle -> erreur (téléchargement ou préparation en échec : plus redemandé)
         this._signalled = false;          // anomalie « cdn-indisponible » déjà signalée (une par session)
+        // Partie en cours (US-183, V2, 22/12/2026) : au menu principal (leaveGame), rien n'est préparé et le fil de calcul
+        // est arrêté (aucune phrase n'y est dite ; ~530 Mo réels pour les trois modèles français) ; à la sortie du menu
+        // (enterGame), voix préparées si preloadInGame (voiceStartup.preload, AtcWindow.js). Vrai à la création (bancs)
+        this.inGame = true;
+        this.preloadInGame = true;
+    }
+
+    // Sortie du menu principal pour une partie (choix de l'aérodrome, hangar, départ, leçon) : voix préparées d'avance
+    enterGame() {
+        this.inGame = true;
+        if (this.preloadInGame) this.preload();
+    }
+
+    // Retour au menu principal : radio coupée, fil de calcul arrêté et ses modèles rendus (relus depuis le cache du
+    // navigateur à la partie suivante, ~2 s par modèle) ; pas un abandon : ni anomalie, voix réalistes gardées (sauf déjà
+    // abandonnées pour la session)
+    leaveGame() {
+        this.inGame = false;
+        this.stop();
+        this.stopInstructor();
+        this._release();
+        if (this.status.state !== 'error' && this.status.state !== 'idle') {
+            this.status = { state: 'idle', progress: 0 };
+            this._emit();
+        }
     }
 
     // Mémoire comptée (voir LOW_MEMORY_CAST) : un seul modèle par langue
@@ -167,7 +193,8 @@ class RadioVoices extends EventTarget {
     // (abandonnées pour la session : rien ; déjà en cours pour ces modèles : rien, avant le 04/12/2026 un second
     // téléchargement en parallèle et deux échecs signalés au lieu d'un, setLanguage suivant de près l'ouverture)
     preload() {
-        if (this.mode !== 'neural' || this.status.state === 'error') return;
+        // (menu principal : rien de préparé, voir enterGame)
+        if (!this.inGame || this.mode !== 'neural' || this.status.state === 'error') return;
         const models = [...new Set(ROLE_ORDER.map((role) => this._cast[this.lang][role].model))]
             .filter((m) => !this._unavailable.has(m));
         const key = models.join(',');
