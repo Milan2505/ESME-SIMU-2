@@ -2198,8 +2198,9 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
 - Récit : En tant que joueur sur ordinateur (et sur un appareil à mémoire comptée), je veux que le simulateur ne garde
   en mémoire que ce qui sert à l'image et au son du moment, afin de ne pas perdre la partie ou la fluidité quand la
   mémoire manque.
-- Statut : Enquête faite le 21-22/12/2026 sur `chantier/US-183-memoire-pc`, sans correction ; corrections chiffrées et
-  critères à valider par Milan · Priorité : Moyenne (P2 : ordinateur Ultra à 1,7 Go d'inventaire, pas de plantage
+- Statut : Enquête faite le 21-22/12/2026 sur `chantier/US-183-memoire-pc` ; critères relus par Milan le 22/12/2026 ;
+  voix en cours de correction (V1, V2, V4) ; cibles (C1, C3, C4, C5) en attente : cible de 250 Mo non tenable sans C2
+  (327 Mo calculés), à redire par Milan · Priorité : Moyenne (P2 : ordinateur Ultra à 1,7 Go d'inventaire, pas de plantage
   signalé ; sur iPhone les postes en cause sont déjà petits ou coupés) · Points : 1 (enquête) ; corrections : 3 à 5 selon
   le choix · Niveau : B · ENF : ENF-8 (aucun budget mémoire écrit pour l'ordinateur : ENF-1 ne couvre que
   l'iPhone)
@@ -2228,19 +2229,30 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
   carte d'ombre fine à la moitié du réglage (96 Mo) ; C2 ombres en profondeur seule (128 Mo, à juger par test:images) ;
   C3 MSAA 2x sous le lissage temporel (48 Mo, 88 au rapport 1,5) ; C4 sans profondeur pour le cube du ciel et le flou
   lumineux (7,5 Mo) ; C5 carte d'ombre fine coupée au menu (128 Mo au menu, à vérifier).
-- Critères d'acceptation proposés (Gherkin, à valider par Milan) :
-  - Étant donné un joueur sur ordinateur, voix réalistes actives, au menu depuis 10 s, quand l'inventaire est relevé,
-    alors le poste « voix » vaut 0 et aucun fil de synthèse ne tourne (V2).
-  - Étant donné une partie lancée avec les voix réalistes, quand le joueur appelle la tour 5 s après la mise en place,
-    alors la réponse est dite avec la voix prévue, sans image de plus de 100 ms (V2 ; délai de la première réponse « non
-    relu », mesuré à 2,2 s de préparation depuis le cache).
-  - Étant donné une partie en F-15, quand une alarme sonne, alors la même phrase est jouée et aucun modèle de synthèse
-    anglais n'est chargé (V1).
+- Corrections retenues par Milan le 22/12/2026 : V1, V2, V4, C1, C3, C4, C5 ; **écartées : C2** (ombres en profondeur
+  seule) **et V3** (un seul modèle français).
+- Calcul de la cible sans C2 (note, § 3 et § 5 ; Ultra, rapport de pixels 1,13, vol, vue cabine) : 478,2 Mo − C1 96
+  (carte fine 4096 → 2048 : 128 → 32) − C3 48 (MSAA 4x → 2x : 96 → 48) − C4 7,5 = **326,7 Mo**, soit 77 Mo au-dessus de
+  la cible de 250 Mo ; C2 (80 Mo après C1) était la seule correction proposée qui la faisait passer (~246 Mo). Même en
+  ajoutant la profondeur de la passe du HUD (8 Mo, § 6 de la note, non retenue), 318,7 Mo. Signalé à Milan le
+  22/12/2026 avant de coder les cibles : cible à redire (par exemple 330 Mo, ou C2 repris) ; cibles C1, C3, C4, C5 en
+  attente de sa réponse, voix faites.
+- Critères d'acceptation (critères relus par Milan le 22/12/2026 (V1, V2, V4, C1, C3, C4, C5 ; C2 et V3 écartés)) :
+  - Étant donné un joueur sur ordinateur, voix réalistes actives, au menu depuis 10 s (à l'ouverture de la page comme
+    au retour d'un vol), quand l'inventaire est relevé, alors le poste « voix » vaut 0 et aucun fil de synthèse ne
+    tourne (V2).
+  - Étant donné un joueur qui quitte le menu pour une partie avec les voix réalistes, quand il appelle la tour 5 s après
+    la mise en place, alors la réponse est dite avec la voix prévue, sans image de plus de 100 ms (V2 ; voix préparées
+    dès la sortie du menu, pendant le choix de l'aérodrome, du hangar et du départ ; délai de la première réponse « non
+    relu », mesuré à 2,2 s de préparation par modèle depuis le cache).
+  - Étant donné une partie en F-15, quand une alarme parlée sonne, alors la même phrase (même texte, même voix Piper
+    `en_GB-jenny_dioco-medium`, même débit) est jouée depuis un fichier son et aucun modèle de synthèse anglais n'est
+    chargé pour les alarmes (V1).
   - Étant donné un modèle de voix préparé, quand l'inventaire est relevé, alors le poste « voix » est à 20 % près de la
-    mémoire privée mesurée par `tools/memoire-cibles.mjs --voix` (V4).
+    mémoire privée mesurée par `tools/memoire-cibles.mjs --voix` à la même étape (V4).
   - Étant donné le réglage Ultra, une fenêtre de 1707 x 1000 px à la densité 1,5, en vol réaliste du F-15 sur la carte
-    Provence en vue cabine, quand les cibles sont relevées, alors elles pèsent au plus 250 Mo (C1 à C4 : 478 aujourd'hui)
-    et test:images reste vert.
+    Provence en vue cabine, quand les cibles sont relevées, alors elles pèsent au plus 250 Mo sans C2 (C1, C3, C4 : 478
+    aujourd'hui ; **non tenable d'après le calcul ci-dessus, 327 Mo : à redire par Milan**) et test:images reste vert.
   - Étant donné le menu au réglage Ultra, quand les cibles sont relevées, alors la carte d'ombre fine n'y est pas, sauf
     si un avion garé du menu porte une ombre (C5).
 - Liens : US-177 (géométries en vol), rapport GitHub n° 9.
