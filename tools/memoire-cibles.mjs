@@ -22,7 +22,7 @@
 //   US-183 V4) et son écart à la mémoire privée mesurée (au-dessus de la page avec le fil de calcul seul : critère à 20 %).
 // --voix-jeu : le vrai jeu SANS mode test (voix réalistes comme chez un joueur, réseau ouvert vers Hugging Face et
 //   jsDelivr ; fenêtre 1707 x 1000 à la densité 1,5) : au menu 20 s après l'ouverture, 25 s après la sortie du menu (Vol
-//   libre : choix de la carte), 10 s après le retour au menu ; à chaque étape, fils de calcul des voix (page.workers()),
+//   libre, même carte : choix de l'aérodrome), 10 s après le retour au menu ; à chaque étape, fils de calcul des voix (page.workers()),
 //   mémoire privée des processus de rendu et poste « voix » du journal (esmeFreezes().journal.memoire). --copie : sert une
 //   autre copie du dépôt (mesure avant / après : par exemple celle où main est extraite).
 // Verrou de la carte graphique (tools/verrou-gpu.mjs) pris avant le navigateur, rendu à la sortie.
@@ -366,10 +366,14 @@ async function voixJeu(base) {
         };
         await pause(20_000);
         await note('menu, 20 s après l\'ouverture');
+        // (Vol libre ouvre le choix de la carte, encore dans le menu ; Continuer sur la même carte en sort : choix de
+        // l'aérodrome, closeMainMenu)
         await click(page, '#mp-vol-libre');
+        await pause(2000);
+        await click(page, '#carte-continuer');
         await pause(25_000);
-        await note('sortie du menu (Vol libre, choix de la carte), 25 s');
-        await click(page, '#carte-menu');
+        await note('sortie du menu (Vol libre, même carte, choix de l\'aérodrome), 25 s');
+        await click(page, '#aerodrome-menu');
         await pause(10_000);
         await note('retour au menu, 10 s');
         return { copie: COPIE, mesures };
