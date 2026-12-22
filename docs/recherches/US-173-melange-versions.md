@@ -218,3 +218,58 @@ le journal et le rapport ; message de blocage qui distingue « aucun télécharg
   la première mesure du mélange ; à transformer en test de bout en bout (projet `webkit-iphone`) pour les critères.
 - WebKit de Playwright sous Windows n'est pas Safari sur iPhone ; il reproduit pourtant le mélange exact du rapport.
   Non vérifié sur un iPhone.
+
+## 5. Correction et mesures (branche, 21-22/12/2026)
+
+Remède retenu par Milan le 21/12/2026 : A + B + C (voir plus haut), décor bloqué traité dans le même récit.
+
+- A : `tools/asset-hashes.mjs` (`moduleHashes`, `withModuleHashes`, lancé par `tools/version.sh`) écrit l'adresse à
+  empreinte (`?h=` + 10 chiffres du SHA-1) des 211 modules de `js/` et de `simulator.js` dans la carte d'import, les
+  `modulepreload` et le module d'entrée, et `<meta name="esme-version">`. `--resoudre` : conflit de rebase sur ces seules
+  lignes résolu et refait (le train le fait seul, `tools/train.mjs`).
+- B : `sw.js` (`hashedModule`) : module à empreinte servi depuis le cache `esme-modules-v1` ; sinon téléchargé (essais
+  du chargement robuste), SHA-1 comparé à l'adresse ; faux : ni rangé ni servi, nouveaux essais hors du cache du
+  navigateur après 1, 3, 6, 10 et 10 s (30 s par chargement), puis 503 ; avec les 3 relances d'index.html (gardées,
+  réserve du relecteur) : 132 s. Fenêtre mesurée (`tools/mesure-fenetre-mise-en-ligne.mjs`, tâche « deploy » des 25
+  publications GitHub Pages du 16 au 20/12/2026) : 9 à 103 s, médiane 17 s : couverte. Le délai de propagation du CDN
+  de GitHub Pages après la tâche n'est pas mesuré (non relu). Ancienne empreinte d'un module retirée du cache
+  (`evictOthers`, entrées de la même adresse seulement).
+- C : `js/VersionMix.js` : `esme-version` de la page comparée à `js/Version.js` au démarrage ; différentes : anomalie
+  `melange-versions` grave (journal, rapport : versions vues), « Une mise à jour est en cours d'installation » puis
+  rechargement ; même mélange dans les 5 min : « Fermez puis rouvrez le simulateur pour finir la mise à jour ».
+- Décor : `js/Loading.js` (`problemMessage`) : élément sans avancement depuis 45 s et aucun téléchargement de Net.js en
+  cours ni en file : « Le chargement de « … » est bloqué dans le jeu (décor : …), sans téléchargement en cours : votre
+  connexion n'y est pour rien… », bouton « Recharger » à la place de « Réessayer », événement `lot-bloque` au journal,
+  éléments en attente avec sous-étape et avancement dans le rapport (`pendingReport`) ; `js/Scenery.js` : `import()`
+  d'EZ-Tree et maisons bornés (source suivante, puis décor sans arbres ou village sans maisons).
+- Commentaire d'index.html du démarrage raté (ancien 1022-1024, réserve du relecteur) : il attribuait le mélange au seul
+  serveur ; corrigé (le navigateur gardait l'ancien code des modules préchargés ; adresses à empreinte depuis).
+
+Mesures (22/12/2026, `tests/e2e/melange-versions.spec.js` sous le verrou GPU, carte graphique, main = 33d1c3b servi par
+`ESME_BANC_RACINE`) :
+
+| Cas | main | branche |
+|---|---|---|
+| WebKit, rechargement de mise à jour à 1 max-age | `Graphics.js` A, `WorldLoading.js` B, `Version.js` B : rouge | tout B : vert |
+| WebKit, à 2,5 max-age (cas du rapport) | même mélange : rouge | tout B : vert |
+| WebKit, à 2,5 max-age, préchargements des modules retirés (`ESME_BANC_SANS_PRELOAD=1`) | tout B : vert | — |
+| Chromium, à 0,35 max-age | `Graphics.js` A, `WorldLoading.js` A, `Version.js` B : rouge | tout B : vert |
+| Chromium, fenêtre de mise en ligne (index.html neuf, modules anciens 17 s) | tout A sous index.html B : rouge | tout B : vert |
+| Chromium, filet (mélange forcé) | — | anomalie, rechargement, puis « Fermez puis rouvrez » : vert |
+
+Le rôle de `modulepreload` dans WebKit est donc prouvé par l'essai : mêmes fichiers, seuls les préchargements retirés, plus
+de mélange.
+
+Deux démarrages sans mise en ligne (3 passages, un worker ; moyennes, 1er / 2e / 3e démarrage) :
+
+| | modules de `js/` demandés au 3e démarrage | dont à empreinte | temps jusqu'au menu (ms) |
+|---|---|---|---|
+| WebKit main | 152 | 0 | 10 069 / 9 569 / 9 528 |
+| WebKit branche | 1 (`Version.js`, relu par `MainMenu.checkVersion`) | 0 | 10 081 / 9 531 / 9 602 |
+| Chromium main | 4 | 0 | 7 417 / 1 117 / 1 048 |
+| Chromium branche | 3 | 0 | 7 417 / 1 172 / 1 010 |
+
+Temps inchangé à l'écart entre passages près (jusqu'à 200 ms sur un même cas). index.html : 75 037 → 90 476 octets
+(+15,4 ko ; gzip +4,6 ko, brotli +3,6 ko), plus que l'estimation de la section 3 (+12,8 / +3,8 ko) : commentaires,
+`esme-version` et bouton « Recharger » compris. Non vérifié sur un vrai iPhone ; test:chargement (réseau simulé, mise en
+ligne au milieu) laissé au train.

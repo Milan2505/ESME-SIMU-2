@@ -724,8 +724,8 @@ Ordre : priorité, puis valeur pour le joueur rapportée aux points.
 - Récit : En tant que joueur sur iPhone ou iPad, je veux que le simulateur rechargé après une mise à jour exécute une
   seule version de son code, et qu'un chargement bloqué me dise la vérité, afin de ne jamais jouer avec un mélange de
   deux versions ni attendre devant un message qui accuse ma connexion à tort.
-- Statut : À faire, critères relus par Milan le 21/12/2026 (enquête du 20/12/2026 sur
-  `chantier/US-173-melange-versions`) · Priorité : Haute (toute mise à jour peut casser le jeu sur iPhone et iPad ;
+- Statut : Fait sur la branche (`chantier/US-173-melange-versions`, 22/12/2026, non fusionné ; check:full et
+  test:chargement par le train), critères relus par Milan le 21/12/2026 (enquête du 20/12/2026) · Priorité : Haute (toute mise à jour peut casser le jeu sur iPhone et iPad ;
   rapport d'un joueur) · Points : 5 · Niveau : A (chargement, service worker) · ENF : ENF-4
 - Constat : issue #8 du dépôt des rapports et son commentaire (iPhone 16 Pro, Safari 26, v1095, 19:25:22Z, 20 min
   après la mise en ligne) : `S.graphics.hud?.warm is not a function` (6 fois à t = 2 s) : `Version.js` et
@@ -775,6 +775,28 @@ Ordre : priorité, puis valeur pour le joueur rapportée aux points.
   `index.html:49-109` (préchargements), `index.html:1022-1064` ; `js/sim/MainMenu.js:21-92` ; `js/sim/WorldLoading.js:455-466` ;
   `js/Graphics.js:191-205` ; `js/Scenery.js:257-334`, `:655-670`, `:688-693` ; `js/Loading.js:225-305` ;
   `simulator.js:2092-2102` ; `test-results/melange-versions-tour1..3.log` (banc, non suivis).
+- Correction (22/12/2026) : adresses des 211 modules de `js/` et `simulator.js` à empreinte (carte d'import,
+  `modulepreload`, module d'entrée, `<meta name="esme-version">`, écrits par `tools/asset-hashes.mjs` depuis
+  `tools/version.sh` ; `--resoudre` pour un conflit de rebase sur ces lignes) ; `sw.js` : modules à empreinte servis depuis
+  son cache, empreinte SHA-1 vérifiée, fausse : ni rangée ni servie, nouveaux essais 1 + 3 + 6 + 10 + 10 s par chargement
+  (132 s avec les 3 relances d'index.html, gardées : couvre la tâche « deploy » de GitHub Pages la plus longue relevée,
+  103 s sur 25 publications, médiane 17 s, `tools/mesure-fenetre-mise-en-ligne.mjs`), puis 503 ; filet `js/VersionMix.js`
+  (anomalie `melange-versions` grave) ; écran de chargement : « bloqué dans le jeu » + « Recharger » sans téléchargement
+  en cours, sous-étape au journal (`lot-bloque`) et au rapport ; `js/Scenery.js` : attente d'EZ-Tree et des maisons bornée.
+- Mesures (22/12/2026, verrou GPU, `tests/e2e/melange-versions.spec.js`, main = 33d1c3b) : **main rouge** : WebKit à 1 et
+  2,5 max-age `Graphics.js` A, `WorldLoading.js` et `Version.js` B (mélange exact du rapport) ; Chromium à 0,35 max-age
+  `Graphics.js` et `WorldLoading.js` A, `Version.js` B ; fenêtre de mise en ligne : tout A sous index.html B. **Branche
+  verte** : WebKit 2 sur 2, Chromium 4 sur 4 (dont fenêtre et filet). Rôle de `modulepreload` prouvé : main sans les
+  préchargements des modules du jeu (`ESME_BANC_SANS_PRELOAD=1`), WebKit à 2,5 max-age : vert. Deux démarrages sans
+  mise en ligne (3 passages, un worker) : modules de `js/` redemandés au troisième démarrage, WebKit 152 → 1 (`Version.js`
+  sans empreinte, relu par `MainMenu.checkVersion`), Chromium 4 → 3, à empreinte 0 ; temps jusqu'au menu (moyennes,
+  1er / 2e / 3e démarrage) WebKit main 10 069 / 9 569 / 9 528 ms, branche 10 081 / 9 531 / 9 602 ms ; Chromium main
+  7 417 / 1 117 / 1 048 ms, branche 7 417 / 1 172 / 1 010 ms : inchangé à l'écart entre passages près (jusqu'à 200 ms).
+  index.html 75 037 → 90 476 octets (+15,4 ko ; gzip 21 734 → 26 336, +4,6 ko ; brotli +3,6 ko), plus que l'estimation
+  (+12,8 / +3,8 ko) : commentaires, `esme-version` et bouton « Recharger » compris. Non vérifié sur un vrai iPhone.
+- Tests : `tests/e2e/melange-versions.spec.js` (critères 1, 3, 4, 5), `tests/module-empreintes.test.js` (2),
+  `tests/service-worker.test.js` (3), `tests/version-mix.test.js` (4), `tests/chargement-bloque.test.js` (6, 7 ; sans
+  navigateur), `tests/train.test.js` (train : conflit de rebase sur les lignes générées d'index.html résolu, empreintes refaites).
 - Niveau : A.
 
 #### US-011 — Tests multijoueur instables sous charge
