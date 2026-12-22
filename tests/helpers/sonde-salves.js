@@ -11,6 +11,7 @@
 // l'e2e anomalies.spec dans les check:full de ce poste (« sonde : {lectures, images} », 58 journaux du 12 au 19/12/2026).
 // Image : chaque ligne de la vignette porte la luminance lumaOf(numéro de l'image), codée sur 8 bits comme par le shader
 // (L / (1 + L)) et décodée par la sonde.
+import { PerspectiveCamera } from 'three';
 import { OutputProbePass as NewProbe, COLS, ROWS } from '../../js/OutputProbe.js';
 import { AnomalyMonitor as NewMonitor } from '../../js/AnomalyMonitor.js';
 import { OutputProbePass as OldProbe } from './us157-avant/OutputProbe.js';
@@ -93,9 +94,12 @@ function fake(lag, lumaOf, nanOf = () => false) {
 // Vol de frames images : kind 'avant' (sonde et moniteur de 3afa912) ou 'apres' (js/, every : flickerEvery imposé) ->
 // { relues (images passées au moniteur), alerte : image en cours de dessin à la première alerte « scintillement » (lecture
 // comprise), jugee : numéro de l'image relue qui l'a déclenchée }
-async function vol({ kind, lag, lumaOf, frames, every }) {
+// pose (US-182, facultatif) : (caméra, numéro de l'image) -> orientation et position de la caméra du jeu à cette image
+// (caméra branchée sur la sonde comme par Graphics.js ; sans pose : aucune caméra, mouvement nul)
+async function vol({ kind, lag, lumaOf, frames, every, pose }) {
     const { gl, renderer, timers } = fake(lag, lumaOf);
     const probe = kind === 'avant' ? new OldProbe() : new NewProbe();
+    if (pose) probe.camera = new PerspectiveCamera();
     let alerte = null, jugee = null, relues = 0, last = null;
     const onAnomaly = (e) => {
         if (e.type !== 'scintillement' || alerte !== null) return;
@@ -112,6 +116,10 @@ async function vol({ kind, lag, lumaOf, frames, every }) {
     const readBuffer = { texture: {}, width: 640, height: 360 };
     for (let i = 1; i <= frames && alerte === null; i++) {
         gl.frame = i;
+        if (pose) {
+            pose(probe.camera, i);
+            probe.camera.updateMatrixWorld();
+        }
         probe.beginFrame?.(renderer);
         probe.render(renderer, null, readBuffer);
         // (entre deux images : minuteurs de three.js, puis promesses)
