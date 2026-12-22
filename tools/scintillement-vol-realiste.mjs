@@ -7,7 +7,9 @@
 // Vraie carte graphique (mesure-commun.mjs : verrou GPU, ANGLE / Direct3D 11, réseau coupé), synchronisation verticale
 // gardée (MESURE_VSYNC=1 : cadence de l'écran du poste, comme chez le joueur), préréglage imposé (Ultra par défaut, réglage
 // automatique coupé : la qualité ne bouge pas pendant la mesure), vue cabine, jour, temps réel (×1 : la cadence compte).
-// Partie lancée par les vrais boutons (ouvrirPartieF15), départ en piste à LFMA, décollage par le pilote.
+// Partie lancée par les vrais boutons (ouvrirPartieF15), départ en piste à LFMA, décollage par le pilote. Joueur ordinaire,
+// hors mode test (?test=1 impose le préréglage Bas, 30 i/s, et retire les arbres du décor : premier essai du 22/12/2026,
+// sans valeur pour le rapport n° 9) : window.__sim.setInput et setThrottle marchent hors mode test.
 //
 // Relevé, pour chaque image relue par la vraie sonde : le même calcul que le moniteur (écart d'une image à la moyenne de ses
 // deux voisines, relatif à la luminance moyenne ; images consécutives et jugées ; porte de mouvement flicker.turn), plus la
@@ -74,7 +76,7 @@ try {
             if (--grab.want === 0) { grab.sets.push({ t: window.__sim?.simTime ?? null, shots: grab.shots }); grab.shots = []; }
         });
     });
-    await ouvrirPartieF15(page, { carte: 'provence', depart: DEPART });
+    await ouvrirPartieF15(page, { carte: 'provence', depart: DEPART, test: false });
     await waitLoaded(page);
     await page.evaluate((taa) => {
         const d = window.esmeDebug;
@@ -102,7 +104,7 @@ try {
         const rec = window.__rec = {
             frames: [], chain: [], window: [], alerts: [], start: performance.now(), index0: probe.index,
             cellAlert: new Float64Array(32 * 18), cellAll: new Float64Array(32 * 18), nAlert: 0, nAll: 0, lumaAll: new Float64Array(32 * 18),
-            monitor: [],
+            monitor: [], window2: [], alerts2: [], horsPorteComplete: 0,
         };
         // Vrai moniteur : chaque alerte de scintillement, avec le temps simulé et la phase du pilote
         const report0 = d.anomalies.report.bind(d.anomalies);
@@ -148,6 +150,17 @@ try {
                 rec.window.length = 0;
                 if (rec.alerts.length <= 3) window.__grab.want = 3;
             }
+            // Contre-épreuve (piste de correction, pas le jeu) : même fenêtre, mais la porte de mouvement prend la rotation
+            // complète de la caméra (roulis autour de l'axe de visée compris) : images b et c tournant de plus de flicker.turn
+            // pas jugées, chaîne coupée comme dans le moniteur
+            const w2 = rec.window2;
+            if ((b.rot ?? 0) > fl.turn || (cc.rot ?? 0) > fl.turn) { rec.horsPorteComplete++; return; }
+            w2.push(score > fl.score);
+            if (w2.length > fl.frames) w2.shift();
+            if (w2.length >= fl.frames && w2.filter(Boolean).length > fl.share * fl.frames) {
+                rec.alerts2.push({ t: sim.simTime, phase: phaseNow(), ecart: score });
+                w2.length = 0;
+            }
         };
     }, { fl: THRESHOLDS.flicker });
 
@@ -155,7 +168,7 @@ try {
     const vol = await volRealiste(page, { duree: SECONDS, vitesseTemps: 1, graine: SEED, log: (texte) => console.log(texte) });
     const rec = await page.evaluate(() => {
         const r = window.__rec, d = window.esmeDebug;
-        return { frames: r.frames, alerts: r.alerts, monitor: r.monitor, secondes: (performance.now() - r.start) / 1000, images: d.graphics.probe.index - r.index0,
+        return { frames: r.frames, alerts: r.alerts, alerts2: r.alerts2, horsPorteComplete: r.horsPorteComplete, monitor: r.monitor, secondes: (performance.now() - r.start) / 1000, images: d.graphics.probe.index - r.index0,
             cellAlert: Array.from(r.cellAlert, (v) => (r.nAlert ? v / r.nAlert : 0)), cellAll: Array.from(r.cellAll, (v) => v / Math.max(1, r.nAll)),
             nAlert: r.nAlert, nAll: r.nAll, pixelRatio: d.renderer.getPixelRatio(), image: [d.renderer.domElement.width, d.renderer.domElement.height],
             entrees: d.anomalies.entries.filter((e) => e.type === 'scintillement').map((e) => ({ fois: e.fois, valeurs: e.valeurs })) };
@@ -190,8 +203,13 @@ try {
     results.entrees = rec.entrees;
     // Images au-dessus du seuil : où (phase, rotation, porte)
     const above = rec.frames.filter((f) => f[1] > THRESHOLDS.flicker.score);
+    results.porteComplete = { alertes: rec.alerts2.map((a) => ({ ...a, tVol: Math.round((a.t - t0) * 10) / 10, ecart: Math.round(a.ecart * 1000) / 1000 })),
+        imagesEcartees: rec.horsPorteComplete };
     results.auDessus = {
         nombre: above.length,
+        // (part des images au-dessus du seuil dont la caméra tourne de plus de flicker.turn, roulis compris)
+        partRotationAuDela: above.length ? above.filter((f) => (f[3] ?? 0) > THRESHOLDS.flicker.turn).length / above.length : null,
+        toutes: above.map((f) => [Math.round((f[0] - t0) * 100) / 100, phaseAt(f[0]), Math.round(f[1] * 1000) / 1000, Math.round(f[2] * 100) / 100, f[3] === null ? null : Math.round(f[3] * 100) / 100]),
         parPhase: Object.fromEntries(Object.entries(byPhase).map(([k, v]) => [k, v.filter((f) => f[1] > THRESHOLDS.flicker.score).length])),
         rotationMediane: q(above.map((f) => f[3] ?? 0).sort((a, b) => a - b), 0.5),
         porteMediane: q(above.map((f) => f[2]).sort((a, b) => a - b), 0.5),
@@ -213,11 +231,13 @@ try {
         return [k, phaseAt(t0 + k + 0.5), Math.round(q(e.s, 0.5) * 1000) / 1000, Math.round(e.s[e.s.length - 1] * 1000) / 1000,
             Math.round(100 * e.s.filter((v) => v > THRESHOLDS.flicker.score).length / e.s.length), Math.round((q(e.r, 0.5) ?? 0) * 100) / 100];
     });
+    results.reglages = await page.evaluate(() => ({ ...window.esmeDebug.settings.values }));
     results.pixelRatio = rec.pixelRatio;
     results.image = rec.image;
     results.erreurs = errors;
     const f3 = (v) => (v === null ? '-' : v.toFixed(3));
     console.log(`vol : ${results.vol.texte}`);
+    console.log(`réglages : ${JSON.stringify(results.reglages)}`);
     console.log(`cadence : ${results.cadence.ifs} i/s (${rec.images} images relues en ${results.cadence.secondes} s), rapport de pixels ${rec.pixelRatio}, image ${rec.image.join(' × ')}`);
     for (const [k, s] of [['TOUT', results.tout], ...Object.entries(results.parPhase)]) {
         console.log(`${k.padEnd(13)} ${String(s.ecarts).padStart(6)} écarts (${s.horsPorte} hors porte) : médian ${f3(s.ecartMedian)}, 90e ${f3(s.ecart90)}, 99e ${f3(s.ecart99)}, max ${f3(s.ecartMax)}, `
@@ -225,7 +245,9 @@ try {
     }
     console.log(`alertes calculées : ${JSON.stringify(results.alertesCalculees)}`);
     console.log(`moniteur du jeu : ${JSON.stringify(results.moniteur)}`);
-    console.log(`plus forts : ${JSON.stringify(results.auDessus.plusForts)}`);
+    console.log(`au-dessus du seuil : ${above.length} images, dont ${(100 * (results.auDessus.partRotationAuDela ?? 0)).toFixed(0)} % avec une rotation de la caméra au-delà de ${THRESHOLDS.flicker.turn}°`);
+    console.log(`contre-épreuve, porte sur la rotation complète : ${results.porteComplete.alertes.length} alertes ${JSON.stringify(results.porteComplete.alertes)} (${rec.horsPorteComplete} images écartées en plus)`);
+    console.log(`plus forts :${JSON.stringify(results.auDessus.plusForts)}`);
     if (errors.length) console.log(`erreurs de la page : ${errors.slice(0, 5).join(' | ')}`);
 
     // Images des alertes et leur écart (|2b - a - c| / 2, niveaux de 8 bits, × 4)
