@@ -1883,8 +1883,11 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
   dise clairement qu'il n'est pas parti et quand il partira, afin que les développeurs reçoivent une seule issue par
   problème, sans que j'aie à recommencer.
 - Statut : En cours : code fait le 21/12/2026 sur `chantier/US-172-rapport-turnstile` (jeu et relais, tests verts) ;
-  restent la validation des messages par Milan, le redéploiement du relais par Milan et l'essai sur son iPhone (voir
-  « Réalisation » plus bas) ; critères relus par Milan le 21/12/2026 (enquête du 20/12/2026) · Priorité : Haute (P1 : aucun rapport iPhone du panneau P n'arrive à temps,
+  critères relus par Milan le 21/12/2026 (enquête du 20/12/2026) ; critères, messages au joueur et valeurs non relues
+  (LOAD_TIMEOUT 15 s, LOAD_RETRY_DELAYS 2 s / 5 s, LATE_TOKEN_MS 120 s, REGROUPEMENT_MS 15 s) relus par Milan le
+  22/12/2026 ; journal du relais en listes fermées (réserve de sécurité de la relecture, 22/12/2026) ; restent le
+  redéploiement du relais par Milan après la fusion et l'essai sur son iPhone (voir « Décisions de Milan du
+  22/12/2026 » plus bas) · Priorité : Haute (P1 : aucun rapport iPhone du panneau P n'arrive à temps,
   doublons dans le dépôt ; ENF-8) · Points : 5 · Niveau : sécurité (envoi des rapports, Turnstile, relais) · ENF :
   ENF-8
 - Constat (`docs/recherches/US-172-rapport-turnstile.md`) : les 9 rapports `panneau-p` reçus depuis le 15/12 (#1 à #8,
@@ -1935,7 +1938,8 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
     prochain lancement) ; le bouton ne montre plus de coche tant que le rapport n'est pas parti ; message à valider par
     Milan.
   - Étant donné des rapports en file, alors ils repartent au prochain passage au menu et au lancement suivant une fois
-    le menu atteint, **jamais en vol** ; seulement des rapports que le joueur a choisi d'envoyer (aucune issue créée
+    le menu atteint, **jamais en vol** (la file ; le rapport du même appui dont le jeton Turnstile arrive en retard
+    part tout de suite, même en vol : décision de Milan le 22/12/2026, voir plus bas) ; seulement des rapports que le joueur a choisi d'envoyer (aucune issue créée
     sans appui sur un bouton) ; deux appuis ratés d'une même session ne laissent qu'un rapport en file (le plus
     récent) ; un rapport retiré parce que la file est pleine est signalé au joueur.
   - Étant donné deux rapports de même signature reçus par le relais à moins de 15 s d'écart, alors une seule issue est
@@ -1979,14 +1983,29 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
     jeton en main noté (`rapport-post` : nom de l'erreur, durée, étape, téléchargement), plus confondu sans trace avec
     « hors ligne » ; relais : une ligne de journal JSON par requête, sans IP ni donnée personnelle (`relais.js`
     `ligneJournal`, branchée dans `index.js` ; note § 6.5).
+  - réserve de sécurité de la relecture (22/12/2026) : dans la ligne de journal du relais, `origine` et `echecs[].cause`
+    ne passent plus par un filtre de forme (tout texte en minuscules et tirets, « jean-dupont » par exemple, passait)
+    mais par des listes fermées (`relais.js` `ORIGINES_JOURNAL` : `panneau-p`, `erreur` ; `CAUSES_JOURNAL` : `onerror`,
+    `delai`, `sans-turnstile`, `sans-jeton`, `codes`, `expire`, `case-sans-reponse`, `widget-impossible`, `inconnue`,
+    `chargement`, `verification`) ; toute autre valeur : « autre ».
 - Tests (21/12/2026) : `tests/rapport-envoi.test.js` (ordre, essais, délai, file, rejeu du 20/12 20 h avec le vrai
   `Turnstile.js` et le vrai `RelaySender` : 0 POST avant la correction, 1 après ; POST annulé), `tests/relais-rapports.test.js`
-  (regroupement à moins de 15 s, ligne de journal sans IP, jeton ni texte du joueur), `tests/e2e/rapport-relais.spec.js`
+  (regroupement à moins de 15 s, ligne de journal sans IP, jeton ni texte du joueur ; 22/12/2026 : origine et causes
+  hors liste journalisées « autre », chaque valeur connue passe, listes comparées à celles de `js/sim/Diagnostic.js`,
+  `js/Turnstile.js` et `js/ReportRelay.js`), `tests/e2e/rapport-relais.spec.js`
   (Chromium et profil iPhone : lent, coupé, sans réponse, défi résolu à 34 s après le délai de 30 s).
-- Envoi tardif en vol (**à valider par Milan**) : le jeton tardif fait partir le rapport où que soit le joueur, en vol
-  compris (un seul POST, le défi est déjà résolu ; ce n'est pas un renvoi de la file, qui reste au menu seulement).
-  Autre choix possible : le garder pour le prochain passage au menu (jeton perdu, nouveau défi au menu).
-- Messages au joueur (texte exact, **à valider par Milan**) — bouton du panneau P : « Rapport envoyé ✓ (n° N) » ;
+- Décisions de Milan du 22/12/2026 (points qui étaient « à valider par Milan ») :
+  - Critères, messages au joueur et valeurs non relues (LOAD_TIMEOUT 15 s, LOAD_RETRY_DELAYS 2 s / 5 s, LATE_TOKEN_MS
+    120 s, REGROUPEMENT_MS 15 s) relus par Milan le 22/12/2026 ; les valeurs restent marquées « non relu » dans le code
+    (aucune source), seule cette carte note l'accord de Milan.
+  - Jeton tardif : le rapport du même appui part tout de suite, même en vol (décision de Milan le 22/12/2026) ; la file,
+    elle, ne part jamais en vol.
+  - Redéploiement du relais : à faire par Milan après la fusion (`cd relais` ; `npx wrangler deploy --dry-run` ;
+    `npx wrangler deploy` ; `node tools/relais-types.mjs noter` ; commit de `relais/deploiement.json`).
+- Envoi tardif en vol (validé par Milan le 22/12/2026) : le jeton tardif fait partir le rapport où que soit le joueur, en
+  vol compris (un seul POST, le défi est déjà résolu ; ce n'est pas un renvoi de la file, qui reste au menu seulement).
+  Autre choix écarté : le garder pour le prochain passage au menu (jeton perdu, nouveau défi au menu).
+- Messages au joueur (texte exact, validés par Milan le 22/12/2026) — bouton du panneau P : « Rapport envoyé ✓ (n° N) » ;
   « Rapport pas encore parti (gardé) » (plus de coche) ; « Rapport non envoyé » ; message (bandeau et infobulle) :
   - vérification ratée : « Votre rapport n'est pas encore parti : la vérification anti-robot n'a pas abouti. Il est
     gardé sur cet appareil et partira tout seul au prochain passage au menu principal ou au prochain lancement du jeu.
@@ -2010,7 +2029,7 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
   - rapport parti plus tard tout seul (file, ou jeton tardif du même appui) : « Un rapport qui n'avait pas pu partir
     plus tôt vient d'être envoyé (n° N). Rien à faire. » ; bouton du panneau P après un jeton tardif : « Rapport envoyé ✓
     (n° N) ».
-- Redéploiement du relais (Milan, à part, avec son accord) : `cd relais`, `npx wrangler deploy --dry-run` puis
+- Redéploiement du relais (Milan, après la fusion) : `cd relais`, `npx wrangler deploy --dry-run` puis
   `npx wrangler deploy` (secrets `GITHUB_TOKEN` et `TURNSTILE_SECRET` inchangés, aucun binding ni variable nouveaux,
   `wrangler.jsonc` inchangé), puis `node tools/relais-types.mjs noter` et commit de `relais/deploiement.json`. Ce qui
   change pour le relais : `gel` et `cadence-basse` reconnus (plus de `type-inconnu` pour eux), regroupement des rapports
