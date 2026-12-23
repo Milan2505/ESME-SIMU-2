@@ -646,7 +646,8 @@ describe('train de fusion : moins de temps perdu (US-187)', () => {
         assert.equal(n, 1, 'erreur du train : pas de relance');
         const signaux = new EventEmitter();
         n = 0;
-        const code = await boucle({ lancer: async () => { n++; signaux.emit('SIGINT'); return CODE_RELANCE; }, log: silence, attenteMs: 0, signaux });
+        // (au-delà de 3 lancements : arrêt, pour qu'une boucle qui ignorerait Ctrl+C échoue au lieu de tourner sans fin)
+        const code = await boucle({ lancer: async () => { n++; signaux.emit('SIGINT'); return n < 3 ? CODE_RELANCE : 0; }, log: silence, attenteMs: 0, signaux });
         assert.equal(n, 1, 'Ctrl+C : pas de relance');
         assert.notEqual(code, 0);
         assert.equal(signaux.listenerCount('SIGINT'), 0, 'écoute de Ctrl+C rendue');
