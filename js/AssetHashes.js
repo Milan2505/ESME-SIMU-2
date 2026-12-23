@@ -111,7 +111,7 @@ export const ASSET_HASHES = {
     "asset/rock_largeA.mtl": 'f77af0793a',
     "asset/rock_largeA.obj": 'cf56808b57',
     "asset/rock_largeA.obj.gz": '97373296ea',
-    "asset/sounds/LICENSE.txt": 'ee357cb86c',
+    "asset/sounds/LICENSE.txt": '4d80eca2e9',
     "asset/sounds/ambience-birds.m4a": 'a2e9b337ae',
     "asset/sounds/ambience-birds.ogg": '184f18e22c',
     "asset/sounds/ambience-wind.m4a": 'aa5a195944',
