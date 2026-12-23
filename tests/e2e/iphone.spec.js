@@ -152,29 +152,34 @@ test('iPhone : carte Provence (chargement, C172 et F-15 au départ de LFMA) sous
 // le cas d'un iPhone qui tient sa cadence ; le banc WebKit logiciel, ~10 i/s, ferait descendre la résolution automatique à
 // son plancher, 1,0, où les cibles liées à la taille de l'image pèsent 2,25 fois moins). Poste jugé : « cibles de rendu et
 // tampon d'affichage » (32 Mo, IPHONE_BUDGET inchangé) ; le total en Moyen (≤ 400 Mo au départ du R44 après le F-15) est le
-// critère d'US-177. Avant US-184 : 53,4 Mo au menu et 59,3 Mo en vol au rapport 1,5, après : 22,1 et 28,1 (ombres de 1024 du soleil et de l'avion,
-// MSAA 2, profondeurs des cubes du ciel et du ping-pong du PMREM : voir la carte US-184). Sur iPhone, seules les coupes
-// acceptées par Milan : ombre fine de l'avion coupée, MSAA coupé et ombre du soleil à 512 en Moyen (nuages volumiques
-// gardés à un point par pixel CSS) ; gains invisibles : cubes sans profondeur, ping-pong du PMREM libéré, profondeur des
-// ombres en 16 bits. Vol : le vol réaliste du pilote commun (tests/helpers/vol-realiste.js), décollage de LFMA, 120 s de
-// temps simulé à ×4, relevé toutes les 20 s ; puis hangar, R44 choisi, départ
+// critère d'US-177. Avant US-184 : 53,4 Mo au menu et 59,3 Mo en vol au rapport 1,5 (ombres de 1024 du soleil et de l'avion,
+// MSAA 2, profondeurs des cubes du ciel et du ping-pong du PMREM : voir la carte US-184) ; ombre fine coupée : 22,1 et
+// 28,1 ; ombre fine à 512 (décision de Milan du 23/12/2026) : ~29,6 calculé en vol. Sur iPhone, seules les coupes
+// acceptées par Milan : MSAA coupé, ombre du soleil et ombre fine de l'avion à 512 en Moyen (nuages volumiques gardés à un
+// point par pixel CSS) ; gains invisibles (tous les appareils) : cubes sans profondeur, ping-pong du PMREM libéré,
+// profondeur des ombres en 16 bits. Préréglage demandé : Haut, que l'iPhone plafonne à Moyen (décision de Milan du
+// 23/12/2026, Settings.js maxPreset). Vol : le vol réaliste du pilote commun (tests/helpers/vol-realiste.js), décollage
+// de LFMA, 120 s de temps simulé à ×4, relevé toutes les 20 s ; puis hangar, R44 choisi, départ
 test('iPhone : carte Provence au préréglage Moyen, rapport de pixels 1,5, F-15 en vol réaliste puis R44 : cibles de rendu sous 32 Mo', async ({ page, context }, testInfo) => {
     test.skip(testInfo.project.name !== 'webkit-iphone', 'parcours iPhone : projet webkit-iphone seulement');
     const RATIO = 1.5;
     const { sim, click, check, chooseAircraft } = await iphoneRun(page, context, testInfo, 'memoire-iphone-provence-moyen.json', { postes: ['renderTargets'], pixelRatio: RATIO });
-    await page.goto('/?test=1&carte=provence&qualite=moyen');
+    await page.goto('/?test=1&carte=provence&qualite=haut');
     await waitStarted(page);
     // (résolution fixe : celle que choisirait un joueur, même chemin que le réglage « Résolution » ; la résolution
     // automatique ne la change plus)
     await sim((ratio) => window.esmeDebug.graphics.setResolution(ratio), RATIO);
     await page.waitForFunction(() => window.__sim.loadingDone, null, { timeout: LOADING, polling: 500 });
     expect(await sim(() => window.__sim.map)).toBe('provence');
-    expect(await sim(() => window.__sim.preset), 'préréglage Moyen').toBe('moyen');
+    expect(await sim(() => window.__sim.preset), 'Haut demandé, Moyen appliqué : iPhone plafonné à Moyen').toBe('moyen');
+    expect(await sim(() => window.__sim.settings.notice)).toMatch(/limité à Moyen sur votre téléphone/);
+    expect(await sim(() => window.__sim.settings.presetChoices().find(([key]) => key === 'ultra')[1])).toBe('Ultra (limité à Moyen sur votre téléphone)');
     await check('Provence Moyen : menu');
     // Coupes acceptées sur iPhone, et seulement elles (Moyen : MSAA 2 et ombres 1024 demandés)
     const caps = await sim(() => window.__sim.graphicsCaps());
     console.log(`[iPhone] rendu : ${JSON.stringify(caps)}`);
-    expect(caps.detailShadow, 'ombre fine de l\'avion coupée sur iPhone').toBe(false);
+    expect(caps.detailShadow, 'ombre fine de l\'avion gardée sur iPhone').toBe(true);
+    expect(caps.detailShadowSize, 'ombre fine de l\'avion à 512 en Moyen sur iPhone').toBe(512);
     expect(caps.sceneSamples, 'MSAA coupé en Moyen sur iPhone').toBe(0);
     expect(caps.sunShadowSize, 'ombre du soleil à 512 en Moyen sur iPhone').toBe(512);
     expect(caps.skyCubeDepth, 'cubemap du ciel sans profondeur').toBe(false);

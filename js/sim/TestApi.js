@@ -59,9 +59,10 @@ export function installTestApi(S) {
         graphicsCaps: () => ({ maxSamples: S.graphics.maxSamples, halfFloat: S.graphics.halfFloat, maxShadowSize: S.graphics.maxShadowSize,
             skyCube: S.graphics.skyCamera.renderTarget.width, pixelRatio: S.renderer.getPixelRatio(),
             sceneTargetFallback: S.graphics.sceneTargetFallback ?? null,
-            // (US-184 : ombre fine de l'avion, MSAA de la cible de la scène, côté de la carte d'ombre du soleil, profondeur de la
-            // cubemap du ciel, part de l'image calculée par les nuages volumiques)
-            detailShadow: Boolean(S.graphics.detailLight), sceneSamples: S.graphics.composer.renderTarget1.samples,
+            // (US-184 : ombre fine de l'avion et côté de sa carte, MSAA de la cible de la scène, côté de la carte d'ombre du soleil,
+            // profondeur de la cubemap du ciel, part de l'image calculée par les nuages volumiques)
+            detailShadow: Boolean(S.graphics.detailLight), detailShadowSize: S.graphics.detailLight?.shadow.mapSize.x ?? null,
+            sceneSamples: S.graphics.composer.renderTarget1.samples,
             sunShadowSize: S.graphics.sunLight.shadow.mapSize.x, skyCubeDepth: S.graphics.skyCamera.renderTarget.depthBuffer,
             cloudScale: S.graphics.clouds3d.scale }),
         // Garde-fou des matrices (js/StaticMatrices.js, lot 6 de l'optimisation) : passages comparés à une mise à jour

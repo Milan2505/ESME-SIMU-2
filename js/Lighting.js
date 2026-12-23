@@ -77,14 +77,13 @@ const ENV_SHADER = {
 };
 
 export class SkyEnvironment {
-    // lean (US-184, iPhone : Graphics leanTargets) : cube sans tampon de profondeur (le ciel seul y est dessiné, sans test ni
-    // écriture de profondeur : 0,4 Mo à 128) et tampon ping-pong du PMREM (384 × 512 en demi-flottants à 128 : 1,5 Mo) rendu à
-    // la carte graphique après chaque calcul ; three.js le recrée au calcul suivant (palier d'altitude, soleil ou météo
-    // changés : jamais à chaque image). Image inchangée
-    constructor(renderer, { halfFloat = true, lean = false } = {}) {
+    // Cibles allégées (US-184 ; tous les appareils depuis la décision de Milan du 23/12/2026) : cube sans tampon de
+    // profondeur (le ciel seul y est dessiné, sans test ni écriture de profondeur : 0,4 Mo à 128) et tampon ping-pong du PMREM
+    // (384 × 512 en demi-flottants à 128 : 1,5 Mo) rendu à la carte graphique après chaque calcul ; three.js le recrée au
+    // calcul suivant (palier d'altitude, soleil ou météo changés : jamais à chaque image). Image inchangée
+    constructor(renderer, { halfFloat = true } = {}) {
         this.renderer = renderer;
         this.halfFloat = halfFloat;
-        this.lean = lean;
         this.level = 'coupe';
         this.scene = new Scene();
         this.material = new ShaderMaterial({
@@ -118,7 +117,7 @@ export class SkyEnvironment {
         this.target?.dispose();
         this.cube = this.target = null;
         if (level === 'coupe') return;
-        this.cube = new WebGLCubeRenderTarget(ENV_SIZE[level], { type: this.halfFloat ? HalfFloatType : UnsignedByteType, generateMipmaps: false, depthBuffer: !this.lean });
+        this.cube = new WebGLCubeRenderTarget(ENV_SIZE[level], { type: this.halfFloat ? HalfFloatType : UnsignedByteType, generateMipmaps: false, depthBuffer: false });
         this.camera = new CubeCamera(0.1, 100, this.cube);
         this._dirty = true;
     }
@@ -157,7 +156,7 @@ export class SkyEnvironment {
             this.camera.update(renderer, this.scene);
             this.target = this.pmrem.fromCubemap(this.cube.texture, this.target);
             // (three.js 0.174 : PMREMGenerator._pingPongRenderTarget, gardé entre deux calculs ; même objet réutilisé ensuite)
-            if (this.lean) this.pmrem._pingPongRenderTarget?.dispose();
+            this.pmrem._pingPongRenderTarget?.dispose();
             renderer.setRenderTarget(previous);
         }
         return this.target.texture;

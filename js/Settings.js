@@ -94,12 +94,20 @@ const PRESETS = {
     ultra: { label: 'Ultra', fps: 0,  resolution: 'auto', antialias: 4, taa: true, shadows: 4096, clouds: 1,   cloudLayer: true,  terrain: 512, visibility: 6000, decor: 1,    decorStyle: 'realiste', bloom: true, sky: 'complet', lighting: 'complet', cloudRender: 'complet' },
 };
 const DEFAULT_PRESET = 'haut';
-// iPhone (Device.memoryLimitedPhone, 06/12/2026) : préréglage plafonné à Haut (maxPreset). Rapports v640 : en Ultra choisi à
-// la main, 410 Mo pour un budget de 400 Mo et des images de 0,5 à 1 s. Valeurs propres à Ultra ramenées à celles de Haut,
-// y compris en « Personnalisé »
+// iPhone (Device.memoryLimitedPhone) : préréglage plafonné (maxPreset), à Haut le 06/12/2026 (rapports v640 : en Ultra choisi à
+// la main, 410 Mo pour un budget de 400 Mo et des images de 0,5 à 1 s), à Moyen depuis US-184 (décision de Milan du
+// 23/12/2026 : cibles de rendu sous 32 Mo, voir Graphics.deviceGraphicsOptions). Les préréglages au-dessus du plafond restent
+// dans la liste, avec une mention (CAP_MENTION) ; choisis, ils donnent les réglages du plafond, avec un mot sous la liste
+// (capNotice). Valeurs propres aux préréglages au-dessus du plafond ramenées à celles du plafond, y compris en
+// « Personnalisé » (CAPPED_VALUES : celles qui pèsent en mémoire ; images par seconde libres)
 const PRESET_RANK = ['tresbas', 'bas', 'moyen', 'haut', 'ultra'];
-const CAPPED_VALUES = { shadows: [4096, 2048], terrain: [512, 384] };
-export const CAP_NOTICE = 'Ultra indisponible sur iPhone (mémoire) : Haut appliqué';
+const CAPPED_VALUES = {
+    haut: { shadows: { 4096: 2048 }, terrain: { 512: 384 } },
+    moyen: { antialias: { 4: 2 }, shadows: { 2048: 1024, 4096: 1024 }, clouds: { 1: 0.5 }, terrain: { 384: 256, 512: 256 }, decor: { 1: 0.5 } },
+};
+const capMention = (max) => ` (limité à ${PRESETS[max].label} sur votre téléphone)`;
+export const capNotice = (requested, applied) => `« ${PRESETS[requested].label} » est limité à ${PRESETS[applied].label} sur votre téléphone `
+    + `(mémoire) : réglages de ${PRESETS[applied].label} appliqués`;
 const CUSTOM = 'perso';
 // Choix « Auto (recommandé) » de la liste Qualité (US-175, 20/12/2026) : préréglage choisi par le jeu (Settings.auto), repris
 // par le joueur quand il veut ; la ligne montre le préréglage du moment (« Auto : Bas »)
@@ -155,15 +163,9 @@ class Settings extends EventTarget {
 
     // Construit le formulaire dans container
     buildForm(container) {
-        const presetChoices = [[AUTO, this.autoLabel()],
-            ...Object.entries(PRESETS).map(([key, p]) => [key, this._cap(key) === key ? p.label : `${p.label} (indisponible sur iPhone)`]), [CUSTOM, 'Personnalisé']];
-        this._presetSelect = this._row(container, 'preset', { label: 'Qualité', hint: 'Préréglage : ajuste tous les réglages ci-dessous. Auto : choisi par le jeu d\'après votre appareil, baissé si les images ralentissent', choices: presetChoices },
+        this._presetSelect = this._row(container, 'preset', { label: 'Qualité', hint: 'Préréglage : ajuste tous les réglages ci-dessous. Auto : choisi par le jeu d\'après votre appareil, baissé si les images ralentissent', choices: this.presetChoices() },
             this.menuValue(), (value) => this.choose(value));
         this._presetSelect.parentElement.classList.add('reglage-principal');
-        for (const option of this._presetSelect.options) {
-            const value = JSON.parse(option.value);
-            option.disabled = Boolean(PRESETS[value]) && this._cap(value) !== value;
-        }
         this._noticeEl = document.createElement('small');
         this._noticeEl.className = 'reglage-avis';
         this._noticeEl.textContent = this.notice;
@@ -178,8 +180,19 @@ class Settings extends EventTarget {
                 title.textContent = group;
                 container.append(title);
             }
-            this._selects[key] = this._row(container, key, option, this.values[key], (value) => this.set(key, value));
+            this._selects[key] = this._row(container, key, { ...option, choices: this.choicesOf(key) }, this.values[key], (value) => this.set(key, value));
         }
+    }
+
+    // Choix de la liste Qualité : Auto, les préréglages (au-dessus du plafond de l'appareil : avec la mention, US-184), Personnalisé
+    presetChoices() {
+        return [[AUTO, this.autoLabel()],
+            ...Object.entries(PRESETS).map(([key, p]) => [key, this._cap(key) === key ? p.label : p.label + capMention(this.maxPreset)]), [CUSTOM, 'Personnalisé']];
+    }
+
+    // Choix d'un réglage : valeurs ramenées par le plafond de l'appareil avec la mention (US-184)
+    choicesOf(key) {
+        return OPTIONS[key].choices.map(([value, label]) => [value, this._capValue(key, value) === value ? label : label + capMention(this.maxPreset)]);
     }
 
     // Choix du joueur dans la liste Qualité : « Auto (recommandé) » (le jeu choisit), un préréglage, ou « Personnalisé »
@@ -206,7 +219,7 @@ class Settings extends EventTarget {
         if (!PRESETS[name]) return;
         this._keepCustom();
         const capped = this._cap(name);
-        this.notice = capped !== name ? CAP_NOTICE : '';
+        this.notice = capped !== name ? capNotice(name, capped) : '';
         name = capped;
         this.preset = name;
         this.auto = auto;
@@ -242,6 +255,8 @@ class Settings extends EventTarget {
 
     set(key, value) {
         value = this._capValue(key, value);
+        // (valeur ramenée par le plafond et déjà en place : la liste remontre la valeur appliquée)
+        if (this._selects[key]) this._selects[key].value = JSON.stringify(value);
         if (this.values[key] === value) return;
         this.values[key] = value;
         // Réglage de qualité changé par le joueur : le jeu ne touche plus au préréglage
@@ -261,9 +276,8 @@ class Settings extends EventTarget {
     }
 
     _capValue(key, value) {
-        if (!this.maxPreset || this.maxPreset === 'ultra') return value;
-        const cap = CAPPED_VALUES[key];
-        return cap && value === cap[0] ? cap[1] : value;
+        const cap = CAPPED_VALUES[this.maxPreset]?.[key];
+        return cap && Object.hasOwn(cap, value) ? cap[value] : value;
     }
 
     _matchingPreset() {
@@ -316,6 +330,10 @@ class Settings extends EventTarget {
         if (PRESETS[saved.preset]) {
             Object.assign(this.values, presetValues(PRESETS[this._cap(saved.preset)]));
         }
+        // Préréglage enregistré au-dessus du plafond de l'appareil (iPhone en Haut ou Ultra avant US-184) : réglages de qualité
+        // du plafond (Moyen), pas ceux de la sauvegarde (sinon, une sauvegarde en Ultra gardait ses images par seconde au maximum
+        // de l'écran et passait en « Personnalisé »)
+        const aboveCap = Boolean(PRESETS[saved.preset]) && this._cap(saved.preset) !== saved.preset;
         // Ne reprend que des valeurs encore proposées (le menu peut évoluer)
         for (const [key, option] of Object.entries(OPTIONS)) {
             // Sauvegarde d'avant la version 2 : style du décor non repris (« Classique » était le défaut des préréglages
@@ -330,6 +348,7 @@ class Settings extends EventTarget {
             // choisi -> « Vive », le nouveau défaut (avec « Très vive », touche tenue 0,5 s à 100 kt : 2,9 g, inclinaison
             // dépassée de 10 à 20° au joueur ; mesures du 25/11/2026)
             if (key === 'controlRamp' && (saved.version ?? 1) < 5) continue;
+            if (aboveCap && QUALITY_KEYS.includes(key)) continue;
             const value = saved.values[key];
             if (option.choices.some(([choice]) => choice === value)) this.values[key] = this._capValue(key, value);
         }

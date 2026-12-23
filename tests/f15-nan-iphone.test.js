@@ -1,6 +1,8 @@
 // Rapports réels v640 (06/12/2026) : iPhone, F-15 en Ultra, 45 « sortie-nan » sur les tuyères et les flammes de
 // postcombustion, mémoire au-delà du budget. Trois corrections : flammes et tuyères sans NaN possible (F15Model.js),
-// exposition automatique qui écarte les points aberrants (Lighting.js), préréglage plafonné à Haut sur iPhone (Settings.js)
+// exposition automatique qui écarte les points aberrants (Lighting.js), préréglage plafonné à Haut sur iPhone (Settings.js ;
+// à Moyen depuis US-184, décision de Milan du 23/12/2026 : tests/cibles-iphone.test.js ; ici, le plafond à Haut du même
+// mécanisme)
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { Color, Group, Mesh } from 'three';
@@ -61,15 +63,15 @@ function storage(saved) {
     globalThis.localStorage = { getItem: (k) => data.get(k) ?? null, setItem: (k, v) => data.set(k, v), removeItem: (k) => data.delete(k) };
 }
 
-test('iPhone (maxPreset Haut) : Ultra refusé et ramené à Haut, avec un mot ; valeurs propres à Ultra plafonnées', async () => {
-    const { Settings, CAP_NOTICE } = await import('../js/Settings.js');
+test('plafond à Haut (maxPreset Haut, iPhone avant US-184) : Ultra ramené à Haut, avec un mot ; valeurs propres à Ultra plafonnées', async () => {
+    const { Settings, capNotice } = await import('../js/Settings.js');
     storage(null);
     const phone = new Settings({ defaultPreset: 'haut', maxPreset: 'haut' });
     phone.applyPreset('ultra', { auto: false });
     assert.equal(phone.preset, 'haut');
     assert.equal(phone.values.shadows, 2048);
     assert.equal(phone.values.terrain, 384);
-    assert.equal(phone.notice, CAP_NOTICE);
+    assert.equal(phone.notice, capNotice('ultra', 'haut'));
     phone.applyPreset('moyen', { auto: false });
     assert.equal(phone.preset, 'moyen');
     assert.equal(phone.notice, '');

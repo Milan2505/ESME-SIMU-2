@@ -1008,9 +1008,8 @@ const hemiLight = new THREE.HemisphereLight(COLOR_LIGHT, COLOR_GROUND_BOUNCE);
 const hemiSkyColor = new THREE.Color(COLOR_LIGHT), DUSK_SKY = new THREE.Color(0x6f8fd6), DUSK_GROUND = new THREE.Color(0x3a3a44);
 const sunLight = new THREE.DirectionalLight(COLOR_LIGHT);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5)); // au-delà : très coûteux, gain à peine visible (+ MSAA)
-// Plafonds du rendu selon l'appareil (iPhone / iPad : MSAA, ombres, ciel, lissage temporel ; iPhone en plus, US-184 : ombre
-// fine de l'avion coupée, Moyen réduit, cibles allégées ; hystérésis de la résolution sur téléphone et tablette) : voir
-// deviceGraphicsOptions dans Graphics.js
+// Plafonds du rendu selon l'appareil (iPhone / iPad : MSAA, ombres, ciel, lissage temporel ; iPhone en plus, US-184 : Moyen
+// réduit ; hystérésis de la résolution sur téléphone et tablette) : voir deviceGraphicsOptions dans Graphics.js
 const graphics = new Graphics(renderer, scene, camera, sunLight, deviceGraphicsOptions({ memoryLimited: memoryLimited(), iphone: memoryLimitedPhone(), mobile: isPhone() || isTablet() }));
 graphics.hemiLight = hemiLight;
 // Téléphone : au plus ~0,9 million de pixels calculés par image en résolution automatique (2,1 millions ailleurs). Sur un
@@ -3805,11 +3804,12 @@ const gpuName = (() => {
         return String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? '');
     } catch { return ''; }
 })();
-// (iPhone : jamais au-delà de Haut, mémoire ; voir Settings.js, maxPreset)
+// (iPhone : jamais au-delà de Moyen depuis US-184, décision de Milan du 23/12/2026 : Haut et Ultra y donnent Moyen, Auto
+// compris ; mémoire, voir Settings.js, maxPreset)
 // (téléphone et tablette : Auto remis une fois par la version qui apporte le choix « Auto (recommandé) », US-175 ; mode test :
 // réglages du joueur jamais écrits, dès la construction)
 const settings = new Settings({ defaultPreset: pickPreset({ renderer: gpuName, phone: isPhone(), tablet: isTablet(), memoryGB: navigator.deviceMemory }),
-    maxPreset: memoryLimitedPhone() ? 'haut' : null, mobile: isPhone() || isTablet(), persist: !TEST_MODE });
+    maxPreset: memoryLimitedPhone() ? 'moyen' : null, mobile: isPhone() || isTablet(), persist: !TEST_MODE });
 if (TEST_MODE) {   // (mode test : qualité « Bas », rapide sans carte graphique ; les réglages du joueur ne sont pas touchés)
     // ?qualite=nom : autre préréglage (test de visibilité : mêmes résultats en Bas et en Ultra, tests/e2e/visibilite.spec.js)
     const quality = new URLSearchParams(location.search).get('qualite');

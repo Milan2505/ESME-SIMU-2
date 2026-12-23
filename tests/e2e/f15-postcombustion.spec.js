@@ -2,7 +2,8 @@
 // flammes, au sol pendant la course de décollage et en vol). Course de décollage plein gaz, postcombustion allumée, en vue
 // extérieure (flammes et tuyères dans le champ) : CHAQUE point de l'image balayé en lumière linéaire
 // (window.__sim.anomalies.scanImage : passe de la sonde, avant la passe finale), aucun NaN ni infini.
-// Chromium : Ultra. webkit-iphone (profil iPhone 13) : Ultra demandé, Haut appliqué (Settings.js, maxPreset), même balayage.
+// Chromium : Ultra. webkit-iphone (profil iPhone 13) : Ultra demandé, Moyen appliqué (Settings.js, maxPreset : Haut jusqu'à
+// US-184, Moyen depuis la décision de Milan du 23/12/2026), même balayage.
 import { test, expect } from '@playwright/test';
 import { LOADING, waitPhase, waitStarted, simWait, waitSimSeconds } from './sim-time.js';
 import { iphoneInit } from './webkit-iphone.js';
@@ -20,8 +21,8 @@ test('F-15 en Ultra, postcombustion allumée : aucun point NaN ni infini dans l\
     });
     await page.goto('/?test=1&qualite=ultra');
     await waitStarted(page);
-    // (iPhone : Ultra refusé, Haut appliqué)
-    expect(await page.evaluate(() => window.__sim.preset)).toBe(iphone ? 'haut' : 'ultra');
+    // (iPhone : Ultra demandé, Moyen appliqué)
+    expect(await page.evaluate(() => window.__sim.preset)).toBe(iphone ? 'moyen' : 'ultra');
     // (clics par le DOM : sur l'écran tactile émulé de l'iPhone, un vrai toucher dépend de la mise en page, voir iphone.spec.js)
     const click = (selector) => page.evaluate((sel) => document.querySelector(sel).click(), selector);
     await click('#mp-vol-libre');
@@ -48,7 +49,7 @@ test('F-15 en Ultra, postcombustion allumée : aucun point NaN ni infini dans l\
         report.push({ ...scan, ab: await page.evaluate(() => window.esmeDebug.jetSystems.afterburner) });
         await waitSimSeconds(page, 0.5);
     }
-    console.log(`F-15 postcombustion (${iphone ? 'iPhone, Haut' : 'Ultra'}) : ${report.map((r) => `NaN ${r.nan}, infini ${r.inf}, crête ${r.peak.toFixed(1)}`).join(' ; ')}`);
+    console.log(`F-15 postcombustion (${iphone ? 'iPhone, Moyen' : 'Ultra'}) : ${report.map((r) => `NaN ${r.nan}, infini ${r.inf}, crête ${r.peak.toFixed(1)}`).join(' ; ')}`);
     for (const r of report) {
         expect(r.ab, 'postcombustion allumée').toBeGreaterThan(0.9);
         expect(r.nan, `NaN ${JSON.stringify(r.where ?? [])}`).toBe(0);

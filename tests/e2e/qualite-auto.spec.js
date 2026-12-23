@@ -66,6 +66,17 @@ test('US-175 : Paramètres > Qualité, « Auto (recommandé) » en tête, « Aut
             .toEqual([false, 1024, 'choisie (personnalisé)']);
         await capture(page, `apres-${testInfo.project.name}-choisie.png`);
     }
+    if (phone) {
+        // iPhone plafonné à Moyen (US-184, décision de Milan du 23/12/2026) : Haut et Ultra montrés avec la mention, Haut choisi
+        // donne Moyen, avec un mot au « vous » sous la liste
+        await expect(select.locator('option[value=\'"haut"\']')).toHaveText('Haut (limité à Moyen sur votre téléphone)');
+        await expect(select.locator('option[value=\'"ultra"\']')).toHaveText('Ultra (limité à Moyen sur votre téléphone)');
+        await select.selectOption('"haut"');
+        expect(await sim(() => [window.__sim.settings.auto, window.__sim.settings.preset, window.__sim.settings.values.shadows])).toEqual([false, 'moyen', 1024]);
+        await expect(select).toHaveValue('"moyen"');
+        await expect(page.locator('#reglages-dialog .reglage-avis')).toContainText('limité à Moyen sur votre téléphone');
+        await capture(page, `apres-${testInfo.project.name}-haut-limite.png`);
+    }
     // Préréglage choisi : Auto coupé
     await select.selectOption('"moyen"');
     expect(await sim(() => [window.__sim.settings.auto, window.__sim.settings.preset])).toEqual([false, 'moyen']);
