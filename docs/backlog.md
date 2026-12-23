@@ -2638,7 +2638,7 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
   code à jour, annonce les conflits de rebase dès l'entrée d'une branche dans la file et lance test:images seulement
   quand la branche touche à ce qu'il mesure, afin que les chantiers attendent moins entre leur mise en file et leur
   fusion, sans changer aucune règle de vérification.
-- Statut : En cours (`chantier/US-187-train-rapide`, 23/12/2026) · Priorité : Haute (temps des chantiers ; 1 h 30
+- Statut : Fait sur la branche (`chantier/US-187-train-rapide`, 23/12/2026, non fusionné) · Priorité : Haute (temps des chantiers ; 1 h 30
   perdue le 23/12/2026) · Points : 3 · Niveau : C (outillage du train de fusion, sans effet sur le jeu) · ENF : aucune
 - Décision de Milan du 23/12/2026 : méthodes 1 à 3 (outillage du train), sans changer aucune règle de vérification :
   check:full, test:images, verrou de fusion (`tools/fusion.mjs`) et critères relus restent comme aujourd'hui.

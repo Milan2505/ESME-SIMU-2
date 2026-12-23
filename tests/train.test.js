@@ -7,13 +7,15 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs';
+import { EventEmitter } from 'node:events';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { lireLigne, prochaineEtape, recitDe, echecsPlaywright, echecsNode, titresEchecs, jugerRouge, rougesComptes,
     plafondAtteint, insertionPure, titreVersion, PLAFOND, numeroSprint, ligneFusionSprint, reporterFusions, enteteFusionsSprint,
-    MARQUE_FUSIONS_DEBUT, MARQUE_FUSIONS_FIN, numeroARefaire } from '../tools/train-decisions.mjs';
-import { lancerTrain, actionsReelles, dossiersParDefaut, chaineShEnMarche, reporterSprint } from '../tools/train.mjs';
+    MARQUE_FUSIONS_DEBUT, MARQUE_FUSIONS_FIN, numeroARefaire, CODE_RELANCE, changementsCode, decisionImages, MOTIFS_IMAGES } from '../tools/train-decisions.mjs';
+import { lancerTrain, actionsReelles, dossiersParDefaut, chaineShEnMarche, reporterSprint, empreinteCode } from '../tools/train.mjs';
+import { boucle } from '../tools/train-boucle.mjs';
 import { readRecord } from '../tools/verrou.mjs';
 import { runCheckFull } from '../tools/check-full.mjs';
 import { runFusion } from '../tools/fusion.mjs';
@@ -575,5 +577,192 @@ describe('note de sprint (US-109)', () => {
             assert.match(readFileSync(join(premier, 'docs', 'sprints', 'sprint-1.md'), 'utf8'), /\| 20\/12\/2026 23:59 \| chantier\/US-201-vert \| US-201 \| 0\.950 \|/);
             assert.equal(reporterSprint(dossier, premier, 3).ok, false, 'aucune fusion notée au sprint 3');
         } finally { rmSync(root, { recursive: true, force: true }); }
+    });
+});
+
+// US-187 (décision de Milan du 23/12/2026, méthodes 1 à 3) : le train se relance sur son code neuf entre deux branches,
+// simule le rebase de chaque ligne nouvelle dès son entrée dans la file, décide test:images d'après les fichiers touchés
+describe('train de fusion : moins de temps perdu (US-187)', () => {
+    test('US-187 : empreinte du code du train : train.mjs et ses modules locaux importés (directement ou non), pas les autres', () => {
+        const root = mkdtempSync(join(tmpdir(), 'esme-train-code-'));
+        try {
+            const tools = join(root, 'tools');
+            mkdirSync(tools);
+            const ecrire = (f, t) => writeFileSync(join(tools, f), t);
+            ecrire('train.mjs', "import { a } from './a.mjs';\nimport { readFileSync } from 'node:fs';\nexport { e } from \"./e.mjs\";\nconst d = await import('./d.mjs');\n");
+            ecrire('a.mjs', "export { b } from './b.mjs';\nexport const a = 1;\n");
+            ecrire('b.mjs', "import './a.mjs';\nexport const b = 1;\n");
+            ecrire('d.mjs', 'export const d = 1;\n');
+            ecrire('e.mjs', 'export const e = 1;\n');
+            ecrire('c.mjs', 'export const c = 1;\n');
+            const e0 = empreinteCode(tools);
+            assert.deepEqual(Object.keys(e0).sort(), ['tools/a.mjs', 'tools/b.mjs', 'tools/d.mjs', 'tools/e.mjs', 'tools/train.mjs']);
+            ecrire('c.mjs', 'export const c = 2;\n');
+            assert.deepEqual(changementsCode(e0, empreinteCode(tools)), [], 'module non importé : pas de relance');
+            ecrire('b.mjs', "import './a.mjs';\nexport const b = 2;\n");
+            assert.deepEqual(changementsCode(e0, empreinteCode(tools)), ['tools/b.mjs'], 'import indirect changé');
+            ecrire('a.mjs', "export { b } from './b.mjs';\nexport { c } from './c.mjs';\nexport const a = 1;\n");
+            assert.deepEqual(changementsCode(e0, empreinteCode(tools)), ['tools/a.mjs', 'tools/b.mjs', 'tools/c.mjs'], 'nouveau module importé');
+        } finally { rmSync(root, { recursive: true, force: true }); }
+    });
+
+    test('US-187 : code changé pendant une étape : la branche va au bout (check:full, fusion), puis relance notée, verrou rendu ; relancé, il reprend la file', async () => {
+        const t = dossierTrain(['branche US-300-x copie=x', 'branche US-301-y copie=y']);
+        try {
+            let decisions = 'v1';
+            const { actions, appels } = factices([true, true]);
+            const checkFull = actions.checkFull;
+            // (le code du train change sur le disque pendant le check:full de la première branche : fusion poussée par un autre poste)
+            actions.checkFull = (copie, sortie) => { decisions = 'v2'; return checkFull(copie, sortie); };
+            actions.empreinteCode = () => ({ 'tools/train.mjs': 'h1', 'tools/train-decisions.mjs': decisions });
+            let pulls = 0;
+            actions.majCode = () => { pulls++; return null; };
+            const res = await lancerTrain({ dossier: t.dossier, chantiers: t.root, actions, uneFois: true, log: () => {} });
+            assert.deepEqual(res.map((r) => [r.nom, r.statut]), [['US-300-x', 'fusionné']], 'seconde branche laissée au train relancé');
+            assert.deepEqual(res.relancer, { fichiers: ['tools/train-decisions.mjs'] });
+            assert.equal(appels.fusion.length, 1, 'étape en cours menée jusqu\'à la fusion');
+            assert.ok(pulls >= 2, 'mise à jour de la copie du train tentée avant chaque comparaison');
+            const log = t.lire('chaine.log');
+            assert.match(log, /code du train changé depuis son démarrage \(tools\/train-decisions\.mjs\) : relance avec le code neuf/);
+            assert.ok(log.indexOf('FUSIONNÉ US-300-x') < log.indexOf('code du train changé'), 'relance après la fusion, jamais pendant l\'étape');
+            assert.equal(existsSync(join(t.dossier, 'train.verrou')), false, 'verrou rendu avant la relance');
+            assert.equal(t.lire('fait.txt').trim(), 'branche US-300-x copie=x');
+            // Train relancé (code neuf, stable) : reprend le verrou et la file
+            const res2 = await lancerTrain({ dossier: t.dossier, chantiers: t.root, actions, uneFois: true, log: () => {} });
+            assert.deepEqual(res2.map((r) => [r.nom, r.statut]), [['US-301-y', 'fusionné']]);
+            assert.equal(res2.relancer, undefined);
+            assert.equal(existsSync(join(t.dossier, 'train.verrou')), false);
+        } finally { t.cleanup(); }
+    });
+
+    test('US-187 : npm run train : la boucle relance le train tant qu\'il sort avec le code convenu ; vrai arrêt ou Ctrl+C : pas de relance', async () => {
+        const silence = () => {};
+        let n = 0;
+        const codes = [CODE_RELANCE, CODE_RELANCE, 0];
+        assert.equal(await boucle({ lancer: async () => codes[n++], log: silence, attenteMs: 0, signaux: new EventEmitter() }), 0);
+        assert.equal(n, 3, 'relancé deux fois, puis arrêt normal');
+        n = 0;
+        assert.equal(await boucle({ lancer: async () => { n++; return 1; }, log: silence, attenteMs: 0, signaux: new EventEmitter() }), 1);
+        assert.equal(n, 1, 'erreur du train : pas de relance');
+        const signaux = new EventEmitter();
+        n = 0;
+        const code = await boucle({ lancer: async () => { n++; signaux.emit('SIGINT'); return CODE_RELANCE; }, log: silence, attenteMs: 0, signaux });
+        assert.equal(n, 1, 'Ctrl+C : pas de relance');
+        assert.notEqual(code, 0);
+        assert.equal(signaux.listenerCount('SIGINT'), 0, 'écoute de Ctrl+C rendue');
+
+        // Vrais processus : un faux train qui demande une relance au premier lancement, puis s'arrête ; arguments transmis
+        const root = mkdtempSync(join(tmpdir(), 'esme-train-boucle-'));
+        try {
+            const script = join(root, 'faux-train.mjs'), marque = join(root, 'lancements.txt');
+            writeFileSync(script, [
+                "import { appendFileSync, existsSync, readFileSync } from 'node:fs';",
+                `const marque = ${JSON.stringify(marque)};`,
+                "const deja = existsSync(marque) ? readFileSync(marque, 'utf8').split('\\n').filter(Boolean).length : 0;",
+                "appendFileSync(marque, `${process.pid} ${process.argv.slice(2).join(' ')}\\n`);",
+                `process.exitCode = deja === 0 ? ${CODE_RELANCE} : 0;`, ''].join('\n'));
+            assert.equal(await boucle({ script, args: ['--une-fois'], log: silence, attenteMs: 0, signaux: new EventEmitter() }), 0);
+            const lancements = readFileSync(marque, 'utf8').trim().split('\n');
+            assert.equal(lancements.length, 2, 'un nouveau processus pour le code neuf');
+            assert.notEqual(lancements[0].split(' ')[0], lancements[1].split(' ')[0]);
+            assert.ok(lancements.every((l) => l.endsWith(' --une-fois')), 'arguments transmis à chaque lancement');
+        } finally { rmSync(root, { recursive: true, force: true }); }
+    });
+
+    test('US-187 : rebase à blanc dès l\'entrée dans la file : conflits prévus (origin/main, branche d\'avant) écrits tout de suite, conflits résolus seuls tus, rien modifié', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'esme-train-blanc-'));
+        try {
+            const origin = join(root, 'origin.git'), fusion = join(root, 'chantiers', 'fusion'), dossier = join(root, 'chantiers', 'sorties', 'chaine');
+            mkdirSync(dossier, { recursive: true });
+            execFileSync('git', ['init', '-q', '--bare', '-b', 'main', origin]);
+            execFileSync('git', ['clone', '-q', origin, fusion], { stdio: 'ignore' });
+            for (const [k, v] of [['core.hooksPath', '.no-hooks'], ['core.autocrlf', 'false'], ['user.name', 'Test'], ['user.email', 'test@example.invalid']]) git(fusion, 'config', k, v);
+            git(fusion, 'checkout', '-q', '-b', 'main');
+            const long = `${'texte du backlog '.repeat(12)}\n`;
+            const page = (v) => `<html><head>\n<meta name="esme-version" content="${v}">\n</head><body>texte</body></html>\n`;
+            const ecrire = (dir, fichiers) => { for (const [f, t] of Object.entries(fichiers)) writeFileSync(join(dir, f), t); };
+            mkdirSync(join(fusion, 'js'));
+            ecrire(fusion, { 'js/X.js': 'x = 1\n', 'js/Y.js': 'y = 1\n', 'js/Version.js': 'export const VERSION = 1;\n', 'notes.md': `${long}ligne 1\nligne 2\n`,
+                'index.html': page(1) });
+            git(fusion, 'add', '.');
+            git(fusion, 'commit', '-q', '-m', 'départ');
+            git(fusion, 'push', '-q', 'origin', 'main');
+            const chantier = (nom, fichiers) => {
+                const dir = join(root, 'chantiers', nom);
+                git(fusion, 'worktree', 'add', '-q', '-b', `chantier/${nom}`, dir, 'main');
+                ecrire(dir, fichiers);
+                git(dir, 'commit', '-q', '-am', nom);
+                return dir;
+            };
+            const copies = [
+                chantier('US-201-a', { 'js/X.js': 'x = 2 (A)\n' }),
+                chantier('US-202-b', { 'js/X.js': 'x = 3 (B)\n' }),                 // en conflit avec A, pas avec main
+                chantier('US-300-c', { 'js/Y.js': 'y = 3 (C)\n' }),                 // en conflit avec main
+                // (fichier régénéré, insertion pure dans un .md, ligne générée d'index.html : résolus seuls par le train)
+                chantier('US-301-d', { 'js/Version.js': 'export const VERSION = 3;\n', 'notes.md': `${long}ligne 1\nligne 1 bis\nligne 2\n`, 'index.html': page(3) }),
+            ];
+            ecrire(fusion, { 'js/Y.js': 'y = 2 (main)\n', 'js/Version.js': 'export const VERSION = 2;\n', 'notes.md': `${long}ligne 1\nligne deux\n`, 'index.html': page(2) });
+            git(fusion, 'commit', '-q', '-am', 'main avance');
+            git(fusion, 'push', '-q', 'origin', 'main');
+            const photo = () => [git(fusion, 'for-each-ref', '--format=%(refname) %(objectname)'),
+                ...[fusion, ...copies].map((d) => `${git(d, 'rev-parse', 'HEAD')} ${git(d, 'status', '--porcelain')}`)];
+            const avant = photo();
+
+            const reelles = actionsReelles({ dossier });
+            const { actions, appels } = factices([], {
+                tete: reelles.tete, branche: reelles.branche, mergeTree: reelles.mergeTree, contenu: reelles.contenu, commitTree: reelles.commitTree,
+                releve: () => ({ ok: true, seconds: 60 }),
+            });
+            writeFileSync(join(dossier, 'file.txt'), `${copies.map((d) => `branche ${basename(d)} copie=${basename(d)}`).join('\n')}\n`);
+            const res = await lancerTrain({ dossier, chantiers: join(root, 'chantiers'), actions, uneFois: true, log: () => {} });
+            assert.deepEqual(res.map((r) => r.statut), ['fusionné', 'fusionné', 'fusionné', 'fusionné'], 'aucune branche retirée de la file');
+            assert.equal(appels.fusion.length, 4);
+            const log = readFileSync(join(dossier, 'chaine.log'), 'utf8');
+            assert.match(log, /US-202-b : conflit prévu après US-201-a \(avant elle dans la file\), sur js\/X\.js/);
+            assert.match(log, /US-300-c : conflit prévu au rebase sur origin\/main, sur js\/Y\.js/);
+            assert.doesNotMatch(log, /US-201-a : conflit prévu/);
+            assert.doesNotMatch(log, /US-301-d : conflit prévu/, 'js/Version.js, insertion pure, version d\'index.html : résolus seuls');
+            assert.match(log, /US-301-d : rebase à blanc sans conflit/);
+            assert.equal(log.match(/US-300-c : conflit prévu/g).length, 1, 'une ligne vérifiée une seule fois');
+            assert.ok(log.indexOf('US-300-c : conflit prévu') < log.indexOf('=== US-201-a'), 'écrit dès la lecture de la file, avant la première étape');
+            assert.deepEqual(photo(), avant, 'aucune copie, aucune branche modifiée');
+        } finally { rmSync(root, { recursive: true, force: true }); }
+    });
+
+    test('US-187 : test:images décidé d\'après les fichiers touchés (liste de CLAUDE.md), forcé par extras=images, sinon pas lancé', () => {
+        for (const f of ['js/sim/WorldLoading.js', 'js/sim/Warmup.js', 'simulator.js', 'js/Graphics.js', 'js/Overlay.js', 'js/C172Model.js',
+            'js/Cockpit.js', 'js/Panel172.js', 'js/F15Model.js', 'js/F15Cockpit.js', 'js/R44Model.js', 'js/FGAnimator.js', 'js/Liveries.js',
+            'asset/c172p.glb', 'asset/f15/f15-cockpit.glb', 'asset/r44/liveries/rouge.png', 'js/Lighting.js', 'js/AircraftLights.js', 'js/RunwayLights.js']) {
+            const d = decisionImages([], ['docs/backlog.md', f]);
+            assert.deepEqual([d.statut, d.extras, d.fichier], ['ajouté', ['images'], f], f);
+        }
+        for (const f of ['docs/backlog.md', 'tools/train.mjs', 'tests/train.test.js', 'js/FlightModel.js', 'js/Version.js', 'js/ATC.js', 'CLAUDE.md']) {
+            const d = decisionImages(['anomalies'], [f]);
+            assert.deepEqual([d.statut, d.extras], ['non', ['anomalies']], f);
+        }
+        assert.deepEqual(decisionImages(['anomalies'], ['js/Graphics.js']).extras, ['anomalies', 'images'], 'ajouté après les autres');
+        const force = decisionImages(['images'], ['docs/backlog.md']);
+        assert.deepEqual([force.statut, force.extras], ['forcé', ['images']]);
+        assert.deepEqual(decisionImages([], null).extras, ['images'], 'fichiers illisibles : dans le doute, lancé');
+        assert.ok(MOTIFS_IMAGES.length && MOTIFS_IMAGES.every((m) => m.motif instanceof RegExp && m.quoi), 'chaque motif dit ce qu\'il couvre');
+    });
+
+    test('US-187 : test:images ajouté par le train avec le fichier qui l\'a décidé, gardé quand la ligne le force, sinon noté absent', async () => {
+        const t = dossierTrain(['branche US-300-x copie=x', 'branche US-301-y copie=y', 'branche US-302-z copie=z extras=images']);
+        try {
+            const touches = { x: ['docs/backlog.md', 'js/Graphics.js'], y: ['docs/backlog.md'], z: ['docs/backlog.md'] };
+            const lances = { x: [], y: [], z: [] };
+            const { actions } = factices([true, true, true], {
+                fichiersRecit: (copie) => touches[basename(copie)],
+                extra: (copie, nom) => { lances[basename(copie)].push(nom); return 0; },
+            });
+            const res = await lancerTrain({ dossier: t.dossier, chantiers: t.root, actions, uneFois: true, log: () => {} });
+            assert.deepEqual(res.map((r) => r.statut), ['fusionné', 'fusionné', 'fusionné']);
+            assert.deepEqual(lances, { x: ['images'], y: [], z: ['images'] });
+            const log = t.lire('chaine.log');
+            assert.match(log, /US-300-x : test:images ajouté par le train : js\/Graphics\.js touché/);
+            assert.match(log, /US-301-y : pas de test:images/);
+            assert.match(log, /US-302-z : test:images forcé par la ligne de la file \(extras=images\)/);
+        } finally { t.cleanup(); }
     });
 });

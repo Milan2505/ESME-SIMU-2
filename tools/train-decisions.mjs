@@ -7,6 +7,77 @@
 
 export const PLAFOND = 3;
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Train plus rapide (US-187, décision de Milan du 23/12/2026 : méthodes 1 à 3, aucune règle de vérification changée).
+
+// Méthode 1 : code de sortie de tools/train.mjs qui demande à tools/train-boucle.mjs (npm run train) de le relancer avec
+// le code neuf (75 : EX_TEMPFAIL, « réessayer » ; ni une erreur ordinaire 1, ni Ctrl+C)
+export const CODE_RELANCE = 75;
+
+// Modules locaux importés par un module (import … from './x.mjs', export … from './x.mjs', import './x.mjs',
+// import('./x.mjs')) : spécificateurs relatifs seulement (node:…, paquets : ignorés)
+export function importsLocaux(texte) {
+    const vus = new Set();
+    const re = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(['"])(\.\.?\/[^'"]+)\1/g;
+    for (let m; (m = re.exec(String(texte ?? ''))); ) vus.add(m[2]);
+    return [...vus];
+}
+
+// Fichiers changés entre deux empreintes du code ({ chemin: empreinte }) : changés, ajoutés ou retirés, triés
+export function changementsCode(avant, apres) {
+    const chemins = new Set([...Object.keys(avant ?? {}), ...Object.keys(apres ?? {})]);
+    return [...chemins].filter((c) => avant?.[c] !== apres?.[c]).sort();
+}
+
+// Étapes de la file pas encore faites, dans l'ordre, jusqu'à FIN (les lignes après FIN ne passeront jamais)
+export function etapesEnAttente(texteFile, faites) {
+    const fait = new Set(faites.map((l) => l.trim()));
+    const res = [];
+    for (const brute of texteFile.split(/\r?\n/)) {
+        const e = lireLigne(brute);
+        if (!e) continue;
+        if (e.fin) break;
+        if (!fait.has(e.ligne)) res.push(e);
+    }
+    return res;
+}
+
+// Méthode 3 : fichiers dont la modification demande test:images, traduits de CLAUDE.md (ligne test:images, « quand
+// lancer » : préchauffage `js/sim/WorldLoading.js` et `prepareForDisplay`, `Graphics.js`, `Overlay.js`, modèles et
+// cabines, lumières de la scène) et de .claude/rules/ (vol.md « Modèles 3D et cabines », simulateur.md « Première minute
+// de vol sans image de plus de 100 ms »). Dans le doute, le fichier est dans la liste.
+export const MOTIFS_IMAGES = [
+    // Préchauffage : prepareAircraft, holdUncompiled / warmUp, variantes de nuit (WorldLoading.js) ; prepareForDisplay
+    // (js/sim/Warmup.js et simulator.js, qui crée aussi les lumières de la scène)
+    { motif: /^js\/sim\/(?:WorldLoading|Warmup)\.js$/, quoi: 'préchauffage' },
+    { motif: /^simulator\.js$/, quoi: 'prepareForDisplay et lumières de la scène (simulator.js)' },
+    // Rendu : Graphics.js (passes précompilées, precompilePasses), Overlay.js (passe des transparents) ; TemporalAA.js,
+    // passe du lissage temporel précompilée avec les autres (dans le doute)
+    { motif: /^js\/(?:Graphics|Overlay|TemporalAA)\.js$/, quoi: 'rendu (Graphics, Overlay, passes précompilées)' },
+    // Modèles 3D et cabines (vol.md) : Cessna, F-15, R44, chargement et optimisations des modèles
+    { motif: /^js\/(?:C172Model|Cockpit|Panel172|InstrumentArt|PanelControls|Controls3D|ControlSurfaces|Liveries|F15Model|F15Cockpit|F15Displays|R44Model|FGAnimator|Utils3d|ObjWorker|ObjData|MergeStatic|CanvasMemory|Normals)\.js$/,
+        quoi: 'modèles 3D et cabines' },
+    // Fichiers des modèles : GLB et OBJ (matières, archives), dossiers des appareils et du porte-avions (livrées comprises)
+    { motif: /^asset\/(?:.*\.(?:glb|gltf|obj|obj\.gz|mtl)|(?:f15|r44|carrier)\/.*|c172p[^/]*|cessna[^/]*|cabin[^/]*)$/, quoi: 'fichiers des modèles et cabines' },
+    // Lumières de la scène (le nombre de lumières fait la variante des programmes) : éclairage, feux de l'appareil, feux
+    // de piste et du sol, lumières des aérodromes et du décor, autres joueurs (avions montrés en vol, test multijoueur)
+    { motif: /^js\/(?:Lighting|AircraftLights|LightFlare|GroundLights|RunwayLights|Airport|Scenery|RemotePlayers)\.js$/, quoi: 'lumières de la scène' },
+];
+
+// test:images d'une étape : forcé par la ligne (extras=images), ajouté quand un fichier touché depuis origin/main est
+// dans MOTIFS_IMAGES (le premier trouvé l'a décidé), sinon pas lancé. fichiers null (diff illisible) : ajouté, dans le
+// doute. Rend { statut: 'forcé' | 'ajouté' | 'non', extras, fichier, note } (note : la ligne de chaine.log).
+export function decisionImages(extras, fichiers) {
+    if (extras.includes('images')) return { statut: 'forcé', extras, fichier: null, note: 'test:images forcé par la ligne de la file (extras=images)' };
+    if (!fichiers) return { statut: 'ajouté', extras: [...extras, 'images'], fichier: null, note: 'test:images ajouté par le train : fichiers de la branche illisibles (dans le doute, lancé)' };
+    for (const fichier of fichiers) {
+        const m = MOTIFS_IMAGES.find((x) => x.motif.test(fichier));
+        if (m) return { statut: 'ajouté', extras: [...extras, 'images'], fichier, note: `test:images ajouté par le train : ${fichier} touché (${m.quoi})` };
+    }
+    return { statut: 'non', extras, fichier: null,
+        note: 'pas de test:images : aucun fichier de sa liste touché (préchauffage, rendu, modèles et cabines, lumières de la scène : MOTIFS_IMAGES de tools/train-decisions.mjs)' };
+}
+
 // Une ligne de la file (file.txt), sans son commentaire :
 //   branche <nom> copie=<dossier> [extras=images,chargement,anomalies,initiation] [ver=<fichier>] [titre=<titre_avec_soulignés>] [essai=N]
 //   lot <nom> copie=<dossier> commits=<c1,c2> titre=<titre> [extras=…] [apres=<lot>]

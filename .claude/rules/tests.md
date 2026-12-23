@@ -7,6 +7,7 @@ paths:
   - "tools/fusion.mjs"
   - "tools/chantiers.mjs"
   - "tools/train.mjs"
+  - "tools/train-boucle.mjs"
   - "tools/train-decisions.mjs"
 ---
 
@@ -58,6 +59,19 @@ paths:
   Tests sans navigateur : décisions pures, déroulé sur actions factices (plafond, instable, CI rouge), dépôt jetable
   (branche rouge refusée, main et origin inchangées ; branche verte rebasée avec conflits résolus, fusionnée, poussée ;
   US-109 : fusions du 20/12 23:59 et du 21/12 00:00 notées dans les fichiers des sprints 1 et 2, dépôt resté propre).
+  US-187 (23/12/2026, décision de Milan : méthodes 1 à 3, aucune règle de vérification changée) : `npm run train` passe
+  par `tools/train-boucle.mjs`, qui relance `tools/train.mjs` tant qu'il sort avec `CODE_RELANCE` (75) ; entre deux
+  branches seulement, après un `git pull --ff-only` de sa copie (sur main et propre, au plus toutes les 5 min), le train
+  compare l'empreinte de son code (`train.mjs` et les modules de `tools/` qu'il importe, de proche en proche) à celle
+  de son démarrage : changée, il l'écrit dans `chaine.log`, rend `train.verrou` et sort pour être relancé ; erreur,
+  FIN ou Ctrl+C : pas de relance. À chaque lecture de la file, chaque ligne `branche` nouvelle est rebasée à blanc
+  (`git merge-tree`, objets seuls) sur origin/main puis après chaque branche qui la précède : conflits résolus seuls
+  tus, les autres écrits tout de suite (« conflit prévu … sur <fichiers> »), la branche reste dans la file.
+  test:images ajouté d'après les fichiers touchés depuis origin/main (`MOTIFS_IMAGES` de `tools/train-decisions.mjs`,
+  liste de CLAUDE.md), forcé par `extras=images`, décision écrite dans `chaine.log`. Tests (cas US-187) : empreinte
+  (import indirect, module non importé), relance après la fusion de l'étape en cours et verrou rendu, boucle (vrais
+  processus, Ctrl+C), rebase à blanc sur un dépôt jetable (conflit avec main, avec la branche d'avant, conflits
+  résolus seuls tus, refs et copies inchangées), test:images ajouté, forcé, absent.
 - Test de fumée en ligne (US-009, 16/12/2026) : `npm run test:fumee` (`playwright.fumee.config.js`, hors de test:e2e et
   de check:full, verrou GPU hérité) charge le site comme un joueur (sans `?test=1`) à l'adresse `ESME_FUMEE_URL` (site
   en ligne par défaut ; `local` : serveur de test, `?test=1`, sans réseau) ; `tests/e2e/fumee-commun.js` relève menu

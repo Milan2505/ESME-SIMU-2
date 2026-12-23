@@ -19,7 +19,7 @@
     "check:full": "node tools/check-full.mjs",
     "fusion": "node tools/fusion.mjs",
     "chantiers": "node tools/chantiers.mjs",
-    "train": "node tools/train.mjs",
+    "train": "node tools/train-boucle.mjs",
     "pousser": "node tools/pousser.mjs",
     "test:fumee": "playwright test -c playwright.fumee.config.js"
   },

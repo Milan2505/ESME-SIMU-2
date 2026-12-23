@@ -14,6 +14,17 @@
 // Milan dans rapports/<récit>.txt, toute nouvelle ligne du récit refusée sans check:full jusqu'à --remettre.
 // Note de sprint (US-109) : chaque fusion ajoute une ligne à sprints/sprint-N-fusions.md du dossier du train (hors du
 // dépôt : main reste propre, le train ne commite rien) ; --reporter-sprint N la recopie dans docs/sprints/sprint-N.md.
+// Moins de temps perdu (US-187, décision de Milan du 23/12/2026, méthodes 1 à 3, aucune règle de vérification changée) :
+// 1. entre deux branches seulement, après un git pull --ff-only de sa propre copie (sur main et propre), le train compare
+// l'empreinte de son code (tools/train.mjs et les modules de tools/ qu'il importe, directement ou non) à celle de son
+// démarrage ; changée : il l'écrit dans chaine.log, rend train.verrou et sort avec CODE_RELANCE, que la boucle de
+// npm run train (tools/train-boucle.mjs) relance avec le code neuf ;
+// 2. à chaque lecture de la file, chaque ligne branche nouvelle est rebasée à blanc (git merge-tree, objets seuls : ni
+// copie de travail, ni dossier temporaire, ni branche modifiée) sur origin/main puis après chaque branche qui la précède
+// dans la file ; les conflits que le train résout seul sont tus, les autres écrits tout de suite (« conflit prévu »),
+// la branche reste dans la file ;
+// 3. test:images ajouté d'après les fichiers touchés depuis origin/main (MOTIFS_IMAGES de tools/train-decisions.mjs,
+// liste de CLAUDE.md), gardé quand la ligne porte extras=images, et la décision écrite dans chaine.log.
 // Logique pure (file, décisions) : tools/train-decisions.mjs ; ici, les appels à git et npm (actionsReelles), que les
 // tests remplacent (tests/train.test.js).
 //
@@ -21,13 +32,14 @@
 // relatives à ../<dépôt>-chantiers, ou ESME_CHANTIERS_DOSSIER. Fichiers : file.txt (une étape par ligne, relue à chaque
 // tour, voir train-decisions.mjs lireLigne), fait.txt, saute.txt, chaine.log, logs/, rouges.json, instables.txt,
 // rapports/, reference-images.txt, sprints/ (fusions par sprint, US-109), train.verrou (un seul train à la fois).
-// Usage : npm run train [-- --une-fois] ; npm run train -- --etat ; npm run train -- --remettre US-xxx ;
+// Usage (npm run train passe par tools/train-boucle.mjs) : npm run train [-- --une-fois] ; npm run train -- --etat ; npm run train -- --remettre US-xxx ;
 // npm run train -- --reporter-sprint N (dans une copie sur une branche, jamais sur main : clôture du sprint N).
 // ESME_TRAIN_REJEUX_MAIN : essais d'un test sur la copie de main (3 par défaut ; rouge une fois = « échoue sur main »).
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
-import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readRecord } from './verrou.mjs';
 import { statutCi, GENERES } from './chantiers.mjs';
 import { resolveGeneratedConflicts, regenerate } from './asset-hashes.mjs';
@@ -35,9 +47,11 @@ import { mainWorktree } from './fusion.mjs';
 import { e2eFiles, specsTouchees } from './test-touches.mjs';
 import { PLAFOND, echecsNode, echecsPlaywright, insertionPure, jugerRouge, plafondAtteint, prochaineEtape, rapportPlafond,
     recitDe, rougesComptes, titresEchecs, titreVersion, criteresRecit, enteteFusionsSprint, idRecitBranche, ligneFusionSprint,
-    numeroSprint, reporterFusions, numeroARefaire } from './train-decisions.mjs';
+    numeroSprint, reporterFusions, numeroARefaire, CODE_RELANCE, changementsCode, importsLocaux, etapesEnAttente,
+    decisionImages } from './train-decisions.mjs';
 
 const COAUTEUR = 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>';
+const TOOLS = dirname(fileURLToPath(import.meta.url));
 
 // Dossiers par défaut à partir de la racine du dépôt principal (voir l'en-tête)
 export function dossiersParDefaut(racine, env = process.env) {
@@ -61,10 +75,35 @@ const horodatage = (d = new Date()) => {
     return `${p(d.getDate())}/${p(d.getMonth() + 1)} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 };
 
+// Empreinte du code du train (US-187, méthode 1) : { 'tools/<module>': sha256 du contenu } de l'entrée (train.mjs) et
+// de tous les modules locaux qu'elle importe, de proche en proche, dans le dossier des outils (un import vers un fichier
+// absent compte aussi : empreinte « absent »)
+export function empreinteCode(dossier = TOOLS, entree = 'train.mjs') {
+    const res = {};
+    const aVoir = [resolve(dossier, entree)];
+    while (aVoir.length) {
+        const fichier = aVoir.pop();
+        const cle = relative(dirname(dossier), fichier).replace(/\\/g, '/');
+        if (cle in res) continue;
+        if (!existsSync(fichier)) { res[cle] = 'absent'; continue; }
+        const texte = readFileSync(fichier);
+        res[cle] = createHash('sha256').update(texte).digest('hex');
+        for (const spec of importsLocaux(texte.toString('utf8'))) {
+            const cible = resolve(dirname(fichier), spec);
+            // (modules locaux du dossier des outils seulement : tools/*.mjs)
+            if (dirname(cible) === resolve(dossier)) aVoir.push(cible);
+        }
+    }
+    return res;
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Appels à git et npm (remplacés par les tests)
 
-export function actionsReelles({ dossier, rejeuxMain = Number(process.env.ESME_TRAIN_REJEUX_MAIN ?? 3) } = {}) {
+// majCode : git pull --ff-only de la copie du train (US-187), seulement pour le vrai train (jamais dans les tests), au
+// plus une fois toutes les intervalleMajMs
+export function actionsReelles({ dossier, rejeuxMain = Number(process.env.ESME_TRAIN_REJEUX_MAIN ?? 3), majCode = false,
+    intervalleMajMs = 5 * 60_000 } = {}) {
     const git = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 << 20 }).trim();
     const essayer = (f) => { try { f(); return true; } catch { return false; } };
     // Commande dans un shell (npm, npx : .cmd sous Windows), sortie ajoutée au fichier donné ; rend le code de sortie
@@ -92,7 +131,54 @@ export function actionsReelles({ dossier, rejeuxMain = Number(process.env.ESME_T
     const rejouerUn = (cwd, e, config, sortie) => lancer(cwd, 'npx', ['playwright', 'test', ...(config ? ['-c', config] : []), `${e.fichier}:${e.ligne}`,
         `--project=${e.projet}`], sortie) === 0;
 
+    // Copie du train (celle de ses fichiers tools/) mise à jour par git pull --ff-only, seulement sur main et propre ;
+    // rend la ligne à écrire dans chaine.log, ou null (rien de neuf, pas sur main, copie modifiée, trop tôt)
+    let derniereMaj = -Infinity, derniereErreur = null;
+    const majCopieTrain = () => {
+        if (Date.now() - derniereMaj < intervalleMajMs) return null;
+        derniereMaj = Date.now();
+        const cwd = dirname(TOOLS);
+        try {
+            if (git(cwd, 'rev-parse', '--abbrev-ref', 'HEAD') !== 'main' || git(cwd, 'status', '--porcelain') !== '') return null;
+            const avant = git(cwd, 'rev-parse', 'HEAD');
+            git(cwd, 'pull', '--ff-only', '-q');
+            const apres = git(cwd, 'rev-parse', 'HEAD');
+            derniereErreur = null;
+            return avant === apres ? null : `copie du train avancée de ${court(avant)} à ${court(apres)} (git pull --ff-only)`;
+        } catch (err) {
+            const m = `git pull --ff-only impossible dans la copie du train (${String(err.stderr || err.message).trim().split(/\r?\n/)[0]})`;
+            if (m === derniereErreur) return null;
+            derniereErreur = m;
+            return m;
+        }
+    };
+
     return {
+        empreinteCode: () => empreinteCode(),
+        ...(majCode ? { majCode: majCopieTrain } : {}),
+
+        // Rebase à blanc (US-187, méthode 2) : fusion simulée de theirs sur ours par git merge-tree (objets seuls, ni
+        // copie de travail ni branche touchée). Rend { ok, propre, tree, conflits: { chemin: { 1, 2, 3 : objet de
+        // l'étage } } }, ou { ok: false, erreur }
+        mergeTree: (cwd, ours, theirs) => {
+            const r = spawnSync('git', ['merge-tree', '--write-tree', '-z', '--no-messages', ours, theirs],
+                { cwd, encoding: 'utf8', maxBuffer: 64 << 20, windowsHide: true });
+            if (r.status !== 0 && r.status !== 1) return { ok: false, erreur: String(r.stderr || r.error?.message || `code ${r.status}`).trim().split(/\r?\n/)[0] };
+            const [tree, ...reste] = r.stdout.split('\0');
+            const conflits = {};
+            for (const x of reste) {
+                const m = /^(\d+) ([0-9a-f]+) ([123])\t([\s\S]*)$/.exec(x);
+                if (m) (conflits[m[4]] ??= {})[m[3]] = m[2];
+            }
+            return { ok: true, propre: r.status === 0, tree: tree.trim(), conflits };
+        },
+        // Contenu d'un objet (« <tree>:<chemin> », oid d'un blob) ; null s'il n'existe pas
+        contenu: (cwd, objet) => { try { return execFileSync('git', ['cat-file', '-p', objet], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 << 20 }); } catch { return null; } },
+        // Commit d'un arbre simulé (objet seul, aucune référence : ramassé plus tard par git gc), identité propre au train
+        commitTree: (cwd, tree, parents) => execFileSync('git', ['commit-tree', tree, ...parents.flatMap((p) => ['-p', p]), '-m', 'rebase à blanc du train (US-187), objet seul'],
+            { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_AUTHOR_NAME: 'train ESME', GIT_AUTHOR_EMAIL: 'train@esme.invalid',
+                GIT_COMMITTER_NAME: 'train ESME', GIT_COMMITTER_EMAIL: 'train@esme.invalid' } }).trim(),
+
         copieExiste: (copie) => existsSync(copie),
         propre: (copie) => git(copie, 'status', '--porcelain') === '',
         fetch: (copie) => git(copie, 'fetch', '-q', 'origin'),
@@ -342,6 +428,12 @@ export async function executerEtape(e, { dossier, chantiers, actions: A, say, pl
     const crit = criteresRecit(await A.backlog(copie), branche);
     if (!crit.ok) return fin('sorti', `critères du récit refusés : ${crit.raison}`);
     say(`${nom} : critères du récit : ${crit.raison}`);
+    // test:images décidé d'après les fichiers touchés depuis origin/main (US-187, méthode 3 ; diff illisible : lancé)
+    let touches = null;
+    try { touches = await A.fichiersRecit(copie); } catch { /* dans le doute, test:images */ }
+    const images = decisionImages(e.extras, touches);
+    say(`${nom} : ${images.note}`);
+    const etapeTests = { ...e, extras: images.extras };
     if (!(await A.deps(copie, slog))) return fin('sorti', 'npm ci en échec');
     say(`${nom} : npm run check…`);
     const sortieCheck = join(f.logs, `check-${nom}.log`);
@@ -356,7 +448,7 @@ export async function executerEtape(e, { dossier, chantiers, actions: A, say, pl
     const cf = await checkFullAvecRejeu({ e, nom, recit, copie, sha, A, say, f, etat, plafond, slog });
     if (cf.plafond) return fin('plafond');
     if (!cf.ok) return fin('sorti', cf.raison, cf.echecs);
-    const tl = await testsLongs({ e, nom, copie, A, say, f, slog });
+    const tl = await testsLongs({ e: etapeTests, nom, copie, A, say, f, slog });
     if (!tl.ok) return fin('sorti', `tests longs rouges : ${tl.raison}`, tl.echecs);
     const fu = await A.fusion(copie, branche, slog);
     if (!fu.ok) return fin('sorti', `npm run fusion refusée${fu.message ? ` (${fu.message})` : ''}`);
@@ -368,6 +460,72 @@ export async function executerEtape(e, { dossier, chantiers, actions: A, say, pl
         say(`${nom} : fusion notée pour le sprint ${r.sprint} (sprints/${basename(r.fichier)})`);
     } catch (err) { say(`${nom} : fusion non notée pour la note de sprint (${err.message})`); }
     return { nom, recit, statut: 'fusionné', sha, numero: v.numero, echecs: [] };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Rebase à blanc (US-187, méthode 2)
+
+// Fichiers en conflit qui arrêteraient le rebase du train (mêmes règles que A.rebase : fichiers régénérés, lignes
+// générées d'index.html, insertion pure dans un .md résolus seuls ; tout autre conflit bloque)
+async function conflitsBloquants(m, copie, A) {
+    const bloquants = [];
+    for (const [chemin, etages] of Object.entries(m.conflits)) {
+        if (GENERES.includes(chemin)) continue;
+        if (chemin === 'index.html') {
+            const texte = await A.contenu(copie, `${m.tree}:index.html`);
+            if (texte !== null && resolveGeneratedConflicts(texte) !== null) continue;
+        } else if (chemin.endsWith('.md') && etages[1] && etages[2] && etages[3]) {
+            const [base, ours, theirs] = await Promise.all([1, 2, 3].map((k) => A.contenu(copie, etages[k])));
+            if (base !== null && ours !== null && theirs !== null && insertionPure(base, ours, theirs) !== null) continue;
+        }
+        bloquants.push(chemin);
+    }
+    // (conflit annoncé par git sans fichier nommé : bloquant aussi)
+    if (!m.propre && !Object.keys(m.conflits).length) bloquants.push('(conflit sans fichier nommé)');
+    return bloquants.sort();
+}
+
+// Simule l'intégration de la branche de l'étape e sur origin/main, puis après chaque branche qui la précède dans la file
+// (precedentes, dans l'ordre ; une précédente en conflit bloquant sortirait du train : elle n'est pas comptée). Écrit
+// chaque nouveau conflit bloquant dans chaine.log (« conflit prévu »), sans toucher aucune copie ni branche ; rend
+// { statut: 'propre' | 'conflit' | 'erreur' | 'non simulé', conflits: [{ apres, fichiers }] }
+export async function rebaseABlanc(e, precedentes, { chantiers, actions: A, say }) {
+    if (e.type !== 'branche' || !e.copie || !A.mergeTree) return { statut: 'non simulé', conflits: [] };
+    const copie = resolve(chantiers, e.copie);
+    if (!(await A.copieExiste(copie))) return { statut: 'non simulé', conflits: [] };
+    const tete = await A.tete(copie);
+    // États successifs de main : origin/main, puis origin/main + chaque branche d'avant (commits simulés, objets seuls)
+    const etats = [{ apres: null, rev: 'origin/main' }];
+    for (const p of precedentes) {
+        if (p.type !== 'branche' || !p.copie || p.copie === e.copie) continue;
+        const cp = resolve(chantiers, p.copie);
+        if (!(await A.copieExiste(cp))) continue;
+        const tp = await A.tete(cp);
+        const dernier = etats.at(-1).rev;
+        const m = await A.mergeTree(copie, dernier, tp);
+        if (!m.ok || (await conflitsBloquants(m, copie, A)).length) continue;
+        etats.push({ apres: p.nom, rev: await A.commitTree(copie, m.tree, [dernier, tp]) });
+    }
+    const vus = new Set();
+    const conflits = [];
+    for (const etat of etats) {
+        const m = await A.mergeTree(copie, etat.rev, tete);
+        if (!m.ok) {
+            say(`${e.nom} : rebase à blanc impossible (${m.erreur})`);
+            return { statut: 'erreur', conflits };
+        }
+        const nouveaux = (await conflitsBloquants(m, copie, A)).filter((c) => !vus.has(c));
+        if (!nouveaux.length) continue;
+        for (const c of nouveaux) vus.add(c);
+        conflits.push({ apres: etat.apres, fichiers: nouveaux });
+        say(`${e.nom} : conflit prévu ${etat.apres ? `après ${etat.apres} (avant elle dans la file)` : 'au rebase sur origin/main'}, sur ${nouveaux.join(', ')} `
+            + '(rebase à blanc ; la branche reste dans la file)');
+    }
+    if (!conflits.length) {
+        const n = etats.length - 1;
+        say(`${e.nom} : rebase à blanc sans conflit (origin/main${n ? ` et ${n} branche${n > 1 ? 's' : ''} avant elle dans la file` : ''})`);
+    }
+    return { statut: conflits.length ? 'conflit' : 'propre', conflits };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -404,10 +562,34 @@ export async function lancerTrain({ dossier, chantiers, actions, uneFois = false
     const say = (t) => { const l = `[${horodatage()}] ${t}`; appendFileSync(f.log, `${l}\n`); log(l); };
     const rendre = prendreVerrou(f);
     const resultats = [];
+    // (US-187 : empreinte du code au démarrage ; lignes de la file déjà rebasées à blanc par ce processus)
+    const codeDepart = actions.empreinteCode ? await actions.empreinteCode() : null;
+    const verifiees = new Set();
     try {
         say(`=== train démarré (pid ${process.pid}, dossier ${dossier})`);
         for (;;) {
-            const p = prochaineEtape(lire(f.file), lignes(lire(f.fait)));
+            // Entre deux branches seulement : code du train changé depuis le démarrage (après la mise à jour de sa
+            // copie) : verrou rendu (finally), sortie avec CODE_RELANCE pour tools/train-boucle.mjs
+            if (codeDepart) {
+                const maj = actions.majCode ? await actions.majCode() : null;
+                if (maj) say(maj);
+                const fichiers = changementsCode(codeDepart, await actions.empreinteCode());
+                if (fichiers.length) {
+                    say(`=== code du train changé depuis son démarrage (${fichiers.join(', ')}) : relance avec le code neuf`);
+                    resultats.relancer = { fichiers };
+                    break;
+                }
+            }
+            const texteFile = lire(f.file);
+            const faites = lignes(lire(f.fait));
+            // Rebase à blanc de chaque ligne nouvelle, dès son entrée dans la file (une erreur ici n'arrête pas le train)
+            const attente = etapesEnAttente(texteFile, faites);
+            for (const [k, e] of attente.entries()) {
+                if (verifiees.has(e.ligne)) continue;
+                verifiees.add(e.ligne);
+                try { await rebaseABlanc(e, attente.slice(0, k), { chantiers, actions, say }); } catch (err) { say(`${e.nom} : rebase à blanc impossible (${err.message})`); }
+            }
+            const p = prochaineEtape(texteFile, faites);
             if (p?.fin) { say('=== FIN du train (ligne FIN de la file)'); break; }
             if (!p) {
                 if (uneFois) { say('=== file faite, train arrêté (--une-fois)'); break; }
@@ -526,7 +708,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         process.exitCode = 1;
     } else {
         try {
-            await lancerTrain({ dossier, chantiers, actions: actionsReelles({ dossier }), uneFois: args.includes('--une-fois') });
+            const res = await lancerTrain({ dossier, chantiers, actions: actionsReelles({ dossier, majCode: true }), uneFois: args.includes('--une-fois') });
+            // (US-187 : code changé ; verrou déjà rendu, tools/train-boucle.mjs relance avec le code neuf)
+            if (res.relancer) process.exitCode = CODE_RELANCE;
         } catch (err) {
             console.error(`[train] ${err.message}`);
             process.exitCode = 1;
