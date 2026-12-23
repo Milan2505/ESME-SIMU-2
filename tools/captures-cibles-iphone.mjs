@@ -1,5 +1,6 @@
-// Captures avant / après d'US-184 (23/12/2026) : les trois coupes visibles acceptées par Milan sur iPhone (ombre fine de
-// l'avion coupée ; en Moyen, MSAA coupé et ombre du soleil à 512), au profil iPhone (WebKit, iPhone 13 de
+// Captures avant / après d'US-184 (23/12/2026) : les coupes visibles acceptées par Milan sur iPhone (ombre fine de
+// l'avion coupée, puis à 512 depuis la décision de Milan du 23/12/2026 : --nom=ombre512-avant / ombre512-apres ; en Moyen,
+// MSAA coupé et ombre du soleil à 512), au profil iPhone (WebKit, iPhone 13 de
 // tests/e2e/webkit-iphone.js), préréglage Moyen, rapport de pixels imposé à 1,5 (résolution fixe), jour (météo du mode
 // test), carte Provence. Points de vue : menu, hangar de LFMA, F-15 au départ en piste (vue extérieure : son ombre au sol,
 // les bords de l'avion et des hangars), F-15 en cabine au même endroit, R44 au départ (vue extérieure).
@@ -57,7 +58,7 @@ try {
         await sim(() => { for (const e of window.__masques) e.style.visibility = ''; });
         const r = await sim(() => {
             const g = window.esmeDebug.graphics;
-            return { preset: window.__sim.preset, pixelRatio: window.esmeDebug.renderer.getPixelRatio(), detailShadow: Boolean(g.detailLight),
+            return { preset: window.__sim.preset, pixelRatio: window.esmeDebug.renderer.getPixelRatio(), detailShadow: Boolean(g.detailLight), detailShadowSize: g.detailLight?.shadow.mapSize.x ?? null,
                 sceneSamples: g.composer.renderTarget1.samples, sunShadowSize: g.sunLight.shadow.mapSize.x, cloudScale: g.clouds3d.scale,
                 renderTargetsMo: Math.round((window.__sim.memory().renderTargets + window.__sim.memory().drawingBuffer) / 1048576 * 10) / 10 };
         });
