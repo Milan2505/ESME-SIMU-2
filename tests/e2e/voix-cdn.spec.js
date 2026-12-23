@@ -6,7 +6,7 @@
 // voix de l'ordinateur (coupé, 404) ou écrits pendant le téléchargement (lent), aucune erreur dans la console ni de page,
 // une seule anomalie de la bonne gravité (coupé : info ; 404 : alerte ; lent : aucune).
 // Mode test : voix muettes ; les voix réalistes sont choisies comme le ferait le joueur (setMode('neural') : préparation
-// lancée, comme au chargement hors du mode test, AtcWindow.js).
+// lancée à la sortie du menu principal, comme hors du mode test depuis US-183, V2 : RadioVoices.enterGame).
 import { test, expect } from '@playwright/test';
 import { simWait, waitPhase, waitStarted } from './sim-time.js';
 
@@ -65,10 +65,10 @@ for (const { name, network, gravite, detail } of [
         await page.goto('/?test=1&carte=campagne');
         await waitStarted(page);
         await page.evaluate(() => { window.__sim.atc.setVoice(true); window.__sim.atc.voices.setMode('neural'); });
-        // (le fil de calcul réessaie un téléchargement coupé : 3 essais à 1 puis 3 s ; 404 : un seul. Temps réel : minuteries
-        // du fil de calcul)
-        await page.waitForFunction(() => window.__sim.atc.voices.status.state === 'error', null, { timeout: 60_000 });
+        // (voix préparées à la sortie du menu principal depuis US-183, V2 : l'échec n'arrive qu'après le départ ; le fil de
+        // calcul réessaie un téléchargement coupé : 3 essais à 1 puis 3 s ; 404 : un seul. Temps réel : minuteries du fil de calcul)
         await fly(page);
+        await page.waitForFunction(() => window.__sim.atc.voices.status.state === 'error', null, { timeout: 60_000 });
         await page.evaluate(() => window.__sim.atc.playAtis());
         await simWait(page, () => window.__spoken.length > 0 && !window.__sim.atc.busy, null, { sim: 120 });
         const spoken = await page.evaluate(() => window.__spoken);
