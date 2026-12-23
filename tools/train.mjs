@@ -32,20 +32,24 @@
 // empreintes, npm run check) : un membre refusé est retiré de la pile sans arrêter les autres et repris seul à son tour.
 // Puis un seul check:full et les tests longs demandés par au moins un membre, sur le commit du haut, et npm run fusion de
 // ce commit exact (tools/fusion.mjs inchangé). Pile rouge ou fusion refusée : ses branches sont reprises une par une
-// (seules.txt), le rouge n'est compté pour aucun récit. Jamais empilé : un récit qui a déjà un check:full rouge compté.
+// (seules.txt), le rouge n'est compté pour aucun récit. Jamais empilé : un récit qui a déjà un check:full rouge compté, une
+// ligne apres=<étape>. La fusion est écrite avant d'être lancée (pile-fusion.json) : un train arrêté, ou une panne de réseau
+// pendant le push, la reprend au même commit, sans refaire check:full. Une branche qui a reçu des commits pendant la pile
+// garde ses commits (recalages.json) : à son étape suivante, eux seuls sont rejoués sur main.
 // Logique pure (file, décisions) : tools/train-decisions.mjs ; ici, les appels à git et npm (actionsReelles), que les
 // tests remplacent (tests/train.test.js).
 //
 // Dossier du train (hors du dépôt) : ../<dépôt>-chantiers/sorties/chaine, ou ESME_TRAIN_DOSSIER ; copies (copie=<dossier>)
 // relatives à ../<dépôt>-chantiers, ou ESME_CHANTIERS_DOSSIER. Fichiers : file.txt (une étape par ligne, relue à chaque
-// tour, voir train-decisions.mjs lireLigne), fait.txt, saute.txt, seules.txt (lignes à ne plus empiler, US-188), chaine.log, logs/, rouges.json, instables.txt,
+// tour, voir train-decisions.mjs lireLigne), fait.txt, saute.txt, seules.txt (lignes à ne plus empiler, US-188),
+// pile-fusion.json, recalages.json (US-188), chaine.log, logs/, rouges.json, instables.txt,
 // rapports/, reference-images.txt, sprints/ (fusions par sprint, US-109), train.verrou (un seul train à la fois).
 // Usage (npm run train passe par tools/train-boucle.mjs) : npm run train [-- --une-fois] ; npm run train -- --etat ; npm run train -- --remettre US-xxx ;
 // npm run train -- --reporter-sprint N (dans une copie sur une branche, jamais sur main : clôture du sprint N).
 // ESME_TRAIN_REJEUX_MAIN : essais d'un test sur la copie de main (3 par défaut ; rouge une fois = « échoue sur main »).
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readRecord } from './verrou.mjs';
@@ -56,7 +60,7 @@ import { e2eFiles, specsTouchees } from './test-touches.mjs';
 import { PLAFOND, echecsNode, echecsPlaywright, insertionPure, jugerRouge, plafondAtteint, prochaineEtape, rapportPlafond,
     recitDe, rougesComptes, titresEchecs, titreVersion, criteresRecit, enteteFusionsSprint, idRecitBranche, ligneFusionSprint,
     numeroSprint, reporterFusions, numeroARefaire, CODE_RELANCE, changementsCode, importsLocaux, etapesEnAttente,
-    decisionImages, composerPile, groupesFile } from './train-decisions.mjs';
+    decisionImages, composerPile, reglageGroupes, jugerImages } from './train-decisions.mjs';
 
 const COAUTEUR = 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>';
 const TOOLS = dirname(fileURLToPath(import.meta.url));
@@ -194,6 +198,18 @@ export function actionsReelles({ dossier, rejeuxMain = Number(process.env.ESME_T
         },
         // Contenu d'un objet (« <tree>:<chemin> », oid d'un blob) ; null s'il n'existe pas
         contenu: (cwd, objet) => { try { return execFileSync('git', ['cat-file', '-p', objet], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 << 20 }); } catch { return null; } },
+        // Arbre simulé où les conflits résolus seuls le sont vraiment ({ chemin: { oid } ou { texte } }) : merge-tree y laisse
+        // les marqueurs de conflit. Objets et index à part (dans le dossier git commun), aucune copie touchée
+        resoudreArbre: (cwd, tree, resolus) => {
+            const index = resolve(cwd, git(cwd, 'rev-parse', '--git-common-dir'), `esme-train-index-${process.pid}`);
+            const avec = (input, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8', input, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, GIT_INDEX_FILE: index } }).trim();
+            try {
+                avec('', 'read-tree', tree);
+                const infos = Object.entries(resolus).map(([chemin, r]) => `100644 ${r.oid ?? avec(r.texte, 'hash-object', '-w', '--stdin')}\t${chemin}\n`);
+                avec(infos.join(''), 'update-index', '--index-info');
+                return avec('', 'write-tree');
+            } finally { rmSync(index, { force: true }); }
+        },
         // Commit d'un arbre simulé (objet seul, aucune référence : ramassé plus tard par git gc), identité propre au train
         commitTree: (cwd, tree, parents) => execFileSync('git', ['commit-tree', tree, ...parents.flatMap((p) => ['-p', p]), '-m', 'rebase à blanc du train (US-187), objet seul'],
             { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_AUTHOR_NAME: 'train ESME', GIT_AUTHOR_EMAIL: 'train@esme.invalid',
@@ -236,17 +252,29 @@ export function actionsReelles({ dossier, rejeuxMain = Number(process.env.ESME_T
         },
         placerPile,
         // Après la fusion d'une pile : branche du chantier avancée sur son commit fusionné (comme après une étape seule),
-        // seulement si elle n'a pas bougé depuis l'empilage et que sa copie est propre ; rend true si c'est fait
-        recaler: (copie, branche, ancien, nouveau, sortie) => git(copie, 'rev-parse', '--abbrev-ref', 'HEAD') === branche && git(copie, 'rev-parse', 'HEAD') === ancien
-            && git(copie, 'status', '--porcelain') === '' && gitLog(copie, sortie, 'reset', '-q', '--keep', nouveau) === 0,
+        // seulement si elle n'a pas bougé depuis l'empilage et que sa copie est propre ; rend true si c'est fait. Avant :
+        // sauvegarde nommée (sauvegarde/pile/…). Un commit arrivé entre la lecture et le reset (ORIG_HEAD) est remis.
+        recaler: (copie, branche, ancien, nouveau, sortie) => {
+            if (git(copie, 'rev-parse', '--abbrev-ref', 'HEAD') !== branche || git(copie, 'status', '--porcelain') !== '') return false;
+            const tete = git(copie, 'rev-parse', 'HEAD');
+            if (tete === nouveau) return true;
+            if (tete !== ancien || gitLog(copie, sortie, 'branch', '-f', `sauvegarde/pile/${branche.replace(/^chantier\//, '')}-${court(ancien)}`, ancien) !== 0
+                || gitLog(copie, sortie, 'reset', '-q', '--keep', nouveau) !== 0) return false;
+            const quittee = git(copie, 'rev-parse', 'ORIG_HEAD');
+            if (quittee === ancien) return true;
+            gitLog(copie, sortie, 'reset', '-q', '--keep', quittee);
+            return false;
+        },
+        // Le commit ancetre est-il dans rev ? (commit inconnu : non)
+        contient: (cwd, rev, ancetre) => essayer(() => git(cwd, 'merge-base', '--is-ancestor', ancetre, rev)),
 
-        // Rebase sur origin/main (ou sur le haut de la pile : sur) ; conflits résolus seuls : fichiers régénérés (js/Version.js, js/AssetHashes.js), lignes
+        // Rebase sur origin/main (ou sur le haut de la pile : sur ; depuis : seulement les commits venus après celui-là) ; conflits résolus seuls : fichiers régénérés (js/Version.js, js/AssetHashes.js), lignes
         // générées d'index.html (carte d'import et préchargements des modules, version : US-173, tools/asset-hashes.mjs
         // --resoudre ; empreintes refaites d'après les fichiers de l'étape) et insertion pure de la branche dans un .md ;
         // tout autre conflit : rebase abandonné
-        rebase: (copie, sortie, sur = 'origin/main') => {
+        rebase: (copie, sortie, sur = 'origin/main', depuis = null) => {
             if (essayer(() => git(copie, 'merge-base', '--is-ancestor', sur, 'HEAD'))) return { ok: true, rebase: false };
-            gitLog(copie, sortie, 'rebase', sur);
+            gitLog(copie, sortie, 'rebase', ...(depuis ? ['--onto', sur, depuis] : [sur]));
             for (let n = 0; enRebase(copie); n++) {
                 if (n > 200) { gitLog(copie, sortie, 'rebase', '--abort'); return { ok: false, raison: 'rebase bloqué' }; }
                 const conflits = lignes(git(copie, 'diff', '--name-only', '--diff-filter=U'));
@@ -333,14 +361,46 @@ export function actionsReelles({ dossier, rejeuxMain = Number(process.env.ESME_T
                 `--project=${projet}`, '-g', motif], sortie) === 0;
         }),
         referenceImages: (copie, sortie) => { lancer(copie, 'npm', ['run', 'test:images'], sortie); return titresEchecs(lire(sortie)); },
-        fusion: (copie, branche, sortie) => (lancer(copie, 'npm', ['run', 'fusion', '--', branche], sortie) === 0
-            ? { ok: true } : { ok: false, message: `voir logs/${basename(sortie)}` }),
+        // panne : échec sans refus du verrou (tools/fusion.mjs écrit « REFUSÉE »), donc fetch ou push impossible : à retenter
+        fusion: (copie, branche, sortie) => {
+            const avant = lire(sortie).length;
+            if (lancer(copie, 'npm', ['run', 'fusion', '--', branche], sortie) === 0) return { ok: true };
+            const refus = /\[fusion\] REFUSÉE : (.*)/.exec(lire(sortie).slice(avant))?.[1];
+            return { ok: false, panne: !refus, message: refus ?? `voir logs/${basename(sortie)}` };
+        },
         dossier,
     };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Déroulé d'une étape
+
+// npm run fusion, retentée après une panne (réseau : fetch ou push impossible), jamais après un refus du verrou, tant que
+// origin/main est toujours dans le commit vérifié sha ; check:full n'est pas refait, tools/fusion.mjs juge chaque essai
+const PAUSES_FUSION = [10_000, 30_000, 60_000, 120_000];
+const attendre = (ms) => new Promise((r) => setTimeout(r, ms));
+async function fusionner({ copie, branche, sha, nom, A, say, slog, pauses = PAUSES_FUSION }) {
+    for (let k = 0; ; k++) {
+        let fu;
+        try { fu = await A.fusion(copie, branche, slog); } catch (err) { fu = { ok: false, panne: true, message: String(err.stderr || err.message).trim().split(/\r?\n/)[0] }; }
+        if (fu.ok || !fu.panne || k >= pauses.length) return fu;
+        say(`${nom} : npm run fusion en panne (${fu.message}) ; nouvel essai dans ${Math.round(pauses[k] / 1000)} s, sans refaire check:full`);
+        await attendre(pauses[k]);
+        try { await A.fetch(copie); } catch { /* réseau toujours absent : l'essai suivant le dira */ }
+        if (!(await A.contient(copie, sha, 'origin/main'))) return { ok: false, panne: false, message: 'origin/main a avancé pendant la panne' };
+    }
+}
+
+// Commits d'une branche déjà fusionnés par une pile sous un autre sha (recalages.json : { branche: { ancienne, fusionnee } }) :
+// depuis = l'ancienne tête, pour ne rejouer que les commits venus après elle. Branche réécrite depuis : raison (les rejouer
+// pourrait insérer deux fois le même texte). Aucun cas : {}.
+async function dejaFusionne(f, copie, branche, sur, A) {
+    const r = lireJson(f.recalages)[branche];
+    if (!r || await A.contient(copie, 'HEAD', r.fusionnee) || !(await A.contient(copie, sur, r.fusionnee))) return {};
+    if (await A.contient(copie, 'HEAD', r.ancienne)) return { depuis: r.ancienne };
+    return { raison: `${branche} a été réécrite depuis sa fusion groupée (${court(r.ancienne)} fusionné en ${court(r.fusionnee)}) : ses commits déjà dans main `
+        + `seraient rejoués ; ne garder que les nouveaux : git rebase --onto main <dernier commit déjà fusionné> ${branche}` };
+}
 
 async function checkFullAvecRejeu({ e, nom, recit, copie, sha, A, say, f, etat, plafond, slog }) {
     const deja = await A.releve(copie, sha);
@@ -393,8 +453,8 @@ async function testsLongs({ e, nom, copie, A, say, f, slog }) {
         const code = await A.extra(copie, x, sortie);
         const texte = lire(sortie);
         if (x === 'images') {
-            const reference = new Set(lignes(lire(f.referenceImages)));
-            const nouveaux = titresEchecs(texte).filter((t) => !reference.has(t));
+            const { rouge, nouveaux } = jugerImages({ code, sortie: texte, reference: lignes(lire(f.referenceImages)) });
+            if (rouge) return { ok: false, raison: `test:images ROUGE : ${rouge}, voir logs/${basename(sortie)}`, echecs: [] };
             if (nouveaux.length) {
                 say(`${nom} : test:images, échecs absents de la référence de main : ${nouveaux.join(' ; ')}`);
                 if (!(await A.rejouerTitres(copie, nouveaux, slog))) return { ok: false, raison: 'test:images ROUGE (nouveaux échecs, rouges rejoués seuls)', echecs: nouveaux };
@@ -411,7 +471,7 @@ async function testsLongs({ e, nom, copie, A, say, f, slog }) {
     return { ok: true };
 }
 
-export async function executerEtape(e, { dossier, chantiers, actions: A, say, plafond = PLAFOND, maintenant = () => new Date() }) {
+export async function executerEtape(e, { dossier, chantiers, actions: A, say, plafond = PLAFOND, maintenant = () => new Date(), pausesFusion }) {
     const f = fichiers(dossier);
     const nom = e.nom;
     const recit = recitDe(e);
@@ -459,7 +519,9 @@ export async function executerEtape(e, { dossier, chantiers, actions: A, say, pl
         const ci = await A.statutCi(tete);
         say(`${nom} : intégration continue sur ${court(tete)} : ${ci.etat}`);
         if (ci.etat === 'rouge') return fin('sorti', `intégration continue rouge sur ${court(tete)}`, ci.details ? ci.details.split(' ; ') : []);
-        const r = await A.rebase(copie, slog);
+        const deja = await dejaFusionne(f, copie, branche, 'origin/main', A);
+        if (deja.raison) return fin('sorti', deja.raison);
+        const r = await A.rebase(copie, slog, 'origin/main', deja.depuis);
         if (!r.ok) return fin('sorti', `rebase sur origin/main impossible${r.raison ? ` (${r.raison})` : ''}`);
         rebase = r.rebase;
     }
@@ -492,7 +554,7 @@ export async function executerEtape(e, { dossier, chantiers, actions: A, say, pl
     if (!cf.ok) return fin('sorti', cf.raison, cf.echecs);
     const tl = await testsLongs({ e: etapeTests, nom, copie, A, say, f, slog });
     if (!tl.ok) return fin('sorti', `tests longs rouges : ${tl.raison}`, tl.echecs);
-    const fu = await A.fusion(copie, branche, slog);
+    const fu = await fusionner({ copie, branche, sha, nom, A, say, slog, pauses: pausesFusion });
     if (!fu.ok) return fin('sorti', `npm run fusion refusée${fu.message ? ` (${fu.message})` : ''}`);
     say(`FUSIONNÉ ${nom} : version 0.${v.numero}, check:full ${Math.round((cf.secondes ?? 0) / 60)} min, main = ${court(sha)}`);
     // Note de sprint (US-109) : une ligne par fusion, hors du dépôt ; une erreur ici ne défait pas la fusion
@@ -510,7 +572,7 @@ export async function executerEtape(e, { dossier, chantiers, actions: A, say, pl
 // Empile les étapes données (composerPile), vérifie et fusionne le commit du haut. Chaque ligne finit dans fait.txt
 // (fusionnée) ou dans seules.txt (à reprendre seule : executerEtape, règles inchangées, rouges comptés) ; rend les
 // résultats des branches fusionnées.
-export async function executerPile(etapes, { dossier, chantiers, actions: A, say, maintenant = () => new Date() }) {
+export async function executerPile(etapes, { dossier, chantiers, actions: A, say, maintenant = () => new Date(), pausesFusion }) {
     const f = fichiers(dossier);
     const nomPile = `pile-${etapes.map(recitDe).join('-')}`;
     const slog = join(f.logs, `${nomPile}.log`);
@@ -557,7 +619,9 @@ export async function executerPile(etapes, { dossier, chantiers, actions: A, say
             if (ci.etat === 'rouge') return { raison: `intégration continue rouge sur ${court(tete)}`, echecs: ci.details ? ci.details.split(' ; ') : [] };
             const place = await A.placerPile(pile, tete, slog);
             if (!place.ok) return { raison: place.raison };
-            const r = await A.rebase(pile, slog, sommet);
+            const deja = await dejaFusionne(f, pile, branche, sommet, A);
+            if (deja.raison) return { raison: deja.raison };
+            const r = await A.rebase(pile, slog, sommet, deja.depuis);
             if (!r.ok) return { raison: `rebase sur la pile impossible${r.raison ? ` (${r.raison})` : ''}` };
             const crit = criteresRecit(await A.backlog(pile), branche);
             if (!crit.ok) return { raison: `critères du récit refusés : ${crit.raison}` };
@@ -574,7 +638,7 @@ export async function executerPile(etapes, { dossier, chantiers, actions: A, say
             writeFileSync(sortieCheck, '');
             if (!(await A.check(pile, sortieCheck))) return { raison: `npm run check ROUGE (voir logs/${basename(sortieCheck)})`, echecs: echecsNode(lire(sortieCheck)) };
             const sha = await A.tete(pile);
-            membres.push({ e, nom, copie, branche, tete, sha, numero: v.numero, extras: images.extras });
+            membres.push({ e, nom, recit: recitDe(e), ligne: e.ligne, copie, branche, tete, sha, numero: v.numero, extras: images.extras });
             say(`${nom} : empilé, ${court(sha)} ; version 0.${v.numero}`);
             return null;
         })();
@@ -584,6 +648,8 @@ export async function executerPile(etapes, { dossier, chantiers, actions: A, say
         if (!place.ok) return abandonner([...etapesDe(membres), ...etapesDe(candidats.slice(i + 1))], place.raison);
     }
     if (membres.length < 2) return abandonner(etapesDe(membres), 'moins de deux branches empilées');
+    // (un membre retiré qui changeait package-lock.json a laissé ses paquets : node_modules remis à ceux du commit du haut)
+    if (!(await A.deps(pile, slog))) return abandonner(etapesDe(membres), 'npm ci en échec sur le commit du haut');
 
     // Vérification et fusion du commit du haut
     const sortie = join(f.logs, `check-full-${nomPile}.log`);
@@ -600,49 +666,96 @@ export async function executerPile(etapes, { dossier, chantiers, actions: A, say
     say(`${nomPile} : check:full VERT (${minutes} min)`);
     const tl = await testsLongs({ e: { extras: [...new Set(membres.flatMap((m) => m.extras))] }, nom: nomPile, copie: pile, A, say, f, slog });
     if (!tl.ok) return abandonner(etapesDe(membres), `tests longs rouges : ${tl.raison}`, tl.echecs);
-    const fu = await A.fusion(pile, BRANCHE_PILE, slog);
-    if (!fu.ok) return abandonner(etapesDe(membres), `npm run fusion refusée${fu.message ? ` (${fu.message})` : ''}`);
-    appendFileSync(f.fait, membres.map((m) => `${m.e.ligne}\n`).join(''));
+    // Fusion écrite avant d'être lancée : un train arrêté ici la reprend (reprendreFusion)
+    const fusion = { nomPile, pile, sommet, secondes: rec.seconds, taille: membres.length,
+        membres: membres.map(({ nom, recit, ligne, copie, branche, tete, sha, numero }) => ({ nom, recit, ligne, copie, branche, tete, sha, numero })) };
+    writeFileSync(f.pileFusion, JSON.stringify(fusion, null, 2));
+    return (await reprendreFusion({ dossier, actions: A, say, maintenant, pausesFusion })).resultats;
+}
+
+// Fusion d'une pile vérifiée (pile-fusion.json) : tout de suite, ou reprise au tour suivant après un arrêt du train ou une
+// panne de réseau. Commit déjà dans origin/main : il ne reste qu'à l'écrire. Sinon npm run fusion du même commit (le verrou
+// relit son relevé). Refusée : branches reprises une par une. Panne après l'avance de main locale : attente (rien d'autre ne
+// peut être fusionné avant ce push). Rend { resultats, attente }.
+async function reprendreFusion({ dossier, actions: A, say, maintenant, pausesFusion }) {
+    const f = fichiers(dossier);
+    const p = lireJson(f.pileFusion);
+    if (!p.sommet) { if (existsSync(f.pileFusion)) unlinkSync(f.pileFusion); return { resultats: [], attente: false }; }
+    const slog = join(f.logs, `${p.nomPile}.log`);
+    try { await A.fetch(p.pile); } catch { /* réseau absent : npm run fusion le dira */ }
+    if (!(await A.contient(p.pile, 'origin/main', p.sommet))) {
+        const fu = await fusionner({ copie: p.pile, branche: BRANCHE_PILE, sha: p.sommet, nom: p.nomPile, A, say, slog, pauses: pausesFusion });
+        if (!fu.ok) {
+            if (fu.panne && await A.contient(p.pile, 'main', p.sommet)) {
+                say(`${p.nomPile} : ${court(p.sommet)} fusionné dans main, pas encore poussé (${fu.message}) ; push retenté avant toute autre branche`);
+                return { resultats: [], attente: true };
+            }
+            appendFileSync(f.seules, p.membres.map((m) => `${m.ligne}\n`).join(''));
+            unlinkSync(f.pileFusion);
+            say(`PILE ABANDONNÉE (${p.membres.map((m) => m.nom).join(', ')}) : npm run fusion refusée${fu.message ? ` (${fu.message})` : ''} ; `
+                + 'reprise branche par branche, rien compté contre les récits');
+            return { resultats: [], attente: false };
+        }
+    }
+    const faites = new Set(lignes(lire(f.fait)));
+    appendFileSync(f.fait, p.membres.filter((m) => !faites.has(m.ligne)).map((m) => `${m.ligne}\n`).join(''));
 
     const date = maintenant();
+    const minutes = Math.round((p.secondes ?? 0) / 60);
     const res = [];
-    for (const m of membres) {
-        say(`FUSIONNÉ ${m.nom} : version 0.${m.numero}, check:full ${minutes} min (commun à la pile de ${membres.length}), main = ${court(sommet)}`);
+    while (p.membres.length) {
+        const m = p.membres[0];
+        say(`FUSIONNÉ ${m.nom} : version 0.${m.numero}, check:full ${minutes} min (commun à la pile de ${p.taille}), main = ${court(p.sommet)}`);
         // (une erreur ici ne défait pas la fusion)
         try {
-            const r = noterFusionSprint(dossier, { date, branche: m.branche, recit: idRecitBranche(m.branche), numero: m.numero, secondes: rec.seconds, pile: membres.length });
+            const r = noterFusionSprint(dossier, { date, branche: m.branche, recit: idRecitBranche(m.branche), numero: m.numero, secondes: p.secondes, pile: p.taille });
             say(`${m.nom} : fusion notée pour le sprint ${r.sprint} (sprints/${basename(r.fichier)})`);
         } catch (err) { say(`${m.nom} : fusion non notée pour la note de sprint (${err.message})`); }
         let recalee = false;
         try { recalee = await A.recaler(m.copie, m.branche, m.tete, m.sha, slog); } catch { /* laissée où elle est */ }
         say(recalee ? `${m.nom} : ${m.branche} avancée de ${court(m.tete)} à ${court(m.sha)}, son commit fusionné`
-            : `${m.nom} : ${m.branche} laissée où elle est (changée depuis l'empilage de ${court(m.tete)}) : ce qui y a été ajouté n'est pas dans main`);
-        res.push({ nom: m.nom, recit: recitDe(m.e), statut: 'fusionné', sha: m.sha, numero: m.numero, echecs: [], pile: membres.length });
+            : `${m.nom} : ${m.branche} laissée où elle est (changée depuis l'empilage de ${court(m.tete)}) : ce qui y a été ajouté n'est pas dans main, `
+                + 'et sera seul rejoué à sa prochaine étape');
+        // Ancienne tête et tête fusionnée gardées tant que la branche n'est pas recalée (dejaFusionne)
+        const recalages = lireJson(f.recalages);
+        delete recalages[m.branche];
+        if (!recalee) recalages[m.branche] = { ancienne: m.tete, fusionnee: m.sha };
+        writeFileSync(f.recalages, JSON.stringify(recalages, null, 2));
+        res.push({ nom: m.nom, recit: m.recit, statut: 'fusionné', sha: m.sha, numero: m.numero, echecs: [], pile: p.taille });
+        p.membres.shift();
+        writeFileSync(f.pileFusion, JSON.stringify(p, null, 2));
     }
-    return res;
+    unlinkSync(f.pileFusion);
+    return { resultats: res, attente: false };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Rebase à blanc (US-187, méthode 2)
 
 // Fichiers en conflit qui arrêteraient le rebase du train (mêmes règles que A.rebase : fichiers régénérés, lignes
-// générées d'index.html, insertion pure dans un .md résolus seuls ; tout autre conflit bloque)
-async function conflitsBloquants(m, copie, A) {
-    const bloquants = [];
+// générées d'index.html, insertion pure dans un .md résolus seuls ; tout autre conflit bloque). Rend { bloquants, resolus }
+// (resolus : contenu résolu de chaque autre fichier en conflit, pour A.resoudreArbre)
+async function trierConflits(m, copie, A) {
+    const bloquants = [], resolus = {};
     for (const [chemin, etages] of Object.entries(m.conflits)) {
-        if (GENERES.includes(chemin)) continue;
+        if (GENERES.includes(chemin)) {
+            if (etages[3]) resolus[chemin] = { oid: etages[3] };
+            continue;
+        }
         if (chemin === 'index.html') {
-            const texte = await A.contenu(copie, `${m.tree}:index.html`);
-            if (texte !== null && resolveGeneratedConflicts(texte) !== null) continue;
+            const brut = await A.contenu(copie, `${m.tree}:index.html`);
+            const texte = brut === null ? null : resolveGeneratedConflicts(brut);
+            if (texte !== null) { resolus[chemin] = { texte }; continue; }
         } else if (chemin.endsWith('.md') && etages[1] && etages[2] && etages[3]) {
             const [base, ours, theirs] = await Promise.all([1, 2, 3].map((k) => A.contenu(copie, etages[k])));
-            if (base !== null && ours !== null && theirs !== null && insertionPure(base, ours, theirs) !== null) continue;
+            const texte = base !== null && ours !== null && theirs !== null ? insertionPure(base, ours, theirs) : null;
+            if (texte !== null) { resolus[chemin] = { texte }; continue; }
         }
         bloquants.push(chemin);
     }
     // (conflit annoncé par git sans fichier nommé : bloquant aussi)
     if (!m.propre && !Object.keys(m.conflits).length) bloquants.push('(conflit sans fichier nommé)');
-    return bloquants.sort();
+    return { bloquants: bloquants.sort(), resolus };
 }
 
 // Simule l'intégration de la branche de l'étape e sur origin/main, puis après chaque branche qui la précède dans la file
@@ -663,8 +776,12 @@ export async function rebaseABlanc(e, precedentes, { chantiers, actions: A, say 
         const tp = await A.tete(cp);
         const dernier = etats.at(-1).rev;
         const m = await A.mergeTree(copie, dernier, tp);
-        if (!m.ok || (await conflitsBloquants(m, copie, A)).length) continue;
-        etats.push({ apres: p.nom, rev: await A.commitTree(copie, m.tree, [dernier, tp]) });
+        if (!m.ok) continue;
+        const { bloquants, resolus } = await trierConflits(m, copie, A);
+        if (bloquants.length) continue;
+        // (US-188 : sans cela, les marqueurs laissés dans index.html annonçaient un faux conflit à toutes les suivantes)
+        const tree = Object.keys(resolus).length ? await A.resoudreArbre(copie, m.tree, resolus) : m.tree;
+        etats.push({ apres: p.nom, rev: await A.commitTree(copie, tree, [dernier, tp]) });
     }
     const vus = new Set();
     const conflits = [];
@@ -674,7 +791,7 @@ export async function rebaseABlanc(e, precedentes, { chantiers, actions: A, say 
             say(`${e.nom} : rebase à blanc impossible (${m.erreur})`);
             return { statut: 'erreur', conflits };
         }
-        const nouveaux = (await conflitsBloquants(m, copie, A)).filter((c) => !vus.has(c));
+        const nouveaux = (await trierConflits(m, copie, A)).bloquants.filter((c) => !vus.has(c));
         if (!nouveaux.length) continue;
         for (const c of nouveaux) vus.add(c);
         conflits.push({ apres: etat.apres, fichiers: nouveaux });
@@ -692,14 +809,16 @@ export async function rebaseABlanc(e, precedentes, { chantiers, actions: A, say 
 // Boucle du train
 
 function fichiers(dossier) {
-    return { file: join(dossier, 'file.txt'), fait: join(dossier, 'fait.txt'), saute: join(dossier, 'saute.txt'), seules: join(dossier, 'seules.txt'), log: join(dossier, 'chaine.log'),
+    return { file: join(dossier, 'file.txt'), fait: join(dossier, 'fait.txt'), saute: join(dossier, 'saute.txt'), seules: join(dossier, 'seules.txt'),
+        pileFusion: join(dossier, 'pile-fusion.json'), recalages: join(dossier, 'recalages.json'), log: join(dossier, 'chaine.log'),
         logs: join(dossier, 'logs'), rouges: join(dossier, 'rouges.json'), instables: join(dossier, 'instables.txt'),
         rapports: join(dossier, 'rapports'), referenceImages: join(dossier, 'reference-images.txt'), verrou: join(dossier, 'train.verrou'),
         sprints: join(dossier, 'sprints') };
 }
-function lireEtat(f) {
-    try { return JSON.parse(lire(f.rouges) || '{}'); } catch { return {}; }
+function lireJson(fichier) {
+    try { return JSON.parse(lire(fichier) || '{}'); } catch { return {}; }
 }
+const lireEtat = (f) => lireJson(f.rouges);
 const vivant = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 
 // Un seul train à la fois sur un dossier (fichier train.verrou : pid) ; verrou d'un processus mort repris
@@ -715,7 +834,7 @@ function prendreVerrou(f) {
 }
 
 export async function lancerTrain({ dossier, chantiers, actions, uneFois = false, attenteMs = 120_000, log = console.log, plafond = PLAFOND,
-    maintenant = () => new Date() }) {
+    maintenant = () => new Date(), pausesFusion }) {
     const f = fichiers(dossier);
     mkdirSync(f.logs, { recursive: true });
     for (const x of [f.file, f.fait, f.saute]) if (!existsSync(x)) writeFileSync(x, '');
@@ -741,6 +860,16 @@ export async function lancerTrain({ dossier, chantiers, actions, uneFois = false
                     break;
                 }
             }
+            // Fusion d'une pile laissée en plan (train arrêté, réseau coupé) : finie avant toute autre étape
+            if (existsSync(f.pileFusion)) {
+                const r = await reprendreFusion({ dossier, actions, say, maintenant, pausesFusion });
+                resultats.push(...r.resultats);
+                if (r.attente) {
+                    if (uneFois) { say('=== push de la pile en attente du réseau, train arrêté (--une-fois)'); break; }
+                    await attendre(attenteMs);
+                    continue;
+                }
+            }
             const texteFile = lire(f.file);
             const faites = lignes(lire(f.fait));
             // Rebase à blanc de chaque ligne nouvelle, dès son entrée dans la file (une erreur ici n'arrête pas le train)
@@ -751,12 +880,16 @@ export async function lancerTrain({ dossier, chantiers, actions, uneFois = false
                 try { await rebaseABlanc(e, attente.slice(0, k), { chantiers, actions, say }); } catch (err) { say(`${e.nom} : rebase à blanc impossible (${err.message})`); }
             }
             // Fusions groupées (US-188) ; chaque ligne d'une pile finit faite ou à reprendre seule : jamais deux fois la même pile
-            const taille = actions.preparerPile ? groupesFile(texteFile) : 0;
-            if (actions.preparerPile && taille !== groupes) say(`fusions groupées : ${taille ? `${taille} branches au plus par pile (ligne « groupes non » de la file : éteintes)` : 'éteintes (ligne « groupes » de la file)'}`);
-            groupes = taille;
+            const { taille, illisible } = actions.preparerPile ? reglageGroupes(texteFile) : { taille: 0, illisible: null };
+            const reglage = illisible ? `LIGNE ILLISIBLE « ${illisible} » (attendu : groupes non, 2, 3 ou oui) : fusions groupées éteintes tant qu'elle est là`
+                : `fusions groupées : ${taille ? `${taille} branches au plus par pile (ligne « groupes non » de la file : éteintes)` : 'éteintes (ligne « groupes » de la file)'}`;
+            if (actions.preparerPile && reglage !== groupes) say(reglage);
+            groupes = reglage;
             const pile = composerPile(attente, { max: taille, seules: lignes(lire(f.seules)), rouges: (recit) => rougesComptes(lireEtat(f), recit) });
             if (pile.length) {
-                try { resultats.push(...await executerPile(pile, { dossier, chantiers, actions, say, maintenant })); } catch (err) {
+                try { resultats.push(...await executerPile(pile, { dossier, chantiers, actions, say, maintenant, pausesFusion })); } catch (err) {
+                    // (erreur après le lancement de la fusion : pile-fusion.json la reprend au tour suivant)
+                    if (existsSync(f.pileFusion)) { say(`fusion de la pile interrompue (${err.message}) : reprise`); await attendre(uneFois ? 0 : 5000); continue; }
                     say(`PILE ABANDONNÉE (${pile.map((e) => e.nom).join(', ')}) : erreur du train (${err.message}) ; reprise branche par branche`);
                     appendFileSync(f.seules, pile.map((e) => `${e.ligne}\n`).join(''));
                 }
@@ -771,7 +904,7 @@ export async function lancerTrain({ dossier, chantiers, actions, uneFois = false
             }
             let r;
             try {
-                r = await executerEtape(p.etape, { dossier, chantiers, actions, say, plafond, maintenant });
+                r = await executerEtape(p.etape, { dossier, chantiers, actions, say, plafond, maintenant, pausesFusion });
             } catch (err) {
                 say(`SORTI ${p.etape.nom} : erreur du train (${err.message})`);
                 appendFileSync(f.saute, `${p.etape.nom}\n`);
@@ -806,6 +939,7 @@ export function etatTrain(dossier, { chaine = chaineShEnMarche() } = {}) {
     const f = fichiers(dossier);
     const p = prochaineEtape(lire(f.file), lignes(lire(f.fait)));
     const etat = lireEtat(f);
+    const groupes = reglageGroupes(lire(f.file));
     const pid = Number(lire(f.verrou).trim());
     const derniere = lignes(lire(f.log)).at(-1) ?? 'aucune';
     const sortie = [`Dossier du train : ${dossier}`,
@@ -813,7 +947,7 @@ export function etatTrain(dossier, { chaine = chaineShEnMarche() } = {}) {
         `Ancienne chaîne (chaine.sh) en marche : ${chaine.length ? `oui (pid ${chaine.join(', ')})` : 'non'}`,
         `Dernière ligne de chaine.log : ${derniere}`,
         `Prochaine étape : ${p?.fin ? 'FIN' : p ? p.etape.ligne : 'aucune (file faite)'}`,
-        `Fusions groupées : ${groupesFile(lire(f.file)) ? `${groupesFile(lire(f.file))} branches au plus par pile` : 'éteintes'}`,
+        `Fusions groupées : ${groupes.illisible ? `ligne illisible « ${groupes.illisible} », éteintes` : groupes.taille ? `${groupes.taille} branches au plus par pile` : 'éteintes'}`,
         `Sortis du train (saute.txt) : ${lignes(lire(f.saute)).slice(-10).join(', ') || 'aucun'}`, 'Rouges par récit :'];
     for (const [recit, essais] of Object.entries(etat)) {
         if (recit.includes('#remis-')) continue;

@@ -2768,8 +2768,8 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
 - Récit : En tant que Milan, Product Owner, je veux que le train ne sorte plus une branche pour des empreintes périmées
   par son propre rebase, et qu'il vérifie et fusionne ensemble 2 ou 3 branches qui attendent, afin que les chantiers
   attendent moins, sans changer aucune règle de vérification.
-- Statut : Fait sur la branche (`chantier/US-188-train-lots`, 23/12/2026, non fusionné, relecture indépendante à
-  faire) · Priorité : Haute (temps des chantiers) · Points : 5 · Niveau : E (outillage) · ENF : aucune
+- Statut : Fait sur la branche (`chantier/US-188-train-lots`, 23/12/2026, non fusionné ; relecture
+  indépendante du 23/12/2026 : retenue avec réserves, réserves corrigées) · Priorité : Haute (temps des chantiers) · Points : 5 · Niveau : E (outillage) · ENF : aucune
 - Accord de Milan du 23/12/2026 (« oui ») : fusions groupées allumées par défaut dès la fusion d'US-188, avec une option
   pour les éteindre. Le verrou de `tools/fusion.mjs` ne change pas : relevé check:full vert sur le commit exact fusionné.
 - Constats (23/12/2026) : après un rebase sans conflit, le train lançait `npm run check` avant `tools/version.sh` : la
@@ -2785,7 +2785,9 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
     - Étant donné 2 branches ou plus en attente, quand le train lit la file, alors il en empile 3 au plus, dans l'ordre,
       dans la copie dédiée `pile-train` (branche `train/pile`), sans toucher aux copies des chantiers.
     - Étant donné une ligne `groupes non` dans la file, quand le train la lit, alors il prend une branche à la fois
-      (`groupes 2` : deux au plus).
+      (`groupes 2` : deux au plus ; `Groupes non`, `groupes=non` acceptés). Ligne `groupes` illisible : piles éteintes,
+      et c'est signalé dans `chaine.log`.
+    - Étant donné une ligne `apres=<étape>`, quand une pile se forme, alors elle n'y entre pas.
     - Étant donné un récit qui a déjà un check:full rouge compté, quand une pile se forme, alors il n'y entre pas.
     - Étant donné un membre refusé (copie modifiée, intégration continue rouge, conflit au rebase, critères du récit,
       `npm run check` rouge), quand la pile se forme, alors il en est retiré sans arrêter les autres, et repris seul.
@@ -2794,11 +2796,23 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
     - Étant donné une pile rouge ou une fusion refusée, quand le train continue, alors rien n'est fusionné, ses branches
       sont reprises une par une et le rouge n'est compté pour aucun récit.
     - Étant donné une pile fusionnée, quand le train l'écrit, alors chaque récit a sa ligne FUSIONNÉ, son numéro de
-      version et sa ligne dans la note de sprint, et la branche de son chantier avance sur son commit fusionné, sauf si
-      elle a changé entre-temps (signalé).
+      version et sa ligne dans la note de sprint, et la branche de son chantier avance sur son commit fusionné, son
+      ancienne tête gardée sous `sauvegarde/pile/…`.
+    - Étant donné une branche qui a reçu des commits pendant la pile, quand elle repasse au train, alors ces commits seuls
+      sont rejoués (`git rebase --onto`) ; si elle a été réécrite entre-temps, elle sort avec la raison.
+    - Étant donné une panne de réseau pendant `npm run fusion`, ou un train arrêté pendant la fusion d'une pile, quand le
+      train continue, alors la fusion du même commit est reprise sans refaire check:full, tant qu'origin/main n'a pas
+      avancé ; un refus du verrou n'est jamais retenté.
+  - test:images (trouvé à la relecture, défauts déjà sur main) :
+    - Étant donné un test:images qui sort en erreur, quand il ne nomme aucun échec, ou un autre nombre que son bilan
+      (« N failed »), alors il est rouge.
+    - Étant donné plusieurs échecs à la même ligne du fichier (tests paramétrés), quand ils sont comparés à main, alors
+      chacun compte : jusqu'au 23/12/2026, seul le premier de chaque projet était comparé. Les 14 relevés complets du
+      12 au 23/12/2026 (`sorties/chaine/logs/images-*.log`) relus : aucun échec nouveau n'avait été manqué.
 - Limites : un commit intermédiaire de la pile passe `npm run check`, pas check:full (seul le commit du haut l'a passé).
   Une pile rouge coûte un check:full de plus. Pas de rejeu des tests instables sur une pile : la reprise une par une le fait.
-- Tests : `tests/train.test.js` (cas US-188), dépôts jetables avec le vrai verrou de fusion, sans navigateur.
+- Tests (cas US-188), sans navigateur : `tests/train.test.js` (actions factices), `tests/train-pile.test.js` et
+  `tests/train-rebase.test.js` (dépôts jetables, vrai verrou de fusion ; `tests/helpers/depot-train.js`).
 - Sources : `chaine.log` du train (`sorties/chaine/`, 23/12/2026) ; accord de Milan du 23/12/2026.
 
 #### US-174 — Test `verrou-gpu-tous.test.js:62` (lancement Playwright enfant du tenant) rouge sous charge : « sans attente » jugé au chronomètre

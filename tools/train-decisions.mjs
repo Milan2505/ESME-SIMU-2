@@ -48,18 +48,22 @@ export const PILE_MAX = 3;
 
 // Taille des piles demandée par la file : ligne « groupes non » (éteintes), « groupes 2 », « groupes 3 » ou « groupes
 // oui » ; la dernière avant FIN l'emporte, sans ligne PILE_MAX ; valeur inconnue : éteintes (0)
-export function groupesFile(texteFile) {
-    let taille = PILE_MAX;
+export const groupesFile = (texteFile) => reglageGroupes(texteFile).taille;
+
+// Même lecture, avec la ligne retenue quand elle est illisible (« groupes nno ») : piles éteintes, à signaler
+export function reglageGroupes(texteFile) {
+    let taille = PILE_MAX, illisible = null;
     for (const brute of texteFile.split(/\r?\n/)) {
         const e = lireLigne(brute);
         if (e?.fin) break;
-        if (e?.reglage) taille = e.groupes;
+        if (e?.reglage) { taille = e.groupes ?? 0; illisible = e.groupes === null ? e.ligne : null; }
     }
-    return taille;
+    return { taille, illisible };
 }
 
 // Branches à empiler, dans l'ordre de la file ([] : la tête de la file passe seule). Jamais empilées : une ligne à
-// reprendre seule (seules : pile rouge ou membre retiré), un récit qui a déjà un check:full rouge compté (rouges(récit)),
+// reprendre seule (seules : pile rouge ou membre retiré), une ligne apres=<étape> (son étape doit être passée avant), un
+// récit qui a déjà un check:full rouge compté (rouges(récit)),
 // une seconde ligne de la même copie ou du même récit (essai suivant : après la première, même si elle n'est pas prise).
 // Un lot ou reference-images arrête la recherche : rien ne passe devant.
 export function composerPile(attente, { max = PILE_MAX, seules = [], rouges = () => 0 } = {}) {
@@ -69,7 +73,7 @@ export function composerPile(attente, { max = PILE_MAX, seules = [], rouges = ()
     for (const e of attente) {
         if (e.type !== 'branche' || !e.copie) break;
         const recit = recitDe(e);
-        const prise = !aPart.has(e.ligne) && !copies.has(e.copie) && !recits.has(recit) && rouges(recit) === 0;
+        const prise = !e.apres && !aPart.has(e.ligne) && !copies.has(e.copie) && !recits.has(recit) && rouges(recit) === 0;
         copies.add(e.copie);
         recits.add(recit);
         if (prise) pile.push(e);
@@ -119,7 +123,8 @@ export function decisionImages(extras, fichiers) {
 //   branche <nom> copie=<dossier> [extras=images,chargement,anomalies,initiation] [ver=<fichier>] [titre=<titre_avec_soulignés>] [essai=N]
 //   lot <nom> copie=<dossier> commits=<c1,c2> titre=<titre> [extras=…] [apres=<lot>]
 //   reference-images ref copie=<dossier>
-//   groupes non|2|3|oui   (réglage des fusions groupées, jamais « faite » : groupesFile)
+//   groupes non|2|3|oui   (réglage des fusions groupées, jamais « faite » : reglageGroupes ; « Groupes non », « groupes=non »
+//                          acceptés ; valeur illisible : groupes null)
 //   FIN
 // Rend null (ligne vide ou commentaire), { fin: true }, { reglage: true, groupes }, ou l'étape. essai=N ne sert qu'à rendre la ligne unique
 // (fait.txt retient les lignes faites mot pour mot).
@@ -127,8 +132,9 @@ export function lireLigne(brute) {
     const ligne = brute.replace(/#.*/, '').trim();
     if (!ligne) return null;
     if (ligne === 'FIN') return { fin: true };
+    const reglage = /^groupes?(?=[\s=:]|$)[\s=:]*(.*)$/i.exec(ligne);
+    if (reglage) return { reglage: true, ligne, groupes: { non: 0, 0: 0, 1: 0, 2: 2, 3: 3, oui: PILE_MAX }[reglage[1].toLowerCase()] ?? null };
     const [type, nom = '', ...options] = ligne.split(/\s+/);
-    if (type === 'groupes') return { reglage: true, groupes: { 2: 2, 3: 3, oui: PILE_MAX }[nom] ?? 0 };
     const etape = { ligne, type, nom: type === 'reference-images' ? 'reference-images' : nom, copie: null, extras: [], ver: null,
         commits: [], titre: nom, apres: null };
     for (const kv of options) {
@@ -179,9 +185,26 @@ export function echecsPlaywright(sortie) {
     return [...vus.values()];
 }
 
-// Titres des tests en échec (« projet › titre », sans fichier ni ligne) : clé de comparaison de test:images avec main
+// Titres des tests en échec (« projet › titre », sans fichier ni ligne) : clé de comparaison de test:images avec main.
+// Lus un par un : les tests de test:images sont paramétrés, tous à la même ligne du fichier, et echecsPlaywright n'en garde
+// qu'un par ligne (US-188 : jusqu'au 23/12/2026, seul le premier échec de chaque projet était comparé à main)
 export function titresEchecs(sortie) {
-    return echecsPlaywright(sortie).map((e) => `${e.projet} › ${e.titre}`);
+    const titres = sortie.split(/\r?\n/).map((l) => /^ +\d+\) \[([^\]]+)\] › \S+?:\d+:\d+ › (.*?)\s*$/.exec(l)).filter(Boolean);
+    return [...new Set(titres.map((m) => `${m[1]} › ${m[2]}`))];
+}
+
+// Verdict de test:images : { nouveaux } (titres absents de la référence de main, à rejouer seuls), ou { rouge } quand le
+// lancement a échoué sans bilan complet : aucun échec nommé, ou un nombre d'échecs nommés différent du bilan « N failed »
+// (banc planté ou interrompu : il n'a pas tout mesuré). Code 1 avec tous ses échecs nommés et connus sur main : passe.
+export function jugerImages({ code, sortie, reference }) {
+    const titres = titresEchecs(sortie);
+    if (code !== 0) {
+        if (!titres.length) return { rouge: `code ${code} sans aucun échec nommé (banc planté ou interrompu)`, nouveaux: [], titres };
+        const bilan = [...sortie.matchAll(/^\s+(\d+) failed\s*$/gm)].at(-1)?.[1];
+        if (Number(bilan) !== titres.length) return { rouge: `code ${code}, ${titres.length} échec(s) nommé(s) pour un bilan de ${bilan ?? 'rien'} (banc interrompu)`, nouveaux: [], titres };
+    }
+    const connus = new Set(reference);
+    return { rouge: null, nouveaux: titres.filter((t) => !connus.has(t)), titres };
 }
 
 // Tests Node en échec (section « ✖ failing tests: » du rapporteur de node --test)
