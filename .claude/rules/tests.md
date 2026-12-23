@@ -42,11 +42,11 @@ paths:
   base commune ; alertes : même fichier dans deux chantiers (sauf `js/Version.js`, `js/AssetHashes.js`), plus de 3
   ouverts. `--sans-ci`, `--json`, `--tous`, `--tous-fichiers`. Test : dépôt jetable (chevauchement, 4e chantier).
 - `npm run train` (16/12/2026, US-008, `tools/train.mjs`, décisions pures `tools/train-decisions.mjs`,
-  `tests/train.test.js`) : train de fusion, reprise dans le dépôt de l'ancienne `chaine.sh` (même file `file.txt`,
+  `tests/train.test.js`, `train-depot`, `train-rebase` et `train-pile`) : train de fusion, reprise dans le dépôt de l'ancienne `chaine.sh` (même file `file.txt`,
   mêmes lignes `branche` / `lot` / `reference-images` / `FIN`). Dossier hors du dépôt : `../ESME-SIMU-2-chantiers/sorties/chaine`
   (`ESME_TRAIN_DOSSIER`, copies : `ESME_CHANTIERS_DOSSIER`). Par étape : fetch, intégration continue de la tête (rouge :
   sortie), rebase sur origin/main (conflits résolus seuls : `js/Version.js`, `js/AssetHashes.js`, insertion pure d'un
-  `.md`), `npm ci` si le verrou a changé, `npm run check`, `tools/version.sh`, check:full (verrou GPU), extras, puis
+  `.md`), `npm ci` si le verrou a changé, `tools/version.sh`, `npm run check`, check:full (verrou GPU), extras, puis
   `npm run fusion` (verrou de fusion inchangé). Check:full rouge : tests rejoués seuls, puis, tous verts, rejoués sur la
   copie de main (`ESME_TRAIN_REJEUX_MAIN`, 3) et relance unique ; branche rouge : sortie avec ses échecs (`chaine.log`,
   `saute.txt`). Plafond de 3 rouges comptés par récit (`rouges.json`) : rapport `rapports/<US>.txt`, lignes suivantes
@@ -72,6 +72,9 @@ paths:
   (import indirect, module non importé), relance après la fusion de l'étape en cours et verrou rendu, boucle (vrais
   processus, Ctrl+C), rebase à blanc sur un dépôt jetable (conflit avec main, avec la branche d'avant, conflits
   résolus seuls tus, refs et copies inchangées), test:images ajouté, forcé, absent.
+  US-188 (23/12/2026, accord de Milan) : par piles de 2 ou 3 branches : rebase, `version.sh` et check par branche, puis un
+  seul check:full et les tests en plus sur le commit du haut, puis `npm run fusion` ; pile rouge : reprise une par une, non
+  comptée ; `groupes non` dans la file : une à la fois.
 - Test de fumée en ligne (US-009, 16/12/2026) : `npm run test:fumee` (`playwright.fumee.config.js`, hors de test:e2e et
   de check:full, verrou GPU hérité) charge le site comme un joueur (sans `?test=1`) à l'adresse `ESME_FUMEE_URL` (site
   en ligne par défaut ; `local` : serveur de test, `?test=1`, sans réseau) ; `tests/e2e/fumee-commun.js` relève menu
