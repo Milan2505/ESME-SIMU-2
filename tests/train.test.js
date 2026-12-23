@@ -6,14 +6,15 @@
 // main extraite dans une copie, chantiers en git worktree) où le vrai verrou de fusion (check-full.mjs, fusion.mjs) juge.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, readdirSync, existsSync, mkdirSync } from 'node:fs';
 import { EventEmitter } from 'node:events';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { lireLigne, prochaineEtape, recitDe, echecsPlaywright, echecsNode, titresEchecs, jugerRouge, rougesComptes,
     plafondAtteint, insertionPure, titreVersion, PLAFOND, numeroSprint, ligneFusionSprint, reporterFusions, enteteFusionsSprint,
-    MARQUE_FUSIONS_DEBUT, MARQUE_FUSIONS_FIN, numeroARefaire, CODE_RELANCE, changementsCode, decisionImages, MOTIFS_IMAGES } from '../tools/train-decisions.mjs';
+    MARQUE_FUSIONS_DEBUT, MARQUE_FUSIONS_FIN, numeroARefaire, CODE_RELANCE, changementsCode, decisionImages, MOTIFS_IMAGES, groupesFile,
+    composerPile, etapesEnAttente } from '../tools/train-decisions.mjs';
 import { lancerTrain, actionsReelles, dossiersParDefaut, chaineShEnMarche, reporterSprint, empreinteCode } from '../tools/train.mjs';
 import { boucle } from '../tools/train-boucle.mjs';
 import { OFFICIAL_STEPS, readRecord, writeRecord } from '../tools/verrou.mjs';
@@ -553,7 +554,7 @@ describe('note de sprint (US-109)', () => {
             };
             // (horloge du train : la première fusion le dimanche 20/12 à 23:59, la seconde le lundi 21/12 à 00:00)
             const heures = [new Date(2026, 11, 20, 23, 59, 30), new Date(2026, 11, 21, 0, 0, 0)];
-            writeFileSync(join(dossier, 'file.txt'), 'branche US-201-vert copie=US-201-vert\nbranche US-300-x copie=US-300-x\n');
+            writeFileSync(join(dossier, 'file.txt'), 'groupes non\nbranche US-201-vert copie=US-201-vert\nbranche US-300-x copie=US-300-x\n');
             const res = await lancerTrain({ dossier, chantiers: join(root, 'chantiers'), actions, uneFois: true, log: () => {}, maintenant: () => heures.shift() });
             assert.deepEqual(res.map((r) => r.statut), ['fusionné', 'fusionné']);
             const duree = (dir) => {
@@ -878,17 +879,200 @@ describe('train de fusion : numéro de version avant le check (US-188)', () => {
         assert.equal(git(d.origin, 'rev-parse', 'main'), git(dir, 'rev-parse', 'HEAD'));
     }));
 
-    test('US-188 : sans rebase et numéro juste : aucun commit de version ; check rouge après le numéro, puis essai suivant : pas de second commit', () => depotVersionne('numero2', {}, async (d) => {
-        const juste = d.chantier('US-300-b', { 'js/B.js': 'export const B = 2;\n' });
-        const tete = git(juste, 'rev-parse', 'HEAD');
-        const [r] = await d.train(['branche US-300-b copie=US-300-b']);
-        assert.equal(r.statut, 'fusionné', d.log());
-        assert.equal(git(juste, 'rev-parse', 'HEAD'), tete, 'commit de la branche fusionné tel quel');
-        const rouge = d.chantier('US-301-c', { 'js/C.js': 'export const C = 2;\n', 'rouge-check.txt': 'x\n' });
-        d.avancerMain({ 'js/A.js': 'export const A = 2;\n' });
-        const res = await d.train(['branche US-301-c copie=US-301-c', 'branche US-301-c copie=US-301-c essai=2']);
-        assert.deepEqual(res.map((x) => x.statut), ['sorti', 'sorti']);
-        assert.match(res[1].raison, /npm run check ROUGE/);
-        assert.equal(git(rouge, 'log', '--format=%s', 'origin/main..HEAD').match(/numéro de version/g).length, 1);
+    test('US-188 : ordre d\'une étape seule : rebase, numéro (une seule fois), npm run check, check:full', async () => {
+        const t = dossierTrain(['branche US-300-x copie=x']);
+        try {
+            const ordre = [];
+            const { actions } = factices([true]);
+            for (const k of ['rebase', 'version', 'check', 'checkFull']) { const f = actions[k]; actions[k] = (...a) => { ordre.push(k); return f(...a); }; }
+            await lancerTrain({ dossier: t.dossier, chantiers: t.root, actions, uneFois: true, log: () => {} });
+            assert.deepEqual(ordre, ['rebase', 'version', 'check', 'checkFull']);
+        } finally { t.cleanup(); }
+    });
+});
+
+describe('train de fusion : fusions groupées (US-188)', () => {
+    const ligne = (n, reste = '') => `branche ${n} copie=${n}${reste}`;
+
+    test('US-188 : fusions groupées allumées par défaut, éteintes ou réglées par la ligne « groupes » de la file, jamais prise pour une étape', () => {
+        assert.equal(groupesFile('branche a copie=a\n'), 3, 'allumées par défaut (accord de Milan du 23/12/2026)');
+        assert.equal(groupesFile('groupes non # essai\nbranche a copie=a\n'), 0);
+        assert.equal(groupesFile('groupes 2\n'), 2);
+        assert.equal(groupesFile('groupes non\ngroupes oui\n'), 3, 'la dernière l\'emporte');
+        assert.equal(groupesFile('groupes 7\n'), 0, 'valeur inconnue : éteintes');
+        assert.equal(groupesFile('FIN\ngroupes non\n'), 3, 'après FIN : pas lue');
+        assert.equal(prochaineEtape('groupes non\nbranche a copie=a\n', []).etape.nom, 'a');
+        assert.equal(prochaineEtape('groupes non\n', []), null);
+        assert.deepEqual(etapesEnAttente('groupes 2\nbranche a copie=a\n', []).map((e) => e.nom), ['a']);
+    });
+
+    test('US-188 : pile composée : 2 ou 3 branches dans l\'ordre ; ni récit déjà rouge, ni ligne à reprendre seule, ni même copie ou récit deux fois', () => {
+        const file = (...l) => etapesEnAttente(l.join('\n'), []);
+        const noms = (...a) => composerPile(...a).map((e) => e.nom);
+        const [a, b, c, d] = ['US-1-a', 'US-2-b', 'US-3-c', 'US-4-d'].map((n) => ligne(n));
+        assert.deepEqual(noms(file(a)), [], 'une seule branche : seule');
+        assert.deepEqual(noms(file(a, b)), ['US-1-a', 'US-2-b']);
+        assert.deepEqual(noms(file(a, b, c, d)), ['US-1-a', 'US-2-b', 'US-3-c']);
+        assert.deepEqual(noms(file(a, b, c), { max: 2 }), ['US-1-a', 'US-2-b']);
+        assert.deepEqual(noms(file(a, b, c), { max: 0 }), []);
+        const rouges = (r) => (r === 'US-2' ? 1 : 0);
+        assert.deepEqual(noms(file(a, b, c), { rouges }), ['US-1-a', 'US-3-c'], 'récit déjà rouge jamais empilé');
+        assert.deepEqual(noms(file(b, a, c), { rouges }), [], 'récit déjà rouge en tête : passe seul');
+        assert.deepEqual(noms(file(a, b, c), { seules: [a] }), []);
+        assert.deepEqual(noms(file(a, b, c), { seules: [b] }), ['US-1-a', 'US-3-c']);
+        assert.deepEqual(noms(file(a, `${a} essai=2`, c)), ['US-1-a', 'US-3-c'], 'même copie : une ligne par pile');
+        assert.deepEqual(noms(file(a, b, `${b} essai=2`, c), { seules: [b] }), ['US-1-a', 'US-3-c'], 'essai 2 jamais avant l\'essai 1');
+        assert.deepEqual(noms(file(a, 'lot lot07 copie=o commits=abc', c)), [], 'rien ne passe devant un lot');
+    });
+
+    // Pile sur actions factices : tete par copie, HEAD de pile-train suivi ; refus par nom de branche
+    function facticesPile(refus = {}) {
+        const j = { checkFull: [], fusion: [], extra: [], places: [], check: [] };
+        const releves = new Map();
+        let pile = 'origin', membre = null;
+        const estPile = (copie) => basename(copie) === 'pile-train';
+        const nomDe = (copie) => (estPile(copie) ? membre : basename(copie));
+        const { actions } = factices([], {
+            tete: (copie) => (estPile(copie) ? pile : `tete-${basename(copie)}`), branche: (copie) => `chantier/${basename(copie)}`,
+            propre: (copie) => refus[basename(copie)] !== 'modifiée',
+            statutCi: async (sha) => ({ etat: refus[sha.slice(5)] === 'ci' ? 'rouge' : 'vert' }),
+            preparerPile: () => ({ ok: true }),
+            placerPile: (copie, sha) => { j.places.push(sha); pile = sha; membre = sha.replace(/^(tete|pile)-/, ''); return { ok: true }; },
+            rebase: (copie) => { if (refus[nomDe(copie)] === 'conflit' && estPile(copie)) return { ok: false, raison: 'conflit sur js/X.js' }; if (estPile(copie)) pile = `pile-${membre}`; return { ok: true, rebase: true }; },
+            fichiersRecit: () => ['docs/backlog.md'],
+            check: (copie) => { j.check.push(nomDe(copie)); return refus[nomDe(copie)] !== 'check'; },
+            releve: (copie, sha) => releves.get(sha) ?? null,
+            checkFull: (copie, sortie) => {
+                j.checkFull.push(basename(copie));
+                const ok = refus.checkFull !== basename(copie);
+                releves.set(actions.tete(copie), { ok, seconds: 60 });
+                writeFileSync(sortie, ok ? '' : SORTIE_ROUGE);
+            },
+            extra: (copie, x) => { j.extra.push(`${basename(copie)} ${x}`); return 0; },
+            recaler: () => true,
+            fusion: (copie, branche) => { j.fusion.push(`${branche} ${actions.tete(copie)}`); return refus.fusion === branche ? { ok: false, message: 'essai' } : { ok: true }; },
+        });
+        return { actions, j };
+    }
+    const trainFactice = async (lignesFile, refus, corps) => {
+        const t = dossierTrain(lignesFile);
+        try {
+            const { actions, j } = facticesPile(refus);
+            const res = await lancerTrain({ dossier: t.dossier, chantiers: t.root, actions, uneFois: true, log: () => {} });
+            await corps({ t, j, res, issue: res.map((r) => [r.nom, r.statut, r.pile]) });
+        } finally { t.cleanup(); }
+    };
+
+    test('US-188 : membre refusé (copie modifiée, CI rouge, conflit, critères, npm run check rouge) retiré de la pile sans arrêter les autres, repris seul', async () => {
+        for (const [quoi, nom, raison] of [['modifiée', 'US-301-b', /copie de travail modifiée/], ['ci', 'US-301-b', /intégration continue rouge/],
+            ['conflit', 'US-301-b', /conflit sur js\/X\.js/], ['critères', 'US-999-b', /US-999 introuvable/], ['check', 'US-301-b', /npm run check ROUGE/]]) {
+            await trainFactice([ligne('US-300-a'), ligne(nom), ligne('US-302-c')], { [nom]: quoi }, ({ t, j, issue }) => {
+                // (le conflit factice n'existe que sur la pile : la branche seule passe)
+                assert.deepEqual(issue, [['US-300-a', 'fusionné', 2], ['US-302-c', 'fusionné', 2], [nom, quoi === 'conflit' ? 'fusionné' : 'sorti', undefined]], quoi);
+                assert.equal(j.fusion[0], 'train/pile pile-US-302-c', quoi);
+                assert.equal(j.checkFull.filter((x) => x === 'pile-train').length, 1);
+                const l = t.lire('chaine.log').split('\n').find((x) => x.includes(`${nom} : retiré de la pile`));
+                assert.match(l, raison);
+                assert.equal(t.lire('rouges.json'), '', 'aucun rouge compté');
+            });
+        }
+        // Un seul membre restant : pas de pile, il passe seul
+        await trainFactice([ligne('US-300-a'), ligne('US-301-b')], { 'US-301-b': 'check' }, ({ j, issue }) => {
+            assert.deepEqual(issue, [['US-300-a', 'fusionné', undefined], ['US-301-b', 'sorti', undefined]]);
+            assert.deepEqual(j.checkFull, ['US-300-a']);
+        });
+    });
+
+    test('US-188 : test:images pour un seul membre, une fois ; pile rouge ou fusion refusée : reprise une par une, rien compté ; « groupes non » : aucune pile ; récit déjà rouge : jamais empilé', async () => {
+        const trois = [ligne('US-300-a'), ligne('US-301-b', ' extras=images'), ligne('US-302-c')];
+        await trainFactice(trois, {}, ({ j, issue }) => {
+            assert.deepEqual(issue, [['US-300-a', 'fusionné', 3], ['US-301-b', 'fusionné', 3], ['US-302-c', 'fusionné', 3]]);
+            assert.deepEqual([j.checkFull, j.extra, j.check], [['pile-train'], ['pile-train images'], ['US-300-a', 'US-301-b', 'US-302-c']]);
+        });
+        await trainFactice(trois, { fusion: 'train/pile' }, ({ t, issue }) => {
+            assert.deepEqual(issue.map((x) => x[2]), [undefined, undefined, undefined]);
+            assert.match(t.lire('chaine.log'), /PILE ABANDONNÉE .*npm run fusion refusée \(essai\)/);
+        });
+        await trainFactice(['groupes non', ...trois], {}, ({ t, j, issue }) => {
+            assert.deepEqual(issue.map((x) => x[1]), ['fusionné', 'fusionné', 'fusionné']);
+            assert.deepEqual(j.checkFull, ['US-300-a', 'US-301-b', 'US-302-c']);
+            assert.match(t.lire('chaine.log'), /fusions groupées : éteintes/);
+        });
+        await trainFactice(trois, { checkFull: 'pile-train' }, ({ t, j, issue }) => {
+            assert.deepEqual(issue.map((x) => x[2]), [undefined, undefined, undefined]);
+            assert.deepEqual(j.checkFull, ['pile-train', 'US-300-a', 'US-301-b', 'US-302-c'], 'pile rouge : une par une, jamais refaite');
+            assert.equal(t.lire('rouges.json'), '', 'rouge de la pile compté pour aucun récit');
+            assert.match(t.lire('chaine.log'), /PILE ABANDONNÉE \(US-300-a, US-301-b, US-302-c\) : check:full ROUGE.*vol\.spec\.js:12.*rien compté/);
+        });
+        const t = dossierTrain(trois);
+        try {
+            writeFileSync(join(t.dossier, 'rouges.json'), JSON.stringify({ 'US-301': [{ compte: true, echecs: [] }], 'US-302': [{ compte: false, instable: true, echecs: [] }] }));
+            const { actions } = facticesPile();
+            const res = await lancerTrain({ dossier: t.dossier, chantiers: t.root, actions, uneFois: true, log: () => {} });
+            assert.deepEqual(res.map((r) => [r.nom, r.pile]), [['US-300-a', 2], ['US-302-c', 2], ['US-301-b', undefined]]);
+        } finally { t.cleanup(); }
+    });
+
+    test('US-188 : dépôt jetable : pile fusionnée au commit vérifié (copie laissée en plan reprise, conflit réel retiré, chantier changé entre-temps gardé), puis vrai verrou de fusion', () => depotVersionne('pile', {}, async (d) => {
+        // (cartes d'import voisines : conflits d'index.html et de js/Version.js résolus seuls dans la pile)
+        const a = d.chantier('US-300-a', { 'js/A.js': 'export const A = 2;\n', 'notes.txt': 'a\n' });
+        d.chantier('US-202-conflit', { 'notes.txt': 'conflit\n' });
+        const b = d.chantier('US-301-b', { 'js/B.js': 'export const B = 2;\n' });
+        const teteA = git(a, 'rev-parse', 'HEAD');
+        // Copie de la pile arrêtée au milieu d'un rebase
+        const pile = join(d.chantiers, 'pile-train');
+        git(d.fusion, 'worktree', 'add', '-q', '-b', 'train/pile', pile, 'main');
+        d.ecrire(pile, { 'js/C.js': 'pile\n' });
+        git(pile, 'commit', '-q', '-am', 'reste');
+        d.avancerMain({ 'js/C.js': 'main\n' });
+        assert.throws(() => git(pile, 'rebase', 'main'));
+        let ajoute, pendant;
+        d.journal.rouge = () => {
+            if (!ajoute) { pendant = git(a, 'rev-parse', 'HEAD'); d.ecrire(b, { 'tard.txt': 'tard\n' }); ajoute = d.commit(b, 'ajouté pendant la pile'); }
+            return false;
+        };
+        const avant = git(d.origin, 'rev-parse', 'main');
+        let res = await d.train([ligne('US-300-a'), ligne('US-202-conflit'), ligne('US-301-b')]);
+        assert.deepEqual(res.map((r) => [r.nom, r.statut, r.pile]), [['US-300-a', 'fusionné', 2], ['US-301-b', 'fusionné', 2], ['US-202-conflit', 'sorti', undefined]], d.log());
+        assert.deepEqual(d.journal.checkFull, ['pile-train'], 'un seul check:full');
+        const main = git(d.origin, 'rev-parse', 'main');
+        assert.equal(main, res[1].sha);
+        const releve = readRecord(d.fusion, main);
+        assert.deepEqual([releve.ok, releve.commit], [true, main], 'relevé vert sur le commit exact fusionné');
+        assert.deepEqual(git(d.fusion, 'log', '--first-parent', '--reverse', '--format=%s', `${avant}..HEAD`).split('\n'),
+            ['US-300-a', 'chore(tooling): numéro de version de US-300-a', 'US-301-b', 'chore(tooling): numéro de version de US-301-b'], 'histoire linéaire');
+        for (const [f, t] of [['A', 'A = 2'], ['B', 'B = 2'], ['C', 'main']]) assert.match(readFileSync(join(d.fusion, `js/${f}.js`), 'utf8'), new RegExp(t));
+        assert.equal(regenerate(d.fusion, { write: false }).index, false, 'empreintes de main justes');
+        assert.deepEqual(res.slice(0, 2).map((r) => r.numero), [4, 6]);
+        // Branches des chantiers : intactes pendant la pile, avancées après, sauf celle qui a changé
+        assert.equal(pendant, teteA);
+        assert.equal(git(a, 'rev-parse', 'HEAD'), res[0].sha);
+        assert.equal(git(b, 'rev-parse', 'HEAD'), ajoute, 'travail ajouté gardé');
+        assert.equal(existsSync(join(d.fusion, 'tard.txt')), false);
+        const log = d.log();
+        assert.match(log, /US-301-b : chantier\/US-301-b laissée où elle est/);
+        assert.match(log, /US-202-conflit : retiré de la pile \(rebase sur la pile impossible \(conflit sur notes\.txt\)\)/);
+        assert.match(log, /FUSIONNÉ US-300-a : version 0\.4, .*\n(?:.*\n)*.*FUSIONNÉ US-301-b : version 0\.6, /);
+        const sprints = readdirSync(join(d.dossier, 'sprints')).map((f) => readFileSync(join(d.dossier, 'sprints', f), 'utf8')).join('');
+        assert.equal(sprints.match(/commun à 2 récits \|/g).length, 2);
+
+        // Fichier régénéré laissé modifié : remis. Commit du haut changé après le check:full : le vrai verrou refuse
+        d.ecrire(pile, { 'js/Version.js': 'export const VERSION = 0;\n' });
+        d.chantier('US-302-c', { 'c.txt': 'c\n' });
+        d.chantier('US-303-d', { 'd.txt': 'd\n' });
+        res = await d.train([ligne('US-302-c', ' extras=anomalies'), ligne('US-303-d')], { extra: (copie) => {
+            assert.equal(git(d.origin, 'rev-parse', 'main'), main, 'rien fusionné par la pile');
+            if (basename(copie) === 'pile-train') git(copie, 'commit', '-q', '--allow-empty', '-m', 'après le check:full');
+            return 0;
+        } });
+        assert.match(d.log(), /PILE ABANDONNÉE \(US-302-c, US-303-d\) : npm run fusion refusée \(aucun check:full enregistré/);
+        assert.deepEqual(res.map((r) => [r.nom, r.statut, r.pile]), [['US-302-c', 'fusionné', undefined], ['US-303-d', 'fusionné', undefined]]);
+
+        // Fichier inconnu dans la copie de la pile : refusée, fichier gardé
+        d.ecrire(pile, { 'inconnu.txt': 'à garder\n' });
+        const p = d.actions.preparerPile(pile, a, join(d.dossier, 'essai.log'));
+        assert.equal(p.ok, false);
+        assert.match(p.raison, /copie de la pile modifiée .*inconnu\.txt/);
+        assert.equal(readFileSync(join(pile, 'inconnu.txt'), 'utf8'), 'à garder\n');
     }));
 });

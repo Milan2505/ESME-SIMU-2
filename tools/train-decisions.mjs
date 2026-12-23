@@ -37,9 +37,46 @@ export function etapesEnAttente(texteFile, faites) {
         const e = lireLigne(brute);
         if (!e) continue;
         if (e.fin) break;
-        if (!fait.has(e.ligne)) res.push(e);
+        if (!e.reglage && !fait.has(e.ligne)) res.push(e);
     }
     return res;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Fusions groupées (US-188, accord de Milan du 23/12/2026) : allumées par défaut, 3 branches au plus par pile.
+export const PILE_MAX = 3;
+
+// Taille des piles demandée par la file : ligne « groupes non » (éteintes), « groupes 2 », « groupes 3 » ou « groupes
+// oui » ; la dernière avant FIN l'emporte, sans ligne PILE_MAX ; valeur inconnue : éteintes (0)
+export function groupesFile(texteFile) {
+    let taille = PILE_MAX;
+    for (const brute of texteFile.split(/\r?\n/)) {
+        const e = lireLigne(brute);
+        if (e?.fin) break;
+        if (e?.reglage) taille = e.groupes;
+    }
+    return taille;
+}
+
+// Branches à empiler, dans l'ordre de la file ([] : la tête de la file passe seule). Jamais empilées : une ligne à
+// reprendre seule (seules : pile rouge ou membre retiré), un récit qui a déjà un check:full rouge compté (rouges(récit)),
+// une seconde ligne de la même copie ou du même récit (essai suivant : après la première, même si elle n'est pas prise).
+// Un lot ou reference-images arrête la recherche : rien ne passe devant.
+export function composerPile(attente, { max = PILE_MAX, seules = [], rouges = () => 0 } = {}) {
+    if (max < 2) return [];
+    const aPart = new Set(seules.map((l) => l.trim()));
+    const copies = new Set(), recits = new Set(), pile = [];
+    for (const e of attente) {
+        if (e.type !== 'branche' || !e.copie) break;
+        const recit = recitDe(e);
+        const prise = !aPart.has(e.ligne) && !copies.has(e.copie) && !recits.has(recit) && rouges(recit) === 0;
+        copies.add(e.copie);
+        recits.add(recit);
+        if (prise) pile.push(e);
+        else if (!pile.length) return [];
+        if (pile.length === max) break;
+    }
+    return pile.length >= 2 ? pile : [];
 }
 
 // Méthode 3 : fichiers dont la modification demande test:images, traduits de CLAUDE.md (ligne test:images, « quand
@@ -82,14 +119,16 @@ export function decisionImages(extras, fichiers) {
 //   branche <nom> copie=<dossier> [extras=images,chargement,anomalies,initiation] [ver=<fichier>] [titre=<titre_avec_soulignés>] [essai=N]
 //   lot <nom> copie=<dossier> commits=<c1,c2> titre=<titre> [extras=…] [apres=<lot>]
 //   reference-images ref copie=<dossier>
+//   groupes non|2|3|oui   (réglage des fusions groupées, jamais « faite » : groupesFile)
 //   FIN
-// Rend null (ligne vide ou commentaire), { fin: true }, ou l'étape. essai=N ne sert qu'à rendre la ligne unique
+// Rend null (ligne vide ou commentaire), { fin: true }, { reglage: true, groupes }, ou l'étape. essai=N ne sert qu'à rendre la ligne unique
 // (fait.txt retient les lignes faites mot pour mot).
 export function lireLigne(brute) {
     const ligne = brute.replace(/#.*/, '').trim();
     if (!ligne) return null;
     if (ligne === 'FIN') return { fin: true };
     const [type, nom = '', ...options] = ligne.split(/\s+/);
+    if (type === 'groupes') return { reglage: true, groupes: { 2: 2, 3: 3, oui: PILE_MAX }[nom] ?? 0 };
     const etape = { ligne, type, nom: type === 'reference-images' ? 'reference-images' : nom, copie: null, extras: [], ver: null,
         commits: [], titre: nom, apres: null };
     for (const kv of options) {
@@ -113,7 +152,7 @@ export function prochaineEtape(texteFile, faites) {
         const e = lireLigne(brute);
         if (!e) continue;
         if (e.fin) return { fin: true };
-        if (!fait.has(e.ligne)) return { etape: e };
+        if (!e.reglage && !fait.has(e.ligne)) return { etape: e };
     }
     return null;
 }
@@ -353,11 +392,11 @@ export function enteteFusionsSprint(n) {
 }
 
 // Ligne d'une fusion : date et heure locales, branche, récit (US-xxx, sinon « — »), version, durée du check:full
-// (minutes et secondes du relevé ; « non mesuré » sans relevé)
-export function ligneFusionSprint({ date, branche, recit = null, numero, secondes = null }) {
+// (minutes et secondes du relevé ; « non mesuré » sans relevé ; pile : nombre de récits du même check:full, US-188)
+export function ligneFusionSprint({ date, branche, recit = null, numero, secondes = null, pile = 0 }) {
     const p = (n) => String(n).padStart(2, '0');
     const quand = `${p(date.getDate())}/${p(date.getMonth() + 1)}/${date.getFullYear()} ${p(date.getHours())}:${p(date.getMinutes())}`;
-    const duree = Number.isFinite(secondes) ? `${Math.round(secondes / 60)} min (${Math.round(secondes)} s)` : 'non mesuré';
+    const duree = Number.isFinite(secondes) ? `${Math.round(secondes / 60)} min (${Math.round(secondes)} s)${pile > 1 ? `, commun à ${pile} récits` : ''}` : 'non mesuré';
     return `| ${quand} | ${branche} | ${recit ?? '—'} | 0.${numero} | ${duree} |`;
 }
 
