@@ -1943,8 +1943,9 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
 - Récit : En tant que joueur sur iPhone qui joue en Moyen (préréglage du journal de l'iPhone 16 Pro de Milan), je veux
   que les cibles de rendu et le tampon d'affichage tiennent dans leur budget de 32 Mo du menu au vol, afin que iOS ne
   ferme pas le jeu et que le parcours iPhone en Moyen puisse être vert.
-- Statut : Fait sur la branche `chantier/US-184-cibles-iphone` (23/12/2026), attend le train (check:full,
-  test:images) ; **critères relus par Milan le 23/12/2026** (enquête du 22/12/2026) · Priorité : Haute (P1, décision de Milan du 22/12/2026 : passe avant US-177, qu'il
+- Statut : En cours sur la branche `chantier/US-184-cibles-iphone` (23/12/2026) : suite des **décisions de Milan du
+  23/12/2026** (ombre fine à 512, iPhone plafonné à Moyen, gains invisibles partout ; critères ajoutés plus bas), puis le
+  train (check:full, test:images) ; **critères relus par Milan le 23/12/2026** (enquête du 22/12/2026) · Priorité : Haute (P1, décision de Milan du 22/12/2026 : passe avant US-177, qu'il
   bloque) · Points : 3 · Niveau : A (mémoire iPhone, rendu ; check:full) · ENF : ENF-1 (poste « cibles de rendu et
   tampon d'affichage » 32 Mo, `IPHONE_BUDGET`, `js/MemoryInventory.js:314-321`, budget inchangé)
 - Constat : le troisième test de `tests/e2e/iphone.spec.js` d'US-177 (Provence au préréglage Moyen, F-15 en vol réaliste
@@ -2118,6 +2119,79 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
   cibles au hangar en Moyen) ? (3) US-177 : son troisième test (même parcours, tous les postes) peut reprendre celui-ci en
   jugeant tous les postes. (4) Ombre de l'avion au sol presque effacée et granuleuse sur iPhone en Moyen (captures) : acceptable,
   ou une ombre fine à 512 (option 4 de l'enquête, 1,5 Mo avec profondeur 16 bits ; marge actuelle 3,9 Mo) ?
+- Décisions de Milan du 23/12/2026 (réponses aux décisions (1), (2) et (4) ci-dessus, après les captures et les deux
+  check:full rouges du train, n° 1 `entree-carte.spec.js:108`, n° 2 `chargement-ipad.spec.js:255`, chacun vert rejoué
+  seul) :
+  1. ombre fine de l'avion à **512** sur iPhone en Moyen (au lieu de coupée : sur les captures, l'ombre du F-15 au sol
+     devenait une tache pâle et granuleuse) ; poste des cibles toujours sous 32 Mo à chaque étape au rapport 1,5
+     (~29,6 Mo calculé : 28,1 + 1,0 de couleur + 0,5 de profondeur 16 bits) ; captures avant / après du F-15 extérieur
+     (iPhone, Moyen, 1,5) dans `sorties/mesures/US-184/captures/` (`ombre512-avant`, `ombre512-apres`) ;
+  2. **iPhone plafonné à Moyen** : Haut et Ultra y donnent les réglages de Moyen, la liste Paramètres > Qualité les
+     affiche avec une mention au « vous » ; Auto (US-175) ne choisit jamais au-dessus de Moyen sur iPhone ; iPad, Android
+     et ordinateur inchangés ;
+  3. gains invisibles (cubes du ciel et de l'éclairage sans profondeur, ping-pong du PMREM libéré, profondeur des ombres
+     en 16 bits « non relu ») étendus à **tous les appareils** ; rien ne doit changer à l'image : captures PC Ultra et
+     iPad Moyen avant / après comparées pixel à pixel, écart chiffré (`sorties/mesures/US-184/captures/invisibles/`) ;
+     les autres options par appareil restent celles d'avant.
+  Ensuite : les deux tests rouges du train rejoués 10 fois chacun sur main et sur la branche finie (sous le verrou GPU,
+  Chromium, comme check:full) ; branche nettement pire que main : cause cherchée dans le code d'US-184 et corrigée (pas
+  le test) ; aussi instables sur main : écrit ici, chiffres à l'appui.
+- Critères ajoutés (Gherkin, **décisions de Milan du 23/12/2026**, écrits avant le code ; ils remplacent, dans les
+  scénarios ci-dessus, « l'ombre fine de l'avion n'existe pas » (scénario des coupes visibles), « sur iPhone » (scénario
+  des gains invisibles) et « mêmes cibles » (scénario des autres appareils) ; le reste tient tel quel) :
+  ```gherkin
+  Fonctionnalité: US-184, suite : ombre fine à 512 sur iPhone, iPhone plafonné à Moyen, gains invisibles partout
+
+    Scénario: ombre fine de l'avion à 512 sur iPhone en Moyen
+      Étant donné un iPhone (Device.memoryLimitedPhone) au préréglage Moyen (MSAA 2 et ombres 1024 demandés)
+      Alors l'ombre fine de l'avion (lumière de détail de Graphics) existe et sa carte fait 512, comme celle du soleil
+      Et la cible de la scène reste sans MSAA, les nuages volumiques à un point par pixel CSS
+      Et le troisième test de tests/e2e/iphone.spec.js (Provence, Moyen, rapport 1,5, F-15 en vol réaliste, R44) garde
+        cibles de rendu + tampon d'affichage ≤ 32 Mo à chaque relevé (~29,6 Mo calculé en vol)
+      Et les captures ombre512-avant et ombre512-apres du F-15 vu de dehors au départ (iPhone, Moyen, 1,5) sont
+        dans sorties/mesures/US-184/captures/
+
+    Scénario: iPhone plafonné à Moyen, au choix du joueur
+      Étant donné un iPhone
+      Quand le joueur choisit Haut ou Ultra dans Paramètres > Qualité
+      Alors les réglages appliqués sont ceux de Moyen et un mot au « vous » le dit sous la liste
+      Et la liste montre Haut et Ultra avec la mention « limité à Moyen sur votre téléphone »
+      Et en « Personnalisé », les valeurs propres à Haut et Ultra qui pèsent en mémoire (MSAA 4x, ombres Moyennes et
+        Hautes, nuages Complets, relief Haut et Très haut, décor 100 %) sont ramenées à celles de Moyen, montrées
+        avec la même mention
+      Et une sauvegarde en Haut ou Ultra se charge en Moyen
+      Et dans le jeu (troisième test de tests/e2e/iphone.spec.js), ?qualite=haut donne le préréglage Moyen
+
+    Scénario: iPhone plafonné à Moyen, en Auto
+      Étant donné un iPhone en « Auto (recommandé) » (US-175)
+      Quand le préréglage de l'appareil serait Haut ou Ultra
+      Alors Auto choisit Moyen (« Auto : Moyen »), et jamais plus haut ensuite (le jeu ne fait que baisser)
+
+    Scénario: iPad, Android et ordinateur non plafonnés
+      Étant donné un iPad, un téléphone Android ou un ordinateur
+      Alors Haut et Ultra se choisissent comme avant, sans mot ni mention
+      Et leurs options du rendu par appareil (MSAA et ombres au plus, côté du ciel, lissage temporel, hystérésis de la
+        résolution, ombre fine de l'avion) sont celles d'avant US-184
+
+    Scénario: gains invisibles sur tous les appareils
+      Étant donné un iPhone, un iPad, un téléphone Android ou un ordinateur
+      Alors la cubemap du ciel et le cube de l'éclairage par le ciel n'ont pas de tampon de profondeur
+      Et le tampon ping-pong du PMREM est rendu à la carte graphique après chaque calcul de l'éclairage
+      Et la profondeur des cartes d'ombres est en 16 bits (« non relu »)
+
+    Scénario: gains invisibles sans changement de l'image
+      Étant donné des captures avant / après aux mêmes points de vue, PC au préréglage Ultra (Chromium, vraie carte
+        graphique) et iPad au préréglage Moyen (profil iPad)
+      Quand elles sont comparées pixel à pixel
+      Alors l'écart avant / après est chiffré (écart moyen, part des pixels qui changent, écart le plus grand)
+      Et il n'est pas plus grand que l'écart entre deux captures du même code (d'un lancement à l'autre)
+
+    Scénario: les deux tests rouges du train, rejoués
+      Étant donné chromium tests/e2e/entree-carte.spec.js:108 et chromium tests/e2e/chargement-ipad.spec.js:255
+      Quand chacun est rejoué 10 fois sur main puis 10 fois sur la branche finie, sous le verrou GPU
+      Alors verts, rouges et valeurs (ms) sont écrits ici pour main et pour la branche
+      Et la branche n'est pas nettement pire que main sur l'un d'eux (sinon : cause cherchée dans le code d'US-184)
+  ```
 - Liens : US-177 (attend ce récit ; son troisième test est le parcours mesuré ici), US-138 (iPad : cibles de rendu 128
   Mo au hangar en Moyen, journal v767), US-134 (cible de la scène gardée à la baisse automatique), US-185.
 - Sources : relevés du 22/12/2026 (ci-dessus) ; `js/MemoryInventory.js:314-332` ; `js/Graphics.js:578-680, 1145-1153` ;
