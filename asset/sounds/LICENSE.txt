@@ -26,7 +26,7 @@ bank-angle.wav (annonce « BANK ANGLE » de l'EGPWS Honeywell MK VIII, celle des
 Source : projet FlightGear A310 (https://github.com/FGMEMBERS/A310, Sounds/mk-viii/), aussi dans FlightGear fgdata
 (Sounds/mk-viii/) ; licence GNU General Public License v2.0 (GPL-2.0)
 
-f15/*.wav (réacteurs, postcombustion, JFS, train, trappes, aérofrein, verrière, tonalité d'incidence, canon M61A1,
+f15/*.wav, sauf f15/voix-*.wav (réacteurs, postcombustion, JFS, train, trappes, aérofrein, verrière, tonalité d'incidence, canon M61A1,
 alarmes : voix « Warning », « Bingo fuel », « Fuel low », « Over G », tonalités de l'avertisseur de surcharge et du train ;
 combat : départ de missile (aim-discharge), obus sur le fuselage (fuselage-strike), explosion de missile (aim-explosion) du F-15)
 Source : projet FlightGear F-15 de Richard Harrison (https://github.com/Zaretto/fg-aircraft, aircraft/F-15/Sounds/),
@@ -39,14 +39,15 @@ bank_angle_check.wav (le pilote : « Bank angle, check! »)
 Calculé pour ce projet avec la voix Piper en_GB-alan-medium (https://huggingface.co/rhasspy/piper-voices, voir sa
 fiche) ; il suit la licence de cette voix.
 
+https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+
+Ces fichiers restent sous GPL-2.0 ; le reste du projet est sous licence MIT.
+
 f15/voix-*.wav (voix d'alarme du F-15 : « Pull up », « Engine fire left / right », « Over G », « Altitude »,
 « Left / Right engine out », « Hydraulic », « Flight controls », « Missile », « Lock », « Fox two »)
 Calculés pour ce projet par tools/alarmes-f15-voix.mjs avec la voix Piper en_GB-jenny_dioco-medium, « Jenny (Dioco) »
 (https://huggingface.co/rhasspy/piper-voices, fiche du modèle ; jeu de données https://github.com/dioco-group/jenny-tts-dataset :
 attribution non exigée pour les extraits produits, usage commercial permis) ; ils suivent la licence de cette voix.
-https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-
-Ces fichiers restent sous GPL-2.0 ; le reste du projet est sous licence MIT.
 
 c172-cabin-idle.wav (ralenti, ~1080 tr/min), c172-cabin-runup.wav (point fixe, ~1720 tr/min),
 c172-cabin-full.wav (montée plein gaz, ~2440 tr/min)
