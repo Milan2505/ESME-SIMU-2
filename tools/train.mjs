@@ -3,9 +3,9 @@
 // Une étape à la fois, dans l'ordre de la file : fetch, statut de l'intégration continue de la tête (rouge : la branche
 // sort), rebase sur origin/main (ou cherry-pick des commits d'un lot), critères d'acceptation du récit dans
 // docs/backlog.md de la copie (US-107 : refus = la branche sort, sans check:full ni rouge compté), npm ci si
-// package-lock.json a changé, npm run check,
-// numéro de version (tools/version.sh, commit), npm run check:full (verrou GPU pris par check-full.mjs), tests longs
-// demandés (extras), puis npm run fusion (tools/fusion.mjs : refuse tout commit sans relevé check:full vert à lui).
+// package-lock.json a changé, numéro de version et empreintes (tools/version.sh, commit : avant le check, qui refuse des
+// empreintes d'index.html périmées par un rebase sans conflit, US-188), npm run check, npm run check:full (verrou GPU pris
+// par check-full.mjs), tests longs demandés (extras), puis npm run fusion (tools/fusion.mjs : refuse tout commit sans relevé check:full vert à lui).
 // Rouge de check:full : les tests en échec sont rejoués seuls ; s'ils passent tous, ils sont rejoués sur la copie de main
 // (comparaison) et check:full est relancé une seule fois ; sinon la branche sort du train avec la liste de ses échecs
 // (chaine.log, saute.txt). Chaque check:full rouge compte pour son récit (US-xxx du titre ou du nom), sauf tests instables
@@ -435,12 +435,14 @@ export async function executerEtape(e, { dossier, chantiers, actions: A, say, pl
     say(`${nom} : ${images.note}`);
     const etapeTests = { ...e, extras: images.extras };
     if (!(await A.deps(copie, slog))) return fin('sorti', 'npm ci en échec');
+    // Numéro et empreintes avant le check (US-188) : un rebase sans conflit laisse la carte d'import d'index.html périmée,
+    // que tests/module-empreintes.test.js refuse (branches sorties à tort le 23/12/2026) ; rien à refaire : aucun commit
+    const v = await A.version(copie, { forcer: e.type === 'lot', rebase, titre: e.titre, ver: e.ver, sortie: slog });
+    if (!v.ok) return fin('sorti', 'numéro de version');
     say(`${nom} : npm run check…`);
     const sortieCheck = join(f.logs, `check-${nom}.log`);
     writeFileSync(sortieCheck, '');
     if (!(await A.check(copie, sortieCheck))) return fin('sorti', `npm run check ROUGE (voir logs/${basename(sortieCheck)})`, echecsNode(lire(sortieCheck)));
-    const v = await A.version(copie, { forcer: e.type === 'lot', rebase, titre: e.titre, ver: e.ver, sortie: slog });
-    if (!v.ok) return fin('sorti', 'numéro de version');
     const sha = await A.tete(copie);
     say(`${nom} : ${court(sha)} sur ${branche} ; version 0.${v.numero}`);
 

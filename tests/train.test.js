@@ -9,14 +9,15 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs';
 import { EventEmitter } from 'node:events';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { lireLigne, prochaineEtape, recitDe, echecsPlaywright, echecsNode, titresEchecs, jugerRouge, rougesComptes,
     plafondAtteint, insertionPure, titreVersion, PLAFOND, numeroSprint, ligneFusionSprint, reporterFusions, enteteFusionsSprint,
     MARQUE_FUSIONS_DEBUT, MARQUE_FUSIONS_FIN, numeroARefaire, CODE_RELANCE, changementsCode, decisionImages, MOTIFS_IMAGES } from '../tools/train-decisions.mjs';
 import { lancerTrain, actionsReelles, dossiersParDefaut, chaineShEnMarche, reporterSprint, empreinteCode } from '../tools/train.mjs';
 import { boucle } from '../tools/train-boucle.mjs';
-import { readRecord } from '../tools/verrou.mjs';
+import { OFFICIAL_STEPS, readRecord, writeRecord } from '../tools/verrou.mjs';
+import { regenerate } from '../tools/asset-hashes.mjs';
 import { runCheckFull } from '../tools/check-full.mjs';
 import { runFusion } from '../tools/fusion.mjs';
 
@@ -766,4 +767,128 @@ describe('train de fusion : moins de temps perdu (US-187)', () => {
             assert.match(log, /US-302-z : test:images forcé par la ligne de la file \(extras=images\)/);
         } finally { t.cleanup(); }
     });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// US-188 : numéro de version et empreintes refaits avant npm run check ; fusions groupées
+
+// Dépôt jetable avec le vrai numéro de version (tools/version.sh, tools/asset-hashes.mjs) : npm run check y est rouge
+// quand les empreintes d'index.html sont périmées (défaut du 23/12/2026) ou quand rouge-check.txt existe. reel : vraies
+// commandes (sh, npm, étapes de check:full) ; sinon les mêmes règles sans processus (numéro, empreintes, relevé écrit par
+// tools/verrou.mjs), git et verrou de fusion restant les vrais
+async function depotVersionne(nom, { reel = false } = {}, corps) {
+    const root = mkdtempSync(join(tmpdir(), `esme-train-${nom}-`));
+    const cles = [...Object.keys(ENV), 'PATH'];
+    const avantEnv = Object.fromEntries(cles.map((k) => [k, process.env[k]]));
+    try {
+        Object.assign(process.env, ENV);
+        // (sh de Git pour Windows : absent du PATH hors de Git Bash)
+        if (process.platform === 'win32') process.env.PATH = `${resolve(execFileSync('git', ['--exec-path'], { encoding: 'utf8' }).trim(), '..', '..', '..', 'bin')};${process.env.PATH}`;
+        const origin = join(root, 'origin.git'), chantiers = join(root, 'chantiers'), fusion = join(chantiers, 'fusion'), dossier = join(chantiers, 'sorties', 'chaine');
+        mkdirSync(dossier, { recursive: true });
+        execFileSync('git', ['init', '-q', '--bare', '-b', 'main', origin]);
+        execFileSync('git', ['clone', '-q', origin, fusion], { stdio: 'ignore' });
+        for (const [k, v] of [['core.hooksPath', '.no-hooks'], ['core.autocrlf', 'false'], ['user.name', 'Test'], ['user.email', 'test@example.invalid']]) git(fusion, 'config', k, v);
+        git(fusion, 'checkout', '-q', '-b', 'main');
+        const ecrire = (dir, fichiers) => { for (const [f, t] of Object.entries(fichiers)) { mkdirSync(dirname(join(dir, f)), { recursive: true }); writeFileSync(join(dir, f), t); } };
+        const versionner = (dir) => {
+            if (reel) { execFileSync('sh', ['tools/version.sh'], { cwd: dir, stdio: 'ignore' }); return; }
+            const n = Number(git(dir, 'rev-list', '--count', '--all') === '0' ? 0 : git(dir, 'rev-list', '--count', 'HEAD')) + 1;
+            ecrire(dir, { 'js/Version.js': `export const VERSION = ${n};\n` });
+            regenerate(dir);
+            git(dir, 'add', 'js/Version.js', 'js/AssetHashes.js', 'index.html');
+        };
+        for (const f of ['version.sh', 'asset-hashes.mjs', 'publication.mjs']) ecrire(fusion, { [`tools/${f}`]: readFileSync(new URL(`../tools/${f}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n') });
+        ecrire(fusion, {
+            'package.json': JSON.stringify({ private: true, type: 'module', scripts: { check: 'node tools/verif.mjs', 'test:e2e': 'node -e "process.exit(process.env.ROUGE === \'e2e\' ? 1 : 0)"' } }),
+            'tools/verif.mjs': "import { existsSync } from 'node:fs';\nif (existsSync('rouge-check.txt')) { console.log('✖ failing tests:\\n✖ essai rouge (1ms)'); process.exit(1); }\nprocess.argv.push('--verifier');\nprocess.argv[1] = (await import('node:path')).resolve('tools/asset-hashes.mjs');\nawait import('./asset-hashes.mjs');\n",
+            'docs/backlog.md': BACKLOG, 'js/A.js': 'export const A = 1;\n', 'js/B.js': 'export const B = 1;\n', 'js/C.js': 'export const C = 1;\n',
+            // (entrées de la carte assez éloignées : une branche qui en change une seule se rebase sans conflit)
+            'index.html': `<html><head>\n<meta name="esme-version" content="0">\n${'<!-- écart -->\n'.repeat(8)}<script type="importmap">\n{\n  "imports": {\n    "three": "./lib/three.js"\n  }\n}\n</script>\n</head><body>texte</body></html>\n`,
+        });
+        const commit = (dir, message, { version = true } = {}) => {
+            git(dir, 'add', '.');
+            if (version) versionner(dir);
+            git(dir, 'commit', '-q', '-m', message);
+            return git(dir, 'rev-parse', 'HEAD');
+        };
+        commit(fusion, 'départ');
+        git(fusion, 'push', '-q', 'origin', 'main');
+        const chantier = (n, fichiers, options) => {
+            const dir = join(chantiers, n);
+            git(fusion, 'worktree', 'add', '-q', '-b', `chantier/${n}`, dir, 'main');
+            ecrire(dir, fichiers);
+            commit(dir, n, options);
+            return dir;
+        };
+        const avancerMain = (fichiers, options) => { ecrire(fusion, fichiers); const s = commit(fusion, 'main avance', options); git(fusion, 'push', '-q', 'origin', 'main'); return s; };
+        const log = () => readFileSync(join(dossier, 'chaine.log'), 'utf8');
+        const journal = { check: [], checkFull: [], extra: [] };
+        const reelles = actionsReelles({ dossier });
+        const verifier = (dir) => { const c = regenerate(dir, { write: false }); return !c.assets && !c.index && !existsSync(join(dir, 'rouge-check.txt')); };
+        const versionCourte = (dir, { rebase, titre }) => {
+            const numero = () => Number(/VERSION = (\d+)/.exec(readFileSync(join(dir, 'js/Version.js'), 'utf8'))[1]);
+            const commits = Number(git(dir, 'rev-list', '--count', 'HEAD'));
+            if (numeroARefaire({ rebase, tete: git(dir, 'rev-parse', 'HEAD'), dernierNumero: git(dir, 'log', '-1', '--format=%H', '--', 'js/Version.js'), numero: numero(), commits })) {
+                versionner(dir);
+                git(dir, 'commit', '-q', '-m', titreVersion(titre));
+            }
+            return { ok: true, numero: numero() };
+        };
+        const actions = {
+            ...reelles, statutCi: async () => ({ etat: 'inconnu' }), deps: () => true, testsTouches: () => new Set(),
+            check: (copie, sortie) => { journal.check.push(basename(copie)); return reel ? reelles.check(copie, sortie) : verifier(copie); },
+            ...(reel ? {} : { version: versionCourte }),
+            // (vrai check:full, relevé compris ; rouge : copies à rendre rouges)
+            checkFull: async (copie, sortie) => {
+                journal.checkFull.push(basename(copie));
+                const rouge = journal.rouge?.(basename(copie)) ?? false;
+                if (!reel) {
+                    const ok = !rouge && verifier(copie) && git(copie, 'status', '--porcelain') === '';
+                    writeRecord(copie, { commit: git(copie, 'rev-parse', 'HEAD'), steps: OFFICIAL_STEPS, args: [], clean: true, ok, date: new Date().toISOString(), seconds: 60 });
+                } else await runCheckFull({ cwd: copie, log: () => {}, stdio: 'ignore', gpuLock: () => () => {}, env: { ...process.env, ROUGE: rouge ? 'e2e' : '' } });
+                writeFileSync(sortie, rouge ? SORTIE_ROUGE : '  12 passed');
+            },
+            rejouer: (copie, echecs) => Object.fromEntries(echecs.map((e) => [e.cle, false])), rejouerSurMain: () => ({}),
+            extra: (copie, x) => { journal.extra.push(`${basename(copie)} ${x}`); return 0; },
+            fusion: (copie, branche) => runFusion({ cwd: copie, target: branche, log: () => {} }),
+        };
+        const train = (lignesFile, over = {}) => {
+            writeFileSync(join(dossier, 'file.txt'), `${lignesFile.join('\n')}\n`);
+            return lancerTrain({ dossier, chantiers, actions: { ...actions, ...over }, uneFois: true, log: () => {} });
+        };
+        return await corps({ root, origin, chantiers, fusion, dossier, chantier, avancerMain, ecrire, commit, log, journal, actions, train });
+    } finally {
+        for (const [k, v] of Object.entries(avantEnv)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+        rmSync(root, { recursive: true, force: true });
+    }
+}
+
+describe('train de fusion : numéro de version avant le check (US-188)', () => {
+    test('US-188 : rebase sans conflit, empreintes d\'index.html périmées : refaites et commitées avant npm run check, un seul commit de version', () => depotVersionne('numero', { reel: true }, async (d) => {
+        // (branche commitée sans numéro : aucun conflit au rebase, mais la carte d'import de main ignore son js/B.js)
+        const dir = d.chantier('US-300-b', { 'js/B.js': 'export const B = 2;\n' }, { version: false });
+        d.avancerMain({ 'js/A.js': 'export const A = 2;\n' });
+        const res = await d.train(['branche US-300-b copie=US-300-b']);
+        assert.deepEqual(res.map((r) => [r.statut, r.raison]), [['fusionné', undefined]], d.log());
+        assert.deepEqual(d.journal.check, ['US-300-b']);
+        assert.equal(git(dir, 'rev-list', '--count', 'HEAD'), '4', 'départ, main avance, branche, un seul commit de version');
+        assert.match(git(dir, 'log', '-1', '--format=%s'), /numéro de version/);
+        assert.match(readFileSync(join(dir, 'js/Version.js'), 'utf8'), /VERSION = 4;/);
+        assert.equal(git(d.origin, 'rev-parse', 'main'), git(dir, 'rev-parse', 'HEAD'));
+    }));
+
+    test('US-188 : sans rebase et numéro juste : aucun commit de version ; check rouge après le numéro, puis essai suivant : pas de second commit', () => depotVersionne('numero2', {}, async (d) => {
+        const juste = d.chantier('US-300-b', { 'js/B.js': 'export const B = 2;\n' });
+        const tete = git(juste, 'rev-parse', 'HEAD');
+        const [r] = await d.train(['branche US-300-b copie=US-300-b']);
+        assert.equal(r.statut, 'fusionné', d.log());
+        assert.equal(git(juste, 'rev-parse', 'HEAD'), tete, 'commit de la branche fusionné tel quel');
+        const rouge = d.chantier('US-301-c', { 'js/C.js': 'export const C = 2;\n', 'rouge-check.txt': 'x\n' });
+        d.avancerMain({ 'js/A.js': 'export const A = 2;\n' });
+        const res = await d.train(['branche US-301-c copie=US-301-c', 'branche US-301-c copie=US-301-c essai=2']);
+        assert.deepEqual(res.map((x) => x.statut), ['sorti', 'sorti']);
+        assert.match(res[1].raison, /npm run check ROUGE/);
+        assert.equal(git(rouge, 'log', '--format=%s', 'origin/main..HEAD').match(/numéro de version/g).length, 1);
+    }));
 });
