@@ -2193,6 +2193,7 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
     rejoués après la correction, alors aucune fausse alerte nouvelle et aucune alerte en moins sur les cas déjà alertés.
 - Sources : `js/OutputProbe.js` (`_turn`), `js/AnomalyMonitor.js` (`output`), `js/AnomalyThresholds.js` (`flicker`),
   `js/sim/Diagnostic.js` (`probe.judged`), `tests/helpers/vol-realiste.js`.
+
 #### US-183 — Voix et cibles de rendu trop lourdes en mémoire (journal du rapport n° 9)
 
 - Récit : En tant que joueur sur ordinateur (et sur un appareil à mémoire comptée), je veux que le simulateur ne garde
