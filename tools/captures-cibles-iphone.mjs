@@ -31,6 +31,8 @@ const facts = [];
 try {
     const context = await browser.newContext({ ...iphoneUse, serviceWorkers: 'block' });
     await context.addInitScript(iphoneInit);
+    // (guide « Plein écran » de l'iPhone non montré : il couvrirait la scène)
+    await context.addInitScript(() => { try { localStorage.setItem('guide-plein-ecran', '0'); } catch { /* */ } });
     const page = await context.newPage();
     await page.route('**/*', (route) => {
         const url = new URL(route.request().url());
@@ -39,10 +41,20 @@ try {
     const sim = (f, a) => page.evaluate(f, a);
     const click = (s) => page.evaluate((x) => document.querySelector(x).click(), s);
     const phase = (p) => page.waitForFunction((x) => window.__sim?.phase === x, p, { timeout: LOADING, polling: 250 });
-    // Quelques images dessinées (WebKit logiciel : ~10 i/s), puis la capture et les réglages du moment
+    // Quelques images dessinées (WebKit logiciel : ~10 i/s), puis la capture de l'image 3D seule (commandes tactiles,
+    // menus et fenêtres masqués le temps de la capture) et les réglages du moment
     async function shoot(view) {
         await page.waitForTimeout(3000);
+        await sim(() => {
+            const canvas = document.querySelector('canvas');
+            const keep = new Set();
+            for (let e = canvas; e; e = e.parentElement) keep.add(e);
+            window.__masques = [...document.body.querySelectorAll('*')].filter((e) => !keep.has(e) && e.parentElement && keep.has(e.parentElement) && e.style.visibility !== 'hidden');
+            for (const e of window.__masques) e.style.visibility = 'hidden';
+        });
+        await page.waitForTimeout(500);
         await page.screenshot({ path: join(OUT, `${NAME}-${view}.png`) });
+        await sim(() => { for (const e of window.__masques) e.style.visibility = ''; });
         const r = await sim(() => {
             const g = window.esmeDebug.graphics;
             return { preset: window.__sim.preset, pixelRatio: window.esmeDebug.renderer.getPixelRatio(), detailShadow: Boolean(g.detailLight),

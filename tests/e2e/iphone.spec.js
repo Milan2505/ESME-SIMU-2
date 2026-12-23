@@ -152,7 +152,7 @@ test('iPhone : carte Provence (chargement, C172 et F-15 au départ de LFMA) sous
 // le cas d'un iPhone qui tient sa cadence ; le banc WebKit logiciel, ~10 i/s, ferait descendre la résolution automatique à
 // son plancher, 1,0, où les cibles liées à la taille de l'image pèsent 2,25 fois moins). Poste jugé : « cibles de rendu et
 // tampon d'affichage » (32 Mo, IPHONE_BUDGET inchangé) ; le total en Moyen (≤ 400 Mo au départ du R44 après le F-15) est le
-// critère d'US-177. Avant US-184 : ~54 Mo au menu et ~59 Mo en vol au rapport 1,5 (ombres de 1024 du soleil et de l'avion,
+// critère d'US-177. Avant US-184 : 53,4 Mo au menu et 59,3 Mo en vol au rapport 1,5, après : 22,1 et 28,1 (ombres de 1024 du soleil et de l'avion,
 // MSAA 2, profondeurs des cubes du ciel et du ping-pong du PMREM : voir la carte US-184). Sur iPhone, seules les coupes
 // acceptées par Milan : ombre fine de l'avion coupée, MSAA coupé et ombre du soleil à 512 en Moyen (nuages volumiques
 // gardés à un point par pixel CSS) ; gains invisibles : cubes sans profondeur, ping-pong du PMREM libéré, profondeur des

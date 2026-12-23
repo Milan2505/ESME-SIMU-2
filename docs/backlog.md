@@ -1943,8 +1943,8 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
 - Récit : En tant que joueur sur iPhone qui joue en Moyen (préréglage du journal de l'iPhone 16 Pro de Milan), je veux
   que les cibles de rendu et le tampon d'affichage tiennent dans leur budget de 32 Mo du menu au vol, afin que iOS ne
   ferme pas le jeu et que le parcours iPhone en Moyen puisse être vert.
-- Statut : En cours, **critères relus par Milan le 23/12/2026** (enquête du 22/12/2026, branche
-  `chantier/US-184-cibles-iphone`) · Priorité : Haute (P1, décision de Milan du 22/12/2026 : passe avant US-177, qu'il
+- Statut : Fait sur la branche `chantier/US-184-cibles-iphone` (23/12/2026), attend le train (check:full,
+  test:images) ; **critères relus par Milan le 23/12/2026** (enquête du 22/12/2026) · Priorité : Haute (P1, décision de Milan du 22/12/2026 : passe avant US-177, qu'il
   bloque) · Points : 3 · Niveau : A (mémoire iPhone, rendu ; check:full) · ENF : ENF-1 (poste « cibles de rendu et
   tampon d'affichage » 32 Mo, `IPHONE_BUDGET`, `js/MemoryInventory.js:314-321`, budget inchangé)
 - Constat : le troisième test de `tests/e2e/iphone.spec.js` d'US-177 (Provence au préréglage Moyen, F-15 en vol réaliste
@@ -2077,6 +2077,47 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
       Alors les options du rendu sont celles d'avant US-184 (mêmes cibles, même image)
   ```
   Hors critères : Haut sur iPhone (MSAA 2 et ombres 1024 gardés, non tranché par Milan ; voir les décisions ci-dessous).
+- Correction (23/12/2026, sur iPhone seulement : `Graphics.deviceGraphicsOptions`, appelé par `simulator.js`) :
+  `detailShadow: false` (pas de lumière de la carte fine ; la carte du soleil suit l'avion), `reduced` (MSAA 2 demandé →
+  0, ombres 1024 demandées → 512 : Moyen ; Haut garde MSAA 2 et 1024), `leanTargets` (cubemap du ciel et cube de
+  `SkyEnvironment` sans tampon de profondeur, ping-pong du PMREM rendu après chaque calcul, cartes d'ombres à texture de
+  profondeur DEPTH_COMPONENT16 posées juste avant la passe des ombres de three.js, `_leanShadowMaps`, aussi après un
+  retour du contexte). iPad, Android et ordinateur : options d'avant (`tests/cibles-iphone.test.js`).
+- Mesures avant / après (23/12/2026, sous le verrou GPU, `tools/mesure-cibles-iphone.spec.js` avec `ESME_RAPPORT=1.5`,
+  WebKit au profil iPhone 13, Provence, Moyen, tampon 585 × 996 ; avant : 604a6b2 servi depuis une copie figée ; après :
+  dd1d461, code de 590e00c ; relevés `avant-moyen-1.5.json` et `apres-moyen-1.5.json` dans `sorties/mesures/US-184/`) :
+  | Étape | Avant (Mo) | Après (Mo) | Budget |
+  |---|---|---|---|
+  | menu | 53,4 (cibles 49,0 + affichage 4,4) | 22,2 (17,7 + 4,4) | 32 |
+  | hangar LFMA | 53,4 | 22,2 | 32 |
+  | départ du F-15 | 59,3 (54,9 + 4,4) | 28,1 (23,7 + 4,4) | 32 |
+  | vol réaliste du F-15 (2, 44, 85 s), fin du vol | 59,3 | 28,1 | 32 |
+  | hangar après le F-15 | 59,3 | 28,1 | 32 |
+  | R44 choisi, départ du R44 | 59,3 (total 425,4 > 400) | 28,1 (total 393,9) | 32 |
+  Écart au calcul : 59,3 mesuré pour ~59,4 calculé avant, 28,1 pour ~28,2 après. Liste indépendante des cibles du banc
+  égale à l'inventaire du jeu à chaque étape (« suivi »). Le total du départ du R44 passe aussi sous 400 Mo (393,9, marge
+  6 Mo), sans être le critère de ce récit (US-177).
+- Troisième test de `tests/e2e/iphone.spec.js` : **rouge avant** (604a6b2 : « Provence Moyen : menu : sous le budget
+  iPhone », renderTargets 53,4 Mo > 32, journal `avant-test-iphone.log`), **vert après** (dd1d461 : 13 relevés de 22,1 à
+  28,1 Mo, rapport 1,5 à chaque relevé, vol réaliste sans crash, journal `apres-test-iphone.log`).
+- Captures avant / après (iPhone, Moyen, rapport 1,5, jour, image 3D seule) : `sorties/mesures/US-184/captures/`
+  (`avant-*.png`, `apres-*.png` : menu, hangar, F-15 extérieur, F-15 cabine, R44 extérieur ; réglages relevés à chaque
+  vue dans `avant.json` et `apres.json`), par `tools/captures-cibles-iphone.mjs`.
+  Ce qu'elles montrent : F-15 au départ vu de dehors, l'ombre nette de l'avion sur la piste (carte fine, ~1 cm par texel)
+  devient une tache floue et pâle, au grain bleuté (carte du soleil seule, 512 pour 240 m : ~47 cm par texel ; pénombre
+  du PCSS à 1,5 texel au moins, grain de sa rotation non lissé, le lissage temporel étant coupé sur iPhone) ; bords de
+  l'avion et des hangars plus crénelés (MSAA coupé) ; en cabine, image presque inchangée ; ciel, nuages et lumière
+  identiques (gains invisibles).
+- Critères tenus : les six scénarios (menu et hangar, F-15 en vol réaliste, R44, coupes visibles relevées par
+  `graphicsCaps` et en captures, gains invisibles par `tests/cibles-iphone.test.js`, autres appareils inchangés par le
+  même test). Reste au train : check:full et `npm run test:images` (préchauffage et rendu touchés).
+- Décisions pour Milan : (1) Haut sur iPhone : MSAA 2 et ombres 1024 gardés (non tranché le 23/12/2026) ; calculé
+  (non mesuré) : ~46 Mo au rapport 1,5 (59,4 − 8 de l'ombre fine − 2 de profondeur 16 bits sur l'ombre de 1024 − 3,4 des
+  cubes et du ping-pong), au-dessus du budget : couper aussi en Haut, ou plafonner l'iPhone à Moyen ? (2)
+  Gains invisibles (cubes sans profondeur, ping-pong du PMREM, ombres en 16 bits) étendus à l'iPad (US-138 : 128 Mo de
+  cibles au hangar en Moyen) ? (3) US-177 : son troisième test (même parcours, tous les postes) peut reprendre celui-ci en
+  jugeant tous les postes. (4) Ombre de l'avion au sol presque effacée et granuleuse sur iPhone en Moyen (captures) : acceptable,
+  ou une ombre fine à 512 (option 4 de l'enquête, 1,5 Mo avec profondeur 16 bits ; marge actuelle 3,9 Mo) ?
 - Liens : US-177 (attend ce récit ; son troisième test est le parcours mesuré ici), US-138 (iPad : cibles de rendu 128
   Mo au hangar en Moyen, journal v767), US-134 (cible de la scène gardée à la baisse automatique), US-185.
 - Sources : relevés du 22/12/2026 (ci-dessus) ; `js/MemoryInventory.js:314-332` ; `js/Graphics.js:578-680, 1145-1153` ;
