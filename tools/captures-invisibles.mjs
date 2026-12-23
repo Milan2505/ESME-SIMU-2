@@ -16,7 +16,7 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { serve, open, gamePage, ROOT } from './mesure-commun.mjs';
-import { VIEWS, startFlight, shoot } from './captures.mjs';
+import { VIEWS as BASE_VIEWS, startFlight, shoot } from './captures.mjs';
 import { iphoneInit } from '../tests/e2e/webkit-iphone.js';
 
 const require = createRequire(import.meta.url);
@@ -31,9 +31,13 @@ const PROFILES = {
     pc: { preset: 'ultra', context: { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1, serviceWorkers: 'block' } },
     ipad: { preset: 'moyen', init: iphoneInit, context: { viewport: { width: 1180, height: 788 }, deviceScaleFactor: 2, hasTouch: true, isMobile: false, userAgent: IPAD_UA, serviceWorkers: 'block' } },
 };
+// lfma-piste : avion tenu immobile 4 m au-dessus de la piste de LFMA, 600 m avant son milieu, dans l'axe (son ombre nette sur
+// la piste, hangars au loin) ; lfma-sol de captures.mjs (avion libre au départ) bouge d'un lancement à l'autre (cap,
+// caméra) : écart dominé par ce mouvement, pas par le rendu
+const VIEWS = { ...BASE_VIEWS, 'lfma-piste': { map: 'provence', cabin: false, place: { runway: 600, height: 4 } } };
 const chosenProfiles = (option('profils') ?? 'pc,ipad').split(',');
 const chosenViews = args.filter((a) => !a.startsWith('--'));
-const viewList = chosenViews.length ? chosenViews : ['lfma-sol', 'campagne', 'cabine'];
+const viewList = chosenViews.length ? chosenViews : ['lfma-piste', 'campagne', 'cabine'];
 for (const v of viewList) if (!VIEWS[v]) throw new Error(`vue inconnue : ${v}`);
 
 // Cibles du moment (ce que les gains invisibles changent) et réglages
