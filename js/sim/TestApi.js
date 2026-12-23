@@ -58,7 +58,12 @@ export function installTestApi(S) {
         journal: S.journal,
         graphicsCaps: () => ({ maxSamples: S.graphics.maxSamples, halfFloat: S.graphics.halfFloat, maxShadowSize: S.graphics.maxShadowSize,
             skyCube: S.graphics.skyCamera.renderTarget.width, pixelRatio: S.renderer.getPixelRatio(),
-            sceneTargetFallback: S.graphics.sceneTargetFallback ?? null }),
+            sceneTargetFallback: S.graphics.sceneTargetFallback ?? null,
+            // (US-184 : ombre fine de l'avion, MSAA de la cible de la scène, côté de la carte d'ombre du soleil, profondeur de la
+            // cubemap du ciel, part de l'image calculée par les nuages volumiques)
+            detailShadow: Boolean(S.graphics.detailLight), sceneSamples: S.graphics.composer.renderTarget1.samples,
+            sunShadowSize: S.graphics.sunLight.shadow.mapSize.x, skyCubeDepth: S.graphics.skyCamera.renderTarget.depthBuffer,
+            cloudScale: S.graphics.clouds3d.scale }),
         // Garde-fou des matrices (js/StaticMatrices.js, lot 6 de l'optimisation) : passages comparés à une mise à jour
         // complète (checks), objets du dernier (objects), écarts relevés (errors : { path, what })
         get matrixGuard() { return matrixGuardState(); },

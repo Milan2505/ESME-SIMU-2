@@ -7,15 +7,20 @@
 // Aucune perte du contexte WebGL tolérée, aucune erreur de page. Relevé joint au rapport (memoire-iphone.json).
 // Carte « Provence » (lot 7, second test) : chargement de la carte (relief et sol réels), départ du C172 à LFMA et vol,
 // départ du F-15 et vol, chaque étape sous le même budget (relevé : memoire-iphone-provence.json).
+// Carte « Provence » au préréglage Moyen (US-184, troisième test) : rapport de pixels imposé à 1,5, F-15 en vol réaliste
+// (pilote commun), puis R44 ; poste « cibles de rendu et tampon d'affichage » sous ses 32 Mo à chaque étape
+// (relevé : memoire-iphone-provence-moyen.json).
 import { test, expect } from '@playwright/test';
 import { LOADING, waitPhase, waitSimSeconds, waitStarted } from './sim-time.js';
 import { iphoneInit } from './webkit-iphone.js';
+import { volRealiste, texteResume } from '../helpers/vol-realiste.js';
 
 const MB = 1048576;
 const FLIGHT = { c172: 150, f15: 150 };   // s de temps simulé : 5 min de vol en tout
 
-// Banc du parcours : page iPhone sans réseau, relevé de la mémoire à chaque étape (check), départ et vol (departAndFly)
-async function iphoneRun(page, context, testInfo, report = 'memoire-iphone.json') {
+// Banc du parcours : page iPhone sans réseau, relevé de la mémoire à chaque étape (check), départ et vol (departAndFly).
+// postes : postes du budget jugés (tous par défaut) ; pixelRatio : rapport de pixels exigé à chaque relevé (aucun par défaut)
+async function iphoneRun(page, context, testInfo, report = 'memoire-iphone.json', { postes = null, pixelRatio = null } = {}) {
     await context.addInitScript(iphoneInit);
     const errors = [];
     page.on('pageerror', (error) => errors.push(`pageerror : ${error.message}`));
@@ -32,15 +37,18 @@ async function iphoneRun(page, context, testInfo, report = 'memoire-iphone.json'
     const steps = [];
     async function check(step) {
         const r = await sim(() => ({ memory: window.__sim.memory(), over: window.__sim.overBudget(), lost: window.__sim.contextEvents.slice(),
-            phase: window.__sim.phase, aircraft: window.__sim.aircraftType, map: window.__sim.map, detail: window.__sim.memoryDetail(6) }));
+            phase: window.__sim.phase, aircraft: window.__sim.aircraftType, map: window.__sim.map, detail: window.__sim.memoryDetail(6),
+            pixelRatio: window.__sim.graphicsCaps().pixelRatio }));
         const mb = Object.fromEntries(Object.entries(r.memory).map(([k, v]) => [k, Math.round(v / MB * 10) / 10]));
-        steps.push({ step, phase: r.phase, aircraft: r.aircraft, map: r.map, mb, plusGros: r.detail });
+        steps.push({ step, phase: r.phase, aircraft: r.aircraft, map: r.map, pixelRatio: r.pixelRatio, mb, plusGros: r.detail });
         console.log(`[iPhone] ${step.padEnd(28)} ${String(mb.total).padStart(6)} Mo  textures ${mb.textures} · géom ${mb.geometries} · RT ${mb.renderTargets}`
-            + ` · affichage ${mb.drawingBuffer} · canvas ${mb.canvas2d} · sons ${mb.audio} · voix ${mb.voices}`);
+            + ` · affichage ${mb.drawingBuffer} · canvas ${mb.canvas2d} · sons ${mb.audio} · voix ${mb.voices} · rapport ${r.pixelRatio}`);
         await testInfo.attach(report, { body: JSON.stringify(steps, null, 1), contentType: 'application/json' }).catch(() => {});
         expect(r.lost, `${step} : aucune perte du contexte WebGL`).toEqual([]);
         if (r.over.length) console.log(`[iPhone] plus gros éléments : ${JSON.stringify(r.detail)}`);
-        expect(r.over.map((o) => `${o.poste} ${Math.round(o.octets / MB)} Mo > ${Math.round(o.max / MB)} Mo`), `${step} : sous le budget iPhone`).toEqual([]);
+        if (pixelRatio !== null) expect(r.pixelRatio, `${step} : rapport de pixels imposé`).toBe(pixelRatio);
+        const over = postes ? r.over.filter((o) => postes.includes(o.poste)) : r.over;
+        expect(over.map((o) => `${o.poste} ${Math.round(o.octets / MB * 10) / 10} Mo > ${Math.round(o.max / MB)} Mo`), `${step} : sous le budget iPhone`).toEqual([]);
         expect(errors, `${step} : aucune erreur de page`).toEqual([]);
     }
     async function chooseAircraft(type) {
@@ -66,7 +74,7 @@ async function iphoneRun(page, context, testInfo, report = 'memoire-iphone.json'
         await waitPhase(page, 'hangar');
         await check(`hangar après ${type}`);
     }
-    return { sim, click, check, departAndFly };
+    return { sim, click, check, chooseAircraft, departAndFly };
 }
 
 test('iPhone : parcours complet sous le budget mémoire, sans perte de contexte', async ({ page, context }, testInfo) => {
@@ -138,4 +146,69 @@ test('iPhone : carte Provence (chargement, C172 et F-15 au départ de LFMA) sous
     await check('Provence : hangar LFMA');
     await departAndFly('c172');
     await departAndFly('f15');
+});
+
+// Carte « Provence » au préréglage Moyen, rapport de pixels imposé à 1,5 (US-184, critères relus par Milan le 23/12/2026 :
+// le cas d'un iPhone qui tient sa cadence ; le banc WebKit logiciel, ~10 i/s, ferait descendre la résolution automatique à
+// son plancher, 1,0, où les cibles liées à la taille de l'image pèsent 2,25 fois moins). Poste jugé : « cibles de rendu et
+// tampon d'affichage » (32 Mo, IPHONE_BUDGET inchangé) ; le total en Moyen (≤ 400 Mo au départ du R44 après le F-15) est le
+// critère d'US-177. Avant US-184 : ~54 Mo au menu et ~59 Mo en vol au rapport 1,5 (ombres de 1024 du soleil et de l'avion,
+// MSAA 2, profondeurs des cubes du ciel et du ping-pong du PMREM : voir la carte US-184). Sur iPhone, seules les coupes
+// acceptées par Milan : ombre fine de l'avion coupée, MSAA coupé et ombre du soleil à 512 en Moyen (nuages volumiques
+// gardés à un point par pixel CSS) ; gains invisibles : cubes sans profondeur, ping-pong du PMREM libéré, profondeur des
+// ombres en 16 bits. Vol : le vol réaliste du pilote commun (tests/helpers/vol-realiste.js), décollage de LFMA, 120 s de
+// temps simulé à ×4, relevé toutes les 20 s ; puis hangar, R44 choisi, départ
+test('iPhone : carte Provence au préréglage Moyen, rapport de pixels 1,5, F-15 en vol réaliste puis R44 : cibles de rendu sous 32 Mo', async ({ page, context }, testInfo) => {
+    test.skip(testInfo.project.name !== 'webkit-iphone', 'parcours iPhone : projet webkit-iphone seulement');
+    const RATIO = 1.5;
+    const { sim, click, check, chooseAircraft } = await iphoneRun(page, context, testInfo, 'memoire-iphone-provence-moyen.json', { postes: ['renderTargets'], pixelRatio: RATIO });
+    await page.goto('/?test=1&carte=provence&qualite=moyen');
+    await waitStarted(page);
+    // (résolution fixe : celle que choisirait un joueur, même chemin que le réglage « Résolution » ; la résolution
+    // automatique ne la change plus)
+    await sim((ratio) => window.esmeDebug.graphics.setResolution(ratio), RATIO);
+    await page.waitForFunction(() => window.__sim.loadingDone, null, { timeout: LOADING, polling: 500 });
+    expect(await sim(() => window.__sim.map)).toBe('provence');
+    expect(await sim(() => window.__sim.preset), 'préréglage Moyen').toBe('moyen');
+    await check('Provence Moyen : menu');
+    // Coupes acceptées sur iPhone, et seulement elles (Moyen : MSAA 2 et ombres 1024 demandés)
+    const caps = await sim(() => window.__sim.graphicsCaps());
+    console.log(`[iPhone] rendu : ${JSON.stringify(caps)}`);
+    expect(caps.detailShadow, 'ombre fine de l\'avion coupée sur iPhone').toBe(false);
+    expect(caps.sceneSamples, 'MSAA coupé en Moyen sur iPhone').toBe(0);
+    expect(caps.sunShadowSize, 'ombre du soleil à 512 en Moyen sur iPhone').toBe(512);
+    expect(caps.skyCubeDepth, 'cubemap du ciel sans profondeur').toBe(false);
+    expect(caps.cloudScale, 'nuages volumiques à un point par pixel CSS (demi-résolution refusée)').toBeCloseTo(1 / RATIO, 5);
+    await click('#mp-vol-libre');
+    await waitPhase(page, 'carte');
+    await click('#carte-liste button[data-carte="provence"]');
+    await click('#carte-continuer');
+    await waitPhase(page, 'aerodrome');
+    await click('#aerodrome-liste button');
+    await waitPhase(page, 'hangar');
+    await check('Provence Moyen : hangar LFMA');
+    await chooseAircraft('f15');
+    await click('#hangar-partir');
+    await waitPhase(page, 'depart');
+    await check('départ f15');
+    // (départ en piste, comme ouvrirPartieF15 : le pilote décolle)
+    await sim(() => {
+        const buttons = [...document.querySelectorAll('#depart-liste button')];
+        (buttons.find((b) => /Piste/.test(b.textContent)) ?? buttons[0]).click();
+    });
+    await waitPhase(page, 'vol');
+    const vol = await volRealiste(page, { duree: 120, vitesseTemps: 4, intervalleReleve: 20,
+        releve: (_, ligne) => check(`f15 vol réaliste : ${ligne.phase}, t ${Math.round(ligne.t)} s, ${Math.round(ligne.agl)} m sol`) });
+    await check('f15 fin du vol réaliste');
+    testInfo.annotations.push({ type: 'vol réaliste', description: texteResume(vol.resume) });
+    expect(vol.resume.crash, 'vol réaliste sans crash').toBe(false);
+    await sim(() => window.__sim.setTimeScale(1));
+    await click('#retour-hangar');
+    await waitPhase(page, 'hangar');
+    await check('hangar après f15');
+    await chooseAircraft('r44');
+    await check('r44 choisi après le f15');
+    await click('#hangar-partir');
+    await waitPhase(page, 'depart');
+    await check('départ r44 après le f15');
 });

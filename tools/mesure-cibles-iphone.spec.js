@@ -9,7 +9,9 @@
 // Variables : ESME_QUALITE (préréglage, « moyen » par défaut ; « haut »…), ESME_SERVE_ROOT (autre copie servie, ex. la
 // copie d'US-177 : rien n'y est écrit), ESME_VOL_REALISTE (chemin du pilote commun tests/helpers/vol-realiste.js, s'il
 // n'est pas encore dans cette copie), ESME_CIBLES_SORTIE (fichier JSON du relevé), ESME_VOL_DUREE (s simulées, 120),
-// ESME_ARRET=hangar (menu et hangar seulement : version ancienne servie par ESME_SERVE_ROOT, « depuis quand »).
+// ESME_ARRET=hangar (menu et hangar seulement : version ancienne servie par ESME_SERVE_ROOT, « depuis quand »),
+// ESME_RAPPORT=1.5 (rapport de pixels imposé dès le démarrage, résolution fixe : décision de Milan du 23/12/2026 ; sans
+// lui, celui de la résolution automatique, 1,0 au banc en Moyen).
 import { test } from '@playwright/test';
 import { writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -20,6 +22,7 @@ import { iphoneInit } from '../tests/e2e/webkit-iphone.js';
 const MB = 1048576;
 const QUALITE = process.env.ESME_QUALITE || 'moyen';
 const DUREE = Number(process.env.ESME_VOL_DUREE) || 120;
+const RAPPORT = Number(process.env.ESME_RAPPORT) || 0;
 
 // Script injecté avant ceux de la page : suivi propre des cibles de rendu (indépendant de MemoryInventory.js, pour
 // vérifier sa mesure), sur le prototype de WebGL2RenderingContext (MemoryWatch.js enveloppe l'instance par-dessus)
@@ -174,11 +177,12 @@ test(`US-184 : cibles de rendu du parcours iPhone, Provence, ${QUALITE}`, async 
         console.log(`[US-184 ${QUALITE}] ${etape.padEnd(34)} poste ${ligne.jeu.poste} Mo (cibles ${ligne.jeu.renderTargets} + affichage ${ligne.jeu.drawingBuffer} ; suivi ${ligne.suivi.cibles}) `
             + `rapport ${ligne.pixelRatio}, tampon ${r.tampon?.l}x${r.tampon?.h}${ligne.depasse.length ? ` DÉPASSE ${ligne.depasse.join(', ')}` : ''}`);
         for (const c of ligne.cibles.filter((x) => x.mo >= 0.5)) console.log(`      ${String(c.mo).padStart(5)} Mo  ${c.genre.padEnd(16)} ${c.taille.padEnd(10)} ${c.format.padEnd(18)} ${c.nom} · ${c.origine}`);
-        if (process.env.ESME_CIBLES_SORTIE) writeFileSync(process.env.ESME_CIBLES_SORTIE, JSON.stringify({ qualite: QUALITE, racine: process.env.ESME_SERVE_ROOT ?? '.', etapes }, null, 1));
+        if (process.env.ESME_CIBLES_SORTIE) writeFileSync(process.env.ESME_CIBLES_SORTIE, JSON.stringify({ qualite: QUALITE, rapport: RAPPORT || 'auto', racine: process.env.ESME_SERVE_ROOT ?? '.', etapes }, null, 1));
     }
 
     await page.goto(`/?test=1&carte=provence&qualite=${QUALITE}`);
     await waitStarted(page);
+    if (RAPPORT) await sim((r) => window.esmeDebug.graphics.setResolution(r), RAPPORT);
     await page.waitForFunction(() => window.__sim.loadingDone, null, { timeout: LOADING, polling: 500 });
     await relever('menu');
     await click('#mp-vol-libre');
