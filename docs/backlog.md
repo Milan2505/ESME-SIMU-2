@@ -2763,6 +2763,44 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
 - Sources : `chaine.log` du train (`sorties/chaine/`, 22-23/12/2026) ; `CLAUDE.md` (ligne test:images, « quand
   lancer ») ; `.claude/rules/vol.md` (modèles 3D et cabines) et `simulateur.md` (préchauffage, lumières de la scène).
 
+#### US-188 — Le train de fusion : numéro de version avant le check, fusions groupées par 2 ou 3 branches
+
+- Récit : En tant que Milan, Product Owner, je veux que le train ne sorte plus une branche pour des empreintes périmées
+  par son propre rebase, et qu'il vérifie et fusionne ensemble 2 ou 3 branches qui attendent, afin que les chantiers
+  attendent moins, sans changer aucune règle de vérification.
+- Statut : Fait sur la branche (`chantier/US-188-train-lots`, 23/12/2026, non fusionné, relecture indépendante à
+  faire) · Priorité : Haute (temps des chantiers) · Points : 5 · Niveau : E (outillage) · ENF : aucune
+- Accord de Milan du 23/12/2026 (« oui ») : fusions groupées allumées par défaut dès la fusion d'US-188, avec une option
+  pour les éteindre. Le verrou de `tools/fusion.mjs` ne change pas : relevé check:full vert sur le commit exact fusionné.
+- Constats (23/12/2026) : après un rebase sans conflit, le train lançait `npm run check` avant `tools/version.sh` : la
+  carte d'import d'index.html gardait les empreintes d'avant et `tests/module-empreintes.test.js` sortait la branche
+  (US-166 à 15:40, `vol-mesure-realiste`). Une branche prend 36 à 38 min de check:full, et environ 1 h 50 de plus avec
+  test:images ; chacune les paie seule.
+- Critères d'acceptation (Gherkin) :
+  - Numéro avant le check :
+    - Étant donné une branche que le rebase a changée, quand le train la prend, alors le numéro et les empreintes sont
+      refaits et commités avant `npm run check`, sans second commit de version ensuite.
+    - Étant donné une branche déjà à jour, au numéro juste, quand le train la prend, alors aucun commit n'est ajouté.
+  - Fusions groupées :
+    - Étant donné 2 branches ou plus en attente, quand le train lit la file, alors il en empile 3 au plus, dans l'ordre,
+      dans la copie dédiée `pile-train` (branche `train/pile`), sans toucher aux copies des chantiers.
+    - Étant donné une ligne `groupes non` dans la file, quand le train la lit, alors il prend une branche à la fois
+      (`groupes 2` : deux au plus).
+    - Étant donné un récit qui a déjà un check:full rouge compté, quand une pile se forme, alors il n'y entre pas.
+    - Étant donné un membre refusé (copie modifiée, intégration continue rouge, conflit au rebase, critères du récit,
+      `npm run check` rouge), quand la pile se forme, alors il en est retiré sans arrêter les autres, et repris seul.
+    - Étant donné une pile formée, quand elle est vérifiée, alors un seul check:full, et un seul test:images si au moins
+      un membre l'exige, portent sur le commit du haut, puis `npm run fusion` fusionne toute la pile en avance rapide.
+    - Étant donné une pile rouge ou une fusion refusée, quand le train continue, alors rien n'est fusionné, ses branches
+      sont reprises une par une et le rouge n'est compté pour aucun récit.
+    - Étant donné une pile fusionnée, quand le train l'écrit, alors chaque récit a sa ligne FUSIONNÉ, son numéro de
+      version et sa ligne dans la note de sprint, et la branche de son chantier avance sur son commit fusionné, sauf si
+      elle a changé entre-temps (signalé).
+- Limites : un commit intermédiaire de la pile passe `npm run check`, pas check:full (seul le commit du haut l'a passé).
+  Une pile rouge coûte un check:full de plus. Pas de rejeu des tests instables sur une pile : la reprise une par une le fait.
+- Tests : `tests/train.test.js` (cas US-188), dépôts jetables avec le vrai verrou de fusion, sans navigateur.
+- Sources : `chaine.log` du train (`sorties/chaine/`, 23/12/2026) ; accord de Milan du 23/12/2026.
+
 #### US-174 — Test `verrou-gpu-tous.test.js:62` (lancement Playwright enfant du tenant) rouge sous charge : « sans attente » jugé au chronomètre
 
 - Récit : En tant que mainteneur, je veux que `tests/verrou-gpu-tous.test.js` (« lancement Playwright enfant du tenant :
