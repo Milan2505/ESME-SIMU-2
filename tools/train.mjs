@@ -49,7 +49,7 @@
 // ESME_TRAIN_REJEUX_MAIN : essais d'un test sur la copie de main (3 par défaut ; rouge une fois = « échoue sur main »).
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readRecord } from './verrou.mjs';
@@ -84,6 +84,14 @@ export function racineDepot(cwd = process.cwd()) {
 
 const lire = (f) => (existsSync(f) ? readFileSync(f, 'utf8') : '');
 const lignes = (t) => t.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+// Écrit à côté puis renommé : un train arrêté pendant l'écriture ne laisse jamais un JSON tronqué (pile et recalages perdus)
+const ecrireJson = (fichier, valeur) => {
+    writeFileSync(`${fichier}.neuf`, JSON.stringify(valeur, null, 2));
+    renameSync(`${fichier}.neuf`, fichier);
+};
+// Motif de -g pour le titre d'un test : tout caractère spécial d'une expression régulière ou de cmd devient « . ».
+// (Protégés par « \ », ils arrivaient doublés à travers cmd : un titre à parenthèses ne trouvait aucun test, faux rouge.)
+export const motifTitre = (titre) => titre.replace(/[[\]()*+?.^$|{}\\"%!&<>]/g, '.');
 const court = (sha) => String(sha ?? '').slice(0, 7);
 const horodatage = (d = new Date()) => {
     const p = (n) => String(n).padStart(2, '0');
@@ -262,6 +270,8 @@ export function actionsReelles({ dossier, rejeuxMain = Number(process.env.ESME_T
                 || gitLog(copie, sortie, 'reset', '-q', '--keep', nouveau) !== 0) return false;
             const quittee = git(copie, 'rev-parse', 'ORIG_HEAD');
             if (quittee === ancien) return true;
+            // (commit tardif gardé sous un nom avant d'être remis : jamais dans le seul reflog)
+            gitLog(copie, sortie, 'branch', '-f', `sauvegarde/pile/${branche.replace(/^chantier\//, '')}-${court(quittee)}`, quittee);
             gitLog(copie, sortie, 'reset', '-q', '--keep', quittee);
             return false;
         },
@@ -356,15 +366,16 @@ export function actionsReelles({ dossier, rejeuxMain = Number(process.env.ESME_T
         // test:images rejoué par titre (« projet › titre ») : la ligne ne suffit pas (test paramétré, une ligne = toutes les cartes)
         rejouerTitres: (copie, titres, sortie) => titres.every((t) => {
             const [projet, ...reste] = t.split(' › ');
-            const motif = reste.join(' › ').split(' › ').at(-1).replace(/[[\]()*+?.^$|{}\\]/g, '\\$&');
+            const motif = motifTitre(reste.join(' › ').split(' › ').at(-1));
             return lancer(copie, 'npx', ['playwright', 'test', '-c', 'playwright.images.config.js', 'tests/e2e/images-vol.spec.js',
                 `--project=${projet}`, '-g', motif], sortie) === 0;
         }),
         referenceImages: (copie, sortie) => { lancer(copie, 'npm', ['run', 'test:images'], sortie); return titresEchecs(lire(sortie)); },
         // panne : échec sans refus du verrou (tools/fusion.mjs écrit « REFUSÉE »), donc fetch ou push impossible : à retenter
-        fusion: (copie, branche, sortie) => {
+        // sha : le commit vérifié, donné à la place de la branche (elle a pu recevoir un autre commit, sans ses tests longs)
+        fusion: (copie, branche, sortie, sha = branche) => {
             const avant = lire(sortie).length;
-            if (lancer(copie, 'npm', ['run', 'fusion', '--', branche], sortie) === 0) return { ok: true };
+            if (lancer(copie, 'npm', ['run', 'fusion', '--', sha], sortie) === 0) return { ok: true };
             const refus = /\[fusion\] REFUSÉE : (.*)/.exec(lire(sortie).slice(avant))?.[1];
             return { ok: false, panne: !refus, message: refus ?? `voir logs/${basename(sortie)}` };
         },
@@ -382,7 +393,7 @@ const attendre = (ms) => new Promise((r) => setTimeout(r, ms));
 async function fusionner({ copie, branche, sha, nom, A, say, slog, pauses = PAUSES_FUSION }) {
     for (let k = 0; ; k++) {
         let fu;
-        try { fu = await A.fusion(copie, branche, slog); } catch (err) { fu = { ok: false, panne: true, message: String(err.stderr || err.message).trim().split(/\r?\n/)[0] }; }
+        try { fu = await A.fusion(copie, branche, slog, sha); } catch (err) { fu = { ok: false, panne: true, message: String(err.stderr || err.message).trim().split(/\r?\n/)[0] }; }
         if (fu.ok || !fu.panne || k >= pauses.length) return fu;
         say(`${nom} : npm run fusion en panne (${fu.message}) ; nouvel essai dans ${Math.round(pauses[k] / 1000)} s, sans refaire check:full`);
         await attendre(pauses[k]);
@@ -432,7 +443,7 @@ async function checkFullAvecRejeu({ e, nom, recit, copie, sha, A, say, f, etat, 
         const d = jugerRouge({ echecs, rejeuSeul, surMain, touches });
         (etat[recit] ??= []).push({ date: new Date().toISOString(), nom, commit: sha, n: k, compte: d.compte, instable: d.instable, echecs: liste,
             raison: d.raison, rejeuSeul, surMain });
-        writeFileSync(f.rouges, JSON.stringify(etat, null, 2));
+        ecrireJson(f.rouges, etat);
         say(`${nom} : ${d.raison} ; ${d.compte ? `rouge compté (${rougesComptes(etat, recit)}/${plafond} pour ${recit})` : 'ne compte pas dans les essais'}`);
         for (const t of d.recitsBacklog) {
             say(`TEST INSTABLE (${recit}) : ${t}`);
@@ -669,25 +680,33 @@ export async function executerPile(etapes, { dossier, chantiers, actions: A, say
     // Fusion écrite avant d'être lancée : un train arrêté ici la reprend (reprendreFusion)
     const fusion = { nomPile, pile, sommet, secondes: rec.seconds, taille: membres.length,
         membres: membres.map(({ nom, recit, ligne, copie, branche, tete, sha, numero }) => ({ nom, recit, ligne, copie, branche, tete, sha, numero })) };
-    writeFileSync(f.pileFusion, JSON.stringify(fusion, null, 2));
+    ecrireJson(f.pileFusion, fusion);
     return (await reprendreFusion({ dossier, actions: A, say, maintenant, pausesFusion })).resultats;
 }
 
 // Fusion d'une pile vérifiée (pile-fusion.json) : tout de suite, ou reprise au tour suivant après un arrêt du train ou une
 // panne de réseau. Commit déjà dans origin/main : il ne reste qu'à l'écrire. Sinon npm run fusion du même commit (le verrou
 // relit son relevé). Refusée : branches reprises une par une. Panne après l'avance de main locale : attente (rien d'autre ne
-// peut être fusionné avant ce push). Rend { resultats, attente }.
+// peut être fusionné avant ce push), de même tant que le réseau est coupé avant elle. Rend { resultats, attente }.
 async function reprendreFusion({ dossier, actions: A, say, maintenant, pausesFusion }) {
     const f = fichiers(dossier);
     const p = lireJson(f.pileFusion);
     if (!p.sommet) { if (existsSync(f.pileFusion)) unlinkSync(f.pileFusion); return { resultats: [], attente: false }; }
     const slog = join(f.logs, `${p.nomPile}.log`);
-    try { await A.fetch(p.pile); } catch { /* réseau absent : npm run fusion le dira */ }
+    const joignable = async () => { try { await A.fetch(p.pile); return true; } catch { return false; } };
+    await joignable();
     if (!(await A.contient(p.pile, 'origin/main', p.sommet))) {
         const fu = await fusionner({ copie: p.pile, branche: BRANCHE_PILE, sha: p.sommet, nom: p.nomPile, A, say, slog, pauses: pausesFusion });
         if (!fu.ok) {
-            if (fu.panne && await A.contient(p.pile, 'main', p.sommet)) {
-                say(`${p.nomPile} : ${court(p.sommet)} fusionné dans main, pas encore poussé (${fu.message}) ; push retenté avant toute autre branche`);
+            const avancee = fu.panne && await A.contient(p.pile, 'main', p.sommet);
+            const reseau = !fu.panne || await joignable();
+            // Réseau coupé avant l'avance de main : la pile verte est gardée, comme après
+            if (avancee || !reseau) {
+                say(`${p.nomPile} : ${court(p.sommet)} ${avancee ? 'fusionné dans main, pas encore poussé' : 'vérifié, pas encore fusionné'} (${fu.message}) ; retenté avant toute autre branche`);
+                // Origin répond et le push échoue encore : pas une coupure (authentification, droits), l'attente ne suffira pas
+                p.refus = reseau ? (p.refus ?? 0) + 1 : 0;
+                if (p.refus >= 2) say(`=== ALERTE : ${p.nomPile} : push refusé ${p.refus} fois alors qu'origin répond (authentification ?), voir logs/${basename(slog)} ; la file attend`);
+                ecrireJson(f.pileFusion, p);
                 return { resultats: [], attente: true };
             }
             appendFileSync(f.seules, p.membres.map((m) => `${m.ligne}\n`).join(''));
@@ -720,10 +739,10 @@ async function reprendreFusion({ dossier, actions: A, say, maintenant, pausesFus
         const recalages = lireJson(f.recalages);
         delete recalages[m.branche];
         if (!recalee) recalages[m.branche] = { ancienne: m.tete, fusionnee: m.sha };
-        writeFileSync(f.recalages, JSON.stringify(recalages, null, 2));
+        ecrireJson(f.recalages, recalages);
         res.push({ nom: m.nom, recit: m.recit, statut: 'fusionné', sha: m.sha, numero: m.numero, echecs: [], pile: p.taille });
         p.membres.shift();
-        writeFileSync(f.pileFusion, JSON.stringify(p, null, 2));
+        ecrireJson(f.pileFusion, p);
     }
     unlinkSync(f.pileFusion);
     return { resultats: res, attente: false };
@@ -993,7 +1012,7 @@ export function remettre(dossier, recit) {
     if (!etat[recit]) return false;
     etat[`${recit}#remis-${new Date().toISOString()}`] = etat[recit];
     delete etat[recit];
-    writeFileSync(f.rouges, JSON.stringify(etat, null, 2));
+    ecrireJson(f.rouges, etat);
     return true;
 }
 

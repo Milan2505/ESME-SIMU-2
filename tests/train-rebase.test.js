@@ -160,4 +160,14 @@ test('US-188 : commits ajoutés pendant une pile : seuls rejoués ensuite (bloc 
     git(autre, 'clean', '-fq');
     assert.equal(recaler(autre, 'chantier/US-301-y', reecrite, main, sortie), true);
     assert.deepEqual(d.shas('chantier/US-301-y', `sauvegarde/pile/US-301-y-${reecrite.slice(0, 7)}`), [main, reecrite]);
+    assert.equal(existsSync(join(d.dossier, 'recalages.json.neuf')), false, 'écriture par renommage, rien laissé à côté');
+
+    // npm run fusion reçoit le commit vérifié, pas la branche (elle a pu avancer)
+    const tard = d.chantier('US-302-z', { 'z.txt': 'vérifié' });
+    releverCheckFull(tard);
+    const [verifie] = d.shas('chantier/US-302-z');
+    ecrire(tard, { 'z.txt': 'après la vérification' });
+    d.commit(tard, 'après la vérification');
+    assert.equal(runFusion({ cwd: tard, target: verifie, log: () => {} }).ok, true);
+    assert.equal(d.shas('main')[0], verifie, 'le commit arrivé après n\'est pas fusionné');
 }));

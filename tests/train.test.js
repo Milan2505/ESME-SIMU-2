@@ -16,7 +16,7 @@ import { lireLigne, prochaineEtape, recitDe, echecsPlaywright, echecsNode, titre
     plafondAtteint, insertionPure, titreVersion, PLAFOND, numeroSprint, ligneFusionSprint, reporterFusions, enteteFusionsSprint,
     MARQUE_FUSIONS_DEBUT, MARQUE_FUSIONS_FIN, numeroARefaire, CODE_RELANCE, changementsCode, decisionImages, MOTIFS_IMAGES, groupesFile,
     composerPile, etapesEnAttente, reglageGroupes, jugerImages } from '../tools/train-decisions.mjs';
-import { lancerTrain, dossiersParDefaut, chaineShEnMarche, empreinteCode } from '../tools/train.mjs';
+import { lancerTrain, motifTitre, dossiersParDefaut, chaineShEnMarche, empreinteCode } from '../tools/train.mjs';
 import { boucle } from '../tools/train-boucle.mjs';
 import { BACKLOG, SORTIE_ROUGE } from './helpers/depot-train.js';
 
@@ -608,6 +608,37 @@ describe('train de fusion : fusions groupées (US-188)', () => {
             assert.deepEqual((await lancer()).map((r) => [r.nom, r.statut, r.pile]), [['US-300-a', 'fusionné', 2], ['US-301-b', 'fusionné', 2]]);
             assert.deepEqual(j.checkFull, ['pile-train']);
         } finally { t.cleanup(); }
+    });
+
+    test('US-188 : réseau coupé avant l\'avance de main : pile verte gardée, puis fusionnée ; push refusé alors qu\'origin répond : alerte', async () => {
+        const deux = [ligne('US-300-a'), ligne('US-301-b')];
+        for (const avancee of [false, true]) {
+            const t = dossierTrain(deux);
+            try {
+                let coupe = false, refuse = true;
+                const { actions, j } = facticesPile({ panne: () => { if (!avancee) coupe = refuse; return refuse; }, contient: (rev) => rev === 'main' && avancee });
+                actions.fetch = () => { if (coupe) throw new Error('réseau coupé'); };
+                const lancer = () => lancerTrain({ dossier: t.dossier, chantiers: t.root, actions, uneFois: true, log: () => {}, pausesFusion: [] });
+                assert.deepEqual([...await lancer()], []);
+                assert.deepEqual([...await lancer()], []);
+                assert.match(t.lire('chaine.log'), avancee ? /fusionné dans main, pas encore poussé/ : /vérifié, pas encore fusionné/);
+                assert.equal(/=== ALERTE : .*push refusé 2 fois/.test(t.lire('chaine.log')), avancee);
+                assert.equal(t.lire('seules.txt') + t.lire('fait.txt'), '');
+                coupe = refuse = false;
+                assert.deepEqual((await lancer()).map((r) => [r.nom, r.statut, r.pile]), [['US-300-a', 'fusionné', 2], ['US-301-b', 'fusionné', 2]]);
+                assert.deepEqual(j.checkFull, ['pile-train']);
+            } finally { t.cleanup(); }
+        }
+    });
+
+    test('US-188 : motif de rejeu par titre : trouve le titre (parenthèses, points, guillemets) sans rien que cmd ou JSON.stringify change', () => {
+        for (const titre of ['F-15 multijoueur (3 joueurs), Ville', 'C172 [Bas] 1.5 ? 100 % "net" a\\b', 'R44 — Mer, iPhone']) {
+            const m = motifTitre(titre);
+            assert.match(titre, new RegExp(m));
+            assert.equal(JSON.stringify(m), `"${m}"`);
+            assert.doesNotMatch(m, /[%!^&|<>"\\]/);
+        }
+        assert.doesNotMatch('F-15 seul, Ville', new RegExp(motifTitre('F-15 multijoueur (3 joueurs), Ville')));
     });
 
     test('US-188 : test:images pour un seul membre, une fois ; pile rouge ou fusion refusée : reprise une par une, rien compté ; « groupes non » : aucune pile ; récit déjà rouge : jamais empilé', async () => {
