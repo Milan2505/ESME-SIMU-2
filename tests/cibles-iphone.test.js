@@ -46,7 +46,7 @@ async function bench(device) {
     const g = Object.create(Graphics.prototype);
     Object.assign(g, {
         renderer: { shadowMap: { enabled: true, autoUpdate: true, needsUpdate: false }, capabilities: { isWebGL2: true, maxTextureSize: 16384 } },
-        maxSamples: options.maxSamples ?? 4, maxShadowSize: options.maxShadowSize ?? Infinity, reduced: options.reduced ?? null,
+        maxSamples: options.maxSamples ?? 4, maxShadowSize: options.maxShadowSize ?? Infinity, reduced: options.reduced ?? null, leanTargets: options.leanTargets ?? false,
         sunLight: light(), detailLight: options.detailShadow === false ? null : light(),
         composer: { renderTarget1: new WebGLRenderTarget(4, 4, { samples: options.maxSamples ?? 4 }) },
         _setShadowSize() {}, _resetSceneTarget() {},

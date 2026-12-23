@@ -20,6 +20,7 @@ import {
     ShaderMaterial,
     SphereGeometry,
     UnsignedByteType,
+    UnsignedShortType,
     Vector2,
     Vector3,
     Vector4,
@@ -556,6 +557,37 @@ function releaseTargets(targets) {
     for (const target of targets) target?.dispose();
 }
 
+// Options du rendu selon l'appareil (simulator.js ; Device.js : memoryLimited, memoryLimitedPhone, isPhone / isTablet).
+// iPhone et iPad (mémoire comptée) : MSAA 2 au plus, ombres 1024 au plus, ciel en cubemap de 256 (3 Mo au lieu de 12 :
+// dégradé sans détail fin), pas de lissage temporel, même si un préréglage plus haut reste enregistré sur l'appareil.
+// Hystérésis de la résolution automatique (resolutionHysteresis, sans effet sur l'image) : iPhone, iPad, et depuis le
+// 11/12/2026 (lot 13a) tout téléphone ou tablette, Android compris (chaque cran refait les cibles de rendu) ; ordinateur :
+// rien. iPhone en plus (US-184, critères relus par Milan le 23/12/2026) : cibles de rendu et tampon d'affichage sous leurs
+// 32 Mo (IPHONE_BUDGET) au préréglage Moyen, au rapport de pixels 1,5 d'un iPhone qui tient sa cadence (~59 Mo en vol
+// avant) : coupes visibles acceptées par Milan, ombre fine de l'avion coupée (detailShadow, 8 Mo) et en Moyen (reduced :
+// réglage demandé -> appliqué) MSAA coupé (13 Mo à 1,5) et ombre du soleil à 512 (6 Mo) ; gains invisibles (leanTargets) :
+// cubes du ciel sans profondeur, ping-pong du PMREM rendu après chaque calcul, profondeur des cartes d'ombres en 16 bits.
+// Les nuages volumiques restent à un point par pixel CSS (demi-résolution refusée par Milan). Haut sur iPhone : plafonds
+// d'avant (MSAA 2, ombres 1024)
+export const IPHONE_REDUCED = { antialias: { 2: 0 }, shadows: { 1024: 512 } };
+export function deviceGraphicsOptions({ memoryLimited = false, iphone = false, mobile = false } = {}) {
+    if (!memoryLimited) return { resolutionHysteresis: mobile };
+    const options = { maxSamples: 2, maxShadowSize: 1024, skyCubeSize: 256, temporalAA: false, resolutionHysteresis: true };
+    if (iphone) Object.assign(options, { detailShadow: false, leanTargets: true, reduced: IPHONE_REDUCED });
+    return options;
+}
+
+// Carte d'ombres à profondeur 16 bits (US-184, iPhone : leanTargets). three.js 0.174 (WebGLShadowMap) crée la sienne au
+// premier dessin des ombres quand shadow.map est nulle : couleur RGBA8 (la profondeur lue par les ombres y est rangée) et
+// renderbuffer de profondeur DEPTH24, qui ne sert qu'au test de profondeur de la passe d'ombre. Ici, même cible avec une
+// texture de profondeur DEPTH_COMPONENT16 (UnsignedShortType : getInternalDepthFormat de three.js) : 2 octets par texel au
+// lieu de 4. « Non relu » : précision du test de profondeur, profondeur de la caméra d'ombre de 799 m sur 65 536 pas
+// (~1,2 cm, caméra orthographique : pas uniformes) ; seul l'ordre des objets vus du soleil en dépend, l'ombre lue garde la
+// profondeur rangée en RGBA
+function leanShadowTarget(width, height) {
+    return new WebGLRenderTarget(width, height, { minFilter: NearestFilter, magFilter: NearestFilter, depthTexture: new DepthTexture(width, height, UnsignedShortType) });
+}
+
 // Échantillons MSAA permis pour la cible de la scène (11/12/2026). MAX_SAMPLES (capabilities.maxSamples) ne vaut que
 // pour les formats que le cœur de WebGL 2 sait dessiner ; RGBA16F ne l'est que par extension (EXT_color_buffer_float ou
 // _half_float), qui ne promet aucun nombre d'échantillons : il se lit pour ce format (liste décroissante, vide s'il n'en
@@ -573,10 +605,15 @@ export function sceneTargetSamples(gl, halfFloat, requested) {
 
 // Ciel atmosphérique, ombres portées et post-traitement
 class Graphics {
-    // options (appareils à mémoire comptée, voir memoryLimited dans Device.js) : maxSamples (MSAA au plus), maxShadowSize
-    // (carte d'ombres au plus), skyCubeSize (côté de la cubemap du ciel), temporalAA (lissage temporel permis). Sans options : comme avant, partout
-    constructor(renderer, scene, camera, sunLight, { maxSamples = 4, maxShadowSize = Infinity, skyCubeSize = SKY_CUBE_SIZE, temporalAA = true, resolutionHysteresis = false } = {}) {
+    // options (appareils à mémoire comptée, voir deviceGraphicsOptions) : maxSamples (MSAA au plus), maxShadowSize (carte
+    // d'ombres au plus), skyCubeSize (côté de la cubemap du ciel), temporalAA (lissage temporel permis), detailShadow (ombre
+    // fine de l'avion), leanTargets (cibles allégées sans effet sur l'image), reduced (réglages demandés -> appliqués,
+    // avant les plafonds : { antialias: { 2: 0 }, shadows: { 1024: 512 } }). Sans options : comme avant, partout
+    constructor(renderer, scene, camera, sunLight, { maxSamples = 4, maxShadowSize = Infinity, skyCubeSize = SKY_CUBE_SIZE, temporalAA = true, resolutionHysteresis = false,
+        detailShadow = true, leanTargets = false, reduced = null } = {}) {
         Object.assign(this, { renderer, scene, camera, sunLight });
+        this.reduced = reduced;
+        this.leanTargets = leanTargets;
         this.resolutionRules = resolutionHysteresis ? RESOLUTION_RULES.hysteresis : RESOLUTION_RULES.standard;
         this._skyFog = { value: new Vector4(0, 0, 0, 0) };   // (voir setSkyFog : uniforme commun aux deux dômes du ciel)
         // Capacités réelles de la carte graphique : MSAA plafonné à MAX_SAMPLES (0 en WebGL 1), textures de rendu en
@@ -606,7 +643,8 @@ class Graphics {
         this.softShadows = patchSoftShadow();
 
         // Ombres : les zones couvertes suivent l'avion ; carte fine : lumière sans éclairage, seulement pour son ombre
-        this.detailLight = patchDetailShadow() ? new DirectionalLight(0xffffff, 0) : null;
+        // (iPhone : pas de carte fine, detailShadow ; la carte du soleil suit alors l'avion, voir update)
+        this.detailLight = detailShadow && patchDetailShadow() ? new DirectionalLight(0xffffff, 0) : null;
         for (const light of [sunLight, this.detailLight]) {
             if (!light) continue;
             light.castShadow = true;
@@ -619,6 +657,7 @@ class Graphics {
         if (this.detailLight) scene.add(this.detailLight);
         this._setShadowSize(sunLight, SHADOW_SIZE);
         if (this.detailLight) this._setShadowSize(this.detailLight, DETAIL_SIZE);
+        if (leanTargets) this._leanShadowMaps();
 
         // Ciel : diffusion atmosphérique (Rayleigh / Mie). Il ne dépend que de la météo : calculé une fois
         // dans une cubemap (voir setAtmosphere), la scène n'affiche qu'un dôme qui lit cette texture.
@@ -633,7 +672,8 @@ class Graphics {
             .replace('void main() {', 'uniform float uSkyExposure;\nvoid main() {')
             .replace('gl_FragColor = vec4( retColor, 1.0 );', 'gl_FragColor = vec4( retColor * uSkyExposure, 1.0 );');
         this.skyScene = new Scene().add(this.sky);
-        const skyTarget = new WebGLCubeRenderTarget(skyCubeSize, { type: hdrType });
+        // (leanTargets : sans tampon de profondeur, le ciel seul y est dessiné, matière sans écriture de profondeur ; 1,5 Mo à 256)
+        const skyTarget = new WebGLCubeRenderTarget(skyCubeSize, { type: hdrType, depthBuffer: !leanTargets });
         this.skyCamera = new CubeCamera(1, 5000, skyTarget);
         this.skyDome = new Mesh(new SphereGeometry(2000, 32, 16), new ShaderMaterial({
             ...SkyDomeShader,
@@ -736,7 +776,7 @@ class Graphics {
         this.composer.addPass(this.final);
 
         // Lumière du ciel sur les matériaux (IBL, voir Lighting.js) : scene.environment aux niveaux léger et complet
-        this.environment = new SkyEnvironment(renderer, { halfFloat: this.halfFloat });
+        this.environment = new SkyEnvironment(renderer, { halfFloat: this.halfFloat, lean: leanTargets });
         this.lightingLevel = 'coupe';
         this.hemiScale = 1;
         this.hemiLight = null;          // (simulator.js : lumière d'ambiance, pour le sol de l'IBL)
@@ -766,6 +806,29 @@ class Graphics {
     // (sceneTargetKept) : échantillons et profondeur attachée gardés aussi, three.js la recrée telle quelle
     contextRestored() {
         if (this.shadowsMasked) this.renderer.shadowMap.needsUpdate = true;
+        // (three.js refait son WebGLShadowMap au retour du contexte : passe des ombres de nouveau précédée, voir _leanShadowMaps)
+        if (this.leanTargets) this._leanShadowMaps();
+    }
+
+    // Cartes d'ombres à profondeur 16 bits (leanTargets, iPhone) : posées juste avant chaque passe des ombres de three.js là où
+    // il créerait la sienne (shadow.map nulle : premier dessin, ombres rendues, autre finesse, masquage), quel que soit
+    // l'appelant (image du jeu, premier dessin fait d'avance de WorldLoading, préchauffage). Une fois par WebGLShadowMap
+    _leanShadowMaps() {
+        const shadowMap = this.renderer.shadowMap;
+        if (!shadowMap || shadowMap.leanMaps) return;
+        const render = shadowMap.render;
+        shadowMap.leanMaps = true;
+        shadowMap.render = (lights, ...rest) => {
+            for (const light of lights) {
+                const shadow = light.shadow;
+                if (light.castShadow && shadow && shadow.map === null && !light.isPointLight) {
+                    shadow.map = leanShadowTarget(shadow.mapSize.x, shadow.mapSize.y);
+                    shadow.map.texture.name = `${light.name}.shadowMap`;
+                    shadow.camera.updateProjectionMatrix();
+                }
+            }
+            return render.call(shadowMap, lights, ...rest);
+        };
     }
 
     // --- Réglages de qualité (menu Paramètres) ---
@@ -799,7 +862,7 @@ class Graphics {
     // temporel) le restent ; coût gardé : celui du MSAA de Moyen (iPad, ~0,93 million de pixels au plancher : ~22 Mo de
     // tampons multi-échantillonnés et la copie de résolution à chaque image), au lieu d'une image figée
     setAntialias(samples, { keepPrograms = false } = {}) {
-        samples = Math.min(samples, this.maxSamples);
+        samples = Math.min(this.reduced?.antialias?.[samples] ?? samples, this.maxSamples);   // (iPhone en Moyen : coupé, voir reduced)
         const target = this.composer.renderTarget1; // celle où la scène est dessinée (voir constructeur)
         this.sceneTargetKept = keepPrograms;
         if (keepPrograms) return;
@@ -999,6 +1062,7 @@ class Graphics {
     // P, volume…, et même Bas choisi ensuite par le joueur) ; ombres rendues (size > 0) : retour sans recompilation non
     // plus. Au prochain chargement de la page, le préréglage de départ (Settings.js) décide de nouveau
     setShadows(size, { keepPrograms = false } = {}) {
+        size = this.reduced?.shadows?.[size] ?? size;   // (iPhone en Moyen : 512, voir reduced)
         size = Math.min(size, this.maxShadowSize, this.renderer.capabilities?.maxTextureSize ?? Infinity);
         const enabled = size > 0;
         if (!enabled && this.renderer.shadowMap.enabled && (keepPrograms || this.shadowsMasked)) {

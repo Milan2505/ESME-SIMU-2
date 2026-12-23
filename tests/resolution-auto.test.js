@@ -220,11 +220,17 @@ for (const [name, hysteresis] of [['ordinateur', false], ['iPhone / iPad', true]
 
 // Réécrit le 11/12/2026 (lot 13a) : l'hystérésis ne valait que pour iPhone et iPad (options memoryLimited, autres options
 // vides) ; elle vaut maintenant pour tout téléphone ou tablette (Android : même raison, chaque cran refait les cibles de
-// rendu ; sans effet sur l'image). Ordinateur : aucune option, règles d'avant
+// rendu ; sans effet sur l'image). Ordinateur : aucune option, règles d'avant. Depuis US-184 (23/12/2026), les options
+// par appareil sont dans Graphics.deviceGraphicsOptions : même règle, jugée sur la fonction et son appel par simulator.js
 test('simulator.js : hystérésis sur iPhone et iPad, et sur tout téléphone ou tablette', async () => {
     const { readFileSync } = await import('node:fs');
     const source = readFileSync(new URL('../simulator.js', import.meta.url), 'utf8');
-    assert.match(source, /memoryLimited\(\) \? \{[^}]*resolutionHysteresis: true[^}]*\} : \{ resolutionHysteresis: isPhone\(\) \|\| isTablet\(\) \}\);/);
+    assert.match(source, /new Graphics\([^;]*deviceGraphicsOptions\(\{ memoryLimited: memoryLimited\(\), iphone: memoryLimitedPhone\(\), mobile: isPhone\(\) \|\| isTablet\(\) \}\)\);/);
+    globalThis.document ??= { hidden: false, createElement: () => ({ getContext: () => ({}) }) };
+    const { deviceGraphicsOptions } = await import('../js/Graphics.js');
+    for (const iphone of [true, false]) assert.equal(deviceGraphicsOptions({ memoryLimited: true, iphone, mobile: true }).resolutionHysteresis, true, iphone ? 'iPhone' : 'iPad');
+    assert.equal(deviceGraphicsOptions({ memoryLimited: false, mobile: true }).resolutionHysteresis, true, 'téléphone ou tablette Android');
+    assert.equal(deviceGraphicsOptions({ memoryLimited: false, mobile: false }).resolutionHysteresis, false, 'ordinateur');
 });
 
 // Baisse du préréglage par la qualité automatique (FpsGovernor, js/sim/SettingsUi.js), lot 13a du 11/12/2026 : la

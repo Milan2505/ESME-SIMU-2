@@ -15,7 +15,7 @@ import { AlarmGate, StallAlarm, kiasOf } from './js/AlarmGate.js';
 import { EngineSound } from './js/EngineSound.js';
 import { SoundEffects } from './js/SoundEffects.js';
 import { FlapMotion } from './js/FlapMotion.js';
-import { Graphics } from './js/Graphics.js';
+import { Graphics, deviceGraphicsOptions } from './js/Graphics.js';
 import { Multiplayer, TEAM_MAX } from './js/Multiplayer.js';
 import { Chat } from './js/Chat.js';
 import { RemotePlayers } from './js/RemotePlayers.js';
@@ -1008,11 +1008,10 @@ const hemiLight = new THREE.HemisphereLight(COLOR_LIGHT, COLOR_GROUND_BOUNCE);
 const hemiSkyColor = new THREE.Color(COLOR_LIGHT), DUSK_SKY = new THREE.Color(0x6f8fd6), DUSK_GROUND = new THREE.Color(0x3a3a44);
 const sunLight = new THREE.DirectionalLight(COLOR_LIGHT);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5)); // au-delà : très coûteux, gain à peine visible (+ MSAA)
-// iPhone / iPad (mémoire comptée, voir Device.js) : MSAA 2x au plus, ombres en 1024 au plus, ciel en cubemap de 256 (3 Mo
-// au lieu de 12 : dégradé sans détail fin), même si un préréglage plus haut reste enregistré sur l'appareil. Hystérésis de
-// la résolution automatique (resolutionHysteresis, sans effet sur l'image) : iPhone, iPad, et depuis le 11/12/2026 (lot
-// 13a) tout téléphone ou tablette, Android compris (même raison : chaque cran refait les cibles de rendu) ; ordinateur : rien
-const graphics = new Graphics(renderer, scene, camera, sunLight, memoryLimited() ? { maxSamples: 2, maxShadowSize: 1024, skyCubeSize: 256, temporalAA: false, resolutionHysteresis: true } : { resolutionHysteresis: isPhone() || isTablet() });
+// Plafonds du rendu selon l'appareil (iPhone / iPad : MSAA, ombres, ciel, lissage temporel ; iPhone en plus, US-184 : ombre
+// fine de l'avion coupée, Moyen réduit, cibles allégées ; hystérésis de la résolution sur téléphone et tablette) : voir
+// deviceGraphicsOptions dans Graphics.js
+const graphics = new Graphics(renderer, scene, camera, sunLight, deviceGraphicsOptions({ memoryLimited: memoryLimited(), iphone: memoryLimitedPhone(), mobile: isPhone() || isTablet() }));
 graphics.hemiLight = hemiLight;
 // Téléphone : au plus ~0,9 million de pixels calculés par image en résolution automatique (2,1 millions ailleurs). Sur un
 // écran très dense (3 pixels physiques par pixel CSS), il en calculait autant qu'un ordinateur en Full HD : ~40 Mo de
