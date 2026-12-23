@@ -2632,6 +2632,53 @@ reporté en US-129, décision de Milan du 12/12) · Moyenne · 5 pts · C
 - Liens : US-173 (le test), US-007 / US-008 (durée du train).
 - Sources : compte rendu d'US-173 relayé le 22/12/2026 ; décision de Milan du 22/12/2026.
 
+#### US-187 — Le train de fusion perd moins de temps : relance sur son code neuf, rebase à blanc, test:images décidé
+
+- Récit : En tant que Milan, Product Owner, je veux que le train de fusion (`npm run train`) tourne toujours avec son
+  code à jour, annonce les conflits de rebase dès l'entrée d'une branche dans la file et lance test:images seulement
+  quand la branche touche à ce qu'il mesure, afin que les chantiers attendent moins entre leur mise en file et leur
+  fusion, sans changer aucune règle de vérification.
+- Statut : En cours (`chantier/US-187-train-rapide`, 23/12/2026) · Priorité : Haute (temps des chantiers ; 1 h 30
+  perdue le 23/12/2026) · Points : 3 · Niveau : C (outillage du train de fusion, sans effet sur le jeu) · ENF : aucune
+- Décision de Milan du 23/12/2026 : méthodes 1 à 3 (outillage du train), sans changer aucune règle de vérification :
+  check:full, test:images, verrou de fusion (`tools/fusion.mjs`) et critères relus restent comme aujourd'hui.
+- Constats (23/12/2026) : le train a tourné depuis le 22/12 17:51 avec son code d'avant US-173 (résolution des lignes
+  générées d'index.html, `resolveGeneratedConflicts`) : deux branches sorties à 10:47 sur « conflit sur index.html »
+  que le code à jour résout seul, 1 h 30 perdue ; les conflits de rebase n'apparaissent qu'au tour de la branche,
+  parfois des heures après sa mise en file ; test:images (1 h 49 le 23/12/2026, partie WebKit ~54 min) n'est lancé
+  que si la ligne de file porte `extras=images`, mis à la main.
+- Critères d'acceptation (Gherkin) :
+  - Méthode 1, relance sur le code neuf :
+    - Étant donné un train lancé par `npm run train`, quand `tools/train.mjs` ou un module de `tools/` qu'il importe
+      (directement ou non) a changé dans sa copie depuis son démarrage (empreinte du contenu, après son
+      `git pull --ff-only` éventuel), alors, entre deux branches seulement (jamais pendant un check, un check:full, un
+      test long ou une fusion), il écrit dans `chaine.log` les fichiers changés, rend `train.verrou` et se relance
+      avec le code neuf, qui reprend le verrou et la file là où elle en était.
+    - Étant donné un module de `tools/` que le train n'importe pas, quand il change, alors le train ne se relance pas.
+    - Étant donné un vrai arrêt du train (erreur, ligne FIN, Ctrl+C), quand il sort, alors il n'est pas relancé.
+  - Méthode 2, rebase à blanc dès l'entrée dans la file :
+    - Étant donné une ligne `branche` nouvelle dans la file (pas encore vérifiée), quand le train lit la file, alors il
+      simule sans copie de travail ni dossier temporaire (`git merge-tree`) l'intégration de la branche sur
+      origin/main, puis après chacune des branches qui la précèdent dans la file, sans modifier aucune copie ni
+      aucune branche.
+    - Étant donné un conflit que le train résout seul (fichiers régénérés `js/Version.js`, `js/AssetHashes.js`,
+      lignes générées d'index.html, insertion pure dans un `.md`), quand il est simulé, alors il n'est pas annoncé.
+    - Étant donné tout autre conflit, quand il est simulé, alors `chaine.log` porte tout de suite « conflit prévu »
+      avec la branche, ce qu'elle rejoint (origin/main ou la branche d'avant) et les fichiers, et la branche reste
+      dans la file, à son tour.
+  - Méthode 3, test:images décidé par le train :
+    - Étant donné une branche dont le diff depuis origin/main touche un fichier de la liste de test:images de
+      `CLAUDE.md` (préchauffage, `Graphics.js`, `Overlay.js`, modèles et cabines, lumières de la scène ;
+      `MOTIFS_IMAGES` de `tools/train-decisions.mjs`), quand sa ligne ne porte pas `extras=images`, alors le train
+      ajoute test:images et écrit dans `chaine.log` le fichier qui l'a décidé.
+    - Étant donné une ligne qui porte `extras=images`, quand la branche ne touche aucun fichier de la liste, alors
+      test:images est lancé quand même (forcé), et c'est écrit.
+    - Étant donné une branche sans fichier de la liste ni forçage, quand elle passe, alors test:images n'est pas
+      lancé, et c'est écrit.
+- Tests : `tests/train.test.js` (cas US-187), sans navigateur.
+- Sources : `chaine.log` du train (`sorties/chaine/`, 22-23/12/2026) ; `CLAUDE.md` (ligne test:images, « quand
+  lancer ») ; `.claude/rules/vol.md` (modèles 3D et cabines) et `simulateur.md` (préchauffage, lumières de la scène).
+
 #### US-174 — Test `verrou-gpu-tous.test.js:62` (lancement Playwright enfant du tenant) rouge sous charge : « sans attente » jugé au chronomètre
 
 - Récit : En tant que mainteneur, je veux que `tests/verrou-gpu-tous.test.js` (« lancement Playwright enfant du tenant :
